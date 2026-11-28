@@ -29,47 +29,47 @@
              (cdr items) (cons definition defs)
              (boymoo-compiler::index-set name (length formals) names) seen))))))))
 
-(defun assembly-checked-index-lines (lines defs names attachments sources packages entry target)
-  (if (atom lines)
+(defun assembly-checked-index-forms (forms defs names attachments sources packages entry target)
+  (if (atom forms)
       (mv t defs names attachments sources packages entry target)
-    (let* ((line (car lines))
-           (word (car line))
-           (name (cadr line)))
+    (let* ((form (car forms))
+           (word (car form))
+           (name (cadr form)))
       (cond
-       ((and (equal word "define") (consp (cddr line)))
+       ((and (equal word "define") (consp (cddr form)))
         (mv-let (ok defs names)
           (assembly-checked-index-definitions
-           (boymoo-compiler::reverse-onto (cddr line) nil) defs names nil)
+           (boymoo-compiler::reverse-onto (cddr form) nil) defs names nil)
           (if ok
-              (assembly-checked-index-lines
-               (cdr lines) defs names attachments sources packages entry target)
+              (assembly-checked-index-forms
+               (cdr forms) defs names attachments sources packages entry target)
             (mv nil nil nil nil nil nil nil nil))))
        ((equal word "attach")
         (cond
-         ((or (consp (cdddr line)) (not (stringp (caddr line))) (not (stringp name))
+         ((or (consp (cdddr form)) (not (stringp (caddr form))) (not (stringp name))
               (assoc-equal name boymoo-compiler::*primitives*) (equal name boymoo-compiler::*if-name*)
-              (equal (caddr line) boymoo-compiler::*if-name*))
+              (equal (caddr form) boymoo-compiler::*if-name*))
           (mv nil nil nil nil nil nil nil nil))
          ((boymoo-compiler::index-get name attachments)
-          (assembly-checked-index-lines
-           (cdr lines) defs names attachments sources packages entry target))
+          (assembly-checked-index-forms
+           (cdr forms) defs names attachments sources packages entry target))
          (t
-          (assembly-checked-index-lines
-           (cdr lines) defs names
-           (boymoo-compiler::index-set name (caddr line) attachments)
+          (assembly-checked-index-forms
+           (cdr forms) defs names
+           (boymoo-compiler::index-set name (caddr form) attachments)
            (cons name sources) packages entry target))))
        ((and (or (equal word "package") (equal word "hidden-package"))
              (stringp name) (equal (char name 0) #\")
-             (consp (cddr line)) (not (cdddr line))
-             (or (equal (caddr line) boymoo-compiler::*nil-name*) (consp (caddr line))))
-        (assembly-checked-index-lines
-         (cdr lines) defs names attachments sources (cons line packages) entry target))
-       ((and (equal word "entry") (not entry) (stringp name) (not (cddr line)))
-        (assembly-checked-index-lines
-         (cdr lines) defs names attachments sources packages name target))
-       ((and (not target) (equal line '("target" "linux")))
-        (assembly-checked-index-lines
-         (cdr lines) defs names attachments sources packages entry :linux))
+             (consp (cddr form)) (not (cdddr form))
+             (or (equal (caddr form) boymoo-compiler::*nil-name*) (consp (caddr form))))
+        (assembly-checked-index-forms
+         (cdr forms) defs names attachments sources (cons form packages) entry target))
+       ((and (equal word "entry") (not entry) (stringp name) (not (cddr form)))
+        (assembly-checked-index-forms
+         (cdr forms) defs names attachments sources packages name target))
+       ((and (not target) (equal form '("target" "linux")))
+        (assembly-checked-index-forms
+         (cdr forms) defs names attachments sources packages entry :linux))
        (t (mv nil nil nil nil nil nil nil nil))))))
 
 (defun assembly-checked-resolve-chain (name attachments resolved fuel)
@@ -109,21 +109,21 @@
     (assembly-checked-index-definitions items defs names seen)
     (implies ok
              (mv-let (actual-defs actual-names)
-               (boymoo-compiler::index-definition-line items defs names seen)
+               (boymoo-compiler::index-definition-form items defs names seen)
                (and (equal actual-defs checked-defs)
                     (equal actual-names checked-names)))))
   :hints (("Goal" :induct (assembly-checked-index-definitions items defs names seen))))
 
 (local (in-theory (disable assembly-checked-index-definitions
-                           boymoo-compiler::index-definition-line)))
+                           boymoo-compiler::index-definition-form)))
 
-(defthm assembly-accepted-line-index-agrees
+(defthm assembly-accepted-form-index-agrees
   (mv-let (ok defs-out names-out attachments-out sources-out packages-out entry-out target-out)
-    (assembly-checked-index-lines lines defs names attachments sources packages entry target)
+    (assembly-checked-index-forms forms defs names attachments sources packages entry target)
     (implies ok
              (mv-let (actual-defs actual-names actual-attachments actual-sources
                                   actual-packages actual-entry actual-target)
-               (boymoo-compiler::index-lines lines defs names attachments sources packages entry target)
+               (boymoo-compiler::index-forms forms defs names attachments sources packages entry target)
                (and (equal actual-defs defs-out)
                     (equal actual-names names-out)
                     (equal actual-attachments attachments-out)
@@ -132,7 +132,7 @@
                     (equal actual-entry entry-out)
                     (equal actual-target target-out)))))
   :hints (("Goal"
-           :induct (assembly-checked-index-lines lines defs names attachments sources packages entry target))))
+           :induct (assembly-checked-index-forms forms defs names attachments sources packages entry target))))
 
 (defthm assembly-accepted-attachment-chain-agrees
   (mv-let (ok checked-target checked-resolved)
@@ -155,28 +155,28 @@
   :hints (("Goal" :induct (assembly-checked-resolve-attachments sources attachments resolved fuel))))
 
 (defun assembly-checked-text-index (text)
-  (mv-let (read-ok lines)
+  (mv-let (read-ok forms)
     (assembly-checked-read-program text)
     (if (not read-ok)
         (mv nil nil nil nil nil nil nil nil)
       (mv-let (index-ok defs names attachments sources packages entry target)
-        (assembly-checked-index-lines lines nil nil nil nil nil nil nil)
+        (assembly-checked-index-forms forms nil nil nil nil nil nil nil)
         (if (not index-ok)
             (mv nil nil nil nil nil nil nil nil)
           (mv-let (resolution-ok resolved)
             (assembly-checked-resolve-attachments sources attachments nil (length sources))
-            (mv resolution-ok lines defs names resolved packages entry target)))))))
+            (mv resolution-ok forms defs names resolved packages entry target)))))))
 
 (defthm assembly-accepted-text-index-agrees
-  (mv-let (ok lines defs names resolved packages entry target)
+  (mv-let (ok forms defs names resolved packages entry target)
     (assembly-checked-text-index text)
     (implies
      ok
-     (let ((actual-lines (boymoo-compiler::read-program text)))
+     (let ((actual-forms (boymoo-compiler::read-program text)))
        (mv-let (actual-defs actual-names actual-attachments actual-sources
                             actual-packages actual-entry actual-target)
-         (boymoo-compiler::index-lines actual-lines nil nil nil nil nil nil nil)
-         (and (equal actual-lines lines)
+         (boymoo-compiler::index-forms actual-forms nil nil nil nil nil nil nil)
+         (and (equal actual-forms forms)
               (equal actual-defs defs)
               (equal actual-names names)
               (equal actual-packages packages)
@@ -187,5 +187,5 @@
                      resolved))))))
   :hints (("Goal"
            :in-theory (disable assembly-checked-read-program boymoo-compiler::read-program
-                               assembly-checked-index-lines boymoo-compiler::index-lines
+                               assembly-checked-index-forms boymoo-compiler::index-forms
                                assembly-checked-resolve-attachments boymoo-compiler::resolve-attachments))))

@@ -155,7 +155,7 @@
          (data (cons rulers definitions))
          (generator (t2-tactics-generator-admit-given (cdr result) "define" data))
          (lib (t2-tactics-generator-lib generator))
-         (source (proof-line "define" data)))
+         (source (proof-form "define" data)))
       (t2-tactics-generator-with-lib
        generator
        (library-library-with-entries

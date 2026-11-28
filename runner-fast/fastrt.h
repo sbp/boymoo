@@ -1,5 +1,6 @@
 /* What the generated C sees of the runner: the data of run.h, the
-   native-function table, and inline forms of the machine's fast paths.
+   table of entry points of compiled functions, and inline forms of the
+   machine's fast paths.
    Every generated function has the type NatFn: its arguments are the
    ARITY words at stk[fp], its frame is stk[fp] onward, and it returns
    its value.  Every datum it holds across anything that can collect is
@@ -18,9 +19,6 @@ V nat_interp(size_t fp, long k);       /* runs function K in the interpreter */
 V interp_fn(long k, size_t fp);
 V rt_prim(int p, size_t top);  /* the primitive P on stk[..top) */
 void rt_grow(size_t top, size_t n);
-V num_quotient(V a, V b);    /* of integers a >= 0 by b > 0, rounded down; NOV otherwise */
-V num_bits(V a, V b, int op); /* integers below 2^127 bit by bit: 0 and, 1 or, 2 xor, 3 eqv; NOV otherwise */
-V num_shift(V i, V c);        /* i times 2^c rounded down, both and the result below 2^127; NOV otherwise */
 
 struct fast_fn {
     const char *name;

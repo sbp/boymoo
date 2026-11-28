@@ -9,10 +9,11 @@
 #   - every case of checker/cases/, which must give the first line of its
 #     verdict.txt;
 #   - the tests that the checker is written in ACL2 Core: every function
-#     called in the define lines of its exported statements is a primitive,
-#     a function of the ground theory, one of its library or one of its own
-#     (checker/closed.py); and its own statements, with its library as the
-#     library and a skip for each obligation, give a provisional verdict;
+#     called in the define statements of its exported statements is a
+#     primitive, a function of the ground theory, one of its library or one
+#     of its own (checker/closed.py); and its own statements, with its
+#     library as the library and a skip for each obligation, give a
+#     provisional verdict;
 #
 # and computes each of those verdicts again inside ACL2, with the same
 # functions, which must give the same line.  It prints a line for each set
@@ -94,10 +95,24 @@ else
     echo "checker/closed.py: FAILED, $closed"
     failed=1
 fi
+# The number of forms of the files $@, read with checks/reader.py with the
+# packages of spec/ground.txt and the checker's statements.
+forms() {
+  python3 - "$statements" "$@" <<'PY'
+import sys
+sys.path.insert(0, "checks")
+import reader
+texts = [open(path, "rb").read() for path in sys.argv[1:]]
+packages = reader.packages_of(open("spec/ground.txt", "rb").read(), texts[0])
+print(sum(len(reader.forms(text, packages)) for text in texts[1:]))
+PY
+}
+
 python3 checker/skips.py "$library" "$statements" > "$t/self.proofs"
 v=$(run self "$library" "$statements" "$t/self.proofs")
-skips=$(grep -c '' "$t/self.proofs")
-given=$(python3 checker/skips.py "$t/empty" "$library" | grep -c '')
+skips=$(forms "$t/self.proofs")
+python3 checker/skips.py "$t/empty" "$library" > "$t/library.proofs"
+given=$(forms "$t/library.proofs")
 if [ "$v" = "provisional skipped $skips assumed 0 given-definitions $given given-facts 0" ]; then
     echo "the checker on its own statements: $v"
 else
@@ -108,7 +123,7 @@ fi
 # The same verdicts computed inside ACL2
 sh checker/acl2-check.sh < "$t/list" > "$t/acl2"
 if cmp -s "$t/runner" "$t/acl2"; then
-    echo "ACL2: the same verdict on all $(grep -c '' "$t/list") inputs"
+    echo "ACL2: the same verdict on all $(wc -l < "$t/list" | tr -d ' ') inputs"
 else
     echo "ACL2: FAILED, the verdicts differ:"
     diff "$t/runner" "$t/acl2" | sed 's/^/  /' | head -20

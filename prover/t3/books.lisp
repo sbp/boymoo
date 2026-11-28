@@ -2,8 +2,8 @@
 (set-verify-guards-eagerness 0)
 
 (defconst *t3-books-books* "build/export/books")
-(defconst *t3-books-fact-line* "^\\(fact .+\\)$")
-(defconst *t3-books-compute-line* "^\\(compute .+\\)$")
+(defconst *t3-books-fact-step* "^\\(fact .+\\)$")
+(defconst *t3-books-compute-step* "^\\(compute .+\\)$")
 
 ; Selecting a definition obligation stops at the first recursive call.
 (defund t3-books-obligation-action (term ruled names)
@@ -159,8 +159,8 @@
                            (proof-ite same same (proof-ite only-first only-first only-second))
                            *proof-false*)))))))))
 
-(defun t3-books-step-line-argument (line)
-  (proof-with-checked-results ((parsed (reader-reader-line (reader-reader-init line)))
+(defun t3-books-step-form-argument (form)
+  (proof-with-checked-results ((parsed (reader-reader-form (reader-reader-init form)))
                                (argument (proof-term-at (cadar parsed) 0)))
     (proof-freeze argument)))
 
@@ -181,23 +181,24 @@
               (proof-term-at datum 1)
             :none))))))
 
-; The patterns match a complete line ending in a close parenthesis.
-; Only a line feed is a line boundary in the byte patterns.
-(defun t3-books-step-line-matches-p (line prefix)
-  (and (> (length line) (1+ (length prefix)))
-       (text-starts-with line prefix)
-       (text-ends-with line ")")))
+; A step matches when its form begins with PREFIX and ends with a closing
+; parenthesis. The forms are those of the proof of an entry, as
+; TEXT-SPLIT-FORMS of prover/basics.lisp gives them.
+(defun t3-books-step-form-matches-p (form prefix)
+  (and (> (length form) (1+ (length prefix)))
+       (text-starts-with form prefix)
+       (text-ends-with form ")")))
 
-(defun t3-books-step-arguments-lines (lines prefix packages-p reversed)
-  (if (endp lines)
+(defun t3-books-step-arguments-forms (forms prefix packages-p reversed)
+  (if (endp forms)
       reversed
-    (if (t3-books-step-line-matches-p (car lines) prefix)
+    (if (t3-books-step-form-matches-p (car forms) prefix)
         (proof-with-checked-results
-            ((argument (t3-books-step-line-argument (car lines)))
+            ((argument (t3-books-step-form-argument (car forms)))
              (value (if packages-p (t3-books-computation-package argument) argument)))
-          (t3-books-step-arguments-lines (cdr lines) prefix packages-p
+          (t3-books-step-arguments-forms (cdr forms) prefix packages-p
                                         (if (eq value :none) reversed (cons value reversed))))
-      (t3-books-step-arguments-lines (cdr lines) prefix packages-p reversed))))
+      (t3-books-step-arguments-forms (cdr forms) prefix packages-p reversed))))
 
 (defun t3-books-step-arguments-entries (entries prefix packages-p reversed)
   (if (endp entries)
@@ -205,17 +206,17 @@
     (proof-with-checked-results
         ((entry (proof-list-of-length (car entries) 4))
          (source (cadddr entry))
-         (lines (if (integerp source)
+         (forms (if (integerp source)
                     '(:failure "failure" "")
-                  (text-split source (coerce (list #\Newline) 'string))))
-         (arguments (t3-books-step-arguments-lines lines prefix packages-p reversed)))
+                  (text-split-forms source nil)))
+         (arguments (t3-books-step-arguments-forms forms prefix packages-p reversed)))
       (t3-books-step-arguments-entries (cdr entries) prefix packages-p arguments))))
 
 (defun t3-books-step-arguments (entries pattern)
   (cond ((endp entries) nil)
-        ((equal pattern *t3-books-fact-line*)
+        ((equal pattern *t3-books-fact-step*)
          (t3-books-step-arguments-entries entries "(fact " nil nil))
-        ((equal pattern *t3-books-compute-line*)
+        ((equal pattern *t3-books-compute-step*)
          (t3-books-step-arguments-entries entries "(compute " nil nil))
         (t (proof-with-checked-results ((entry (proof-list-of-length (car entries) 4)))
              '(:failure "failure" "")))))
@@ -394,14 +395,14 @@
          (supplied (t3-books-generate-supplied auxiliary)))
       (let ((entries (append auxiliary (list entry))))
         (proof-with-checked-results
-            ((fact-names (t3-books-step-arguments entries *t3-books-fact-line*))
+            ((fact-names (t3-books-step-arguments entries *t3-books-fact-step*))
              (facts (t3-books-generate-facts fact-names supplied (proof-proof-facts proof) nil))
              (package-names (t3-books-used-packages entries)))
           (t3-books-fragment-init entries facts (t3-books-generate-packages package-names lib nil) ""))))))
 
 (defun t3-books-generate-result (result name)
   (if (t3-books-failure-kind-p result '("unproved" "unsupported" "value"))
-      (proof-with-checked-results ((source (proof-line "skip" (list name))))
+      (proof-with-checked-results ((source (proof-form "skip" (list name))))
         (t3-books-fragment-init (list (list "skip" name nil source)) nil nil "unproved"))
     result))
 
@@ -416,4 +417,4 @@
          (discarded (t3-logic-libraryproofs-discard-entries extended start)))
     (if (failure-p discarded) discarded result)))
 
-; The prefix stores admitted source lines in reverse admission order.
+; The prefix stores admitted statements in reverse admission order.

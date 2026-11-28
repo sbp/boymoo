@@ -22,7 +22,7 @@
          (not (data-protected-name-p name)))))
 
 ; These clauses require each executable check made during the index pass
-; to succeed. The seen table belongs to one define line.
+; to succeed. The seen table belongs to one define form.
 (defun data-indexable-definitions-p (items seen)
   (if (atom items)
       (null items)
@@ -52,86 +52,86 @@
  (defthm length-of-nonstring
    (implies (not (stringp contents)) (equal (length contents) (len contents)))))
 
-(defthm data-index-definition-line-table-p
+(defthm data-index-definition-form-table-p
   (implies (and (data-indexable-definitions-p items seen) (data-table-p arities 12))
-           (data-table-p (mv-nth 1 (boymoo-compiler::index-definition-line
+           (data-table-p (mv-nth 1 (boymoo-compiler::index-definition-form
                                      items definitions arities seen)) 12))
-  :hints (("Goal" :induct (boymoo-compiler::index-definition-line items definitions arities seen)
+  :hints (("Goal" :induct (boymoo-compiler::index-definition-form items definitions arities seen)
                   :in-theory (disable length))))
 
-(defthmd data-index-definition-line-arity
+(defthmd data-index-definition-form-arity
   (implies (and (data-indexable-definitions-p items seen) (data-table-p arities 12)
                 (stringp query))
            (equal (boymoo-compiler::index-get
-                   query (mv-nth 1 (boymoo-compiler::index-definition-line
+                   query (mv-nth 1 (boymoo-compiler::index-definition-form
                                      items definitions arities seen)))
                   (or (boymoo-compiler::index-get query arities)
                       (data-definition-arity (data-definition-candidate query items)))))
-  :hints (("Goal" :induct (boymoo-compiler::index-definition-line items definitions arities seen)
+  :hints (("Goal" :induct (boymoo-compiler::index-definition-form items definitions arities seen)
                   :in-theory (disable length))))
 
-(defthmd data-index-definition-line-definition
+(defthmd data-index-definition-form-definition
   (implies (and (data-indexable-definitions-p items seen) (data-table-p arities 12)
                 (stringp query))
-           (equal (assoc-equal query (car (boymoo-compiler::index-definition-line
+           (equal (assoc-equal query (car (boymoo-compiler::index-definition-form
                                           items definitions arities seen)))
                   (if (boymoo-compiler::index-get query arities)
                       (assoc-equal query definitions)
                     (or (data-definition-candidate query items) (assoc-equal query definitions)))))
-  :hints (("Goal" :induct (boymoo-compiler::index-definition-line items definitions arities seen)
+  :hints (("Goal" :induct (boymoo-compiler::index-definition-form items definitions arities seen)
                   :in-theory (disable length))))
 
-(defun data-package-line-kind-p (line)
-  (member-equal (car line) '("package" "hidden-package")))
+(defun data-package-form-kind-p (form)
+  (member-equal (car form) '("package" "hidden-package")))
 
-(defun data-indexable-lines-p (lines entry target)
-  (if (atom lines)
-      (null lines)
-    (let* ((line (car lines)) (kind (car line)) (name (cadr line)))
-      (cond ((and (equal kind "define") (consp (cddr line)))
-             (and (data-indexable-definitions-p (boymoo-compiler::reverse-onto (cddr line) nil) nil)
-                  (data-indexable-lines-p (cdr lines) entry target)))
+(defun data-indexable-forms-p (forms entry target)
+  (if (atom forms)
+      (null forms)
+    (let* ((form (car forms)) (kind (car form)) (name (cadr form)))
+      (cond ((and (equal kind "define") (consp (cddr form)))
+             (and (data-indexable-definitions-p (boymoo-compiler::reverse-onto (cddr form) nil) nil)
+                  (data-indexable-forms-p (cdr forms) entry target)))
             ((equal kind "attach")
-             (and (stringp name) (stringp (caddr line)) (not (consp (cdddr line)))
+             (and (stringp name) (stringp (caddr form)) (not (consp (cdddr form)))
                   (not (data-protected-name-p name))
-                  (not (equal (caddr line) boymoo-compiler::*if-name*))
-                  (data-indexable-lines-p (cdr lines) entry target)))
-            ((and (data-package-line-kind-p line) (stringp name)
-                  (equal (char name 0) #\") (consp (cddr line)) (not (cdddr line))
-                  (or (equal (caddr line) boymoo-compiler::*nil-name*) (consp (caddr line))))
-             (data-indexable-lines-p (cdr lines) entry target))
-            ((and (equal kind "entry") (not entry) (stringp name) (not (cddr line)))
-             (data-indexable-lines-p (cdr lines) name target))
-            ((and (not target) (equal line '("target" "linux")))
-             (data-indexable-lines-p (cdr lines) entry :linux))
+                  (not (equal (caddr form) boymoo-compiler::*if-name*))
+                  (data-indexable-forms-p (cdr forms) entry target)))
+            ((and (data-package-form-kind-p form) (stringp name)
+                  (equal (char name 0) #\") (consp (cddr form)) (not (cdddr form))
+                  (or (equal (caddr form) boymoo-compiler::*nil-name*) (consp (caddr form))))
+             (data-indexable-forms-p (cdr forms) entry target))
+            ((and (equal kind "entry") (not entry) (stringp name) (not (cddr form)))
+             (data-indexable-forms-p (cdr forms) name target))
+            ((and (not target) (equal form '("target" "linux")))
+             (data-indexable-forms-p (cdr forms) entry :linux))
             (t nil)))))
 
-; The reader supplies lines in reverse file order. The first match is
-; the latest binding. An indexable line defines each of its names once.
-(defun data-latest-definition (query lines)
-  (if (atom lines)
+; The reader supplies forms in reverse file order. The first match is
+; the latest binding. An indexable form defines each of its names once.
+(defun data-latest-definition (query forms)
+  (if (atom forms)
       nil
-    (or (and (equal (caar lines) "define")
-             (data-definition-candidate query (boymoo-compiler::reverse-onto (cddar lines) nil)))
-        (data-latest-definition query (cdr lines)))))
+    (or (and (equal (caar forms) "define")
+             (data-definition-candidate query (boymoo-compiler::reverse-onto (cddar forms) nil)))
+        (data-latest-definition query (cdr forms)))))
 
-(defun data-latest-attachment (query lines)
-  (if (atom lines)
+(defun data-latest-attachment (query forms)
+  (if (atom forms)
       nil
-    (let ((line (car lines)))
-      (if (and (equal (car line) "attach") (equal query (cadr line)))
-          (caddr line)
-        (data-latest-attachment query (cdr lines))))))
+    (let ((form (car forms)))
+      (if (and (equal (car form) "attach") (equal query (cadr form)))
+          (caddr form)
+        (data-latest-attachment query (cdr forms))))))
 
-(defun data-package-line-list (lines)
-  (if (atom lines)
+(defun data-package-form-list (forms)
+  (if (atom forms)
       nil
-    (if (data-package-line-kind-p (car lines))
-        (cons (car lines) (data-package-line-list (cdr lines)))
-      (data-package-line-list (cdr lines)))))
+    (if (data-package-form-kind-p (car forms))
+        (cons (car forms) (data-package-form-list (cdr forms)))
+      (data-package-form-list (cdr forms)))))
 
 (local
- (in-theory (disable boymoo-compiler::index-definition-line boymoo-compiler::reverse-onto
+ (in-theory (disable boymoo-compiler::index-definition-form boymoo-compiler::reverse-onto
                      data-definition-candidate)))
 
 (local
@@ -139,76 +139,76 @@
    (implies (and (data-indexable-definitions-p items nil) (data-table-p arities 12))
             (data-table-p (mv-nth 1 (boymoo-compiler::index-definitions items definitions arities)) 12))))
 
-(defthmd data-index-lines-latest-arity
-  (implies (and (data-indexable-lines-p lines entry target) (data-table-p arities 12) (stringp query))
+(defthmd data-index-forms-latest-arity
+  (implies (and (data-indexable-forms-p forms entry target) (data-table-p arities 12) (stringp query))
            (equal (boymoo-compiler::index-get
-                   query (mv-nth 1 (boymoo-compiler::index-lines
-                                    lines definitions arities attachments sources packages entry target)))
+                   query (mv-nth 1 (boymoo-compiler::index-forms
+                                    forms definitions arities attachments sources packages entry target)))
                   (or (boymoo-compiler::index-get query arities)
-                      (data-definition-arity (data-latest-definition query lines)))))
-  :hints (("Goal" :induct (boymoo-compiler::index-lines
-                            lines definitions arities attachments sources packages entry target)
-                  :in-theory (enable data-index-definition-line-arity))))
+                      (data-definition-arity (data-latest-definition query forms)))))
+  :hints (("Goal" :induct (boymoo-compiler::index-forms
+                            forms definitions arities attachments sources packages entry target)
+                  :in-theory (enable data-index-definition-form-arity))))
 
-(defthmd data-index-lines-latest-definition
-  (implies (and (data-indexable-lines-p lines entry target) (data-table-p arities 12) (stringp query))
-           (equal (assoc-equal query (car (boymoo-compiler::index-lines
-                                          lines definitions arities attachments sources packages entry target)))
+(defthmd data-index-forms-latest-definition
+  (implies (and (data-indexable-forms-p forms entry target) (data-table-p arities 12) (stringp query))
+           (equal (assoc-equal query (car (boymoo-compiler::index-forms
+                                          forms definitions arities attachments sources packages entry target)))
                   (if (boymoo-compiler::index-get query arities)
                       (assoc-equal query definitions)
-                    (or (data-latest-definition query lines) (assoc-equal query definitions)))))
-  :hints (("Goal" :induct (boymoo-compiler::index-lines
-                            lines definitions arities attachments sources packages entry target)
-                  :in-theory (enable data-index-definition-line-arity
-                                     data-index-definition-line-definition))))
+                    (or (data-latest-definition query forms) (assoc-equal query definitions)))))
+  :hints (("Goal" :induct (boymoo-compiler::index-forms
+                            forms definitions arities attachments sources packages entry target)
+                  :in-theory (enable data-index-definition-form-arity
+                                     data-index-definition-form-definition))))
 
-(defthmd data-index-lines-latest-attachment
-  (implies (and (data-indexable-lines-p lines entry target) (data-table-p attachments 12) (stringp query))
+(defthmd data-index-forms-latest-attachment
+  (implies (and (data-indexable-forms-p forms entry target) (data-table-p attachments 12) (stringp query))
            (equal (boymoo-compiler::index-get
-                   query (mv-nth 2 (boymoo-compiler::index-lines
-                                    lines definitions arities attachments sources packages entry target)))
+                   query (mv-nth 2 (boymoo-compiler::index-forms
+                                    forms definitions arities attachments sources packages entry target)))
                   (or (boymoo-compiler::index-get query attachments)
-                      (data-latest-attachment query lines))))
-  :hints (("Goal" :induct (boymoo-compiler::index-lines
-                            lines definitions arities attachments sources packages entry target))))
+                      (data-latest-attachment query forms))))
+  :hints (("Goal" :induct (boymoo-compiler::index-forms
+                            forms definitions arities attachments sources packages entry target))))
 
-(defthmd data-index-lines-attachment-sources
-  (implies (and (data-indexable-lines-p lines entry target) (data-table-p attachments 12) (stringp query))
-           (iff (member-equal query (mv-nth 3 (boymoo-compiler::index-lines
-                                               lines definitions arities attachments sources packages entry target)))
+(defthmd data-index-forms-attachment-sources
+  (implies (and (data-indexable-forms-p forms entry target) (data-table-p attachments 12) (stringp query))
+           (iff (member-equal query (mv-nth 3 (boymoo-compiler::index-forms
+                                               forms definitions arities attachments sources packages entry target)))
                 (or (member-equal query sources)
                     (and (not (boymoo-compiler::index-get query attachments))
-                         (data-latest-attachment query lines)))))
-  :hints (("Goal" :induct (boymoo-compiler::index-lines
-                            lines definitions arities attachments sources packages entry target))))
+                         (data-latest-attachment query forms)))))
+  :hints (("Goal" :induct (boymoo-compiler::index-forms
+                            forms definitions arities attachments sources packages entry target))))
 
-(defthmd data-index-lines-attachment-table-p
-  (implies (and (data-indexable-lines-p lines entry target) (data-table-p attachments 12))
+(defthmd data-index-forms-attachment-table-p
+  (implies (and (data-indexable-forms-p forms entry target) (data-table-p attachments 12))
            (data-table-p
-            (mv-nth 2 (boymoo-compiler::index-lines
-                        lines definitions arities attachments sources packages entry target)) 12))
-  :hints (("Goal" :induct (boymoo-compiler::index-lines
-                            lines definitions arities attachments sources packages entry target))))
+            (mv-nth 2 (boymoo-compiler::index-forms
+                        forms definitions arities attachments sources packages entry target)) 12))
+  :hints (("Goal" :induct (boymoo-compiler::index-forms
+                            forms definitions arities attachments sources packages entry target))))
 
-(defthmd data-index-lines-package-order
-  (implies (data-indexable-lines-p lines entry target)
-           (equal (mv-nth 4 (boymoo-compiler::index-lines
-                             lines definitions arities attachments sources packages entry target))
-                  (boymoo-compiler::reverse-onto (data-package-line-list lines) packages)))
-  :hints (("Goal" :induct (boymoo-compiler::index-lines
-                            lines definitions arities attachments sources packages entry target)
+(defthmd data-index-forms-package-order
+  (implies (data-indexable-forms-p forms entry target)
+           (equal (mv-nth 4 (boymoo-compiler::index-forms
+                             forms definitions arities attachments sources packages entry target))
+                  (boymoo-compiler::reverse-onto (data-package-form-list forms) packages)))
+  :hints (("Goal" :induct (boymoo-compiler::index-forms
+                            forms definitions arities attachments sources packages entry target)
                   :in-theory (enable boymoo-compiler::reverse-onto))))
 
-(defun data-latest-arities (queries lines)
+(defun data-latest-arities (queries forms)
   (if (atom queries)
       nil
-    (cons (cons (car queries) (data-definition-arity (data-latest-definition (car queries) lines)))
-          (data-latest-arities (cdr queries) lines))))
+    (cons (cons (car queries) (data-definition-arity (data-latest-definition (car queries) forms)))
+          (data-latest-arities (cdr queries) forms))))
 
-(defthmd data-index-lines-arity-agreement
-  (implies (and (string-listp queries) (data-indexable-lines-p lines nil nil))
+(defthmd data-index-forms-arity-agreement
+  (implies (and (string-listp queries) (data-indexable-forms-p forms nil nil))
            (proof-index-agrees-p
-            (data-latest-arities queries lines)
-            (mv-nth 1 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
-  :hints (("Goal" :induct (data-latest-arities queries lines)
-                  :in-theory (e/d (data-index-lines-latest-arity) (boymoo-compiler::index-lines)))))
+            (data-latest-arities queries forms)
+            (mv-nth 1 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
+  :hints (("Goal" :induct (data-latest-arities queries forms)
+                  :in-theory (e/d (data-index-forms-latest-arity) (boymoo-compiler::index-forms)))))

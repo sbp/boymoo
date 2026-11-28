@@ -94,15 +94,11 @@ counts() {
 }
 
 # Whether the measure and relation that the prover's aids AIDS give each
-# function are those of ACL2's world, MEASURES.
+# function of the book whose statements are STATEMENTS are those of ACL2's
+# world, MEASURES.
+# Both are read as whole texts, whatever their layout.
 aids() {
-    sed -n 's/^\((measure .*\) "[a-z]*")$/\1)/p' "$1" | sort -u > "$dir/aids.tmp"
-    sort -u "$2" > "$dir/measures.tmp"
-    if cmp -s "$dir/aids.tmp" "$dir/measures.tmp"; then
-        echo "same"
-    else
-        echo "different"
-    fi
+  python3 -B review/termination/forms.py aids "$1" "$2" "$3"
 }
 
 # Whether each definition of the book of cases has the class that
@@ -140,37 +136,39 @@ cases() {
         else
             line=$(counts "$f" book "$book")
             if [ -f "$dir/books/$book.measures" ] &&
-               [ "$(aids "build/export/books/$book.aids" "$dir/books/$book.measures")" != same ]; then
+               [ "$(aids "build/export/books/$book.aids" "$dir/books/$book.measures" "build/export/books/$book.statements")" != same ]; then
                 line="bad $line; the aids give other measures than ACL2's world"
             fi
             echo "$line"
         fi
     done < "$dir/books.list"
 } > "$dir/summary.tmp"
-rm -f "$dir/aids.tmp" "$dir/measures.tmp"
 
 # The books in all: each definition once for each book whose statements
-# hold it, and once for each distinct define line.  A book's statements
+# hold it, and once for each distinct define statement.  A book's statements
 # hold those of the books it includes, and two books may define one name
-# differently, so a definition is told by the text of its define line.
+# differently, so a definition is told by its define statement: the digest
+# of its canonical text, which review/termination/forms.py gives with the
+# words of its line of the report.
 : > "$dir/defines.tmp"
-while read -r book; do
-    f=$dir/books/$book.txt
-    [ -f "$f" ] || continue
-    awk 'FNR == NR { if ($1 == "define" && $2 == "book") want[$3] = $5 " " $6 " " $7 " " $8 " " $9; next }
-         FNR in want { print want[FNR] "\t" $0 }' "$f" "build/export/books/$book.statements" >> "$dir/defines.tmp"
+while read -r book
+do
+  f=$dir/books/$book.txt
+  [ -f "$f" ] || continue
+  python3 -B review/termination/forms.py defines "$f" "build/export/books/$book.statements" \
+    >> "$dir/defines.tmp"
 done < "$dir/books.list"
 # The steps of the normal form that changed each side, from the notes
 # "checker=..." and "acl2=..." of the definitions that agree in normal
 # form, for the library and the ground theory and for the distinct define
-# lines of the books.
+# statements of the books.
 {
     awk '$1 == "define" && ($5 == "agree-tidy" || $5 == "agree-repeats") { print $8, $9 }' "$dir/library.txt"
     awk -F '\t' '!($2 in seen) { seen[$2] = 1; split($1, w, " ")
                                  if (w[1] == "agree-tidy" || w[1] == "agree-repeats") print w[4], w[5] }' "$dir/defines.tmp"
 } | awk '{ n++; for (i = 1; i <= 2; i++) { split($i, a, "="); m = split(a[2], b, ",")
                                            for (j = 1; j <= m; j++) if (b[j] != "-") c[a[1] " " b[j]]++ } }
-         END { s = "steps of the normal form, over the " n + 0 " definitions of the ground theory, the library and the distinct define lines of the books that agree in it:"
+         END { s = "steps of the normal form, over the " n + 0 " definitions of the ground theory, the library and the distinct define statements of the books that agree in it:"
                sep = " "; for (x in c) { s = s sep c[x] " " x; sep = ", " }; print s }' > "$dir/steps.tmp"
 awk -F '\t' '
     { split($1, w, " "); n++; c[w[1]]++; f += w[2]; k += w[3]
@@ -178,7 +176,7 @@ awk -F '\t' '
     function list(a,   s, sep, x) { s = ""; sep = ""; for (x in a) { s = s sep a[x] " " x; sep = ", " }; return s }
     END {
         print "books in all: " n + 0 " definitions (" f + 0 " functions, " k + 0 " clauses): " list(c)
-        print "books in all, each distinct define line once: " d + 0 " definitions (" df + 0 " functions, " dk + 0 " clauses): " list(dc)
+        print "books in all, each distinct define statement once: " d + 0 " definitions (" df + 0 " functions, " dk + 0 " clauses): " list(dc)
     }' "$dir/defines.tmp" >> "$dir/summary.tmp"
 cat "$dir/steps.tmp" >> "$dir/summary.tmp"
 rm -f "$dir/steps.tmp"

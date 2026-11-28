@@ -45,14 +45,14 @@
             (seq-slice signature 0 1)
           (proof-term-at signature 0))))))
 
-(defun h4-book-run-read-line (raw)
+(defun h4-book-run-read-form (raw)
   (proof-with-checked-results
-      ((parsed (reader-reader-line
+      ((parsed (reader-reader-form
                 (reader-reader-init (seq-slice raw 0 -1)))))
     (list (caar parsed) (proof-freeze (cadar parsed)))))
 
 (defun h4-book-run-parse-statement (raw)
-  (proof-with-checked-results ((parsed (h4-book-run-read-line raw)))
+  (proof-with-checked-results ((parsed (h4-book-run-read-form raw)))
     (let ((kind (car parsed))
           (fields (cadr parsed)))
       (cond
@@ -220,29 +220,6 @@
       (h4-book-run-entry-sources-select
        (reverse entries) entries needed final-source nil))))
 
-(defun h4-book-run-line-chars (chars reversed mode)
-  (declare (xargs :measure (acl2-count chars)))
-  (cond
-   ((endp chars) (and reversed (list (coerce (reverse reversed) 'string))))
-   ((and (not (eq mode :file)) (eql (car chars) #\Return))
-    (let ((crlf (eql (cadr chars) #\Newline)))
-      (cons (coerce (reverse (cond ((eq mode :text) (cons #\Newline reversed))
-                                   (crlf (list* #\Newline #\Return reversed))
-                                   (t (cons #\Return reversed))))
-                    'string)
-            (if crlf
-                (h4-book-run-line-chars (cddr chars) nil mode)
-              (h4-book-run-line-chars (cdr chars) nil mode)))))
-   ((or (eql (car chars) #\Newline)
-        (and (eq mode :text) (member-equal (char-code (car chars)) '(11 12 28 29 30))))
-    (cons (coerce (reverse (cons (car chars) reversed)) 'string)
-          (h4-book-run-line-chars (cdr chars) nil mode)))
-   (t (h4-book-run-line-chars
-       (cdr chars) (cons (car chars) reversed) mode))))
-
-(defun h4-book-run-lines (source mode)
-  (h4-book-run-line-chars (coerce source 'list) nil mode))
-
 (defund h4-book-run-catalogue-intern (raw catalogue)
   (let ((cached (assoc-equal raw (cadr catalogue))))
     (if cached
@@ -269,54 +246,28 @@
     (list (car catalogue) (cadr catalogue) (caddr catalogue)
           (table-put common index shared))))
 
-(defund h4-book-run-catalogue-lines (lines library earlier obligations catalogue)
-  (declare (xargs :measure (acl2-count lines)))
+(defund h4-book-run-catalogue-forms (forms library earlier obligations catalogue)
+  (declare (xargs :measure (acl2-count forms)))
   (cond
-   ((endp lines) (list (reverse earlier) obligations catalogue))
-   ((member-equal (car lines) library)
-    (h4-book-run-catalogue-lines (cdr lines) library earlier obligations catalogue))
+   ((endp forms) (list (reverse earlier) obligations catalogue))
+   ((member-equal (car forms) library)
+    (h4-book-run-catalogue-forms (cdr forms) library earlier obligations catalogue))
    (t
     (proof-with-checked-results
-        ((interned (h4-book-run-catalogue-intern (car lines) catalogue)))
+        ((interned (h4-book-run-catalogue-intern (car forms) catalogue)))
       (let* ((index (caar interned))
              (name (h4-book-run-statement-name (cadar interned)))
              (catalogue (cdr interned)))
         (cond
          ((member-equal index earlier)
-          (h4-book-run-catalogue-lines (cdr lines) library earlier obligations catalogue))
+          (h4-book-run-catalogue-forms (cdr forms) library earlier obligations catalogue))
          (name
-          (h4-book-run-catalogue-lines
-           (cdr lines) library (cons index earlier) (1+ obligations)
+          (h4-book-run-catalogue-forms
+           (cdr forms) library (cons index earlier) (1+ obligations)
            (h4-book-run-catalogue-add-earlier index earlier catalogue)))
          (t
-          (h4-book-run-catalogue-lines
-           (cdr lines) library (cons index earlier) obligations catalogue))))))))
-
-(defun h4-book-run-aid-add (aids name value)
-  (let ((previous (table-get aids name nil)))
-    (if (member-equal value previous)
-        aids
-      (table-put aids name (append previous (list value))))))
-
-(defund h4-book-run-aid-measures (lines measures)
-  (declare (xargs :measure (acl2-count lines)))
-  (cond
-   ((endp lines) measures)
-   ((text-starts-with (car lines) "(measure ")
-    (proof-with-checked-results
-        ((parsed (h4-book-run-read-line (car lines)))
-         (fields (proof-list-of-length (cadr parsed) 4)))
-      (h4-book-run-aid-measures
-       (cdr lines) (h4-book-run-aid-add measures (car fields)
-                                        (list (cadr fields) (caddr fields))))))
-   (t (h4-book-run-aid-measures (cdr lines) measures))))
-
-(defun h4-book-run-aid-hints (uses hints)
-  (declare (xargs :measure (acl2-count uses)))
-  (if (endp uses)
-      hints
-    (h4-book-run-aid-hints
-     (cdr uses) (h4-book-run-aid-add hints (caar uses) (cadar uses)))))
+          (h4-book-run-catalogue-forms
+           (cdr forms) library (cons index earlier) obligations catalogue))))))))
 
 (defun h4-book-run-model (arity label models)
   (let* ((key (list arity label))
@@ -393,21 +344,6 @@
   (and (failure-p result) (equal (cadr result) "unproved")))
 
 ; Proof production calls the book tactics on the parsed inputs.
-
-(defund h4-book-run-collect-aids (manifest sources measures hints)
-  (declare (xargs :measure (acl2-count manifest)))
-  (if (endp manifest)
-      (list measures hints)
-    (proof-with-checked-results ((item (proof-list-of-length (car manifest) 2)))
-      (let ((source (assoc-equal (car item) sources)))
-        (if source
-            (let ((lines (h4-book-run-lines (cdr source) :file)))
-              (proof-with-checked-results
-                  ((measures (h4-book-run-aid-measures lines measures))
-                   (uses (h4-book-hints-hint-uses lines)))
-                (h4-book-run-collect-aids
-                 (cdr manifest) sources measures (h4-book-run-aid-hints uses hints))))
-          (h4-book-run-collect-aids (cdr manifest) sources measures hints))))))
 
 (defun h4-book-run-book-search-prove (search formula induction given)
   (let ((result (h4-book-tactics-book-search-prove search formula induction given)))
@@ -671,7 +607,7 @@
 
 (defun h4-book-run-skip-certificate (statement reason)
   (proof-with-checked-results
-      ((source (proof-line "skip" (list (h4-book-run-statement-name statement)))))
+      ((source (proof-form "skip" (list (h4-book-run-statement-name statement)))))
     (h4-book-run-make-certificate source 0 nil reason)))
 
 (defun h4-book-run-attempt-certificate (p statement options conversions book-functions)

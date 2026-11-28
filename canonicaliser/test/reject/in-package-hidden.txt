@@ -1,0 +1,3 @@
+(hidden-package "H" COMMON-LISP::NIL)
+(in-package "H")
+(reserve ACL2::X)

@@ -1,6 +1,7 @@
 #!/bin/sh
 # From the repository root, run sh prover/l1/acl2-run.sh [-v] [BOOK].
-# Reads the same terms as run.sh. With -v, evaluation CPU time goes to standard error.
+# Reads terms from standard input (spec/formats.md) and evaluates them in ACL2.
+# With -v, evaluation CPU time goes to standard error.
 
 . prover/l1/tools/artifacts.sh || exit 2
 stats=

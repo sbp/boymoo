@@ -150,12 +150,12 @@
       (entry (proof-proof-entry "measure" core (list core measure) steps))
       (proof (proof-proof-add-definition (library-library-proof lib) core
                                          (cadr definition) (caddr definition)))
-      (line (proof-line "define" (list *termination-all* definition))))
+      (form (proof-form "define" (list *termination-all* definition))))
      (library-library-with-entries
       (library-library-with-proof lib proof)
       (append (library-library-entries lib)
               (list (list "define" core (caddr entry)
-                          (concatenate 'string line (cadddr entry)))))))))
+                          (concatenate 'string form (cadddr entry)))))))))
 
 (defun t3-book-evaluators-core-calls (terms core)
   (cond ((endp terms) nil)

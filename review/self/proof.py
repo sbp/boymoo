@@ -33,11 +33,20 @@ def line(word, *data):
     return b"(" + b" ".join([word.encode("ascii")] + [write(x) for x in data]) + b")\n"
 
 
-def read_lines(path):
+def read_lines(path, *earlier):
+    """The forms of the text at PATH, each as (TEXT, WORD, DATA): TEXT its
+    canonical text with its line feed, which is the same for forms with the
+    same data, WORD its word and DATA its data. The packages of
+    spec/ground.txt and of the texts at the paths EARLIER are in force."""
+    texts = []
+    for name in (() if path == "spec/ground.txt" else ("spec/ground.txt",)) + earlier:
+        with open(name, "rb") as source:
+            texts.append(source.read())
+    packages = reader.packages_of(*texts)
     with open(path, "rb") as source:
-        for raw in source:
-            word, data = reader.Reader(raw[:-1]).line()
-            yield raw, word.decode("ascii"), freeze(data)
+        forms = reader.forms(source.read(), packages)
+    for word, data in forms:
+        yield reader.canonical([(word, data)]), word.decode("ascii"), freeze(data)
 
 
 def sym(name, package="ACL2"):

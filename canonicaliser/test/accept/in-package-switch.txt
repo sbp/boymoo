@@ -1,0 +1,4 @@
+(package "P" (COMMON-LISP::CAR))
+(in-package "P")
+(reserve (CAR CDR))
+(in-package "ACL2") (reserve (CAR CDR))

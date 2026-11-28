@@ -221,7 +221,7 @@
          (definitions (list (list name formals body)))
          (measure (library-plus (list *library-count* x) (list *library-count* y))))
     (proof-with-checked-results
-        ((source (proof-line "define" (cons *termination-all* definitions)))
+        ((source (proof-form "define" (cons *termination-all* definitions)))
          (lib (library-library-with-entries
                lib (append (library-library-entries lib) (list (list "define" name nil source)))))
          (calls (termination-recursive-calls *termination-all* definitions))

@@ -70,7 +70,7 @@
 ; and no argument of a call mentions BM-SIZE (ACL2's function SUBVERSIVEP
 ; does not look at the measure), so the equation of each is a definition
 ; of its own.  The body of BM-INSIDE calls no function of the constraint,
-; so its define line stands before the constrain line of BM-SIZE (export/
+; so its define statement stands before the constrain statement of BM-SIZE (export/
 ; README.md, section 5 of core.lisp), and the checker refuses the measure
 ; entry that names BM-SIZE: a measure may call only functions in use.
 
@@ -90,7 +90,7 @@
 ; A recursion that ACL2 holds as subversive: the argument of its call
 ; mentions the constrained function BM-STEP, so its termination rests on
 ; the constraint, and its equation joins the constraint of the
-; encapsulate (EDGE-CASES.md, entry 6.6).  There is no define line for it.
+; encapsulate (EDGE-CASES.md, entry 6.6).  There is no define statement for it.
 
 (encapsulate
   (((bm-step *) => *))

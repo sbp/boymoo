@@ -304,12 +304,12 @@
 (defthm faithful-pending-of-statement-origin
   (implies (faithful-fact-world-p wrld)
            (faithful-pending-candidates-p
-            (caddr (faithful-statement-origin line lo hi translations wrld))
+            (caddr (faithful-statement-origin form lo hi translations wrld))
             wrld))
   :hints (("Goal"
            :use (faithful-no-missing-fact-in-range
                  (:instance faithful-pending-of-item-origin
-                            (item (cons :stmt line))
+                            (item (cons :stmt form))
                             (pairs (bx-enclose (reverse (bx-events wrld lo hi nil))
                                                nil nil wrld))
                             (pending nil) (defined nil)))

@@ -9,120 +9,120 @@
                      bx-ev-type bx-ev-namex bx-ev-form bx-ev-symbol-class
                      bx-event-tuple-p bx-event-fields-p bx-event-names-p
                      bx-definitions-p bx-arity-list-p bx-named-formulas-p
-                     bx-line-p pseudo-termp pseudo-term-listp bx-introduced bx-used
+                     bx-form-p pseudo-termp pseudo-term-listp bx-introduced bx-used
                      hons-get bx-package-rule bx-defun-forms)))
 
-; A program line introduced by an event is a definition line. Filtering
-; lists of lines retains the shape of their members.
+; A program form introduced by an event is a define form. Filtering
+; lists of forms retains the shape of their members.
 
 (verify-guards bx-words
   :hints (("Goal" :in-theory (disable bx-item-listp-implies-alistp
-                                     bx-line-listp-implies-alistp
+                                     bx-form-listp-implies-alistp
                                      bx-known-package-alist-is-alist
                                      bx-alistp-when-definition-forms-p
                                      bx-definition-list-structure
                                      bx-arities-list-structure
                                      bx-named-formula-list-structure))))
 (verify-guards bx-not-ground
-  :hints (("Goal" :in-theory (enable bx-line-p))))
+  :hints (("Goal" :in-theory (enable bx-form-p))))
 
 (local
- (defthm bx-line-args-are-true-list
-   (implies (bx-line-p line)
-            (true-listp (cadr line)))
-   :hints (("Goal" :expand ((bx-line-p line))
-            :in-theory (disable bx-line-p-implies-cons)))))
+ (defthm bx-form-args-are-true-list
+   (implies (bx-form-p form)
+            (true-listp (cadr form)))
+   :hints (("Goal" :expand ((bx-form-p form))
+            :in-theory (disable bx-form-p-implies-cons)))))
 
 (local
- (defthm bx-line-cons-fields
-   (implies (bx-line-p line)
-            (and (iff (consp (cdr line)) (cdr line))
-                 (iff (consp (cadr line)) (cadr line))
-                 (iff (consp (cdadr line)) (cdadr line))
-                 (iff (consp (cddadr line)) (cddadr line))
-                 (iff (consp (cdddr (cadr line))) (cdddr (cadr line)))))
-   :hints (("Goal" :use (bx-line-args-are-true-list
-                         (:instance bx-line-p-implies-cons (x line)))
-            :in-theory (disable bx-line-args-are-true-list bx-line-p-implies-cons)))))
+ (defthm bx-form-cons-fields
+   (implies (bx-form-p form)
+            (and (iff (consp (cdr form)) (cdr form))
+                 (iff (consp (cadr form)) (cadr form))
+                 (iff (consp (cdadr form)) (cdadr form))
+                 (iff (consp (cddadr form)) (cddadr form))
+                 (iff (consp (cdddr (cadr form))) (cdddr (cadr form)))))
+   :hints (("Goal" :use (bx-form-args-are-true-list
+                         (:instance bx-form-p-implies-cons (x form)))
+            :in-theory (disable bx-form-args-are-true-list bx-form-p-implies-cons)))))
 
 (local
- (defthm bx-definitions-in-define-line
-   (implies (and (bx-line-p line) (equal (car line) "define"))
-            (bx-definitions-p (cdr (cadr line))))
-   :hints (("Goal" :expand ((bx-line-p line))
-            :in-theory (disable bx-line-p-implies-cons)))))
+ (defthm bx-definitions-in-define-form
+   (implies (and (bx-form-p form) (equal (car form) "define"))
+            (bx-definitions-p (cdr (cadr form))))
+   :hints (("Goal" :expand ((bx-form-p form))
+            :in-theory (disable bx-form-p-implies-cons)))))
 
 (verify-guards bx-program-only
   :hints (("Goal"
-           :use ((:instance bx-definitions-in-define-line (line (car progs)))
+           :use ((:instance bx-definitions-in-define-form (form (car progs)))
                  (:instance bx-definition-list-structure (defs (cdadar progs)))
-                 (:instance bx-line-cons-fields (line (car progs))))
-           :expand ((bx-definition-lines-p progs))
-           :in-theory (disable bx-line-p strip-cars bx-definitions-in-define-line
-                               bx-definition-list-structure bx-line-cons-fields)
+                 (:instance bx-form-cons-fields (form (car progs))))
+           :expand ((bx-define-forms-p progs))
+           :in-theory (disable bx-form-p strip-cars bx-definitions-in-define-form
+                               bx-definition-list-structure bx-form-cons-fields)
            :do-not-induct t)))
 (verify-guards bx-library-program-order)
 (verify-guards bx-runnable)
 
 (local
- (defthm bx-line-list-p-of-append
-   (implies (and (bx-line-list-p x) (bx-line-list-p y))
-            (bx-line-list-p (append x y)))))
+ (defthm bx-form-list-p-of-append
+   (implies (and (bx-form-list-p x) (bx-form-list-p y))
+            (bx-form-list-p (append x y)))))
 
 (local
- (defthm bx-line-list-p-of-revappend
-   (implies (and (bx-line-list-p x) (bx-line-list-p y))
-            (bx-line-list-p (revappend x y)))
+ (defthm bx-form-list-p-of-revappend
+   (implies (and (bx-form-list-p x) (bx-form-list-p y))
+            (bx-form-list-p (revappend x y)))
    :hints (("Goal" :induct (revappend x y)))))
 
 (local
- (defthm bx-line-list-p-of-words
-   (implies (bx-line-list-p x)
-            (bx-line-list-p (bx-words words x)))))
+ (defthm bx-form-list-p-of-words
+   (implies (bx-form-list-p x)
+            (bx-form-list-p (bx-words words x)))))
 
 (local
  (defthm bx-program-only-preserves-definitions
-   (implies (bx-definition-lines-p progs)
-            (bx-definition-lines-p (bx-program-only progs wrld)))
+   (implies (bx-define-forms-p progs)
+            (bx-define-forms-p (bx-program-only progs wrld)))
    :hints (("Goal" :induct (bx-program-only progs wrld)
             :in-theory (disable bx-all-program-p strip-cars)))))
 
-(defthm bx-library-program-order-returns-lines
-  (implies (and (bx-definition-lines-p progs) (bx-line-list-p ordered))
-           (bx-line-list-p (bx-library-program-order progs ordered wrld)))
+(defthm bx-library-program-order-returns-forms
+  (implies (and (bx-define-forms-p progs) (bx-form-list-p ordered))
+           (bx-form-list-p (bx-library-program-order progs ordered wrld)))
   :hints (("Goal" :in-theory (disable bx-words bx-program-only))))
 
-(defthm bx-not-ground-preserves-lines
-  (and (implies (bx-line-list-p x)
-                (bx-line-list-p (bx-not-ground x ground)))
-       (implies (bx-definition-lines-p x)
-                (bx-definition-lines-p (bx-not-ground x ground))))
+(defthm bx-not-ground-preserves-forms
+  (and (implies (bx-form-list-p x)
+                (bx-form-list-p (bx-not-ground x ground)))
+       (implies (bx-define-forms-p x)
+                (bx-define-forms-p (bx-not-ground x ground))))
   :hints (("Goal" :induct (bx-not-ground x ground)
-           :in-theory (disable bx-line-p))))
+           :in-theory (disable bx-form-p))))
 
-; The library walk holds lines in its index and in every stack frame.
+; The library walk holds forms in its index and in every stack frame.
 
 (verify-guards bx-index-fns)
-(verify-guards bx-line-index-p)
+(verify-guards bx-form-index-p)
 (verify-guards bx-index)
 (verify-guards bx-steps)
 (verify-guards bx-walk-stack-p)
 
 (local
- (defthm bx-line-index-p-of-index-fns
-   (implies (and (bx-line-p stmt) (bx-line-index-p index))
-            (bx-line-index-p (bx-index-fns fns stmt index)))))
+ (defthm bx-form-index-p-of-index-fns
+   (implies (and (bx-form-p stmt) (bx-form-index-p index))
+            (bx-form-index-p (bx-index-fns fns stmt index)))))
 
 (local
- (defthm bx-line-index-p-of-index
-   (implies (and (bx-line-list-p x) (bx-line-index-p index))
-            (bx-line-index-p (bx-index x index)))
-   :hints (("Goal" :in-theory (disable bx-index-fns bx-line-p)))))
+ (defthm bx-form-index-p-of-index
+   (implies (and (bx-form-list-p x) (bx-form-index-p index))
+            (bx-form-index-p (bx-index x index)))
+   :hints (("Goal" :in-theory (disable bx-index-fns bx-form-p)))))
 
 (local
- (defthm bx-index-lookup-returns-line
-   (implies (and (bx-line-index-p index) (cdr (hons-get key index)))
-            (bx-line-p (cdr (hons-get key index))))
+ (defthm bx-index-lookup-returns-form
+   (implies (and (bx-form-index-p index) (cdr (hons-get key index)))
+            (bx-form-p (cdr (hons-get key index))))
    :hints (("Goal" :in-theory (enable hons-get)))))
 
 (local
@@ -131,40 +131,40 @@
    :rule-classes :type-prescription))
 
 (verify-guards bx-walk
-  :hints (("Goal" :in-theory (disable bx-line-p bx-note))))
+  :hints (("Goal" :in-theory (disable bx-form-p bx-note))))
 
 (local
  (defthm bx-walk-shape
-   (implies (and (bx-walk-stack-p stack) (bx-line-list-p todo)
-                 (bx-line-index-p index) (bx-line-list-p acc) (bx-item-list-p notes))
-            (and (bx-line-list-p (car (bx-walk stack todo index done acc notes fuel)))
+   (implies (and (bx-walk-stack-p stack) (bx-form-list-p todo)
+                 (bx-form-index-p index) (bx-form-list-p acc) (bx-item-list-p notes))
+            (and (bx-form-list-p (car (bx-walk stack todo index done acc notes fuel)))
                  (bx-item-list-p (mv-nth 1 (bx-walk stack todo index done acc notes fuel)))))
    :hints (("Goal" :induct (bx-walk stack todo index done acc notes fuel)
-            :in-theory (disable bx-line-p)))))
+            :in-theory (disable bx-form-p)))))
 
 (local
- (defthm bx-walk-lines-are-true-list
+ (defthm bx-walk-forms-are-true-list
    (implies (true-listp acc)
             (true-listp (car (bx-walk stack todo index done acc notes fuel))))
    :hints (("Goal" :induct (bx-walk stack todo index done acc notes fuel)
-            :in-theory (disable bx-walk-shape bx-line-listp-implies-alistp
-                                bx-line-p-implies-cons bx-note)))))
+            :in-theory (disable bx-walk-shape bx-form-listp-implies-alistp
+                                bx-form-p-implies-cons bx-note)))))
 
 (local
  (defthm bx-walk-notes-are-true-list
    (implies (true-listp notes)
             (true-listp (mv-nth 1 (bx-walk stack todo index done acc notes fuel))))
    :hints (("Goal" :induct (bx-walk stack todo index done acc notes fuel)
-            :in-theory (disable bx-walk-shape bx-line-listp-implies-alistp
-                                bx-line-p-implies-cons)))))
+            :in-theory (disable bx-walk-shape bx-form-listp-implies-alistp
+                                bx-form-p-implies-cons)))))
 
 (verify-guards bx-library-order
   :hints (("Goal" :in-theory (disable bx-walk bx-index bx-steps bx-words)
            :do-not-induct t)))
 
 (defthm bx-library-order-shape
-  (implies (bx-line-list-p stmts)
-           (and (bx-line-list-p (car (bx-library-order stmts)))
+  (implies (bx-form-list-p stmts)
+           (and (bx-form-list-p (car (bx-library-order stmts)))
                 (bx-item-list-p (mv-nth 1 (bx-library-order stmts)))))
   :hints (("Goal" :in-theory (disable bx-walk bx-index bx-steps bx-words))))
 
@@ -226,35 +226,35 @@
    (alistp (bx-alist pairs))))
 
 (local
- (defthm bx-fields-of-package-line
-   (implies (and (bx-line-p stmt)
+ (defthm bx-fields-of-package-form
+   (implies (and (bx-form-p stmt)
                  (member-equal (car stmt) '("package" "hidden-package")))
             (and (stringp (caadr stmt))
                  (symbol-listp (cadadr stmt))))
-   :hints (("Goal" :expand ((bx-line-p stmt))
-            :in-theory (disable bx-line-p-implies-cons)))))
+   :hints (("Goal" :expand ((bx-form-p stmt))
+            :in-theory (disable bx-form-p-implies-cons)))))
 
 (local
- (defthm bx-fields-of-constraint-line
-   (implies (and (bx-line-p stmt) (equal (car stmt) "constrain"))
+ (defthm bx-fields-of-constraint-form
+   (implies (and (bx-form-p stmt) (equal (car stmt) "constrain"))
             (and (bx-arity-list-p (caadr stmt))
                  (bx-named-formulas-p (cadadr stmt))))
-   :hints (("Goal" :expand ((bx-line-p stmt))
-            :in-theory (disable bx-line-p-implies-cons)))))
+   :hints (("Goal" :expand ((bx-form-p stmt))
+            :in-theory (disable bx-form-p-implies-cons)))))
 
 (local
- (defthm bx-body-of-choice-line
-   (implies (and (bx-line-p stmt) (equal (car stmt) "choose"))
+ (defthm bx-body-of-choice-form
+   (implies (and (bx-form-p stmt) (equal (car stmt) "choose"))
             (pseudo-termp (cadddr (cadr stmt))))
-   :hints (("Goal" :expand ((bx-line-p stmt))
+   :hints (("Goal" :expand ((bx-form-p stmt))
             :in-theory (union-theories (theory 'minimal-theory)
                                        '((:executable-counterpart equal)))))))
 
 (local
- (defthm bx-formula-of-fact-line
-   (implies (and (bx-line-p stmt) (member-equal (car stmt) '("theorem" "axiom")))
+ (defthm bx-formula-of-fact-form
+   (implies (and (bx-form-p stmt) (member-equal (car stmt) '("theorem" "axiom")))
             (pseudo-termp (cadadr stmt)))
-   :hints (("Goal" :expand ((bx-line-p stmt))
+   :hints (("Goal" :expand ((bx-form-p stmt))
             :in-theory (union-theories (theory 'minimal-theory)
                                        '(member-equal (:executable-counterpart equal)))))))
 
@@ -288,18 +288,18 @@
 
 (verify-guards bx-stmt-key
   :hints (("Goal" :do-not-induct t)))
-(verify-guards bx-seen-lines-p)
+(verify-guards bx-seen-forms-p)
 
 (local
  (defthm bx-list-of-seen-lookup
-   (implies (bx-seen-lines-p seen)
+   (implies (bx-seen-forms-p seen)
             (true-listp (cdr (hons-get key seen))))
    :hints (("Goal" :in-theory (enable hons-get)))))
 
 (verify-guards bx-check-stmts
-  :hints (("Goal" :use ((:instance bx-line-cons-fields (line (car stmts))))
-           :expand ((bx-line-list-p stmts))
-           :in-theory (disable bx-check-stmt bx-stmt-key bx-line-cons-fields)
+  :hints (("Goal" :use ((:instance bx-form-cons-fields (form (car stmts))))
+           :expand ((bx-form-list-p stmts))
+           :in-theory (disable bx-check-stmt bx-stmt-key bx-form-cons-fields)
            :do-not-induct t)))
 
 (local
@@ -309,12 +309,12 @@
    :hints (("Goal" :induct (revappend x y)))))
 
 (defthm bx-check-stmts-shape
-  (implies (and (bx-seen-lines-p seen) (bx-item-list-p notes))
+  (implies (and (bx-seen-forms-p seen) (bx-item-list-p notes))
            (and (bx-item-list-p (car (bx-check-stmts stmts fns names pkgs seen notes)))
-                (bx-seen-lines-p
+                (bx-seen-forms-p
                  (mv-nth 4 (bx-check-stmts stmts fns names pkgs seen notes)))))
   :hints (("Goal" :induct (bx-check-stmts stmts fns names pkgs seen notes)
-           :in-theory (disable bx-check-stmt bx-stmt-key bx-line-p))))
+           :in-theory (disable bx-check-stmt bx-stmt-key bx-form-p))))
 
 (defthm bx-check-stmts-notes-are-true-list
   (implies (true-listp notes)

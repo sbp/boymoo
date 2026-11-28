@@ -25,5 +25,5 @@ Before the first call for a search, the caller sets the tactic's enabled
 set to `nil` and its total remaining budget to `:none`. The caller
 keeps other tactic fields as the solver leaves them. Use the Library in
 the final pair for the tactic's proof data after auxiliary function
-cleanup. The source string includes the proof entry and its prelude with their
-line endings.
+cleanup. The source string includes the proof entry and its prelude, each form
+followed by a line feed.

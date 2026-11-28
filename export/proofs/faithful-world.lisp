@@ -75,16 +75,16 @@
   :hints (("Goal" :in-theory (enable faithful-fact-world-p)))
   :rule-classes nil)
 
-; A named fact line has a formula present at the name it carries.
+; A named fact statement has a formula present at the name it carries.
 
 (local
  (defthm faithful-named-fact-record-of-event
-   (implies (and (member-equal (car line) '("theorem" "axiom"))
+   (implies (and (member-equal (car form) '("theorem" "axiom"))
                  (faithful-fact-event-record-p ev wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
-            (getprop (caadr line) 'theorem nil 'current-acl2-world wrld))
+            (getprop (caadr form) 'theorem nil 'current-acl2-world wrld))
    :hints (("Goal"
             :use (faithful-statement-word-of-event
                   (:instance faithful-event-type-reader (event ev))
@@ -104,44 +104,44 @@
 
 (local
  (defthm faithful-named-fact-record-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (member-equal (car line) '("theorem" "axiom"))
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (member-equal (car form) '("theorem" "axiom"))
                    (faithful-fact-world-p wrld)
                    origin)
-              (getprop (caadr line) 'theorem nil 'current-acl2-world wrld)))
+              (getprop (caadr form) 'theorem nil 'current-acl2-world wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   faithful-landmark-of-statement-origin
                   (:instance faithful-fact-record-from-world
                              (event (car (faithful-statement-origin
-                                          line lo hi translations wrld))))
+                                          form lo hi translations wrld))))
                   (:instance faithful-named-fact-record-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items fgetprop)
             :do-not-induct t))
    :rule-classes nil))
 
 (defthm faithful-fact-statement-has-world-record
   (implies
-   (and (member-equal (car line) '("theorem" "axiom"))
+   (and (member-equal (car form) '("theorem" "axiom"))
         (faithful-fact-world-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (getprop (caadr line) 'theorem nil 'current-acl2-world wrld))
+   (getprop (caadr form) 'theorem nil 'current-acl2-world wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-named-fact-record-of-origin (lo 0))
                  faithful-named-fact-record-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines fgetprop)
+           :in-theory (disable bx-library-forms bx-book-export-forms fgetprop)
            :do-not-induct t))
   :rule-classes nil)

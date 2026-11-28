@@ -53,23 +53,8 @@
 (defun run-helper-names (source)
   (run-helper-names-scan (coerce source 'list)))
 
-(defun run-split-byte-lines-scan (chars reversed)
-  (cond ((endp chars) (and reversed (list (coerce (reverse reversed) 'string))))
-        ((eql (car chars) #\Newline)
-         (cons (coerce (reverse reversed) 'string)
-               (run-split-byte-lines-scan (cdr chars) nil)))
-        ((eql (car chars) #\Return)
-         (cons (coerce (reverse reversed) 'string)
-               (if (and (consp (cdr chars)) (eql (cadr chars) #\Newline))
-                   (run-split-byte-lines-scan (cddr chars) nil)
-                 (run-split-byte-lines-scan (cdr chars) nil))))
-        (t (run-split-byte-lines-scan (cdr chars) (cons (car chars) reversed)))))
-
-(defun run-split-byte-lines (source)
-  (run-split-byte-lines-scan (coerce source 'list) nil))
-
-(defun run-parse-line (raw)
-  (book-proofs-let* ((parsed (reader-reader-line (reader-reader-init raw))))
+(defun run-parse-form (raw)
+  (book-proofs-let* ((parsed (reader-reader-form (reader-reader-init raw))))
     (list (caar parsed) (proof-freeze (cadar parsed)))))
 
 (defun run-definition-names (definitions)
@@ -82,9 +67,7 @@
 (defun run-entry-names (entry)
   (book-proofs-let* ((entry (proof-list-of-length entry 4)))
     (if (equal (car entry) "define")
-        (book-proofs-let* ((parsed (run-parse-line
-                                   (car (text-split-max (cadddr entry)
-                                                      *book-proofs-newline* 1)))))
+        (book-proofs-let* ((parsed (run-parse-form (text-first-form (cadddr entry) nil))))
           (run-definition-names (cdr (cadr parsed))))
       (list (cadr entry)))))
 
@@ -246,32 +229,32 @@
                       (rest (book-proofs-auxiliary-names (cdr entries))))
       (append names rest))))
 
-(defun book-proofs-fact-requirements (lines facts auxiliary requirements)
-  (if (endp lines)
+(defun book-proofs-fact-requirements (forms facts auxiliary requirements)
+  (if (endp forms)
       requirements
-    (let ((line (car lines)))
-      (if (and (> (length line) 7)
-               (text-starts-with line "(fact ")
-               (text-ends-with line ")"))
+    (let ((form (car forms)))
+      (if (and (> (length form) 7)
+               (text-starts-with form "(fact ")
+               (text-ends-with form ")"))
           (book-proofs-let* ((parsed (reader-reader-datum
-                                     (reader-reader-init (seq-slice line 6 -1)))))
+                                     (reader-reader-init (seq-slice form 6 -1)))))
             (let* ((name (car parsed))
                    (present (assoc-equal name facts)))
               (cond ((member-equal name auxiliary)
-                     (book-proofs-fact-requirements (cdr lines) facts auxiliary requirements))
+                     (book-proofs-fact-requirements (cdr forms) facts auxiliary requirements))
                     (present
                      (book-proofs-fact-requirements
-                      (cdr lines) facts auxiliary (table-put requirements name (cdr present))))
+                      (cdr forms) facts auxiliary (table-put requirements name (cdr present))))
                     (t '(:failure "failure" "")))))
-        (book-proofs-fact-requirements (cdr lines) facts auxiliary requirements)))))
+        (book-proofs-fact-requirements (cdr forms) facts auxiliary requirements)))))
 
 (defun book-proofs-certificate-require (entries facts auxiliary requirements)
   (if (endp entries)
       requirements
     (book-proofs-let* ((entry (proof-list-of-length (car entries) 4))
-                      (lines (text-split (cadddr entry) *book-proofs-newline*))
+                      (forms (text-split-forms (cadddr entry) nil))
                       (requirements (book-proofs-fact-requirements
-                                     lines facts auxiliary requirements)))
+                                     forms facts auxiliary requirements)))
       (book-proofs-certificate-require (cdr entries) facts auxiliary requirements))))
 
 (defun book-proofs-certificate (lib raw-entry)
@@ -803,7 +786,7 @@
     (if (failure-p proof)
         (cons proof lib)
       (let* ((lib (library-make-library proof (take start entries)))
-             (source (proof-line "skip" (list name))))
+             (source (proof-form "skip" (list name))))
         (cons (if (failure-p source)
                   source
                 (book-proofs-make-certificate (list (list "skip" name nil source)) nil reason))

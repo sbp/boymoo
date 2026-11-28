@@ -59,23 +59,27 @@ if [ ! -f "$book.cert" ]; then
     exit 2
 fi
 
-if [ ! -s "$exported.program" ] || [ "$book.cert" -nt "$exported.program" ]; then
+if [ ! -s "$exported.program" ] || [ "$book.cert" -nt "$exported.program" ] ||
+  [ build/export/acl2/canon.cert -nt "$exported.program" ]
+then
     sh export/book.sh "$book"
 fi
-if [ ! -s "$exported.program" ] || [ ! -s "$exported.readback" ] ||
-   ! awk '{ n = $NF; sub(/\)$/, "", n); if ($(NF - 1) != n) bad = 1 }
-          END { exit bad }' "$exported.readback"; then
+. compiler/readback.sh
+if [ ! -s "$exported.program" ] || ! readback_agrees "$exported.readback"
+then
     echo "The export of the entry book failed. See $exported.log" >&2
     exit 2
 fi
 
 # The export includes the definitions of the checker and the entry book.
-awk -f checker/library.awk spec/ground.txt "$exported.statements" \
-    build/export/library.statements > "$work/library.statements"
+# checker/library.sh and the canonicaliser pick out forms by reading them.
+sh checker/library.sh spec/ground.txt "$exported.statements" \
+  build/export/library.statements "$work/library.statements"
+sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$exported.statements" \
+  > "$work/packages"
 {
-    awk '/^\((package|hidden-package) /' spec/ground.txt "$exported.statements"
-    cat build/checker/ground.program "$work/library.statements" "$exported.program"
-    printf '(entry BOYMOO::CHECKER-ENTRY)\n'
+  cat "$work/packages" build/checker/ground.program "$work/library.statements" "$exported.program"
+  printf '\n(entry BOYMOO::CHECKER-ENTRY)\n'
 } > "$work/checker.input"
 
 time -p "$compiler" < "$work/checker.input" > "$work/checker"

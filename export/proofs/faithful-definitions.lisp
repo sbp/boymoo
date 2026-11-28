@@ -68,38 +68,38 @@
  (defthm faithful-definition-of-bx-define-items
    (implies (and (plist-worldp-with-formals wrld)
                  (consp fns)
-                 (equal (car line) "define")
-                 (member-equal (cons :stmt line) (bx-define-items fns wrld)))
-            (faithful-definition-data-p (cadr line) wrld))
+                 (equal (car form) "define")
+                 (member-equal (cons :stmt form) (bx-define-items fns wrld)))
+            (faithful-definition-data-p (cadr form) wrld))
    :hints (("Goal"
             :in-theory (e/d (faithful-definition-data-p)
                             (bx-defs bx-same-rulers bx-rulers
                              faithful-definition-bodies-p formals fgetprop))))
    :rule-classes ((:forward-chaining
                    :trigger-terms
-                   ((member-equal (cons :stmt line) (bx-define-items fns wrld)))))))
+                   ((member-equal (cons :stmt form) (bx-define-items fns wrld)))))))
 
 (local
  (defthm faithful-definition-of-bx-stobj-define-items
    (implies (and (plist-worldp-with-formals wrld)
-                 (equal (car line) "define")
-                 (member-equal (cons :stmt line)
+                 (equal (car form) "define")
+                 (member-equal (cons :stmt form)
                                (bx-stobj-define-items fns wrld)))
-            (faithful-definition-data-p (cadr line) wrld))
+            (faithful-definition-data-p (cadr form) wrld))
    :hints (("Goal" :in-theory (disable bx-define-items plist-worldp-with-formals)))
    :rule-classes ((:forward-chaining
                    :trigger-terms
-                   ((member-equal (cons :stmt line) (bx-stobj-define-items fns wrld)))))))
+                   ((member-equal (cons :stmt form) (bx-stobj-define-items fns wrld)))))))
 
 (local
  (defthm faithful-no-define-in-bx-stobj-accumulator
-   (implies (and (equal (car line) "define")
+   (implies (and (equal (car form) "define")
                  (not (stringp acc))
-                 (not (member-equal (cons :stmt line) acc))
+                 (not (member-equal (cons :stmt form) acc))
                  (plist-worldp-with-formals wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (bx-stobj-items names defined fns-acc wrld acc)))
-            (faithful-definition-data-p (cadr line) wrld))
+            (faithful-definition-data-p (cadr form) wrld))
    :hints (("Goal"
             :induct (bx-stobj-items names defined fns-acc wrld acc)
             :in-theory (disable bx-stobj-define-items bx-exec bx-local-order
@@ -118,12 +118,12 @@
 
 (local
  (defthm faithful-definition-of-event
-   (implies (and (equal (car line) "define")
+   (implies (and (equal (car form) "define")
                  (plist-worldp-with-formals wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
-            (faithful-definition-data-p (cadr line) wrld))
+            (faithful-definition-data-p (cadr form) wrld))
    :hints (("Goal"
             :use (faithful-statement-word-of-event
                   (:instance faithful-no-define-in-bx-stobj-accumulator
@@ -144,41 +144,41 @@
 
 (local
  (defthm faithful-definition-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (equal (car line) "define")
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (equal (car form) "define")
                    (plist-worldp-with-formals wrld)
                    origin)
-              (faithful-definition-data-p (cadr line) wrld)))
+              (faithful-definition-data-p (cadr form) wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   (:instance faithful-definition-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items plist-worldp-with-formals)
             :do-not-induct t))
    :rule-classes nil))
 
 (defthm faithful-define-statement
   (implies
-   (and (equal (car line) "define")
+   (and (equal (car form) "define")
         (plist-worldp-with-formals wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-definition-data-p (cadr line) wrld))
+   (faithful-definition-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-definition-of-origin (lo 0))
                  faithful-definition-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines plist-worldp-with-formals)
+           :in-theory (disable bx-library-forms bx-book-export-forms plist-worldp-with-formals)
            :do-not-induct t))
   :rule-classes nil)
 
@@ -187,21 +187,21 @@
 
 (defthm faithful-define-ruler-extender-exception
   (implies
-   (and (equal (car line) "define")
+   (and (equal (car form) "define")
         (plist-worldp-with-formals wrld)
-        (member-equal definition (cdr (cadr line)))
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (member-equal definition (cdr (cadr form)))
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (iff (equal (car (cadr line))
+   (iff (equal (car (cadr form))
                (faithful-ruler-extenders (car definition) wrld))
-        (equal (faithful-ruler-extenders (caadr (cadr line)) wrld)
+        (equal (faithful-ruler-extenders (caadr (cadr form)) wrld)
                (faithful-ruler-extenders (car definition) wrld))))
   :hints (("Goal"
            :use faithful-define-statement
            :in-theory (e/d (faithful-definition-data-p)
-                           (bx-library-lines bx-book-lines plist-worldp-with-formals
+                           (bx-library-forms bx-book-export-forms plist-worldp-with-formals
                             faithful-definition-bodies-p))
            :do-not-induct t))
   :rule-classes nil)
@@ -214,11 +214,11 @@
 
 (local
  (defthm faithful-fact-of-event
-   (implies (and (member-equal (car line) '("theorem" "axiom"))
-                 (member-equal (cons :stmt line)
+   (implies (and (member-equal (car form) '("theorem" "axiom"))
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
-            (faithful-formula-data-p (cadr line) wrld))
+            (faithful-formula-data-p (cadr form) wrld))
    :hints (("Goal"
             :use faithful-statement-word-of-event
             :in-theory (e/d (faithful-direct-event-result faithful-formula-data-p)
@@ -236,55 +236,55 @@
 
 (local
  (defthm faithful-fact-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (member-equal (car line) '("theorem" "axiom"))
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (member-equal (car form) '("theorem" "axiom"))
                    origin)
-              (faithful-formula-data-p (cadr line) wrld)))
+              (faithful-formula-data-p (cadr form) wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   (:instance faithful-fact-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items)
             :do-not-induct t))
    :rule-classes nil))
 
 (defthm faithful-theorem-statement
   (implies
-   (and (equal (car line) "theorem")
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+   (and (equal (car form) "theorem")
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-formula-data-p (cadr line) wrld))
+   (faithful-formula-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-fact-of-origin (lo 0))
                  faithful-fact-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines)
+           :in-theory (disable bx-library-forms bx-book-export-forms)
            :do-not-induct t))
   :rule-classes nil)
 
 (defthm faithful-axiom-statement
   (implies
-   (and (equal (car line) "axiom")
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+   (and (equal (car form) "axiom")
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-formula-data-p (cadr line) wrld))
+   (faithful-formula-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-fact-of-origin (lo 0))
                  faithful-fact-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines)
+           :in-theory (disable bx-library-forms bx-book-export-forms)
            :do-not-induct t))
   :rule-classes nil)

@@ -30,7 +30,7 @@
 | `book-resize` | Length and indexing of resized lists |
 | `book-trigger` | Rewrite trigger selection and correctness |
 | `books` | Book proof worlds, obligations, and certificates |
-| `api-engine` | Admission of statement lines and proof export |
+| `api-engine` | Admission of statements and proof export |
 | `api` | Single-statement proof interface |
 | `open` | Prepared library and ordered session calls |
 

@@ -9,6 +9,6 @@ contents are private to `open.lisp`.
 | `(h1-api-prove-open session statement earlier aids)` | `(cons answer session2)`, where `answer` is the public proof result and `session2` is a session for the same library. |
 | `(h1-api-prove-all library cases)` | Answers in case order, using one session. Each case is `(statement earlier aids)`. |
 
-Input lines and the proof result have the forms specified in `api.md`.
+The input forms and the proof result are as specified in `api.md`.
 A library preparation failure is recorded in its session. Proof requests
 with that session return `nil`.

@@ -1,0 +1,2 @@
+(theorem ACL2::EQUAL-REFLEXIVE (COMMON-LISP::EQUAL ACL2::X ACL2::X))
+(reserve ACL2::Y)

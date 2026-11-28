@@ -100,7 +100,7 @@ printf 'aBc' > "$dir/payload"
     printf ' (COMMON-LISP::QUOTE COMMON-LISP::NIL))) (COMMON-LISP::QUOTE COMMON-LISP::NIL))))\n'
 } > "$dir/example.term"
 
-build/runner/boymoo-run -j -p spec/ground.txt -p "$dir/compiler.statements" \
+"${RUNNER:-build/runner/boymoo-run}" -j -p spec/ground.txt -p "$dir/compiler.statements" \
     "$dir/ground.program" "$dir/library.statements" \
     "$dir/compiler.program" < "$dir/example.term" > "$dir/example.string"
 
@@ -119,25 +119,8 @@ awk '
     }
 ' "$dir/example.text" > "$dir/assembler.bytes"
 
-awk '
-    NR != 1 || /^"/ == 0 || /"$/ == 0 { exit 1 }
-    {
-        digits = "0123456789ABCDEF"
-        for (i = 2; i < length($0); i++) {
-            c = substr($0, i, 1)
-            if (c != "\\") {
-                printf "%s", c
-            } else {
-                hi = index(digits, substr($0, i + 1, 1)) - 1
-                lo = index(digits, substr($0, i + 2, 1)) - 1
-                if (i + 2 >= length($0) || hi < 0 || lo < 0) exit 1
-                printf "%c", hi * 16 + lo
-                i += 2
-            }
-        }
-    }
-    END { if (NR != 1) exit 1 }
-' "$dir/example.string" > "$dir/compiler.bytes"
+. compiler/decode.sh
+decode_string "$dir/example.string" > "$dir/compiler.bytes"
 
 cmp "$dir/assembler.bytes" "$dir/compiler.bytes"
 printf 'A64 assembler agrees with the system assembler on %d bytes.\n' \

@@ -8,44 +8,14 @@
 (local
  (in-theory (disable char floor mod length)))
 
-(local
- (defthm hexadecimal-character-cannot-be-delimiter
-   (implies (and (natp digit) (< digit 16) (member-equal delimiter '(#\" #\|)))
-            (not (equal (data-hex-digit-character digit) delimiter)))
-   :hints (("Goal" :use ((:instance acl2::char-code-code-char-is-identity (acl2::n (+ 48 digit)))
-                        (:instance acl2::char-code-code-char-is-identity (acl2::n (+ 55 digit))))
-                   :in-theory (disable acl2::char-code-code-char-is-identity)))))
-
-(local
- (defthm hexadecimal-digit-pair-in-range
-   (implies (characterp byte)
-            (and (natp (floor (char-code byte) 16)) (< (floor (char-code byte) 16) 16)
-                 (natp (mod (char-code byte) 16)) (< (mod (char-code byte) 16) 16)))
-   :hints (("Goal" :use ((:instance data-floor-bounds (x (char-code byte)) (d 16)))
-                   :in-theory (enable mod)))))
-
-(local
- (defthm find-char-skips-three
-   (implies (and (integerp count) (<= 3 count)
-                 (not (equal (char text start) wanted))
-                 (not (equal (char text (+ 1 start)) wanted))
-                 (not (equal (char text (+ 2 start)) wanted)))
-            (equal (boymoo-compiler::find-char text start count wanted)
-                   (boymoo-compiler::find-char text (+ 3 start) (- count 3) wanted)))
-   :rule-classes nil
-   :hints (("Goal" :expand ((boymoo-compiler::find-char text start count wanted)
-                            (boymoo-compiler::find-char text (+ 1 start) (1- count) wanted)
-                            (boymoo-compiler::find-char text (+ 2 start) (- count 2) wanted))))))
-
-(defthmd data-canonical-content-has-no-raw-delimiter
+; Content with no backslash has no escape, so every character in it is
+; written as itself, and none is the delimiter.
+(defthmd data-canonical-content-without-escapes-has-no-raw-delimiter
   (implies (and (data-escaped-spelling-p characters text start count delimiter)
-                (member-equal delimiter '(#\" #\|)) (natp start))
+                (member-equal delimiter '(#\" #\|)) (natp start)
+                (not (boymoo-compiler::find-char text start count #\\)))
            (equal (boymoo-compiler::find-char text start count delimiter) nil))
-  :hints (("Goal" :induct (data-escaped-spelling-p characters text start count delimiter)
-                  :in-theory (disable data-hex-digit-character))
-          ("Subgoal *1/6" :use ((:instance find-char-skips-three (wanted delimiter))
-                                (:instance hexadecimal-digit-pair-in-range (byte (car characters))))
-                          :in-theory (disable data-hex-digit-character hexadecimal-digit-pair-in-range))))
+  :hints (("Goal" :induct (data-escaped-spelling-p characters text start count delimiter))))
 
 (local
  (defthm string-car-of-suffix
@@ -83,7 +53,7 @@
 (defthmd data-decode-canonical-delimited-text
   (implies (data-delimited-text-p text start end characters)
            (equal (boymoo-compiler::decode-part text start end) (coerce characters 'string)))
-  :hints (("Goal" :use ((:instance data-canonical-content-has-no-raw-delimiter
+  :hints (("Goal" :use ((:instance data-canonical-content-without-escapes-has-no-raw-delimiter
                                    (delimiter (char text start)) (start (1+ start))
                                    (count (- (- end start) 2)))
                        (:instance data-canonical-content-without-escapes-is-slice

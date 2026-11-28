@@ -1,39 +1,49 @@
-# Writes the bytes of the string that the reference runner printed to
-# the file given as the first argument.
+# A shell function for compiler/compile.sh, the tests and
+# compiler/model/a64-test.sh, which read this file with the command ".".
+# It writes to standard output the bytes of the string that the reference
+# runner printed into the file given as its argument.
+
+# The runner prints a string as a double quote, its bytes, a double quote
+# and a line feed, with a backslash before each double quote and each
+# backslash among the bytes (spec/formats.md, section 2). od writes every
+# byte as a number, so that awk never holds a byte of the string, which
+# may be any byte from 0 to 255, in a record.
 decode_string() {
-    # Bound the length of each record scanned by awk. A break can fall
-    # inside a three-character byte escape, so carry that suffix forward.
-    fold -b -w 4096 "$1" | awk '
-        BEGIN { digits = "0123456789ABCDEF" }
-        NR == 1 {
-            if (substr($0, 1, 1) != "\"") exit 1
-            $0 = substr($0, 2)
-        }
-        {
-            if (closed) exit 1
-            row = carry $0
-            carry = ""
-            end = length(row)
-            for (i = 1; i <= end; i++) {
-                c = substr(row, i, 1)
-                if (c == "\\") {
-                    if (i + 2 > end) {
-                        carry = substr(row, i)
-                        break
-                    }
-                    hi = index(digits, substr(row, i + 1, 1)) - 1
-                    lo = index(digits, substr(row, i + 2, 1)) - 1
-                    if (hi < 0 || lo < 0) exit 1
-                    printf "%c", 16 * hi + lo
-                    i += 2
-                } else if (c == "\"") {
-                    if (i != end) exit 1
-                    closed = 1
-                } else {
-                    printf "%s", c
-                }
+  od -A n -v -t u1 "$1" \
+    | LC_ALL=C awk '
+      BEGIN { state = "open" }
+      {
+        for (i = 1; i <= NF; i++) {
+          c = $i + 0
+          if (state == "open") {
+            if (c != 34) {
+              bad = 1
+              exit
             }
+            state = "byte"
+          } else if (state == "byte") {
+            if (c == 92) state = "escaped"
+            else if (c == 34) state = "closed"
+            else printf "%c", c
+          } else if (state == "escaped") {
+            if (c != 34 && c != 92) {
+              bad = 1
+              exit
+            }
+            printf "%c", c
+            state = "byte"
+          } else if (state == "closed") {
+            if (c != 10) {
+              bad = 1
+              exit
+            }
+            state = "ended"
+          } else {
+            bad = 1
+            exit
+          }
         }
-        END { if (!closed) exit 1 }
+      }
+      END { if (bad || state != "ended") exit 1 }
     '
 }

@@ -114,18 +114,17 @@
    :hints (("Goal" :induct (rt-declarations-cover-written-symbols-p x pkgs)
             :in-theory (disable rt-declared-symbol-p rt-package-index-of-its-imports-p)))))
 
-(defthm rt-parse-printed-line
+(defthm rt-parse-printed-form
   (implies (and (rt-word-p word)
                 (rt-word-admitted-p word words)
                 (true-listp args)
                 (rt-format-datum-p args)
                 (or (null args) (rt-declarations-cover-written-symbols-p args pkgs)))
-           (equal (boymoo::parse-line
-                   (append (coerce (bm-line word args) 'list) '(#\Newline))
-                   words pkgs)
+           (equal (boymoo::parse-form (coerce (bm-form word args) 'list)
+                                      words pkgs cur)
                   (cons (cdr (boymoo::pair-of (coerce word 'list) words))
                         (rt-datum-form args))))
   :rule-classes nil
-  :hints (("Goal" :use rt-parse-printed-line-with-package-index
-           :in-theory (disable boymoo::parse-line bm-line rt-word-p
+  :hints (("Goal" :use rt-parse-printed-form-with-package-index
+           :in-theory (disable boymoo::parse-form bm-form rt-word-p
                                rt-word-admitted-p boymoo::pair-of rt-datum-form))))

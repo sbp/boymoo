@@ -17,26 +17,26 @@
            (h4-open-remember-constraints (cadr fields) templates))
           (t templates))))
 
-; A prepared world stores the admitted world, parsed lines, and rule templates.
-; The exact source line is the key for parsing and admission.
-(defun h4-open-admit-lines (source prepared old-lines last-target)
+; A prepared world stores the admitted world, parsed forms, and rule templates.
+; The exact text of a form is the key for parsing and admission.
+(defun h4-open-admit-forms (source prepared old-forms last-target)
   (if (endp source)
       prepared
-    (let ((line (car source))
-          (lines (cadr prepared)))
-      (if (h4-book-tactics-tree-entry line lines)
-          (h4-open-admit-lines (cdr source) prepared old-lines last-target)
-        (let ((cached (if (and last-target (equal line (car last-target)))
+    (let ((form (car source))
+          (forms (cadr prepared)))
+      (if (h4-book-tactics-tree-entry form forms)
+          (h4-open-admit-forms (cdr source) prepared old-forms last-target)
+        (let ((cached (if (and last-target (equal form (car last-target)))
                           last-target
-                        (h4-book-tactics-tree-entry line old-lines))))
+                        (h4-book-tactics-tree-entry form old-forms))))
           (proof-with-checked-results
-              ((statement (if cached (cdr cached) (h4-api-parsed line)))
+              ((statement (if cached (cdr cached) (h4-api-parsed form)))
                (world (h4-api-admit (car prepared) statement)))
-            (h4-open-admit-lines
+            (h4-open-admit-forms
              (cdr source)
-             (list world (h4-book-tactics-tree-put line statement lines)
+             (list world (h4-book-tactics-tree-put form statement forms)
                    (h4-open-remember-statement statement (caddr prepared)))
-             old-lines last-target)))))))
+             old-forms last-target)))))))
 
 (defun h4-open-prefix-tail (prefix earlier)
   (cond ((endp prefix) earlier)
@@ -51,7 +51,7 @@
     ; The session holds the ground, library, prefix, core support, aid tables,
     ; pointwise and warrant support, the latest parsed target, and renamed entries.
     (list :h4-session ground
-          (h4-open-admit-lines (h4-api-lines library) (list ground nil templates) nil nil)
+          (h4-open-admit-forms library (list ground nil templates) nil nil)
           nil :unprepared nil nil nil nil nil)))
 
 (defun h4-open-answer (result session)
@@ -139,7 +139,7 @@
   (let* ((previous (cadddr session))
          (suffix (h4-open-prefix-tail (car previous) earlier))
          (extends (and previous (not (eq suffix :different))))
-         (prepared (h4-open-admit-lines
+         (prepared (h4-open-admit-forms
                     (if extends suffix earlier)
                     (if extends (cdr previous) (caddr session))
                     (and (not extends) (cadr (cdr previous)))
@@ -150,8 +150,7 @@
                           (car prepared) statement measures hints))))
 
 (defun h4-open-prove-target (session statement earlier aids)
-  (let* ((aids (h4-api-lines aids))
-         (cache (nth 5 session))
+  (let* ((cache (nth 5 session))
          (hit (assoc-equal aids cache))
          (aid-info (if hit (cdr hit) (h4-api-aid-info aids)))
          (session (update-nth 5 (h4-api-encoding-remember aids aid-info cache 16) session)))
@@ -164,7 +163,7 @@
              (hints (list (cons name (table-get (cadr aid-info) name nil)))))
         (if (failure-p measures)
             (cons nil session)
-          (h4-open-prove-prefix session statement (h4-api-lines earlier) measures hints))))))
+          (h4-open-prove-prefix session statement earlier measures hints))))))
 
 (defun h4-open-parse-target (session statement)
   (let* ((previous (cadddr session))

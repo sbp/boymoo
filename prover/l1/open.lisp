@@ -1,7 +1,8 @@
 (in-package "BOYMOO-PROVER")
 (set-verify-guards-eagerness 0)
 
-; The row index is an AVL tree keyed by the ASCII line without trailing LFs.
+; The row index is an AVL tree keyed by the text of a form without its trailing
+; line feeds.
 (defun l1-api-row-index-node (row left right)
   (list row (1+ (max (nfix (cadr left)) (nfix (cadr right)))) left right))
 

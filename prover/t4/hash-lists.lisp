@@ -710,7 +710,7 @@
     (t4-hash-lists-with-results
      ((new-proof (proof-proof-add-definition proof name formals body))
       (lib (library-library-with-proof lib new-proof))
-      (definition (proof-line "define" (list (list *proof-if*) (list name formals body))))
+      (definition (proof-form "define" (list (list *proof-if*) (list name formals body))))
       (lib (library-library-with-entries lib (append (library-library-entries lib)
                                                      (list (list "define" name nil definition)))))
       (decrease (library-library-builtin lib 3 obj))

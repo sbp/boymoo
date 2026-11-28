@@ -244,7 +244,7 @@
          (descents (h1-book-cofactors-call-descents calls proof nil nil))
          (obligations (termination-obligation-cases (list definition) measures calls))
          (defined (h1-tactics-prover-add-definition proof name (cadr definition) (caddr definition)))
-         (source (proof-line "define" (list *termination-all* definition)))
+         (source (proof-form "define" (list *termination-all* definition)))
          (steps (h1-book-cofactors-measure-steps
                  (cons ordinal (h1-book-cofactors-descent-steps descents))
                  obligations (h1-tactics-prover-proof defined)))

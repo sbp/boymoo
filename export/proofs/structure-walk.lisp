@@ -11,19 +11,19 @@
       0
     (+ 1 (len (cdar stack)) (structure-frame-cost (cdr stack)))))
 
-(defun structure-markedp (line done)
-  (member-eq (cdr (hons-get line done)) '(t :pending)))
+(defun structure-markedp (form done)
+  (member-eq (cdr (hons-get form done)) '(t :pending)))
 
-(defun structure-walk-reserve (lines done)
-  (if (endp lines)
+(defun structure-walk-reserve (forms done)
+  (if (endp forms)
       0
-    (+ (if (structure-markedp (car lines) done)
+    (+ (if (structure-markedp (car forms) done)
            0
-         (+ 1 (len (bx-used (car lines)))))
-       (structure-walk-reserve (cdr lines) done))))
+         (+ 1 (len (bx-used (car forms)))))
+       (structure-walk-reserve (cdr forms) done))))
 
 (defthm structure-walk-reserve-is-natural
-  (natp (structure-walk-reserve lines done))
+  (natp (structure-walk-reserve forms done))
   :rule-classes :type-prescription)
 
 (defthm structure-frame-cost-is-natural
@@ -31,20 +31,20 @@
   :rule-classes :type-prescription)
 
 (defthm structure-mark-after-put
-  (equal (structure-markedp line (hons-acons placed mark done))
-         (if (equal line placed)
+  (equal (structure-markedp form (hons-acons placed mark done))
+         (if (equal form placed)
              (member-eq mark '(t :pending))
-           (structure-markedp line done))))
+           (structure-markedp form done))))
 
 (defthm structure-walk-debit
   (implies (member-eq mark '(t :pending))
-           (<= (+ (if (and (member-equal placed lines)
+           (<= (+ (if (and (member-equal placed forms)
                            (not (structure-markedp placed done)))
                       (+ 1 (len (bx-used placed)))
                     0)
-                  (structure-walk-reserve lines (hons-acons placed mark done)))
-               (structure-walk-reserve lines done)))
-  :hints (("Goal" :induct (structure-walk-reserve lines done)
+                  (structure-walk-reserve forms (hons-acons placed mark done)))
+               (structure-walk-reserve forms done)))
+  :hints (("Goal" :induct (structure-walk-reserve forms done)
                   :in-theory (disable structure-markedp bx-used hons-acons)))
   :rule-classes :linear)
 
@@ -55,20 +55,20 @@
   :hints (("Goal" :induct (hons-assoc-equal function index))))
 
 (defthm structure-index-fns-in-universe
-  (implies (and (member-equal line universe)
+  (implies (and (member-equal form universe)
                 (subsetp-equal (strip-cdrs index) universe))
-           (subsetp-equal (strip-cdrs (bx-index-fns fns line index)) universe)))
+           (subsetp-equal (strip-cdrs (bx-index-fns fns form index)) universe)))
 
 (defthm structure-index-in-universe
-  (implies (and (subsetp-equal lines universe)
+  (implies (and (subsetp-equal forms universe)
                 (subsetp-equal (strip-cdrs index) universe))
-           (subsetp-equal (strip-cdrs (bx-index lines index)) universe))
-  :hints (("Goal" :induct (bx-index lines index)
+           (subsetp-equal (strip-cdrs (bx-index forms index)) universe))
+  :hints (("Goal" :induct (bx-index forms index)
                   :in-theory (disable bx-index-fns bx-introduced))))
 
 (defthm structure-use-cost-below-bx-steps
-  (< (+ (len lines) (structure-walk-reserve lines nil))
-     (bx-steps lines))
+  (< (+ (len forms) (structure-walk-reserve forms nil))
+     (bx-steps forms))
   :hints (("Goal" :in-theory (disable bx-used)))
   :rule-classes :linear)
 
@@ -118,15 +118,15 @@
 ; stack eventually reaches the result.  A mark may only move the statement
 ; from TODO to a frame or from a frame to the output.
 
-(defun structure-walk-holds-line-p (line stack todo acc)
-  (or (member-equal line todo)
-      (member-equal line (strip-cars stack))
-      (member-equal line acc)))
+(defun structure-walk-holds-form-p (form stack todo acc)
+  (or (member-equal form todo)
+      (member-equal form (strip-cars stack))
+      (member-equal form acc)))
 
-(defun structure-walk-mark-matches-p (line stack done acc)
-  (let ((mark (cdr (hons-get line done))))
-    (cond ((eq mark t) (member-equal line acc))
-          ((eq mark :pending) (member-equal line (strip-cars stack)))
+(defun structure-walk-mark-matches-p (form stack done acc)
+  (let ((mark (cdr (hons-get form done))))
+    (cond ((eq mark t) (member-equal form acc))
+          ((eq mark :pending) (member-equal form (strip-cars stack)))
           (t t))))
 
 (defthm structure-member-of-revappend
@@ -142,41 +142,41 @@
   (iff (member-equal x (append a b))
        (or (member-equal x a) (member-equal x b))))
 
-(defthm structure-walk-keeps-line-or-notes-exhaustion
-  (implies (and (structure-walk-holds-line-p line stack todo acc)
-                (structure-walk-mark-matches-p line stack done acc))
-           (or (member-equal line
+(defthm structure-walk-keeps-form-or-notes-exhaustion
+  (implies (and (structure-walk-holds-form-p form stack todo acc)
+                (structure-walk-mark-matches-p form stack done acc))
+           (or (member-equal form
                              (mv-nth 0 (bx-walk stack todo index done acc notes fuel)))
                (member-equal *structure-walk-incomplete*
                              (mv-nth 1 (bx-walk stack todo index done acc notes fuel)))))
   :hints (("Goal" :induct (bx-walk stack todo index done acc notes fuel)
                   :in-theory (disable reverse))))
 
-(defthm structure-walk-library-keeps-line
-  (implies (member-equal line definitions)
-           (member-equal line
+(defthm structure-walk-library-keeps-form
+  (implies (member-equal form definitions)
+           (member-equal form
                          (car (bx-walk nil definitions (bx-index definitions nil)
                                        nil nil nil (bx-steps definitions)))))
   :hints (("Goal"
-           :use ((:instance structure-walk-keeps-line-or-notes-exhaustion
+           :use ((:instance structure-walk-keeps-form-or-notes-exhaustion
                             (stack nil) (todo definitions)
                             (index (bx-index definitions nil))
                             (done nil) (acc nil) (notes nil)
                             (fuel (bx-steps definitions))))
            :in-theory (disable bx-walk bx-steps
-                               structure-walk-keeps-line-or-notes-exhaustion))))
+                               structure-walk-keeps-form-or-notes-exhaustion))))
 
 ; All eight statement kinds pass through the grouping and the walk.
 
-(defthm structure-word-filter-keeps-line
-  (implies (and (member-equal line statements)
-                (member-equal (car line) words))
-           (member-equal line (bx-words words statements))))
+(defthm structure-word-filter-keeps-form
+  (implies (and (member-equal form statements)
+                (member-equal (car form) words))
+           (member-equal form (bx-words words statements))))
 
-(defthm structure-library-order-keeps-line
-  (implies (and (member-equal line statements)
-                (member-equal (car line)
+(defthm structure-library-order-keeps-form
+  (implies (and (member-equal form statements)
+                (member-equal (car form)
                               '("package" "hidden-package" "define" "constrain"
                                 "choose" "theorem" "axiom" "reserve")))
-           (member-equal line (mv-nth 0 (bx-library-order statements))))
+           (member-equal form (mv-nth 0 (bx-library-order statements))))
   :hints (("Goal" :in-theory (disable bx-walk bx-steps bx-words append))))

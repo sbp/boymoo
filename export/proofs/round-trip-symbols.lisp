@@ -243,11 +243,12 @@
  (defthm rt-lex-atom-of-package-part
    (implies (character-listp cs)
             (equal (boymoo::lex-atom
-                    (append (rt-part-text cs) (cons #\: rest)) pkgs)
+                    (append (rt-part-text cs) (cons #\: rest)) pkgs cur)
                    (boymoo::lex-symbol-rest
                     (list* cs (rt-part-text cs) #\: rest) pkgs)))
    :hints (("Goal" :cases ((and (consp cs) (rt-all-plain-p cs)))
             :in-theory (disable boymoo::lex-symbol-rest boymoo::lex-sharp
+                                boymoo::lex-bare boymoo::number-like-p
                                 boymoo::number-value rt-all-plain-p rt-plain-char-p)
             :do-not-induct t))))
 
@@ -255,7 +256,7 @@
   (implies (and (stringp package) (stringp name)
                 (not (rt-plain-char-p (car rest)))
                 (rt-symbol-passes-index-p package name pkgs))
-           (equal (boymoo::lex-atom (append (rt-symbol-text package name) rest) pkgs)
+           (equal (boymoo::lex-atom (append (rt-symbol-text package name) rest) pkgs cur)
                   (cons (rt-reader-symbol package name) rest)))
   :hints (("Goal" :in-theory (e/d (rt-symbol-text)
                                    (boymoo::lex-atom boymoo::lex-symbol-rest)))))

@@ -1,16 +1,16 @@
 # H4 sessions
 
 A session holds an admitted library and its latest successfully admitted
-prefix of earlier lines. A world contains facts, definitions, constrained
-functions and choices. The session uses exact source lines as keys for
-admission and parsing. A rule template records the rule views and lookup
+prefix of earlier statements. A world contains facts, definitions, constrained
+functions and choices. The session uses the exact text of each statement as
+its key for admission and parsing. A rule template records the rule views and lookup
 keys of one fact clause.
 
 | Stored value | Preparation and reuse |
 |---|---|
-| Ground and library worlds | `h4-api-open` prepares the ground templates and admits the distinct library lines. |
-| Earlier lines | `h4-open-admit-lines` stores their parsed statements and rule templates. The session also has the most recent parsed target. |
-| Aids | Up to 16 sets of measures and hints, keyed by their input lines. |
+| Ground and library worlds | `h4-api-open` prepares the ground templates and admits the distinct library statements. |
+| Earlier statements | `h4-open-admit-forms` stores their parsed statements and rule templates. The session also has the most recent parsed target. |
+| Aids | Up to 16 sets of measures and hints, keyed by their input forms. |
 | Core support | Proof entries, facts, definitions and templates, built on first use. |
 | Pointwise support | Up to four results, keyed by the `FN-EQUAL` definition and the `APPLY$-EQUIVALENCE-NECC` clause. |
 | Warrant support | The most recent prelude, keyed by the ordered definitions it uses. The support contains entries, aliases, facts, definitions and filter names. |
@@ -18,8 +18,8 @@ keys of one fact clause.
 
 When `earlier` extends the latest prefix, the session admits only its
 new suffix. A shorter or divergent prefix starts from the admitted
-library and can reuse parsed lines. The first occurrence of an exact
-source line controls admission. A different declaration of an existing
+library and can reuse parsed statements. The first occurrence of the exact text
+of a statement controls admission. A different declaration of an existing
 name updates its fact or definition at its existing position. A failed
 admission leaves the latest successfully admitted prefix available.
 

@@ -32,12 +32,12 @@
   (prove-entry (prove-entry-number entry) (prove-entry-name entry)
                blocks (prove-entry-failure entry)))
 
-(defun prove-target (entry statement line aids order)
-  (list :target entry statement line aids order))
+(defun prove-target (entry statement form aids order)
+  (list :target entry statement form aids order))
 
 (defun prove-target-entry (target) (second target))
 (defun prove-target-statement (target) (third target))
-(defun prove-target-line (target) (fourth target))
+(defun prove-target-form (target) (fourth target))
 (defun prove-target-aids (target) (fifth target))
 (defun prove-target-order (target) (sixth target))
 
@@ -46,8 +46,8 @@
     (and (null (prove-entry-blocks entry))
          (equal (prove-entry-failure entry) ""))))
 
-(defun prove-row (line statement target) (list line statement target))
-(defun prove-row-line (row) (first row))
+(defun prove-row (form statement target) (list form statement target))
+(defun prove-row-form (row) (first row))
 (defun prove-row-statement (row) (second row))
 (defun prove-row-target (row) (third row))
 
@@ -58,17 +58,15 @@
 (defun prove-options-library-order (options) (third options))
 (defun prove-options-tactic-seconds (options) (fourth options))
 
-(defun prove-ascii-chars-p (chars)
-  (or (endp chars)
-      (and (< (char-code (car chars)) 128)
-           (prove-ascii-chars-p (cdr chars)))))
-
+; A block that a set gives is the canonical text of its forms, each followed by
+; a line feed, and holds no skip entry. A string or a character in it may hold
+; any byte, a line feed among them, so a line feed followed by "(skip " is
+; refused even inside a string; the checkers judge the rest.
 (defun prove-block-content-p (block)
   (and (stringp block)
        (text-ends-with block *prove-newline*)
        (not (text-starts-with block "(skip "))
-       (< (text-find block (string-append *prove-newline* "(skip ")) 0)
-       (prove-ascii-chars-p (coerce block 'list))))
+       (< (text-find block (string-append *prove-newline* "(skip ")) 0)))
 
 (defun prove-support-blocks-p (support)
   (or (endp support)
@@ -94,13 +92,13 @@
                       (prove-support-blocks-p support)
                       (append support (list entry)))))))))
 
-(defun prove-aid-opening (line words)
+(defun prove-aid-opening (form words)
   (cond ((endp words) nil)
-        ((text-starts-with line (car words)) (car words))
-        (t (prove-aid-opening line (cdr words)))))
+        ((text-starts-with form (car words)) (car words))
+        (t (prove-aid-opening form (cdr words)))))
 
-(defun prove-aid-name (line opening)
-  (let ((reader (reader-reader-take (reader-reader line) opening)))
+(defun prove-aid-name (form opening)
+  (let ((reader (reader-reader-take (reader-reader form) opening)))
     (if (failure-p reader)
         reader
       (let ((result (reader-reader-datum reader)))
@@ -117,20 +115,20 @@
     (cons (cons (caar rows) (reverse (cdar rows)))
           (prove-aids-reverse-rows (cdr rows)))))
 
-(defun prove-aids-index (lines index rows)
-  (if (endp lines)
+(defun prove-aids-index (forms index rows)
+  (if (endp forms)
       (prove-aids-reverse-rows rows)
-    (let* ((line (car lines))
-           (opening (prove-aid-opening line *prove-aid-words*))
-           (name (and opening (prove-aid-name line opening))))
+    (let* ((form (car forms))
+           (opening (prove-aid-opening form *prove-aid-words*))
+           (name (and opening (prove-aid-name form opening))))
       (cond ((stringp name)
-             (prove-aids-index (cdr lines) (1+ index)
-                               (prove-aids-add-row rows name (list index line))))
+             (prove-aids-index (cdr forms) (1+ index)
+                               (prove-aids-add-row rows name (list index form))))
             ((and (failure-p name) (equal (cadr name) "fuel")) name)
-            (t (prove-aids-index (cdr lines) (1+ index) rows))))))
+            (t (prove-aids-index (cdr forms) (1+ index) rows))))))
 
-(defun prove-aids (lines)
-  (let ((rows (prove-aids-index lines 0 nil)))
+(defun prove-aids (forms)
+  (let ((rows (prove-aids-index forms 0 nil)))
     (if (failure-p rows) rows (list :aids rows))))
 
 (defun prove-aids-rows (aids) (second aids))
@@ -149,27 +147,27 @@
     (prove-aids-merge-rows (cdr (assoc-equal (car names) rows))
                           (prove-aids-name-rows (cdr names) rows))))
 
-(defun prove-aids-row-lines (rows)
+(defun prove-aids-row-forms (rows)
   (if (endp rows)
       nil
-    (cons (cadar rows) (prove-aids-row-lines (cdr rows)))))
+    (cons (cadar rows) (prove-aids-row-forms (cdr rows)))))
 
 (defun prove-aids-for-statement (aids statement)
   (let ((names (if (equal (worklist-statement-kind statement) "define")
                    (worklist-statement-names statement)
                  (list (worklist-statement-obligation statement)))))
-    (prove-aids-row-lines (prove-aids-name-rows names (prove-aids-rows aids)))))
+    (prove-aids-row-forms (prove-aids-name-rows names (prove-aids-rows aids)))))
 
 (defun prove-prefix () (list :prefix nil))
 
-(defun prove-prefix-add (prefix line statement)
+(defun prove-prefix-add (prefix form statement)
   (declare (ignore statement))
-  (list :prefix (cons line (second prefix))))
+  (list :prefix (cons form (second prefix))))
 
-(defun prove-prefix-lines (prefix) (reverse (second prefix)))
+(defun prove-prefix-forms (prefix) (reverse (second prefix)))
 
-(defun prove-preferred-set (kind obligation line)
-  (cond ((and (equal kind "theorem") (<= 0 (text-find line *prove-warrant*))) "H4")
+(defun prove-preferred-set (kind obligation form)
+  (cond ((and (equal kind "theorem") (<= 0 (text-find form *prove-warrant*))) "H4")
         ((and (equal kind "constrain") (text-starts-with obligation "ACL2::APPLY$-WARRANT-")) "L1")
         (t nil)))
 
@@ -181,7 +179,7 @@
                      (if (equal name preferred) 16 2))))
       (cons (list name budget) (prove-order-with-budgets (cdr order) preferred seconds)))))
 
-(defun prove-prover-order (options statement line)
+(defun prove-prover-order (options statement form)
   (let* ((sets (prove-options-sets options))
          (automaticp (eq sets :none))
          (kind (worklist-statement-kind statement))
@@ -193,59 +191,59 @@
           ((and (equal kind "constrain") (null obligation))
            ; A constraint without formulas has no witness obligation.
            '(:failure "failure" ""))
-          (t (let* ((preferred (prove-preferred-set kind obligation line))
+          (t (let* ((preferred (prove-preferred-set kind obligation form))
                     (ordered (if (and automaticp (member-equal preferred order))
                                  (cons preferred (remove-equal preferred order))
                                order)))
                (prove-order-with-budgets ordered preferred (prove-options-tactic-seconds options)))))))
 
-(defun prove-run-target (options entry statement line aids selected)
+(defun prove-run-target (options entry statement form aids selected)
   (if (and entry
            (or (eq selected :none) (member-equal (prove-entry-number entry) selected)))
       (let* ((relevant (prove-aids-for-statement aids statement))
-             (order (prove-prover-order options statement line)))
-        (if (failure-p order) order (prove-target entry statement line relevant order)))
+             (order (prove-prover-order options statement form)))
+        (if (failure-p order) order (prove-target entry statement form relevant order)))
     nil))
 
-(defun prove-run-rows (lines number seen options aids selected rows entries targets)
-  (if (endp lines)
+(defun prove-run-rows (forms number seen options aids selected rows entries targets)
+  (if (endp forms)
       (list (reverse rows) (reverse entries) (reverse targets))
-    (let ((line (car lines)))
-      (if (member-equal line seen)
-          (prove-run-rows (cdr lines) (1+ number) seen options aids selected rows entries targets)
-        (let ((statement (worklist-statement-info line)))
+    (let ((form (car forms)))
+      (if (member-equal form seen)
+          (prove-run-rows (cdr forms) (1+ number) seen options aids selected rows entries targets)
+        (let ((statement (worklist-statement-info form)))
           (if (failure-p statement)
               statement
             (let* ((name (worklist-statement-obligation statement))
                    (entry (and name (prove-entry number name nil "")))
-                   (target (prove-run-target options entry statement line aids selected)))
+                   (target (prove-run-target options entry statement form aids selected)))
               (if (failure-p target)
                   target
-                (prove-run-rows (cdr lines) (1+ number) (cons line seen) options aids selected
-                                (cons (prove-row line statement target) rows)
+                (prove-run-rows (cdr forms) (1+ number) (cons form seen) options aids selected
+                                (cons (prove-row form statement target) rows)
                                 (if entry (cons entry entries) entries)
                                 (if target (cons target targets) targets))))))))))
 
 (defun prove-prover-run (options library statements aids selected)
   (prove-run-rows statements 1 library options aids selected nil nil nil))
 
-(defun prove-count-newlines (chars count)
-  (if (endp chars)
-      count
-    (prove-count-newlines (cdr chars) (if (eql (car chars) (code-char 10)) (1+ count) count))))
+; The number of forms of the text BLOCK, added to COUNT: a checker's verdict
+; counts the forms of the proofs.
+(defun prove-count-forms (block count)
+  (forms-count (coerce block 'list) :code 0 count))
 
 (defun prove-assemble-blocks (blocks seen count reversed-text)
   (let ((block (car blocks)))
     (cond
      ((endp blocks) (list seen count reversed-text))
      ((endp (cdr blocks))
-      (list seen (prove-count-newlines (coerce block 'list) count) (cons block reversed-text)))
+      (list seen (prove-count-forms block count) (cons block reversed-text)))
      ((member-equal block seen) (prove-assemble-blocks (cdr blocks) seen count reversed-text))
      (t (prove-assemble-blocks (cdr blocks) (cons block seen)
-                               (prove-count-newlines (coerce block 'list) count)
+                               (prove-count-forms block count)
                                (cons block reversed-text))))))
 
-(defun prove-skip-line (name)
+(defun prove-skip-form (name)
   (text-join "" (list "(skip " name ")" *prove-newline*)))
 
 (defun prove-assemble-entries (entries all-skips seen count reversed-text reversed-ends)
@@ -256,7 +254,7 @@
       (if (or all-skips (null blocks))
           (let ((next (1+ count)))
             (prove-assemble-entries (cdr entries) all-skips seen next
-                                    (cons (prove-skip-line (prove-entry-name entry)) reversed-text)
+                                    (cons (prove-skip-form (prove-entry-name entry)) reversed-text)
                                     (cons next reversed-ends)))
         (let* ((written (prove-assemble-blocks blocks seen count reversed-text))
                (next (second written)))
@@ -386,10 +384,10 @@
         ((eql (car chars) close)
          (cons (coerce (reverse (cons close reversed)) 'string) (cdr chars)))
         ((eql (car chars) #\\)
-         (and (consp (cddr chars))
-              (<= 0 (reader-hex-byte (cdr chars)))
-              (cache-dependency-escaped-part (cdddr chars) close
-                                             (list* (caddr chars) (cadr chars) #\\ reversed))))
+         (and (consp (cdr chars))
+              (member (cadr chars) (list close #\\))
+              (cache-dependency-escaped-part (cddr chars) close
+                                             (list* (cadr chars) #\\ reversed))))
         (t (cache-dependency-escaped-part (cdr chars) close (cons (car chars) reversed)))))
 
 (defun cache-dependency-plain-part (chars reversed)
@@ -430,6 +428,9 @@
    ((eql (car chars) #\")
     (let ((quoted (cache-dependency-escaped-part (cdr chars) #\" (list #\"))))
       (cache-dependency-scan (1- n) (if quoted (cdr quoted) (cdr chars)) names packages needed)))
+   ((and (eql (car chars) #\#) (eql (cadr chars) #\\))
+    ; A character: the byte after #\ is the character, whatever it is.
+    (cache-dependency-scan (1- n) (nthcdr 3 chars) names packages needed))
    (t (let* ((package (cache-dependency-part chars))
              (rest (cdr package))
              (name (and (eql (car rest) #\:) (eql (cadr rest) #\:)

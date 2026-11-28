@@ -44,8 +44,8 @@
 ; format.  These definitions use the positions of fields in formats.md,
 ; section 4, and the effects of a statement in logic.md, section 6.
 
-(defun structure-package-linep (line)
-  (member-equal (car line) '("package" "hidden-package")))
+(defun structure-package-formp (form)
+  (member-equal (car form) '("package" "hidden-package")))
 
 (defun structure-package-rule (package)
   (intern-in-package-of-symbol (concatenate 'string package "-PACKAGE")
@@ -65,9 +65,9 @@
       (cons (cons (car declaration) (cadr declaration))
             (structure-declared-signatures (cdr declarations))))))
 
-(defun structure-signatures (line)
-  (let ((word (car line))
-        (args (cadr line)))
+(defun structure-signatures (form)
+  (let ((word (car form))
+        (args (cadr form)))
     (cond ((equal word "define")
            (structure-definition-signatures (cdr args)))
           ((equal word "constrain")
@@ -79,9 +79,9 @@
 ; Package identifiers are strings.  The symbol naming the package axiom is
 ; in the same namespace as the other symbols that statements introduce.
 
-(defun structure-names (line)
-  (let ((word (car line))
-        (args (cadr line)))
+(defun structure-names (form)
+  (let ((word (car form))
+        (args (cadr form)))
     (cond ((equal word "package")
            (list (structure-package-rule (car args))))
           ((equal word "constrain")
@@ -91,34 +91,34 @@
           ((equal word "define") (strip-cars (cdr args)))
           (t nil))))
 
-(defun structure-line-supplies-p (name line)
+(defun structure-form-supplies-p (name form)
   (if (stringp name)
-      (and (structure-package-linep line)
-           (equal name (car (cadr line))))
-    (if (member-equal name (structure-names line)) t nil)))
+      (and (structure-package-formp form)
+           (equal name (car (cadr form))))
+    (if (member-equal name (structure-names form)) t nil)))
 
-(defun structure-lines-supply-p (name lines)
-  (and (consp lines)
-       (or (structure-line-supplies-p name (car lines))
-           (structure-lines-supply-p name (cdr lines)))))
+(defun structure-forms-supply-p (name forms)
+  (and (consp forms)
+       (or (structure-form-supplies-p name (car forms))
+           (structure-forms-supply-p name (cdr forms)))))
 
-; Only the first occurrence of a line can introduce a name.  An open
+; Only the first occurrence of a statement can introduce a name.  An open
 ; declaration after a hidden one introduces the rule, while the package
 ; identifier itself has been available since its first declaration.
 
-(defun structure-introduces-p (name line earlier)
-  (and (structure-line-supplies-p name line)
-       (not (member-equal line earlier))
+(defun structure-introduces-p (name form earlier)
+  (and (structure-form-supplies-p name form)
+       (not (member-equal form earlier))
        (or (not (stringp name))
-           (not (structure-lines-supply-p name earlier)))))
+           (not (structure-forms-supply-p name earlier)))))
 
-(defun structure-introduction-count (name lines earlier)
-  (cond ((endp lines) 0)
-        ((member-equal (car lines) earlier)
-         (structure-introduction-count name (cdr lines) earlier))
-        (t (+ (if (structure-introduces-p name (car lines) earlier) 1 0)
-              (structure-introduction-count name (cdr lines)
-                                            (cons (car lines) earlier))))))
+(defun structure-introduction-count (name forms earlier)
+  (cond ((endp forms) 0)
+        ((member-equal (car forms) earlier)
+         (structure-introduction-count name (cdr forms) earlier))
+        (t (+ (if (structure-introduces-p name (car forms) earlier) 1 0)
+              (structure-introduction-count name (cdr forms)
+                                            (cons (car forms) earlier))))))
 
 ; Count of arguments in a call, at any depth outside quoted data.  The
 ; body and the actuals of a lambda application may both contain calls.
@@ -145,9 +145,9 @@
     (cons (caddr (car definitions))
           (structure-definition-bodies (cdr definitions)))))
 
-(defun structure-terms (line)
-  (let ((word (car line))
-        (args (cadr line)))
+(defun structure-terms (form)
+  (let ((word (car form))
+        (args (cadr form)))
     (cond ((equal word "define") (structure-definition-bodies (cdr args)))
           ((equal word "constrain") (strip-cadrs (cadr args)))
           ((equal word "choose") (list (cadddr args)))
@@ -178,16 +178,16 @@
 ; An ordinary declaration can open a hidden package with the same imports.
 ; Otherwise the package identifier must be new.
 
-(defun structure-package-newp (line packages)
-  (let* ((args (cadr line))
+(defun structure-package-newp (form packages)
+  (let* ((args (cadr form))
          (old (hons-get (car args) packages)))
     (or (not old)
-        (and (equal (car line) "package")
+        (and (equal (car form) "package")
              (equal (cdr old) (cons :hidden (cadr args)))))))
 
 ; The package inventory records declarations under package strings.
 ; A pair (package . symbol-name) records an imported name.  A symbol on
-; a line needs its own package and cannot have a name it imports.
+; a statement needs its own package and cannot have a name it imports.
 
 (defun structure-unshadowed-symbols-p (datum packages)
   (cond ((consp datum)
@@ -201,21 +201,21 @@
 ; A define or constrain supplies its own signatures while its terms are
 ; checked.  Choice checks its body with the preceding signatures.
 
-(defun structure-line-orderp (line signatures names packages)
-  (let ((new (structure-names line))
-        (args (cadr line)))
+(defun structure-form-orderp (form signatures names packages)
+  (let ((new (structure-names form))
+        (args (cadr form)))
     (and (structure-declared-packages-p args packages)
          (structure-unshadowed-symbols-p args packages)
          (structure-fresh-names-p new names)
          (no-duplicatesp-equal new)
-         (if (structure-package-linep line)
-             (structure-package-newp line packages)
+         (if (structure-package-formp form)
+             (structure-package-newp form packages)
            (structure-calls-in-scopep
-            (structure-calls-in-list (structure-terms line))
+            (structure-calls-in-list (structure-terms form))
             signatures
-            (if (equal (car line) "choose")
+            (if (equal (car form) "choose")
                 nil
-              (structure-signatures line)))))))
+              (structure-signatures form)))))))
 
 (defun structure-record-signatures (new signatures)
   (if (endp new)
@@ -235,40 +235,40 @@
      package (cdr imports)
      (hons-acons (cons package (symbol-name (car imports))) t packages))))
 
-(defun structure-record-package (line packages)
-  (if (structure-package-linep line)
-      (let ((args (cadr line)))
+(defun structure-record-package (form packages)
+  (if (structure-package-formp form)
+      (let ((args (cadr form)))
         (hons-acons (car args)
-                    (if (equal (car line) "hidden-package")
+                    (if (equal (car form) "hidden-package")
                         (cons :hidden (cadr args))
                       t)
                     (structure-record-imports (car args) (cadr args) packages)))
     packages))
 
-; A valid prefix can only repeat a package line or open a hidden package
+; A valid prefix can only repeat a package statement or open a hidden package
 ; with the same imports.  Collecting each declaration's imports therefore
 ; gives exactly the imported names before the first failure.  The scan
 ; retains declarations after errors so it can report later violations.
 
-(defun structure-order-scan (lines signatures names packages earlier)
-  (cond ((endp lines) (mv nil signatures names packages earlier))
-        ((member-equal (car lines) earlier)
-         (structure-order-scan (cdr lines) signatures names packages earlier))
+(defun structure-order-scan (forms signatures names packages earlier)
+  (cond ((endp forms) (mv nil signatures names packages earlier))
+        ((member-equal (car forms) earlier)
+         (structure-order-scan (cdr forms) signatures names packages earlier))
         (t
-         (let* ((line (car lines))
-                (ordered (structure-line-orderp line signatures names packages)))
+         (let* ((form (car forms))
+                (ordered (structure-form-orderp form signatures names packages)))
            (mv-let (failures signatures1 names1 packages1 earlier1)
              (structure-order-scan
-              (cdr lines)
-              (structure-record-signatures (structure-signatures line) signatures)
-              (structure-record-names (structure-names line) names)
-              (structure-record-package line packages)
-              (cons line earlier))
-             (mv (if ordered failures (cons line failures))
+              (cdr forms)
+              (structure-record-signatures (structure-signatures form) signatures)
+              (structure-record-names (structure-names form) names)
+              (structure-record-package form packages)
+              (cons form earlier))
+             (mv (if ordered failures (cons form failures))
                  signatures1 names1 packages1 earlier1))))))
 
-(defun structure-orderp (lines signatures names packages)
+(defun structure-orderp (forms signatures names packages)
   (mv-let (failures signatures1 names1 packages1 earlier)
-    (structure-order-scan lines signatures names packages nil)
+    (structure-order-scan forms signatures names packages nil)
     (declare (ignore signatures1 names1 packages1 earlier))
     (not failures)))

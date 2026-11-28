@@ -1,11 +1,11 @@
 # H3 proof sessions
 
 `(h3-api-open library)` returns a session for the given list of library
-lines. A session is `(:h3-session base prefix measures)`. `base` is the
+statements. A session is `(:h3-session base prefix measures)`. `base` is the
 pair of an admitted Library and its prepared fact index, or an admission
 failure. A nonempty `prefix` pairs the last successfully admitted list of
-earlier lines with the Library and index for those lines. A nonempty
-`measures` pairs the last definition's aid lines with the result of
+earlier statements with the Library and index for those statements. A nonempty
+`measures` pairs the last definition's aid forms with the result of
 parsing its measure records.
 
 `(h3-api-prove-open session statement earlier aids)` returns

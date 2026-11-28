@@ -189,7 +189,7 @@
 ; the owner of that signature. Notes contain no statements.
 
 (defthm faithful-no-statement-in-formula-notes
-  (not (member-equal (cons :stmt line)
+  (not (member-equal (cons :stmt form)
                      (mv-nth 1 (bx-name-formulas lst cands c wrld))))
   :hints (("Goal"
            :use ((:instance faithful-name-formulas-notes-have-no-statement
@@ -206,10 +206,10 @@
                  (consp signature)
                  (equal owner (faithful-constraint-owner (car signature) wrld))
                  (faithful-constraint-record-p signature wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (faithful-direct-constrain-items signature owner pending wrld)))
-            (and (equal (car line) "constrain")
-                 (faithful-constraint-data-p (cadr line) wrld)))
+            (and (equal (car form) "constrain")
+                 (faithful-constraint-data-p (cadr form) wrld)))
    :hints (("Goal"
             :in-theory (e/d (faithful-direct-constrain-items faithful-constraint-data-p
                              faithful-constraint-record-p
@@ -241,17 +241,17 @@
    :hints (("Goal" :in-theory (disable access-event-tuple-namex)))))
 
 (defthm faithful-constraint-items-of-event
-  (implies (and (equal (car line) "constrain")
+  (implies (and (equal (car form) "constrain")
                 (faithful-constraint-world-p wrld)
                 (faithful-event-landmark-p ev wrld)
-                (member-equal (cons :stmt line)
+                (member-equal (cons :stmt form)
                               (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                          translations wrld))))
            (let* ((signature (faithful-event-names ev))
                   (owner (faithful-constraint-owner (car signature) wrld)))
              (and (consp signature)
                   (faithful-constraint-record-p signature wrld)
-                  (member-equal (cons :stmt line)
+                  (member-equal (cons :stmt form)
                                 (faithful-direct-constrain-items signature owner pending wrld)))))
   :hints (("Goal"
            :use (faithful-statement-word-of-event
@@ -280,14 +280,14 @@
 
 (local
  (defthm faithful-constraint-data-of-event
-   (implies (and (equal (car line) "constrain")
+   (implies (and (equal (car form) "constrain")
                  (plist-worldp-with-formals wrld)
                  (faithful-constraint-world-p wrld)
                  (faithful-event-landmark-p ev wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
-            (faithful-constraint-data-p (cadr line) wrld))
+            (faithful-constraint-data-p (cadr form) wrld))
    :hints (("Goal"
             :use (faithful-constraint-items-of-event
                   (:instance faithful-constraint-data-of-items
@@ -301,63 +301,63 @@
 
 (local
  (defthm faithful-constraint-data-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (equal (car line) "constrain")
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (equal (car form) "constrain")
                    (plist-worldp-with-formals wrld)
                    (faithful-constraint-world-p wrld)
                    origin)
-              (faithful-constraint-data-p (cadr line) wrld)))
+              (faithful-constraint-data-p (cadr form) wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   faithful-landmark-of-statement-origin
                   (:instance faithful-constraint-data-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items plist-worldp-with-formals)
             :do-not-induct t))
    :rule-classes nil))
 
 (defthm faithful-constrain-statement
   (implies
-   (and (equal (car line) "constrain")
+   (and (equal (car form) "constrain")
         (plist-worldp-with-formals wrld)
         (faithful-constraint-world-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-constraint-data-p (cadr line) wrld))
+   (faithful-constraint-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-constraint-data-of-origin (lo 0))
                  faithful-constraint-data-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines plist-worldp-with-formals)
+           :in-theory (disable bx-library-forms bx-book-export-forms plist-worldp-with-formals)
            :do-not-induct t))
   :rule-classes nil)
 
 ; A constraint has a single result at the naming step. A missing label
 ; calls for a note identifying the functions and each available label.
 
-(defund faithful-constraint-statement-for-p (line owner wrld)
-  (and (equal (car line) "constrain")
-       (equal (faithful-constraint-owner (caaar (cadr line)) wrld) owner)
-       (faithful-constraint-data-p (cadr line) wrld)))
+(defund faithful-constraint-statement-for-p (form owner wrld)
+  (and (equal (car form) "constrain")
+       (equal (faithful-constraint-owner (caaar (cadr form)) wrld) owner)
+       (faithful-constraint-data-p (cadr form) wrld)))
 
-(defund faithful-missing-label-note-covers-p (line names)
-  (case-match line
+(defund faithful-missing-label-note-covers-p (form names)
+  (case-match form
     (("note" ("constraint with a formula for which no unused name was found" reported))
      (subsetp-equal names reported))
     (& nil)))
 
-(defund faithful-constraint-missing-name-note-for-p (line owner wrld)
-  (faithful-missing-label-note-covers-p line (faithful-constraint-siblings owner wrld)))
+(defund faithful-constraint-missing-name-note-for-p (form owner wrld)
+  (faithful-missing-label-note-covers-p form (faithful-constraint-siblings owner wrld)))
 
 (defund faithful-constraint-note-names (fns formulas)
   (append fns (remove-equal nil (strip-cars formulas))))
@@ -529,7 +529,7 @@
                             (signature (faithful-event-names ev))
                             (owner (faithful-constraint-owner
                                     (car (faithful-event-names ev)) wrld))
-                            (line (cdr (faithful-constraint-report-item
+                            (form (cdr (faithful-constraint-report-item
                                         (faithful-event-names ev)
                                         (faithful-constraint-owner
                                          (car (faithful-event-names ev)) wrld)

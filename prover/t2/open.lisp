@@ -22,21 +22,21 @@
   (proof-with-checked-results ((event event))
     (t2-tactics-generator-admit-given generator (car event) (cadr event))))
 
-(defun t2-open-admit-library (lines generator events)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (or (failure-p generator) (endp lines))
+(defun t2-open-admit-library (forms generator events)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (or (failure-p generator) (endp forms))
       (cons generator events)
-    (let* ((source (car lines))
+    (let* ((source (car forms))
            (found (t2-open-library-event source events))
            (event (if found (cdr found) (t2-api-engine-event source)))
            (generator (t2-open-admit-event generator event))
            (events (if (or found (failure-p generator) (not (stringp source)))
                        events
                      (t2-open-add-library-event source event events))))
-      (t2-open-admit-library (cdr lines) generator events))))
+      (t2-open-admit-library (cdr forms) generator events))))
 
 (defun t2-api-open (library)
-  (let* ((given (t2-open-admit-library (t2-api-engine-lines library) (t2-api-engine-core) nil))
+  (let* ((given (t2-open-admit-library library (t2-api-engine-core) nil))
          (generator (car given))
          (base (if (failure-p generator) generator (list generator nil))))
     (list base nil nil nil nil nil nil (cdr given))))
@@ -59,19 +59,19 @@
     (let ((recent (cons entry (if found (remove-equal found cache) cache))))
       (take (min capacity (len recent)) recent))))
 
-(defun t2-open-event (line previous-event library-events)
-  (if (and previous-event (equal line (car previous-event)))
+(defun t2-open-event (form previous-event library-events)
+  (if (and previous-event (equal form (car previous-event)))
       (cdr previous-event)
-    (let ((found (t2-open-library-event line library-events)))
-      (if found (cdr found) (t2-api-engine-event line)))))
+    (let ((found (t2-open-library-event form library-events)))
+      (if found (cdr found) (t2-api-engine-event form)))))
 
-(defun t2-open-aid-lines (lines parsed previous-event library-events)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (or (failure-p parsed) (endp lines))
+(defun t2-open-aid-forms (forms parsed previous-event library-events)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (or (failure-p parsed) (endp forms))
       parsed
-    (t2-open-aid-lines
-     (cdr lines)
-     (proof-with-checked-results ((event (t2-open-event (car lines) previous-event library-events)))
+    (t2-open-aid-forms
+     (cdr forms)
+     (proof-with-checked-results ((event (t2-open-event (car forms) previous-event library-events)))
        (t2-books-parse-aid (car event) (cadr event) (car parsed) (cadr parsed)))
      previous-event library-events)))
 
@@ -79,18 +79,18 @@
   (let* ((cache (cadddr session))
          (found (assoc-equal aids cache))
          (entry (or found
-                    (let ((parsed (t2-open-aid-lines (t2-api-engine-lines aids) (list nil nil)
+                    (let ((parsed (t2-open-aid-forms aids (list nil nil)
                                                      (nth 4 session) (nth 7 session))))
                       (list aids parsed
                             (and (not (failure-p parsed))
                                  (table-update (t2-api-engine-library-measures) (car parsed))))))))
     (cons (cdr entry) (update-nth 3 (t2-open-remember entry found cache 8) session))))
 
-(defun t2-open-parse-events (lines previous-event library-events)
-  (if (endp lines)
+(defun t2-open-parse-events (forms previous-event library-events)
+  (if (endp forms)
       nil
-    (cons (t2-open-event (car lines) previous-event library-events)
-          (t2-open-parse-events (cdr lines) previous-event library-events))))
+    (cons (t2-open-event (car forms) previous-event library-events)
+          (t2-open-parse-events (cdr forms) previous-event library-events))))
 
 (defun t2-open-admit-events (generator events)
   (declare (xargs :measure (acl2-count events)))
@@ -98,7 +98,7 @@
       generator
     (t2-open-admit-events (t2-open-admit-event generator (car events)) (cdr events))))
 
-; A prefix contains its source lines and parsed events, followed by the
+; A prefix contains its source forms and parsed events, followed by the
 ; two admission snapshots. Each snapshot pairs an event count with a
 ; Generator or a failure. Both snapshots use the same list of parsed events.
 (defun t2-open-update-prefix (prefix earlier previous-event library-events)
@@ -212,7 +212,6 @@
       (let* ((define-p (equal (t2-books-obligation-kind target) "define"))
              (stored (and define-p (cadr parsed)))
              (hints (cadr aids))
-             (earlier (t2-api-engine-lines earlier))
              (book (or (not define-p) (not (endp hints))))
              (prepared (t2-open-context earlier book session))
              (context (car prepared))

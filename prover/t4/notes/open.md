@@ -2,14 +2,14 @@
 
 `t4-api-open` prepares the ground and admitted library Proof, the
 BookLogic indexes, the choice rules in admission order, and a balanced
-lookup tree of distinct normalized library lines. Each distinct line is parsed
-once for admission and registration. The resulting context includes
+lookup tree of distinct normalized library statements. Each distinct
+statement is parsed once for admission and registration. The resulting context includes
 the proof indexes, evaluator tables, package and recursion information,
 and sizes of admitted definition bodies.
 
 `t4-api-prove-open` uses the lookup tree for duplicate checks. A session
-retains the most recent admitted earlier-line prefix and its raw input
-sequence. A matching extension admits only the suffix. A shorter or
+retains the most recent admitted prefix of earlier statements and its raw
+input sequence. A matching extension admits only the suffix. A shorter or
 different sequence starts at the library context. The remembered prefix
 is the context before proof search, so lemmas generated during a proof
 attempt belong to that attempt.

@@ -204,8 +204,8 @@
         (cond ((and (not (equal c #\")) (not (equal c #\#)) (symbol-separator text))
                (data-symbol text packages state-data))
               ((and (equal c #\#) (equal (char text 1) #\\)
-                    (equal (length text) 4))
-               (let ((datum (+ 4 (* 8 (hex-byte text 2)))))
+                    (equal (length text) 3))
+               (let ((datum (+ 4 (* 8 (char-code (char text 2))))))
                  (mv datum (data-remember text datum state-data))))
               (t
                (mv-let (datum block)
@@ -252,7 +252,7 @@
       (let ((old (index-get text (cadr state-data))))
         (if old
             state-data
-          (let ((data (read-lines text 0 (length text) nil nil nil (length text))))
+          (let ((data (read-forms text 0 (length text) nil nil nil (length text))))
             (mv-let (datum state-data)
               (data-datum (car data) packages state-data)
               (data-remember text datum state-data)))))
@@ -308,29 +308,29 @@
            (state-data (data-term (caddr definition) packages state-data 0)))
       (data-definitions (cdr item) packages state-data))))
 
-(defun data-program-symbols (lines packages state-data)
-  (if (atom lines)
+(defun data-program-symbols (forms packages state-data)
+  (if (atom forms)
       state-data
-    (let* ((line (car lines))
-           (word (car line)))
-      (data-program-symbols (cdr lines) packages
+    (let* ((form (car forms))
+           (word (car form)))
+      (data-program-symbols (cdr forms) packages
                             (cond ((equal word "define")
                                    (mv-let (rulers state-data)
-                                     (data-datum (cadr line) packages state-data)
+                                     (data-datum (cadr form) packages state-data)
                                      (declare (ignore rulers))
-                                     (data-definitions (cddr line) packages state-data)))
+                                     (data-definitions (cddr form) packages state-data)))
                                   ((or (equal word "attach") (equal word "entry"))
-                                   (data-formals (cdr line) packages state-data))
+                                   (data-formals (cdr form) packages state-data))
                                   (t state-data))))))
 
-(defun data-package-numbers (lines number packages)
-  (if (atom lines)
+(defun data-package-numbers (forms number packages)
+  (if (atom forms)
       packages
-    (let ((name (decode-part (cadar lines) 0 (length (cadar lines)))))
+    (let ((name (decode-part (cadar forms) 0 (length (cadar forms)))))
       (cond ((equal name "") (compiler-error "A package's name is empty: ~x0." name))
             ((index-get name packages)
-             (data-package-numbers (cdr lines) number packages))
-            (t (data-package-numbers (cdr lines) (+ number 1)
+             (data-package-numbers (cdr forms) number packages))
+            (t (data-package-numbers (cdr forms) (+ number 1)
                                      (index-set name number packages)))))))
 
 (defun data-imports (imports number packages common-lisp state-data reversed)
@@ -382,20 +382,20 @@
             (data-package-vectors (cdr names) packages declarations
                                   (data-with-block block state-data) (cons ref reversed))))))))
 
-(defun data-package-declarations (lines packages declared declarations state-data names)
-  (if (atom lines)
+(defun data-package-declarations (forms packages declared declarations state-data names)
+  (if (atom forms)
       (mv declarations state-data (reverse-onto names nil))
-    (let* ((line (car lines))
-           (name (decode-part (cadr line) 0 (length (cadr line))))
-           (imports (caddr line))
-           (visible (equal (car line) "package"))
+    (let* ((form (car forms))
+           (name (decode-part (cadr form) 0 (length (cadr form))))
+           (imports (caddr form))
+           (visible (equal (car form) "package"))
            (old (index-get name declarations)))
       (cond ((and old (not (equal imports (car old))))
              (mv (compiler-error "A package declared again with other imports: ~x0." name)
                  state-data nil))
             (old
              (data-package-declarations
-              (cdr lines) packages declared
+              (cdr forms) packages declared
               (if visible (index-set name (list imports (cadr old) t) declarations)
                 declarations)
               state-data names))
@@ -405,14 +405,14 @@
                  (data-imports (declaration-list imports) number declared
                                (index-get "COMMON-LISP" packages) state-data nil)
                  (data-package-declarations
-                  (cdr lines) packages (index-set name number declared)
+                  (cdr forms) packages (index-set name number declared)
                   (index-set name (list imports imports-ref visible) declarations)
                   state-data (cons name names)))))))))
 
-(defun data-packages (lines number packages state-data reversed)
+(defun data-packages (forms number packages state-data reversed)
   (declare (ignore number))
   (mv-let (declarations state-data names)
-    (data-package-declarations lines packages nil nil state-data nil)
+    (data-package-declarations forms packages nil nil state-data nil)
     (data-package-vectors names packages declarations state-data reversed)))
 
 (defun data-bucket-vector (tree bits block)
@@ -464,28 +464,28 @@
              (state-data (data-bucket-add package "T" t-name 58 state-data)))
         (mv nil-name t-name state-data)))))
 
-(defun data-heap-limit (lines limit)
-  (cond ((atom lines) limit)
-        ((not (equal (caar lines) "heap-limit"))
-         (data-heap-limit (cdr lines) limit))
-        (t (let* ((text (cadar lines))
+(defun data-heap-limit (forms limit)
+  (cond ((atom forms) limit)
+        ((not (equal (caar forms) "heap-limit"))
+         (data-heap-limit (cdr forms) limit))
+        (t (let* ((text (cadar forms))
                   (size (length text))
                   (mib (and (<= size 4) (data-integer-value text 0 size))))
              (if (and (not limit) (posp mib) (<= mib 4096))
-                 (data-heap-limit (cdr lines) mib)
+                 (data-heap-limit (cdr forms) mib)
                (compiler-error "Expected one heap limit from 1 to 4096 MiB: ~x0." text))))))
 
-(defun data-build (lines package-lines)
-  (let* ((packages (data-package-numbers package-lines 0 nil))
+(defun data-build (forms package-forms)
+  (let* ((packages (data-package-numbers package-forms 0 nil))
          (common-lisp (index-get "COMMON-LISP" packages))
-         (limit (data-heap-limit lines nil)))
+         (limit (data-heap-limit forms nil)))
     (if (not common-lisp)
         (mv (compiler-error "No COMMON-LISP package in the input: ~x0." nil) nil)
       (mv-let (nil-name t-name state-data)
         (data-initial common-lisp)
         (mv-let (package-ref state-data)
-          (data-packages package-lines 0 packages state-data nil)
-          (let* ((state-data (data-program-symbols lines packages state-data))
+          (data-packages package-forms 0 packages state-data nil)
+          (let* ((state-data (data-program-symbols forms packages state-data))
                  (block (data-block state-data))
                  (bucket-ref (+ (car block) 2))
                  (block (data-bucket-vector (caddr state-data) 12

@@ -24,7 +24,12 @@ A failure is `(:failure KIND MESSAGE)` (`prover/FAILURES.md`). The last column n
 | `(text-find s substring)` | The position of the first occurrence of `substring` in `s`, or `-1`. | None. |
 | `(text-split s sep)` | `(text-split-max s sep -1)`. | `"value"` when `sep` is the empty string. |
 | `(text-split-max s sep maxsplit)` | The pieces of `s` between the occurrences of the string `sep`, taken from the left, in order. When `maxsplit` is not negative, at most that many splits are made and the last piece holds the rest. With `:none` for `sep`, the pieces are the runs of characters between runs of white space, none of them empty, and the rest after the last split begins at its first character that is not white space. | `"value"` when `sep` is the empty string. |
-| `(text-lines s)` | The lines of `s` without their ends. A line ends at a character of code 10 to 13 or 28 to 30, and a return (13) with a line feed (10) after it is one end. A text that ends with a line end has no empty line after it. | None. |
+| `(text-split-forms text keepends)` | The texts of the forms of `text`, a run of forms in canonical text each followed by a line feed, in order, each with the line feed that ends it when `keepends` holds. Only a line feed outside every string, part between bars, character and list ends a form. Characters after the last such line feed are a last text of their own. | None. |
+| `(text-first-form text keepend)` | The text of the first form of `text`, with the line feed that ends it when `keepend` holds, or all of `text` when no line feed ends a form. | None. |
+| `(text-form-end-index chars mode depth index)` | The index of the line feed that ends the first form of the list of characters `chars`, counted from `index`, or `index` plus the length of `chars` when no line feed ends a form. A call begins with `:code`, 0 and 0. | None. |
+| `(text-form-step c mode)` | The mode after the character `c` in the mode `mode`: `:code`, `:string`, `:string-escape`, `:bars`, `:bars-escape`, `:comment`, `:sharp` or `:char`. | None. |
+| `(text-form-depth c mode depth)` | The number of lists open after the character `c`, when `depth` were open before it in `mode`. | None. |
+| `(text-form-end-p c mode depth)` | Whether `c`, met in `mode` with `depth` lists open, is the line feed that ends a form. | None. |
 | `(text-strip s chars)` | `s` without the characters of the string `chars` at its two ends, or without white space for `:none`. | None. |
 | `(text-strip-left s chars)` | The same at the left end only. | None. |
 | `(text-strip-right s chars)` | The same at the right end only. | None. |

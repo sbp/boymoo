@@ -1,7 +1,7 @@
 (in-package "BOYMOO-PROVER")
 (set-verify-guards-eagerness 0)
 
-(defun t4-open-library-line-p (raw index)
+(defun t4-open-library-form-p (raw index)
   (if (t4-booklogic-lookup-entry raw index) t nil))
 
 (defun t4-open-context (tactic seen choices)
@@ -15,8 +15,8 @@
 
 (defun t4-open-prepare (library)
   (proof-with-checked-results
-      ((lines (t4-api-line-sequence library))
-       (given (t4-api-prepared-given lines))
+      ((forms (t4-api-form-sequence library))
+       (given (t4-api-prepared-given forms))
        (tactic (t4-booklogic-booklogic-cache-definition-sizes (car given)))
        (index (t4-booklogic-lookup-tree (acl2::pairlis$ (cadr given) nil))))
     (list (t4-open-context tactic nil (caddr given)) index)))
@@ -29,7 +29,7 @@
 
 (defun t4-open-seen-p (raw context index)
   (or (member-equal raw (cadr context))
-      (t4-open-library-line-p raw index)))
+      (t4-open-library-form-p raw index)))
 
 (defun t4-open-earlier-statement (raw previous)
   (if (and previous (equal raw (car previous)))
@@ -42,13 +42,13 @@
           (list kind data recursive)))
     (t4-api-statement raw)))
 
-(defun t4-open-earlier (lines context index previous)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (endp lines)
+(defun t4-open-earlier (forms context index previous)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (endp forms)
       context
-    (proof-with-checked-results ((raw (t4-api-line (car lines))))
+    (proof-with-checked-results ((raw (t4-api-form (car forms))))
       (if (t4-open-seen-p raw context index)
-          (t4-open-earlier (cdr lines) context index previous)
+          (t4-open-earlier (cdr forms) context index previous)
         (proof-with-checked-results
             ((parsed (t4-open-earlier-statement raw previous))
              (added (t4-api-admit-statement (car context) (caddr context) parsed)))
@@ -56,7 +56,7 @@
                             (t4-booklogic-booklogic-extend-definition-sizes
                              (car added) (cdr (cadr parsed)))
                           (car added))))
-            (t4-open-earlier (cdr lines)
+            (t4-open-earlier (cdr forms)
                              (t4-open-context tactic (cons raw (cadr context)) (cadr added))
                              index previous)))))))
 
@@ -76,7 +76,7 @@
       (t4-open-earlier earlier base index previous))))
 
 (defun t4-open-supplied (aids cache)
-  (proof-with-checked-results ((aids (t4-api-line-sequence aids)))
+  (proof-with-checked-results ((aids (t4-api-form-sequence aids)))
     (let ((hit (assoc-equal aids cache)))
       (if hit
           (cons (cdr hit) (cons hit (remove1-assoc-equal aids cache)))
@@ -110,15 +110,15 @@
 
 (defun t4-open-prove (session statement earlier aids)
   (proof-with-checked-results ((base (cadr session))
-                               (raw (t4-api-line statement)))
-    (if (t4-open-library-line-p raw (caddr session))
+                               (raw (t4-api-form statement)))
+    (if (t4-open-library-form-p raw (caddr session))
         (cons nil session)
       (proof-with-checked-results
           ((statement (t4-open-statement raw (nth 5 session))))
         (if (not (caddr statement))
             (cons nil (t4-open-remember session (cadddr session) (nth 4 session) statement))
           (proof-with-checked-results
-              ((earlier (t4-api-line-sequence earlier))
+              ((earlier (t4-api-form-sequence earlier))
                (context (t4-open-extend earlier base session)))
             (t4-open-prove-with-context session statement earlier context aids)))))))
 

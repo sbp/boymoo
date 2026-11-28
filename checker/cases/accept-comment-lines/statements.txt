@@ -1,0 +1,6 @@
+; Before the first statement.
+(reserve ACL2::X)
+; Between two statements.
+;; A second comment line.
+(reserve ACL2::Y)
+; After the last statement.

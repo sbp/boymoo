@@ -3,11 +3,225 @@
 
 const fs = require("fs");
 
-function readExportedForm(line) {
+// The text of one part of a symbol: as itself if it is not empty and every
+// character is plain, and otherwise between bars, with a bar or a backslash
+// after a backslash (spec/formats.md, section 2).
+function partText(part) {
+    return /^[A-Z0-9\-+*/<=>!?$%&_^~.@]+$/.test(part) ? part : "|" + part.replace(/[|\\]/g, "\\$&") + "|";
+}
+
+// The characters of a part or a string as written, without its delimiters
+// and escapes.
+function decode(written) {
+    return /^["|]/.test(written) ? written.slice(1, -1).replace(/\\(.)/g, "$1") : written;
+}
+
+// The package name and the name of a symbol written with its package.
+function symbolParts(written) {
+    let end = 0;
+    if (written[0] === "|") {
+        end = 1;
+        while (written[end] !== "|") {
+            end += written[end] === "\\" ? 2 : 1;
+        }
+        end += 1;
+    } else {
+        end = written.indexOf("::");
+    }
+    return [decode(written.slice(0, end)), decode(written.slice(end + 2))];
+}
+
+// Splits a text of ACL2 Core into its forms and returns the canonical text
+// of each (spec/formats.md, sections 1 and 2): every run of whitespace, which
+// is spaces, line feeds and comments, becomes one space, none is kept before
+// or after a form, an in-package statement sets the current package and is
+// dropped, and a symbol written without its package is written with it.
+// PACKAGES maps the name of each package declared so far to whether it is
+// hidden and to the canonical texts of its imports by name; the package and
+// hidden-package statements of the text are added to it as they are read.
+// A run of plain characters with no package that is like a number is an
+// error, as it is for a checker. The atoms are otherwise taken as written: a
+// checker reads the same text and rejects any atom that is not in the format.
+function canonicalForms(text, packages = new Map()) {
+    const forms = [];
+    let position = 0, current = null;
+
+    function whitespace() {
+        const begin = position;
+        while (position < text.length) {
+            const byte = text[position];
+            if (byte === " " || byte === "\n") {
+                position += 1;
+            } else if (byte === ";") {
+                const end = text.indexOf("\n", position);
+                position = end < 0 ? text.length : end;
+            } else {
+                break;
+            }
+        }
+        return position > begin;
+    }
+
+    // Passes over a string or a part between bars, in which a backslash
+    // stands before the delimiter or a backslash and every other byte is a
+    // character.
+    function delimited(delimiter) {
+        position += 1;
+        while (position < text.length && text[position] !== delimiter) {
+            position += text[position] === "\\" ? 2 : 1;
+        }
+        if (position >= text.length) {
+            throw new Error("Unterminated string or symbol part in a form");
+        }
+        position += 1;
+    }
+
+    function isNumber(atom) {
+        const match = /^(-?)(0|[1-9][0-9]*)(?:\/([1-9][0-9]*))?$/.exec(atom);
+        if (!match || (match[1] && match[2] === "0")) {
+            return false;
+        }
+        if (match[3] === undefined) {
+            return true;
+        }
+        let a = BigInt(match[2]), b = BigInt(match[3]);
+        while (b) {
+            [a, b] = [b, a % b];
+        }
+        return match[2] !== "0" && match[3] !== "1" && a === 1n;
+    }
+
+    // Passes over an atom, and returns the canonical text of a symbol written
+    // without its package, or null for any other atom; inList says that the
+    // atom is inside a list.
+    function atom(inList) {
+        const start = position;
+        let qualified = false;
+        if (text[position] === '"') {
+            delimited('"');
+            return null;
+        }
+        if (text.startsWith("#C(", position)) {
+            position = text.indexOf(")", position) + 1;
+            if (position === 0) {
+                throw new Error("Unterminated complex rational in a form");
+            }
+            return null;
+        }
+        if (text[position] === "#") {
+            position += 3;
+            return null;
+        }
+        while (position < text.length && !" \n();".includes(text[position])) {
+            if (text[position] === "|") {
+                delimited("|");
+            } else if (text.startsWith("::", position)) {
+                qualified = true;
+                position += 2;
+            } else {
+                position += 1;
+            }
+        }
+        const written = text.slice(start, position);
+        if (position === start) {
+            throw new Error("Expected a datum in a form");
+        }
+        if (qualified || isNumber(written) || (inList && written === ".")) {
+            return null;
+        }
+        if (written[0] !== "|" && ((/[0-9]/.test(written) && /^[0-9+\-.^_]/.test(written)) ||
+                /^\.+$/.test(written))) {
+            throw new Error("A run of plain characters that is like a number: " + written);
+        }
+        if (current === null) {
+            throw new Error("A symbol without its package, and no current package: " + written);
+        }
+        const name = decode(written);
+        return packages.get(current).imports.get(name) || partText(current) + "::" + partText(name);
+    }
+
+    // Records the package of a package or hidden-package statement, or sets
+    // the current package for an in-package statement, which is dropped.
+    function statement(form) {
+        if (form.startsWith("(package ") || form.startsWith("(hidden-package ")) {
+            const data = readCanonicalForm(form);
+            const imports = new Map();
+            for (const item of Array.isArray(data[2]) ? data[2] : []) {
+                imports.set(symbolParts(item)[1], item);
+            }
+            packages.set(decode(data[1]), {hidden: data[0] === "hidden-package", imports});
+        } else if (form.startsWith("(in-package ")) {
+            const name = decode(readCanonicalForm(form)[1]);
+            if (!packages.has(name) || packages.get(name).hidden) {
+                throw new Error("An in-package statement names a package that does not exist or is hidden");
+            }
+            current = name;
+            return false;
+        }
+        return true;
+    }
+
+    whitespace();
+    while (position < text.length) {
+        if (text[position] !== "(") {
+            throw new Error("Expected a form at byte " + position);
+        }
+        const pieces = [];
+        let segment = position, depth = 0;
+        do {
+            const byte = text[position];
+            if (byte === "(") {
+                depth += 1;
+                position += 1;
+                if (" \n;".includes(text[position])) {
+                    throw new Error("Whitespace after an opening parenthesis at byte " + position);
+                }
+                if (depth === 1) {
+                    while (/[a-z-]/.test(text[position])) {
+                        position += 1;
+                    }
+                }
+            } else if (byte === ")") {
+                depth -= 1;
+                position += 1;
+            } else if (byte === " " || byte === "\n" || byte === ";") {
+                const begin = position;
+                whitespace();
+                if (text[position] === ")") {
+                    throw new Error("Whitespace before a closing parenthesis at byte " + position);
+                }
+                if (position !== begin + 1 || byte !== " ") {
+                    pieces.push(text.slice(segment, begin), " ");
+                    segment = position;
+                }
+            } else if (position >= text.length) {
+                throw new Error("A form is unfinished at the end of the text");
+            } else {
+                const begin = position, symbol = atom(depth > 1);
+                if (symbol !== null) {
+                    pieces.push(text.slice(segment, begin), symbol);
+                    segment = position;
+                }
+            }
+        } while (depth > 0);
+        pieces.push(text.slice(segment, position));
+        const form = pieces.length === 1 ? pieces[0] : pieces.join("");
+        if (statement(form)) {
+            forms.push(form);
+        }
+        if (!whitespace() && position < text.length) {
+            throw new Error("Expected whitespace between two forms at byte " + position);
+        }
+    }
+    return forms;
+}
+
+// Reads the canonical text of a form into nested arrays of atom texts.
+function readCanonicalForm(text) {
     const lists = [];
     let position = 0;
-    while (position < line.length) {
-        const byte = line[position];
+    while (position < text.length) {
+        const byte = text[position];
         if (byte === " ") {
             position += 1;
         } else if (byte === "(") {
@@ -22,18 +236,20 @@ function readExportedForm(line) {
             lists[lists.length - 1].push(form);
         } else {
             const start = position;
-            if (line.startsWith("#C(", position)) {
-                const end = line.indexOf(")", position);
+            if (text.startsWith("#C(", position)) {
+                const end = text.indexOf(")", position);
                 if (end < 0) {
-                    throw new Error("Unterminated complex rational in exported form");
+                    throw new Error("Unterminated complex rational in a form");
                 }
                 position = end + 1;
+            } else if (text.startsWith("#\\", position)) {
+                position += 3;
             } else {
                 let delimiter = "";
-                while (position < line.length) {
-                    const current = line[position];
+                while (position < text.length) {
+                    const current = text[position];
                     if (delimiter) {
-                        position += current === "\\" ? 3 : 1;
+                        position += current === "\\" ? 2 : 1;
                         if (current === delimiter) {
                             delimiter = "";
                         }
@@ -47,10 +263,10 @@ function readExportedForm(line) {
                     }
                 }
             }
-            lists[lists.length - 1].push(line.slice(start, position));
+            lists[lists.length - 1].push(text.slice(start, position));
         }
     }
-    throw new Error("Expected an exported form");
+    throw new Error("Expected a form");
 }
 
 function callsDefinedFunction(definitions) {
@@ -80,23 +296,27 @@ function callsDefinedFunction(definitions) {
     return false;
 }
 
-function skips(libraryLines, book) {
-    const seen = new Set(libraryLines);
+// The skips for a book, given the canonical texts of the forms of its
+// library, the packages that the ground theory and the library declare, and
+// the text of its statements. A statement that is the same as an earlier
+// one, the same canonical text, takes no entry.
+function skips(libraryForms, packages, book) {
+    const seen = new Set(libraryForms);
     const entries = [];
-    for (const line of book.split("\n")) {
-        if (seen.has(line)) {
+    for (const text of canonicalForms(book, new Map(packages))) {
+        if (seen.has(text)) {
             continue;
         }
-        seen.add(line);
-        if (line.startsWith("(theorem ")) {
-            entries.push(readExportedForm(line)[1]);
-        } else if (line.startsWith("(define ")) {
-            const definitions = readExportedForm(line).slice(2);
+        seen.add(text);
+        if (text.startsWith("(theorem ")) {
+            entries.push(readCanonicalForm(text)[1]);
+        } else if (text.startsWith("(define ")) {
+            const definitions = readCanonicalForm(text).slice(2);
             if (callsDefinedFunction(definitions)) {
                 entries.push(definitions[0][0]);
             }
-        } else if (line.startsWith("(constrain ")) {
-            const form = readExportedForm(line);
+        } else if (text.startsWith("(constrain ")) {
+            const form = readCanonicalForm(text);
             if (Array.isArray(form[2]) && form[2].length) {
                 entries.push(form[1][0][0]);
             }
@@ -106,14 +326,17 @@ function skips(libraryLines, book) {
 }
 
 module.exports = skips;
+skips.canonicalForms = canonicalForms;
 
 if (require.main === module) {
     if (process.argv.length !== 4) {
         process.stderr.write("Usage: node checker-js/skips.js LIBRARY STATEMENTS\n");
         process.exitCode = 2;
     } else {
-        const library = fs.readFileSync(process.argv[2], "latin1").split("\n");
+        const packages = new Map();
+        canonicalForms(fs.readFileSync("spec/ground.txt", "latin1"), packages);
+        const library = canonicalForms(fs.readFileSync(process.argv[2], "latin1"), packages);
         const book = fs.readFileSync(process.argv[3], "latin1");
-        process.stdout.write(skips(library, book));
+        process.stdout.write(skips(library, packages, book));
     }
 }

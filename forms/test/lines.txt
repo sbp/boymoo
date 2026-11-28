@@ -1,0 +1,6 @@
+(reserve ACL2::A)
+(theorem ACL2::S (COMMON-LISP::EQUAL (COMMON-LISP::QUOTE "a
+b") (COMMON-LISP::QUOTE #\
+)))
+(reserve ACL2::B) (reserve ACL2::C)
+; the end

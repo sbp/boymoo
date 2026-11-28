@@ -10,7 +10,7 @@
                      boymoo-compiler::data-with-block boymoo-compiler::data-block
                      boymoo-compiler::data-list-cells boymoo-compiler::data-atom
                      boymoo-compiler::data-symbol boymoo-compiler::data-remember
-                     boymoo-compiler::read-lines boymoo-compiler::index-get
+                     boymoo-compiler::read-forms boymoo-compiler::index-get
                      boymoo-compiler::declaration-list boymoo-compiler::compiler-error
                      data-symbol-storage-input-p data-atom-storage-input-p char length)))
 
@@ -58,7 +58,7 @@
 (defun data-constant-storage-input-p (text)
   (if (equal (char text 0) #\()
       (data-datum-storage-input-p
-       :datum (car (boymoo-compiler::read-lines text 0 (length text) nil nil nil (length text))))
+       :datum (car (boymoo-compiler::read-forms text 0 (length text) nil nil nil (length text))))
     (data-atom-storage-input-p text)))
 
 (local
@@ -141,31 +141,31 @@
            (data-state-sized-p (boymoo-compiler::data-definitions items packages state-data) start))
   :hints (("Goal" :induct (boymoo-compiler::data-definitions items packages state-data))))
 
-(defun data-program-storage-input-p (lines)
-  (if (atom lines)
+(defun data-program-storage-input-p (forms)
+  (if (atom forms)
       t
-    (let* ((line (car lines))
-           (word (car line)))
+    (let* ((form (car forms))
+           (word (car form)))
       (and (cond ((equal word "define")
-                  (and (data-datum-storage-input-p :datum (cadr line))
-                       (data-definitions-storage-input-p (cddr line))))
+                  (and (data-datum-storage-input-p :datum (cadr form))
+                       (data-definitions-storage-input-p (cddr form))))
                  ((or (equal word "attach") (equal word "entry"))
-                  (data-formals-storage-input-p (cdr line)))
+                  (data-formals-storage-input-p (cdr form)))
                  ((equal word "heap-limit") nil)
                  (t t))
-           (data-program-storage-input-p (cdr lines))))))
+           (data-program-storage-input-p (cdr forms))))))
 
 ; The storage theorems describe the static block of a program without a
 ; heap limit, whose last allocation is the bucket vector.
 (defthm data-storage-input-has-no-heap-limit
-  (implies (data-program-storage-input-p lines)
-           (not (boymoo-compiler::data-heap-limit lines nil)))
+  (implies (data-program-storage-input-p forms)
+           (not (boymoo-compiler::data-heap-limit forms nil)))
   :rule-classes :forward-chaining
-  :hints (("Goal" :induct (boymoo-compiler::data-heap-limit lines nil)
+  :hints (("Goal" :induct (boymoo-compiler::data-heap-limit forms nil)
                   :in-theory (enable boymoo-compiler::data-heap-limit))))
 
 (defthm data-program-symbols-preserve-sized-state
-  (implies (and (data-program-storage-input-p lines) (data-state-sized-p state-data start))
-           (data-state-sized-p (boymoo-compiler::data-program-symbols lines packages state-data) start))
-  :hints (("Goal" :induct (boymoo-compiler::data-program-symbols lines packages state-data)
+  (implies (and (data-program-storage-input-p forms) (data-state-sized-p state-data start))
+           (data-state-sized-p (boymoo-compiler::data-program-symbols forms packages state-data) start))
+  :hints (("Goal" :induct (boymoo-compiler::data-program-symbols forms packages state-data)
                   :in-theory (disable boymoo-compiler::data-definitions data-definitions-storage-input-p))))

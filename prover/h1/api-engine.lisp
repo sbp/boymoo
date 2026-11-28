@@ -8,38 +8,18 @@
 (defconst *h1-api-engine-symbol-punctuation*
   (coerce "+*/<=>!?$%&_^~.@-" 'list))
 
-(defun h1-api-engine-line-break-p (char)
-  (let ((code (char-code char)))
-    (or (and (<= 10 code) (<= code 13))
-        (and (<= 28 code) (<= code 30)))))
+(defun h1-api-engine-as-forms (source)
+  (if (true-listp source) source '(:failure "failure" "")))
 
-(defun h1-api-engine-split-lines (characters line)
-  (cond ((endp characters)
-         (and (consp line) (list (coerce (reverse line) 'string))))
-        ((and (eql (car characters) #\Return)
-              (eql (cadr characters) #\Newline))
-         (cons (coerce (reverse (list* #\Newline #\Return line)) 'string)
-               (h1-api-engine-split-lines (cddr characters) nil)))
-        ((h1-api-engine-line-break-p (car characters))
-         (cons (coerce (reverse (cons (car characters) line)) 'string)
-               (h1-api-engine-split-lines (cdr characters) nil)))
-        (t (h1-api-engine-split-lines (cdr characters)
-                                      (cons (car characters) line)))))
-
-(defun h1-api-engine-as-lines (source)
-  (cond ((stringp source) (h1-api-engine-split-lines (coerce source 'list) nil))
-        ((true-listp source) source)
-        (t '(:failure "failure" ""))))
-
-(defun h1-api-engine-strip-line (raw)
+(defun h1-api-engine-strip-form (raw)
   (if (stringp raw)
       (text-strip-right raw *h1-api-engine-newlines*)
     '(:failure "failure" "")))
 
 (defun h1-api-engine-parse (raw)
   (proof-with-checked-results
-   ((raw (h1-api-engine-strip-line raw))
-    (parsed (reader-reader-line (reader-reader raw))))
+   ((raw (h1-api-engine-strip-form raw))
+    (parsed (reader-reader-form (reader-reader raw))))
    (list (caar parsed) (proof-freeze (cadar parsed)))))
 
 (defun h1-api-engine-definition-names (definitions)
@@ -122,26 +102,27 @@
                     (car items) (if first reversed (cons #\Space reversed)))))
         (h1-api-engine-write-frozen-items (cdr items) nil reversed))))))
 
-(defun h1-api-engine-hex-digit-p (char)
-  (and (characterp char)
-       (let ((code (char-code char)))
-         (or (and (<= 48 code) (<= code 57))
-             (and (<= 65 code) (<= code 70))))))
-
+; Inside a string or a part between bars, a backslash stands before the
+; delimiter or a backslash.
 (defun h1-api-engine-escaped-width (characters delimiter width)
   (cond ((endp characters) 0)
         ((eql (car characters) delimiter) (1+ width))
         ((eql (car characters) #\\)
-         (if (and (h1-api-engine-hex-digit-p (cadr characters))
-                  (h1-api-engine-hex-digit-p (caddr characters)))
-             (h1-api-engine-escaped-width (cdddr characters) delimiter (+ 3 width))
+         (if (member (cadr characters) (list delimiter #\\))
+             (h1-api-engine-escaped-width (cddr characters) delimiter (+ 2 width))
            0))
         (t (h1-api-engine-escaped-width (cdr characters) delimiter (1+ width)))))
 
+; Whether the characters begin with a character, #\ and its byte, which may
+; be a parenthesis, a quote or a bar.
+(defun h1-api-engine-character-p (characters)
+  (and (eql (car characters) #\#) (eql (cadr characters) #\\) (consp (cddr characters))))
+
 (defun h1-api-engine-escaped-token-width (characters)
-  (if (member-equal (car characters) '(#\" #\|))
-      (h1-api-engine-escaped-width (cdr characters) (car characters) 1)
-    0))
+  (cond ((member-equal (car characters) '(#\" #\|))
+         (h1-api-engine-escaped-width (cdr characters) (car characters) 1))
+        ((h1-api-engine-character-p characters) 3)
+        (t 0)))
 
 (defun h1-api-engine-quotation-end-chars (characters offset depth skip)
   (cond
@@ -165,6 +146,8 @@
 
 (defun h1-api-engine-quoted-atom-width (characters width)
   (cond ((endp characters) 0)
+        ((h1-api-engine-character-p characters)
+         (h1-api-engine-quoted-atom-width (cdddr characters) (+ 3 width)))
         ((eql (car characters) #\)) (if (= width 0) 0 (1+ width)))
         ((member-equal (car characters) '(#\Space #\" #\| #\()) 0)
         (t (h1-api-engine-quoted-atom-width (cdr characters) (1+ width)))))
@@ -271,29 +254,29 @@
                                  reversed
                                (cons (car items) reversed)))))
 
-(defun h1-api-engine-raw-line (source)
-  (h1-api-engine-strip-line source))
+(defun h1-api-engine-raw-form (source)
+  (h1-api-engine-strip-form source))
 
-(defun h1-api-engine-admit-line (raw proof)
+(defun h1-api-engine-admit-form (raw proof)
   (proof-with-checked-results
    ((parsed (h1-api-engine-parse raw))
     (proof (h1-books-admit proof (car parsed) (cadr parsed) :register-theorem))
     (declared (h1-api-engine-statement-names (car parsed) (cadr parsed))))
    (list proof parsed declared)))
 
-(defun h1-api-engine-admit-lines (lines proof seen names deferred installers)
-  (if (endp lines)
+(defun h1-api-engine-admit-forms (forms proof seen names deferred installers)
+  (if (endp forms)
       (list proof seen names installers)
-    (proof-with-checked-results ((raw (h1-api-engine-raw-line (car lines))))
+    (proof-with-checked-results ((raw (h1-api-engine-raw-form (car forms))))
       (if (member-equal raw seen)
-          (h1-api-engine-admit-lines (cdr lines) proof seen names deferred installers)
+          (h1-api-engine-admit-forms (cdr forms) proof seen names deferred installers)
         (proof-with-checked-results
-         ((admitted (h1-api-engine-admit-line raw proof))
+         ((admitted (h1-api-engine-admit-form raw proof))
           (names (h1-api-engine-extend-set (caddr admitted) names))
           (tactics (h1-books-declaration-tactics (caadr admitted) (cadadr admitted))))
          (let ((proof (car admitted)))
-           (h1-api-engine-admit-lines
-            (cdr lines) (if deferred proof (h1-api-engine-attempt-installs proof tactics))
+           (h1-api-engine-admit-forms
+            (cdr forms) (if deferred proof (h1-api-engine-attempt-installs proof tactics))
             (cons raw seen) names deferred
             (if deferred (revappend tactics installers) installers))))))))
 
@@ -312,7 +295,7 @@
 (defun h1-api-engine-given-world (library)
   (proof-with-checked-results
    ((proof (h1-api-engine-given-proof))
-    (admitted (h1-api-engine-admit-lines library proof nil nil t nil)))
+    (admitted (h1-api-engine-admit-forms library proof nil nil t nil)))
    (let ((proof (h1-api-engine-install-given (car admitted) (cadddr admitted))))
      (h1-api-engine-make-world nil proof (reverse (cadr admitted)) (reverse (caddr admitted))))))
 
@@ -322,7 +305,7 @@
    (if (equal earlier (h1-api-engine-world-earlier world))
        world
      (proof-with-checked-results
-      ((admitted (h1-api-engine-admit-lines
+      ((admitted (h1-api-engine-admit-forms
                   earlier (h1-books-book-prover-fork (h1-api-engine-world-proof world))
                   (reverse (h1-api-engine-world-seen world))
                   (reverse (h1-api-engine-world-names world)) nil nil)))
@@ -420,7 +403,7 @@
   (cond
    ((equal kind "define")
     (proof-with-checked-results
-     ((aids (h1-api-engine-as-lines aids))
+     ((aids (h1-api-engine-as-forms aids))
       (stored (h1-api-engine-measures aids)))
      (h1-api-engine-define-entry proof fields calls stored)))
    ((equal kind "constrain")
@@ -437,8 +420,8 @@
 
 (defun h1-api-engine-prove-statement (raw kind fields calls earlier library aids)
   (proof-with-checked-results
-   ((earlier (h1-api-engine-as-lines earlier))
-    (library (h1-api-engine-as-lines library))
+   ((earlier (h1-api-engine-as-forms earlier))
+    (library (h1-api-engine-as-forms library))
     (world (h1-api-engine-statement-world earlier library)))
    (if (member-equal raw (h1-api-engine-world-seen world))
        nil
@@ -450,7 +433,7 @@
 
 (defun h1-api-engine-proof-target (statement)
   (proof-with-checked-results
-   ((raw (h1-api-engine-raw-line statement))
+   ((raw (h1-api-engine-raw-form statement))
     (parsed (h1-api-engine-parse raw)))
    (let ((kind (car parsed)) (fields (cadr parsed)))
      (cond ((equal kind "define")

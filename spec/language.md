@@ -4,7 +4,7 @@ This document defines the language that Boymoo checks, which this repository cal
 
 **ACL2 is the definition of ACL2.** Wherever ACL2 decides something, by its axioms, by its evaluator or by the tests it makes before it admits an event, ACL2 Core decides the same, and a check confirms it against ACL2. `EDGE-CASES.md`, at the root of the repository, lists every place where what ACL2 does goes beyond, falls short of or differs from what its axioms say, what ACL2 Core does there, and the places where ACL2 Core cannot follow. [`logic.md`](logic.md) gives the axioms and the rules of proof, and [`formats.md`](formats.md) gives the text in which statements and proofs are written.
 
-Statements about ACL2 in this document are confirmed against ACL2 8.7 by `sh checks/run.sh`, run from the root of the repository. It was last run on 2026-11-26 and printed `all checks passed`. `DETAILS.md` says what each check covers. The files `language.md`, `logic.md`, `formats.md` and `ground.txt` are in the directory `spec/`; every other path is given from the root of the repository.
+Statements about ACL2 in this document are confirmed against ACL2 8.7 by `sh checks/run.sh`, run from the root of the repository. It was last run on 2026-11-28 and printed `all checks passed`. `DETAILS.md` says what each check covers. The files `language.md`, `logic.md`, `formats.md` and `ground.txt` are in the directory `spec/`; every other path is given from the root of the repository.
 
 ## 1. Data
 
@@ -15,27 +15,27 @@ A **datum** is one of the following objects. They are the objects that ACL2 can 
 | Integer | A whole number of any size. | `0`, `17`, `-3` |
 | Fraction | A rational number that is not an integer. | `3/4`, `-1/3` |
 | Complex rational | A complex number whose real and imaginary parts are rational and whose imaginary part is not 0. | `#C(1 2)`, `#C(1/2 -1)` |
-| Character | One of 256 characters, each with a code from 0 to 255. | `#\41` |
+| Character | One of 256 characters, each with a code from 0 to 255. | `#\A` |
 | String | A finite sequence of characters. | `"abc"` |
 | Symbol | An object with a name and the name of a package, both strings (section 2). | `ACL2::X`, `COMMON-LISP::CAR` |
 | Cons | A pair of two data, its `car` and its `cdr`. | `(1 . 2)`, `(1 2 3)` |
 
-The integers and the fractions together are the **rationals**. The rationals and the complex rationals together are the **numbers**. A datum that is not a cons is an **atom**. Two data are the same object exactly when they are of the same kind and have the same parts, so every datum has exactly one text.
+The integers and the fractions together are the **rationals**. The rationals and the complex rationals together are the **numbers**. A datum that is not a cons is an **atom**. Two data are the same object exactly when they are of the same kind and have the same parts, so every datum has exactly one canonical text (`formats.md`, section 2).
 
 **The universe is not closed.** The axioms never say that every object is a datum. ACL2's logic allows objects that are none of the kinds above, which ACL2 calls bad atoms, and the axioms of `logic.md` hold of them too. No statement and no proof can write one.
 
 ## 2. Symbols and packages
 
-A symbol has a **name** and a **package name**, which the primitives `symbol-name` and `symbol-package-name` give. Two symbols with the same name and the same package name are the same symbol. The text `PKG::NAME` denotes the symbol whose package name is `PKG` and whose name is `NAME`. There is no other way to write a symbol, so the text of a symbol never depends on what any package imports.
+A symbol has a **name** and a **package name**, which the primitives `symbol-name` and `symbol-package-name` give. Two symbols with the same name and the same package name are the same symbol. The text `PKG::NAME` denotes the symbol whose package name is `PKG` and whose name is `NAME`, and ACL2 Core admits it only where that symbol exists (the rule of existence below). Where `PKG` imports a symbol named `NAME`, ACL2's reader reads the text as that imported symbol, so ACL2 Core rejects it rather than read it otherwise than ACL2 does. A symbol may also be written **bare**, as `NAME` alone. The statement `in-package` sets the **current package** of a text, and a bare symbol denotes the symbol named `NAME` that the current package imports, if it imports one, and otherwise the symbol of the current package named `NAME` (`formats.md`, section 2). So what a bare symbol denotes depends on the current package and on what it imports.
 
-A **package** has a name, which is a string that is not empty, and a list of symbols that it **imports**. A name that a package imports is, in that package, the imported symbol, which belongs to another package. So a package has no symbol of its own with the name of one of its imports. ACL2's package `ACL2` imports `COMMON-LISP::CAR`, and therefore no object is `ACL2::CAR`.
+A **package** has a name, which is a string that is not empty, and a list of symbols that it **imports**. A name that a package imports is, in that package, the imported symbol, which belongs to another package. So a package has no symbol of its own with the name of one of its imports. ACL2's package `ACL2` imports `COMMON-LISP::CAR`, and therefore no object is `ACL2::CAR`; in a text whose current package is `ACL2`, the bare symbol `CAR` denotes `COMMON-LISP::CAR`.
 
 **The rule of existence.** The symbol `PKG::NAME` exists exactly when both of these hold:
 
 1. a package named `PKG` has been declared, by the ground theory (`logic.md`, section 3) or by a `package` or `hidden-package` statement that stands earlier in the input;
 2. no symbol that `PKG` imports has the name `NAME`.
 
-**A checker rejects every line that writes a symbol that does not exist.** The rule applies to every symbol on every line of every input: in a term, in a quoted constant, as a name of a function, a variable, a theorem or a lemma, in a statement and in a proof. `logic.md`, section 9, shows why soundness needs the rule and why the rule is enough whoever wrote the statements.
+**A checker rejects every form that writes a symbol that does not exist.** The rule applies to every symbol in every form of every input: in a term, in a quoted constant, as a name of a function, a variable, a theorem or a lemma, in a statement and in a proof. A bare symbol is first read as the symbol that it denotes, and the rule applies to that symbol exactly as if it had been written with its package. `logic.md`, section 9, shows why soundness needs the rule and why the rule is enough whoever wrote the statements.
 
 ## 3. The primitive functions
 
@@ -78,7 +78,7 @@ ACL2 has 32 primitive functions: functions with no definition, whose meaning is 
 
 Here `T` and `NIL` are the symbols `COMMON-LISP::T` and `COMMON-LISP::NIL`. The ground theory declares the packages `COMMON-LISP`, `KEYWORD`, `ACL2`, `ACL2-INPUT-CHANNEL` and `ACL2-OUTPUT-CHANNEL`, so the symbols of this table exist in every input.
 
-**Checked against ACL2.** The 32 names and the number of arguments of each are the lines `(primitive NAME N)` of [`ground.txt`](ground.txt), which the check writes from ACL2's own list, `*primitive-formals-and-guards*`. The values are confirmed on 157 calls, at least two for each primitive and at least one outside each guard: the lines `(value TERM V)` of `checks/expected/facts.txt` are ACL2's values with guard checking off, and the lines `(no-value TERM)` are the calls ACL2 refuses to evaluate.
+**Checked against ACL2.** The 32 names and the number of arguments of each are the forms `(primitive NAME N)` of [`ground.txt`](ground.txt), which the check writes from ACL2's own list, `*primitive-formals-and-guards*`. The values are confirmed on 157 calls, at least two for each primitive and at least one outside each guard: the forms `(value TERM V)` of `checks/expected/facts.txt` are ACL2's values with guard checking off, and the forms `(no-value TERM)` are the calls ACL2 refuses to evaluate.
 
 **The table is ACL2's evaluator.** On every one of the 157 calls the table gives the value that ACL2 gives, and gives none where ACL2 gives none.
 
@@ -102,7 +102,7 @@ A checker never computes a call of a function that is not primitive. The value o
 
 ### Running
 
-A **runner** computes the value of a term with no variables. It is given **program text**: `define` lines, and `attach` lines; and the packages, which it takes from the ground theory and the statements (`formats.md`, section 5). The value is defined by the table of section 3 and the definitions:
+A **runner** computes the value of a term with no variables. It is given **program text**: `define` forms, and `attach` forms; and the packages, which it takes from the ground theory and the statements (`formats.md`, section 5). The value is defined by the table of section 3 and the definitions:
 
 - the value of `(quote c)` is `c`;
 - the value of a call of a primitive is the table's value on the values of its arguments, and where the table gives none the runner stops, as ACL2 does;
@@ -111,7 +111,7 @@ A **runner** computes the value of a term with no variables. It is given **progr
 - the value of `(if a b c)` is the value of `c` if the value of `a` is `NIL`, and otherwise the value of `b`; the branch not taken is not evaluated;
 - the second argument of `(return-last 'mbe1-raw x y)` is not evaluated. It is the executable half of an `mbe`, whose recursive calls ACL2 does not measure (`logic.md`, section 6).
 
-**Attachments.** A line `(attach F G)` of the program text says that the runner runs `G` in place of `F`: the value of a call of `F` is the value of the call of `G` on the same arguments. `F` is a function with no definition, introduced by a `constrain` statement, and `G` is a function with as many arguments. This is ACL2's `defattach`, as ACL2 uses it when it runs a term at its top level. An attachment is no part of the logic: no statement holds one, a checker never reads one, and ACL2 itself uses none when it evaluates a term in a proof or for a constant. The check records all three.
+**Attachments.** A form `(attach F G)` of the program text says that the runner runs `G` in place of `F`: the value of a call of `F` is the value of the call of `G` on the same arguments. `F` is a function with no definition, introduced by a `constrain` statement, and `G` is a function with as many arguments. This is ACL2's `defattach`, as ACL2 uses it when it runs a term at its top level. An attachment is no part of the logic: no statement holds one, a checker never reads one, and ACL2 itself uses none when it evaluates a term in a proof or for a constant. The check records all three.
 
 **A function with no definition and no attachment has no value,** and the runner stops, as ACL2 does. Such are the functions of a `constrain` or a `choose` statement, and any function for which the runner was given no program text (section 7).
 
@@ -130,7 +130,7 @@ A **term** is a datum of one of four shapes. These are ACL2's translated terms, 
 | Call | `(f a1 ... an)` | `f` is a symbol that names a function in use, `n` is its number of arguments, and each `ai` is a term. |
 | Lambda application | `((COMMON-LISP::LAMBDA (v1 ... vn) body) a1 ... an)` | The `vi` are distinct variables, `body` is a term whose variables are all among the `vi`, there are exactly as many actuals `ai` as formals `vi`, and each `ai` is a term. |
 
-Every list is a true list: its last `cdr` is `NIL`. A function is **in use** from the line that introduces it: the primitives and the definitions of the ground theory from the start, and every other function from its statement or from the definition in the proof that introduces it. A checker confirms that every term it is given, in a statement or in a proof, is a term in this sense.
+Every list is a true list: its last `cdr` is `NIL`. A function is **in use** from the form that introduces it: the primitives and the definitions of the ground theory from the start, and every other function from its statement or from the definition in the proof that introduces it. A checker confirms that every term it is given, in a statement or in a proof, is a term in this sense.
 
 **Variables.** A symbol is a variable exactly when ACL2 accepts it as one. Let `P` be its package name and `N` its name. It is a variable when all of these hold:
 
@@ -138,13 +138,13 @@ Every list is a true list: its last `cdr` is `NIL`. A function is **in use** fro
 2. `P` is not `KEYWORD`;
 3. `N` does not both begin and end with the character `*`. A name that is the one character `*` does both;
 4. `N` does not begin with the character `&`;
-5. if `P` is `COMMON-LISP`, the symbol is one that the package `ACL2` imports, and is not one of the 122 symbols on the `specials` line of the ground theory, which are the names that Common Lisp holds as special variables and constants.
+5. if `P` is `COMMON-LISP`, the symbol is one that the package `ACL2` imports, and is not one of the 122 symbols of the `specials` form of the ground theory, which are the names that Common Lisp holds as special variables and constants.
 
 So `ACL2::X`, `COMMON-LISP::LIST` and the symbol with the empty name `ACL2::||` are variables; `ACL2::*X*`, `ACL2::&X`, `COMMON-LISP::PI` and every keyword are not. Formals, the variables of a lambda, and the variables of a substitution are variables in this sense, and where several stand together they are distinct.
 
-**`COMMON-LISP::QUOTE` is never the name of a function.** A list that begins with it is a constant. If a function could have that name, a call of it would be read as a constant, and a fact proved of the call would be stated of the constant. `COMMON-LISP::QUOTE` alone may be a variable: by the rule above it is one, since the package `ACL2` imports it and the `specials` line does not hold it, and ACL2's `legal-variablep` agrees (the line `agrees` below). A symbol alone is never read as a constant. Section 6 gives the rest of ACL2's rules for names.
+**`COMMON-LISP::QUOTE` is never the name of a function.** A list that begins with it is a constant. If a function could have that name, a call of it would be read as a constant, and a fact proved of the call would be stated of the constant. `COMMON-LISP::QUOTE` alone may be a variable: by the rule above it is one, since the package `ACL2` imports it and the `specials` form does not hold it, and ACL2's `legal-variablep` agrees (the form `agrees` below). A symbol alone is never read as a constant. Section 6 gives the rest of ACL2's rules for names.
 
-**Checked against ACL2.** The rule for a variable, computed from the two lists of the ground theory, agrees with ACL2's own test `legal-variablep` on 3,613 objects: every import of `ACL2`, every symbol of the `specials` line, every formal of every function ACL2 starts with, and symbols chosen to try each clause. This is a line `agrees` of `checks/expected/facts.txt`. The lines `refused` and `accepted` of that file record ACL2's answer to a definition with each kind of formal.
+**Checked against ACL2.** The rule for a variable, computed from the two lists of the ground theory, agrees with ACL2's own test `legal-variablep` on 3,613 objects: every import of `ACL2`, every symbol of the `specials` form, every formal of every function ACL2 starts with, and symbols chosen to try each clause. This is a form `agrees` of `checks/expected/facts.txt`. The forms `refused` and `accepted` of that file record ACL2's answer to a definition with each kind of formal.
 
 **Substitution.** A substitution is a list of pairs of a variable and a term, with distinct variables. To apply it to a term is to replace every occurrence of each variable by its term, all at once. It replaces nothing inside a constant, and nothing inside the body of a lambda, whose variables are all bound; it does replace inside the actuals of a lambda application. Because the body of every lambda is closed, no variable is ever captured.
 
@@ -165,22 +165,22 @@ A book is given to a checker as a list of **statements**, in the book's order: o
 
 ### Names
 
-A **name** is in use from the line that introduces it, and no line may introduce a name that is in use. The names are those of functions, of theorems, of axioms, of the formulas of a `constrain` statement, of the lemmas of a proof, and those that a `reserve` statement holds. They share one space, as in ACL2, where one symbol cannot name both a function and a theorem. These are ACL2's rules, and ACL2 Core has no others. ACL2 also refuses a name that the Lisp under it defines, and any event that calls a function it holds untouchable; ACL2 Core does neither, and no statement that ACL2 writes is affected (`EDGE-CASES.md`, entry 6.1).
+A **name** is in use from the form that introduces it, and no form may introduce a name that is in use. The names are those of functions, of theorems, of axioms, of the formulas of a `constrain` statement, of the lemmas of a proof, and those that a `reserve` statement holds. They share one space, as in ACL2, where one symbol cannot name both a function and a theorem. These are ACL2's rules, and ACL2 Core has no others. ACL2 also refuses a name that the Lisp under it defines, and any event that calls a function it holds untouchable; ACL2 Core does neither, and no statement that ACL2 writes is affected (`EDGE-CASES.md`, entry 6.1).
 
 - **Every name is a symbol that is not a keyword.**
 - **A function name is not `COMMON-LISP::QUOTE`,** as section 5 says.
 - **In the statements of a book, in the proofs and in the library's proofs, a function name is not a symbol of the package `COMMON-LISP`.** ACL2 defines functions of that package, such as `not` and `length`, only while it builds itself; the ground theory and the library are that building, and there such names stand. A theorem may be named by a symbol of `COMMON-LISP`.
-- **The names of the ground theory are in use from the start:** its functions, its facts, and `COMMON-LISP::T` and `COMMON-LISP::NIL`, which ACL2 holds as constants. Of its five `package` lines, only the four for which ACL2 has an axiom give a fact; `ACL2::COMMON-LISP-PACKAGE` is not in use (`logic.md`, section 3).
+- **The names of the ground theory are in use from the start:** its functions, its facts, and `COMMON-LISP::T` and `COMMON-LISP::NIL`, which ACL2 holds as constants. Of its five `package` statements, only the four for which ACL2 has an axiom give a fact; `ACL2::COMMON-LISP-PACKAGE` is not in use (`logic.md`, section 3).
 - **A `package` statement takes the name of its rule.** ACL2 keeps the axiom of the package `NAME` as a rule called `NAME-PACKAGE`. The statement brings into use the symbol that this string names in the package `ACL2`, which is the value of `(intern-in-package-of-symbol "NAME-PACKAGE" 'ACL2::X)`, and its fact has that name (`logic.md`, section 4).
-- **A `reserve` statement holds a name** under which ACL2 has something with no logical content: a macro, a constant, a label, a theory, a single-threaded object. No later line may take it.
+- **A `reserve` statement holds a name** under which ACL2 has something with no logical content: a macro, a constant, a label, a theory, a single-threaded object. No later form may take it.
 
-**A line that repeats an earlier one adds nothing.** ACL2 accepts an event that repeats one it has, and does nothing. A line of the library or of the statements that is, byte for byte, an earlier line of either is admitted, adds nothing, and takes no entry in the proofs.
+**A statement that repeats an earlier one adds nothing.** ACL2 accepts an event that repeats one it has, and does nothing. A statement of the library or of the statements that is the same as an earlier statement of either, with the same word and equal data, however the two are laid out and whether their symbols are written bare or with their packages, is admitted, adds nothing, and takes no entry in the proofs.
 
-**Checked against ACL2.** The lines `refused` and `accepted` of `checks/expected/facts.txt` record that ACL2 refuses a function named by a keyword or by a symbol of `COMMON-LISP`, and a theorem named by a keyword, by `T`, by `NIL`, by the name of a function, or by the name of the rule of a package; that it refuses a function with the name of a macro or of a constant; that it accepts a function named `*BM*` or `&BM` and a theorem named by a symbol of `COMMON-LISP`; and that it accepts a repeated theorem or definition and refuses the same name with other content. ACL2 8.7 starts with 94 functions in logic mode whose names are symbols of `COMMON-LISP` (a line `count`).
+**Checked against ACL2.** The forms `refused` and `accepted` of `checks/expected/facts.txt` record that ACL2 refuses a function named by a keyword or by a symbol of `COMMON-LISP`, and a theorem named by a keyword, by `T`, by `NIL`, by the name of a function, or by the name of the rule of a package; that it refuses a function with the name of a macro or of a constant; that it accepts a function named `*BM*` or `&BM` and a theorem named by a symbol of `COMMON-LISP`; and that it accepts a repeated theorem or definition and refuses the same name with other content. ACL2 8.7 starts with 94 functions in logic mode whose names are symbols of `COMMON-LISP` (a form `count`).
 
 ## 7. The events of ACL2
 
-ACL2 builds its logical world from **events**. Every event of a book, once its macros are expanded, is a call of one of the event forms that ACL2 lists in its function `primitive-event-macros`, or is `defpkg`, which ACL2 allows only in the commands that stand before a book. The list has 41 members in ACL2 8.7: the lines `(event NAME)` of `checks/expected/facts.txt` are that list as ACL2 gives it.
+ACL2 builds its logical world from **events**. Every event of a book, once its macros are expanded, is a call of one of the event forms that ACL2 lists in its function `primitive-event-macros`, or is `defpkg`, which ACL2 allows only in the commands that stand before a book. The list has 41 members in ACL2 8.7: the forms `(event NAME)` of `checks/expected/facts.txt` are that list as ACL2 gives it.
 
 The table says, for each, whether it has **logical content**, which means that it adds a function or a formula to the theory, and what it becomes in ACL2 Core. An event with no logical content becomes no statement, or only a `reserve` statement for the name it takes.
 
@@ -201,7 +201,7 @@ The table says, for each, whether it has **logical content**, which means that i
 | `include-book` | That of the included book's events that are not local. | No statement of its own. The statements of the included book stand before those of the book, each book once. |
 | `defconst` | No, once terms are translated: ACL2 puts the constant's value, quoted, wherever a term names it. | `reserve`, for its name. |
 | `defmacro` | No: a macro is expanded before a term exists. | `reserve`, for its name. |
-| `defattach` | None in the logic that proofs use. It changes which function ACL2 runs for a constrained function. | No statement. In program text, an `attach` line (section 4). |
+| `defattach` | None in the logic that proofs use. It changes which function ACL2 runs for a constrained function. | No statement. In program text, an `attach` form (section 4). |
 | `deftheory`, `deflabel` | No. | `reserve`, for the name. |
 | `verify-guards`, `set-body`, `in-theory`, `in-arithmetic-theory`, `theory-invariant`, `table`, `regenerate-tau-database`, `add-custom-keyword-hint`, `add-match-free-override`, `set-override-hints-macro`, `set-prover-step-limit`, `set-ruler-extenders`, `logic`, `program` | No. They guide ACL2's prover or say how later events are read. | No statement. |
 | `add-include-book-dir`, `add-include-book-dir!`, `delete-include-book-dir`, `delete-include-book-dir!`, `comp`, `push-untouchable`, `remove-untouchable`, `reset-prehistory`, `value-triple` | No. They manage the session. | No statement. |
@@ -213,6 +213,6 @@ Around an event a book may write `local`, `skip-proofs`, `make-event`, and the f
 - **`make-event`.** The event it expands to becomes the statement.
 - **The others** change how ACL2 prints or how long it tries, and the event inside becomes its statement.
 
-**Functions in program mode.** The world that ACL2 8.7 starts with holds 4,812 functions in program mode, and stores a body for none of them: what it keeps is the event that defined each, as its source wrote it. ACL2 lists 106 of them as functions with raw code: what such a function does is given by code in the Common Lisp under ACL2, which differs from its definition in ACL2's language, and ACL2's source says that they "should be executed only in raw Lisp". So program text cannot be had for every function in program mode, and a runner is not required to run every one. It runs the functions whose program text it is given, and refuses a call of any other. ACL2 runs a function in program mode as its Common Lisp code, where an `mbe` is its executable half, and the two halves need not agree; so the program text of a function in program mode is the body with each `mbe` replaced by its executable half (`EDGE-CASES.md`, entry 10.1). These counts are lines `count` of `checks/expected/facts.txt`.
+**Functions in program mode.** The world that ACL2 8.7 starts with holds 4,812 functions in program mode, and stores a body for none of them: what it keeps is the event that defined each, as its source wrote it. ACL2 lists 106 of them as functions with raw code: what such a function does is given by code in the Common Lisp under ACL2, which differs from its definition in ACL2's language, and ACL2's source says that they "should be executed only in raw Lisp". So program text cannot be had for every function in program mode, and a runner is not required to run every one. It runs the functions whose program text it is given, and refuses a call of any other. ACL2 runs a function in program mode as its Common Lisp code, where an `mbe` is its executable half, and the two halves need not agree; so the program text of a function in program mode is the body with each `mbe` replaced by its executable half (`EDGE-CASES.md`, entry 10.1). These counts are forms `count` of `checks/expected/facts.txt`.
 
 **What a checker is told.** The statements of a book are written by ACL2 itself, which says what the book states once expanded. ACL2 has no part in finding or checking a proof. The step of `PLAN.md` that builds the exporter says how its output is compared with ACL2's world.

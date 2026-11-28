@@ -1,240 +1,24 @@
-; A line that is read successfully can be reconstructed from what was read.
+; What a form that is read successfully holds: a format word and data in
+; the reader's representation, each symbol of which passed the package
+; lookup.  With free layout and comments, an accepted form need not be the
+; printer's text; round-trip-native.lisp shows that the printer's text of
+; its data reads back as the same form.
 
 (in-package "ACL2")
 
 (include-book "round-trip")
 (include-book "round-trip-lexical")
 
-; The text of the reader's representation uses the ordinary list syntax
-; and the qualified spelling that each represented symbol carries.
-(mutual-recursion
- (defun rt-reader-object-text (x rest)
-   (if (consp x)
-       (cons #\( (rt-reader-object-text (car x)
-                                        (rt-reader-tail-text (cdr x) rest)))
-     (append (rt-reader-atom-text x) rest)))
- (defun rt-reader-tail-text (x rest)
-   (cond ((consp x)
-          (cons #\Space (rt-reader-object-text (car x)
-                                               (rt-reader-tail-text (cdr x) rest))))
-         ((null x) (cons #\) rest))
-         (t (list* #\Space #\. #\Space
-                    (append (rt-reader-atom-text x) (cons #\) rest)))))))
-
-(defun rt-reader-arguments-text (args rest)
-  (if (consp args)
-      (cons #\Space (rt-reader-object-text
-                     (car args) (rt-reader-arguments-text (cdr args) rest)))
-    rest))
-
-(defun rt-reader-line-text (word args)
-  (cons #\( (append (coerce word 'list)
-                    (rt-reader-arguments-text args '(#\) #\Newline)))))
-
-; The outer frame holds at least its word. An inner frame is empty only
-; just after its opening parenthesis, while it needs its first element.
-(local
- (defun rt-open-frames-p (stack elem)
-   (and (consp stack)
-        (if (consp (cdr stack))
-            (and (or elem (consp (car stack)))
-                 (rt-open-frames-p (cdr stack) t))
-          (consp (car stack))))))
-
-(local
- (defthm rt-open-frames-are-nonempty
-   (implies (rt-open-frames-p stack elem) (consp stack))
-   :rule-classes :forward-chaining))
-
-(local
- (defun rt-frame-elements-text (items rest)
-   (if (consp items)
-       (rt-frame-elements-text
-        (cdr items) (if (consp (cdr items))
-                        (cons #\Space (rt-reader-object-text (car items) rest))
-                      (rt-reader-object-text (car items) rest)))
-     rest)))
-
-(local
- (defun rt-open-frames-text (stack elem word rest)
-   (if (consp (cdr stack))
-       (rt-open-frames-text
-        (cdr stack) t word
-        (cons #\( (rt-frame-elements-text
-                   (car stack)
-                   (if (and elem (consp (car stack))) (cons #\Space rest) rest))))
-     (cons #\( (append word
-                       (rt-reader-arguments-text
-                        (cdr (revappend (car stack) nil))
-                        (if elem (cons #\Space rest) rest)))))))
-
-; The text of a cons with elements read in reverse, followed by its tail.
-(local
- (defthm rt-reader-object-text-of-reversed-frame
-   (implies (consp items)
-            (equal (rt-reader-object-text (revappend items tail) rest)
-                   (cons #\( (rt-frame-elements-text
-                              items (rt-reader-tail-text tail rest)))))
-   :hints (("Goal" :induct (revappend items tail)
-            :in-theory (disable rt-reader-object-text rt-reader-tail-text)
-            :expand ((rt-reader-object-text (cons (car items) tail) rest)
-                     (rt-reader-tail-text (cons (car items) tail) rest))))))
-
-(local
- (defthm rt-arguments-text-of-append
-   (equal (rt-reader-arguments-text (append x y) rest)
-          (rt-reader-arguments-text x (rt-reader-arguments-text y rest)))
-   :hints (("Goal" :induct (append x y)
-            :in-theory (disable rt-reader-object-text)
-            :expand ((:free (rest) (rt-reader-arguments-text x rest)))))))
-
-(local
- (defthm rt-one-reader-argument
-   (equal (rt-reader-arguments-text (list value) rest)
-          (cons #\Space (rt-reader-object-text value rest)))))
-
-(local
- (defthm rt-no-reader-arguments
-   (equal (rt-reader-arguments-text nil rest) rest)))
-
-(local
- (defthm rt-cdr-of-extended-frame
-   (implies (consp frame)
-            (equal (cdr (revappend frame (list value)))
-                   (append (cdr (revappend frame nil)) (list value))))
-   :hints (("Goal" :use ((:instance rt-append-of-revappend
-                                     (x frame) (y nil) (z (list value))))
-            :in-theory (disable rt-append-of-revappend)))))
-
-; Opening a frame, adding a value, and shifting a space leave the
-; reconstructed prefix of the line unchanged.
-(local
- (defthm rt-opening-a-frame-keeps-text
-   (implies (consp stack)
-            (equal (rt-open-frames-text (cons nil stack) t word rest)
-                   (rt-open-frames-text stack t word (cons #\( rest))))
-   :hints (("Goal" :expand ((rt-open-frames-text (cons nil stack) t word rest))
-            :in-theory (disable rt-open-frames-text)))))
-
-(local
- (defthm rt-adding-a-value-keeps-text
-   (implies (rt-open-frames-p stack t)
-            (equal (rt-open-frames-text (cons (cons value (car stack)) (cdr stack))
-                                        nil word rest)
-                   (rt-open-frames-text stack t word
-                                        (rt-reader-object-text value rest))))
-   :hints (("Goal" :expand ((rt-open-frames-text
-                             (cons (cons value (car stack)) (cdr stack)) nil word rest)
-                            (rt-open-frames-text stack t word
-                                                 (rt-reader-object-text value rest))
-                            (rt-frame-elements-text (cons value (car stack)) rest))
-            :in-theory (disable rt-open-frames-text rt-reader-object-text
-                                rt-reader-arguments-text)))))
-
-(local
- (defthm rt-shifting-a-space-keeps-text
-   (implies (consp (car stack))
-            (equal (rt-open-frames-text stack t word rest)
-                   (rt-open-frames-text stack nil word (cons #\Space rest))))
-   :hints (("Goal" :expand ((rt-open-frames-text stack t word rest)
-                            (rt-open-frames-text stack nil word (cons #\Space rest)))
-            :in-theory (disable rt-open-frames-text)))))
-
-(local
- (defthm rt-closing-a-frame-keeps-text
-   (implies (and (rt-open-frames-p stack nil) (consp (cdr stack)))
-            (equal (rt-open-frames-text
-                    (cons (cons (revappend (car stack) tail) (cadr stack))
-                          (cddr stack))
-                    nil word rest)
-                   (rt-open-frames-text stack nil word (rt-reader-tail-text tail rest))))
-   :hints (("Goal" :expand ((rt-open-frames-text stack nil word
-                                                 (rt-reader-tail-text tail rest)))
-            :in-theory (disable rt-open-frames-text rt-reader-tail-text
-                                rt-reader-object-text)))))
-
-; An atom's scan and the punctuation of a dotted tail give the text
-; that is consumed before the parser continues in the current frame.
-(local
- (defthm rt-object-text-of-scanned-atom
-   (let ((r (boymoo::lex-atom cs pkgs)))
-     (implies r
-              (equal (rt-reader-object-text (car r) (cdr r)) cs)))
-   :hints (("Goal" :use rt-read-atom-is-canonical
-            :in-theory (enable rt-reader-object-text)))))
-
-(local
- (defthm rt-tail-text-of-scanned-atom
-   (let ((r (boymoo::lex-atom cs pkgs)))
-     (implies (and r (car r) (consp (cdr r)) (equal (cadr r) #\)))
-              (equal (rt-reader-tail-text (car r) (cddr r))
-                     (list* #\Space #\. #\Space cs))))
-   :hints (("Goal" :use rt-read-atom-is-canonical
-            :in-theory (enable rt-reader-tail-text)))))
-
-; At each successful return, restore the text using the values in the
-; result. Any suffix beyond the line feed stays after the line.
-(local
- (defthm rt-reader-tail-text-of-nil
-   (equal (rt-reader-tail-text nil rest) (cons #\) rest))))
-
-(local
- (defthm rt-open-frame-text-at-line-close
-   (implies (not (consp (cdr stack)))
-            (equal (rt-open-frames-text stack nil word rest)
-                   (cons #\( (append word
-                                     (rt-reader-arguments-text
-                                      (cdr (revappend (car stack) nil)) rest)))))
-   :hints (("Goal" :expand ((rt-open-frames-text stack nil word rest))))))
-
-(local
- (defthm rt-parse-loop-restores-text
-   (let ((r (boymoo::parse-loop cs stack elem pkgs)))
-     (implies (and (booleanp elem) (rt-open-frames-p stack elem) r)
-              (equal (rt-open-frames-text stack elem word cs)
-                     (cons #\( (append word
-                                       (rt-reader-arguments-text
-                                        (cdar r) (list* #\) #\Newline (cdr r))))))))
-   :hints (("Goal" :induct (boymoo::parse-loop cs stack elem pkgs)
-            :expand ((:free (elem) (boymoo::parse-loop cs stack elem pkgs)))
-            :in-theory (disable (:definition boymoo::parse-loop) rt-open-frames-text
-                                rt-reader-tail-text rt-reader-object-text
-                                rt-reader-arguments-text)
-            :do-not '(generalize fertilize) :do-not-induct t))
-   :rule-classes nil))
-
 ; The tag can be shared by two words in an arbitrary word table.
 ; Recover the spelling from the input before the parser replaces it.
-(defun rt-line-word (cs)
+(defun rt-form-word (cs)
   (coerce (revappend (car (boymoo::lex-word (cdr cs) nil)) nil) 'string))
 
-(local
- (defthm rt-word-scan-keeps-text
-   (let ((r (boymoo::lex-word cs acc)))
-     (and (equal (revappend (car r) (cdr r)) (revappend acc cs))
-          (implies (character-listp acc) (character-listp (car r)))))
-   :hints (("Goal" :induct (boymoo::lex-word cs acc)))))
-
-(defthm rt-accepted-line-has-reader-text
-  (implies (boymoo::parse-line cs words pkgs)
-           (equal cs (rt-reader-line-text
-                      (rt-line-word cs)
-                      (cdr (boymoo::parse-line cs words pkgs)))))
-  :rule-classes nil
-  :hints (("Goal"
-           :use ((:instance rt-word-scan-keeps-text (cs (cdr cs)) (acc nil))
-                 (:instance rt-parse-loop-restores-text
-                            (cs (cdr (boymoo::lex-word (cdr cs) nil)))
-                            (stack (list (list (cdr
-                                      (boymoo::pair-of
-                                       (revappend (car (boymoo::lex-word (cdr cs) nil)) nil)
-                                       words)))))
-                            (elem nil)
-                            (word (revappend (car (boymoo::lex-word (cdr cs) nil)) nil))))
-           :in-theory (e/d (rt-open-frames-text)
-                            (boymoo::parse-loop boymoo::lex-word boymoo::pair-of
-                             rt-word-scan-keeps-text rt-reader-arguments-text))
-           :do-not-induct t)))
+(defthm rt-word-scan-keeps-text
+  (let ((r (boymoo::lex-word cs acc)))
+    (and (equal (revappend (car r) (cdr r)) (revappend acc cs))
+         (implies (character-listp acc) (character-listp (car r)))))
+  :hints (("Goal" :induct (boymoo::lex-word cs acc))))
 
 ; The word scan consumes format characters. A word table with no empty
 ; key ensures that a successful scan names a nonempty word.
@@ -254,10 +38,10 @@
  (defthm rt-word-characters-are-characters
    (implies (rt-word-chars-p cs) (character-listp cs))))
 
-(defthm rt-accepted-line-has-format-word
-  (implies (and (boymoo::parse-line cs words pkgs)
+(defthm rt-accepted-form-has-format-word
+  (implies (and (boymoo::parse-form cs words pkgs cur)
                 (not (boymoo::pair-of nil words)))
-           (rt-word-p (rt-line-word cs)))
+           (rt-word-p (rt-form-word cs)))
   :rule-classes nil
   :hints (("Goal" :in-theory (disable boymoo::lex-word boymoo::parse-loop
                                      boymoo::pair-of))))
@@ -275,8 +59,17 @@
        (or (null xs) (rt-reader-datum-in-table-p xs pkgs))))
 
 (local
+ (defthm rt-cdr-of-extended-frame
+   (implies (consp frame)
+            (equal (cdr (revappend frame (list value)))
+                   (append (cdr (revappend frame nil)) (list value))))
+   :hints (("Goal" :use ((:instance rt-append-of-revappend
+                                     (x frame) (y nil) (z (list value))))
+            :in-theory (disable rt-append-of-revappend)))))
+
+(local
  (defthm rt-reader-datum-of-scanned-atom
-   (let ((r (boymoo::lex-atom cs pkgs)))
+   (let ((r (boymoo::lex-atom cs pkgs nil)))
      (implies r
               (rt-reader-datum-in-table-p (car r) pkgs)))
    :hints (("Goal" :use rt-read-atom-is-canonical))))
@@ -386,19 +179,20 @@
 
 (local
  (defthm rt-parse-loop-reads-arguments-in-table
-   (let ((r (boymoo::parse-loop cs stack elem pkgs)))
+   (let ((r (boymoo::parse-loop cs stack elem pkgs nil)))
      (implies (and (booleanp elem) (rt-frame-data-p stack elem pkgs) r)
               (rt-reader-list-in-table-p (cdar r) pkgs)))
    :rule-classes nil
-   :hints (("Goal" :induct (boymoo::parse-loop cs stack elem pkgs)
-            :expand ((:free (elem) (boymoo::parse-loop cs stack elem pkgs)))
+   :hints (("Goal" :induct (boymoo::parse-loop cs stack elem pkgs nil)
+            :expand ((:free (elem) (boymoo::parse-loop cs stack elem pkgs nil)))
             :in-theory (disable (:definition boymoo::parse-loop)
                                 rt-frame-data-p rt-reader-datum-in-table-p
                                 rt-reader-list-in-table-p)
             :do-not '(generalize fertilize) :do-not-induct t))))
 
+; With no current package, so that no symbol is bare.
 (defthm rt-accepted-arguments-are-in-table
-  (let ((r (boymoo::parse-line cs words pkgs)))
+  (let ((r (boymoo::parse-form cs words pkgs nil)))
     (implies r (rt-reader-list-in-table-p (cdr r) pkgs)))
   :rule-classes nil
   :hints (("Goal"
@@ -413,7 +207,7 @@
                                boymoo::pair-of)
            :do-not-induct t)))
 
-; Rendering the reader's form of a native datum gives the same text.
+; The reader's form of a native cons is the cons of the forms of its parts.
 (defthm rt-datum-form-of-cons
   (implies (consp x)
            (equal (rt-datum-form x)
@@ -432,51 +226,3 @@
    :hints (("Goal" :use ((:instance rt-datum-form-injective (y nil)))
             :in-theory (disable rt-datum-form rt-datum-form-injective)))))
 
-(local
- (defun rt-reader-text-induction (x rest)
-   (if (consp x)
-       (list (rt-reader-text-induction (cdr x) rest)
-             (rt-reader-text-induction (car x) (rt-tail-text (cdr x) rest)))
-     rest)))
-
-(local
- (defthm rt-reader-text-of-datum-form
-   (implies (rt-format-datum-p x)
-            (and (equal (rt-reader-object-text (rt-datum-form x) rest)
-                        (rt-object-text x rest))
-                 (equal (rt-reader-tail-text (rt-datum-form x) rest)
-                        (rt-tail-text x rest))))
-   :hints (("Goal" :induct (rt-reader-text-induction x rest)
-            :in-theory (disable rt-datum-form)
-            :expand ((rt-object-text x rest) (rt-tail-text x rest)
-                     (rt-reader-object-text (rt-datum-form x) rest)
-                     (rt-reader-tail-text (rt-datum-form x) rest)
-                     (rt-reader-object-text (cons (rt-datum-form (car x))
-                                                  (rt-datum-form (cdr x))) rest)
-                     (rt-reader-tail-text (cons (rt-datum-form (car x))
-                                                (rt-datum-form (cdr x))) rest))))))
-
-(local
- (defthm rt-reader-arguments-text-of-datum-form
-   (implies (and (true-listp args) (rt-format-datum-p args))
-            (equal (rt-reader-arguments-text (rt-datum-form args) rest)
-                   (rt-arguments-text args rest)))
-   :hints (("Goal" :induct (rt-arguments-text args rest)
-            :in-theory (disable rt-reader-object-text rt-object-text
-                                rt-reader-tail-text rt-tail-text)))))
-
-(defthm rt-accepted-line-is-printer-text
-  (implies (and (boymoo::parse-line cs words pkgs)
-                (rt-word-p (rt-line-word cs))
-                (true-listp args)
-                (rt-format-datum-p args)
-                (equal (cdr (boymoo::parse-line cs words pkgs))
-                       (rt-datum-form args)))
-           (equal cs (append (coerce (bm-line (rt-line-word cs) args) 'list)
-                             '(#\Newline))))
-  :rule-classes nil
-  :hints (("Goal" :use (rt-accepted-line-has-reader-text
-                       (:instance rt-bm-line-with-trailing-characters
-                                  (word (rt-line-word cs)) (rest '(#\Newline))))
-           :in-theory (disable boymoo::parse-line rt-line-word rt-word-p bm-line
-                               rt-arguments-text rt-reader-arguments-text rt-datum-form))))

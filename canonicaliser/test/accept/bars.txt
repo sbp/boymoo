@@ -1,0 +1,4 @@
+(package "My Pkg" COMMON-LISP::NIL)
+(reserve ACL2::|a\|b\\c|) (reserve ACL2::||) (reserve ACL2::|abc|)
+(reserve |My Pkg|::|x
+y	ÿ|)

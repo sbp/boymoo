@@ -1292,11 +1292,11 @@
   (let ((proof (t4-records-proof records)))
     (proof-with-checked-results
         ((parts (proof-list-of-length decoders 2))
-         (line (t4-records-records-change-args records updated (list (list 3 (car parts)))))
-         (right (t4-records-step-at line 2))
+         (step (t4-records-records-change-args records updated (list (list 3 (car parts)))))
+         (right (t4-records-step-at step 2))
          (opened (proof-proof-unfold proof right))
          (new (t4-records-records-choose records opened sign))
-         (update (proof-proof-chain proof line (list new extra))))
+         (update (proof-proof-chain proof step (list new extra))))
       (t4-records-records-change-args records packed (list (list 1 update) (list 2 (cadr parts)))))))
 
 (defun t4-records-records-set-view-plain-branch (positive records src views updated packed)

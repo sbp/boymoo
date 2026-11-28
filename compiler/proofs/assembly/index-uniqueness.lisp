@@ -103,34 +103,34 @@
                            assembly-index-definition-invariant-p)))
 
 (local
- (defthm assembly-index-definition-line-keeps-invariant
+ (defthm assembly-index-definition-form-keeps-invariant
    (mv-let (out-defs out-index)
-     (boymoo-compiler::index-definition-line items defs index seen)
+     (boymoo-compiler::index-definition-form items defs index seen)
      (implies (and (assembly-index-definition-invariant-p defs index ranks)
                    (assembly-ranking-p ranks) (assembly-definition-candidates-ranked-p items ranks))
               (assembly-index-definition-invariant-p out-defs out-index ranks)))
-   :hints (("Goal" :induct (boymoo-compiler::index-definition-line items defs index seen)
+   :hints (("Goal" :induct (boymoo-compiler::index-definition-form items defs index seen)
                    :in-theory (disable assoc-equal)))))
 
-(defun assembly-program-candidates-ranked-p (lines ranks)
-  (if (atom lines)
+(defun assembly-program-candidates-ranked-p (forms ranks)
+  (if (atom forms)
       t
-    (and (implies (equal (caar lines) "define")
-                  (assembly-definition-candidates-ranked-p (cddar lines) ranks))
-         (assembly-program-candidates-ranked-p (cdr lines) ranks))))
+    (and (implies (equal (caar forms) "define")
+                  (assembly-definition-candidates-ranked-p (cddar forms) ranks))
+         (assembly-program-candidates-ranked-p (cdr forms) ranks))))
 
 (local
- (defthm assembly-index-lines-keep-definition-invariant
-   (let ((out-defs (mv-nth 0 (boymoo-compiler::index-lines
-                              lines defs index attachments sources packages entry target)))
-         (out-index (mv-nth 1 (boymoo-compiler::index-lines
-                              lines defs index attachments sources packages entry target))))
+ (defthm assembly-index-forms-keep-definition-invariant
+   (let ((out-defs (mv-nth 0 (boymoo-compiler::index-forms
+                              forms defs index attachments sources packages entry target)))
+         (out-index (mv-nth 1 (boymoo-compiler::index-forms
+                              forms defs index attachments sources packages entry target))))
      (implies (and (assembly-index-definition-invariant-p defs index ranks)
-                   (assembly-ranking-p ranks) (assembly-program-candidates-ranked-p lines ranks))
+                   (assembly-ranking-p ranks) (assembly-program-candidates-ranked-p forms ranks))
               (assembly-index-definition-invariant-p out-defs out-index ranks)))
    :hints (("Goal"
-            :induct (boymoo-compiler::index-lines lines defs index attachments sources packages entry target)
-            :in-theory (disable assoc-equal boymoo-compiler::index-definition-line)))
+            :induct (boymoo-compiler::index-forms forms defs index attachments sources packages entry target)
+            :in-theory (disable assoc-equal boymoo-compiler::index-definition-form)))
    :rule-classes nil))
 
 (defun assembly-definition-candidate-names (items)
@@ -140,11 +140,11 @@
         (cons (caar items) (assembly-definition-candidate-names (cdr items)))
       (assembly-definition-candidate-names (cdr items)))))
 
-(defun assembly-program-candidate-names (lines)
-  (if (atom lines)
+(defun assembly-program-candidate-names (forms)
+  (if (atom forms)
       nil
-    (append (and (equal (caar lines) "define") (assembly-definition-candidate-names (cddar lines)))
-            (assembly-program-candidate-names (cdr lines)))))
+    (append (and (equal (caar forms) "define") (assembly-definition-candidate-names (cddar forms)))
+            (assembly-program-candidate-names (cdr forms)))))
 
 (local
  (defthm assembly-candidate-append-is-string-list
@@ -157,7 +157,7 @@
 
 (local
  (defthm assembly-program-names-are-strings
-   (string-listp (assembly-program-candidate-names lines))))
+   (string-listp (assembly-program-candidate-names forms))))
 
 (local
  (defthm assembly-candidate-deduplication-retains-members
@@ -201,9 +201,9 @@
 
 (local
  (defthm assembly-program-candidates-are-ranked
-   (implies (subsetp-equal (assembly-program-candidate-names lines) names)
-            (assembly-program-candidates-ranked-p lines (assembly-key-ranks names)))
-   :hints (("Goal" :induct (len lines) :in-theory (disable assembly-key-ranks
+   (implies (subsetp-equal (assembly-program-candidate-names forms) names)
+            (assembly-program-candidates-ranked-p forms (assembly-key-ranks names)))
+   :hints (("Goal" :induct (len forms) :in-theory (disable assembly-key-ranks
                                                         assembly-definition-candidate-names)))))
 
 (local
@@ -221,16 +221,16 @@
   (subsetp-equal names names))
 
 (local (in-theory (disable assembly-key-ranks assembly-program-candidate-names remove-duplicates-equal
-                           boymoo-compiler::index-lines)))
+                           boymoo-compiler::index-forms)))
 
-(defthm assembly-index-lines-returns-distinct-definition-names
-  (let ((defs (mv-nth 0 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+(defthm assembly-index-forms-returns-distinct-definition-names
+  (let ((defs (mv-nth 0 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
     (no-duplicatesp-equal (strip-cars defs)))
   :hints (("Goal"
-           :use ((:instance assembly-index-lines-keep-definition-invariant
+           :use ((:instance assembly-index-forms-keep-definition-invariant
                             (defs nil) (index nil) (attachments nil) (sources nil)
                             (packages nil) (entry nil) (target nil)
                             (ranks (assembly-key-ranks
-                                    (remove-duplicates-equal (assembly-program-candidate-names lines))))))
+                                    (remove-duplicates-equal (assembly-program-candidate-names forms))))))
            :in-theory (enable assembly-index-definition-invariant-p)))
   :rule-classes nil)

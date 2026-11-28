@@ -22,7 +22,7 @@ Completed:
 
 * Book exporter (**ACL2**): converts ACL2 books to ACL2 Core.
 * Bootstrap runner (**C**): small, and about 10x slower than ACL2 using SBCL.
-* Fast runner (**C**): large, and compiles to C, but faster than the Bootstrap runner. Only intended for development of the "Prover", below.
+* Fast runner (**C**): large, and compiles to C, but faster than the Bootstrap runner. Only intended for development and testing.
 * Checker (**ACL2 Core**): checks proofs of ACL2 Core.
 * Independent checker (**JavaScript**): checks proofs of ACL2 Core.
 * Prover (**ACL2 Core**): assists with building proofs of ACL2 Core conjectures.

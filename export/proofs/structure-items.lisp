@@ -28,32 +28,32 @@
     (list (cadr data)))
    (t nil)))
 
-(defun structure-note-reports-p (name line)
-  (and (equal (car line) "note")
-       (member-equal name (structure-note-names (caadr line) (cadadr line)))))
+(defun structure-note-reports-p (name form)
+  (and (equal (car form) "note")
+       (member-equal name (structure-note-names (caadr form) (cadadr form)))))
 
 (defun structure-notes-report-p (name notes)
   (and (consp notes)
        (or (structure-note-reports-p name (car notes))
            (structure-notes-report-p name (cdr notes)))))
 
-(defun structure-event-line-supplies-p (name line)
-  (and (or (stringp name) (not (structure-package-linep line)))
-       (structure-line-supplies-p name line)))
+(defun structure-event-form-supplies-p (name form)
+  (and (or (stringp name) (not (structure-package-formp form)))
+       (structure-form-supplies-p name form)))
 
-(defun structure-event-lines-supply-p (name lines)
-  (and (consp lines)
-       (or (structure-event-line-supplies-p name (car lines))
-           (structure-event-lines-supply-p name (cdr lines)))))
+(defun structure-event-forms-supply-p (name forms)
+  (and (consp forms)
+       (or (structure-event-form-supplies-p name (car forms))
+           (structure-event-forms-supply-p name (cdr forms)))))
 
 (defthm structure-event-supplies-implies-supplies
-  (implies (structure-event-lines-supply-p name lines)
-           (structure-lines-supply-p name lines))
-  :hints (("Goal" :in-theory (disable structure-line-supplies-p))))
+  (implies (structure-event-forms-supply-p name forms)
+           (structure-forms-supply-p name forms))
+  :hints (("Goal" :in-theory (disable structure-form-supplies-p))))
 
 (defun structure-item-accounts-for-p (name item)
   (case (car item)
-    (:stmt (structure-event-line-supplies-p name (cdr item)))
+    (:stmt (structure-event-form-supplies-p name (cdr item)))
     (:note (member-equal name (structure-note-names (cadr item) (caddr item))))
     (otherwise nil)))
 
@@ -81,10 +81,10 @@
 
 (defthm structure-coverage-is-statement-or-note
   (iff (structure-items-account-for-p name items)
-       (or (structure-event-lines-supply-p name (bx-select :stmt items))
-           (structure-notes-report-p name (bx-note-lines (bx-select :note items)))))
+       (or (structure-event-forms-supply-p name (bx-select :stmt items))
+           (structure-notes-report-p name (bx-note-forms (bx-select :note items)))))
   :hints (("Goal" :induct (structure-items-account-for-p name items)
-                  :in-theory (disable structure-note-names structure-line-supplies-p))))
+                  :in-theory (disable structure-note-names structure-form-supplies-p))))
 
 ; The constructors for single events retain the names they take.  A
 ; single-threaded object's definitions can be rearranged, including when

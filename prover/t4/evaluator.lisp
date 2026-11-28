@@ -777,7 +777,7 @@
            (measure (text-find termination "(measure ")))
       (if (< measure 0)
           '(:failure "search-miss" "")
-        (proof-with-checked-results ((local (proof-line "define" definition-data)))
+        (proof-with-checked-results ((local (proof-form "define" definition-data)))
           (list (+ (car generated) (car prelude))
                 (concatenate 'string (seq-slice termination 0 measure) local
                              (seq-slice termination measure :none) (cadr prelude))))))))

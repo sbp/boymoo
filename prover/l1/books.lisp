@@ -94,20 +94,6 @@
           (rest (l1-books-replace-actuals (cdr actuals) names)))
        (cons first rest)))))
 
-(defun l1-books-byte-lines (input line lines)
-  (cond
-   ((endp input)
-    (reverse (if line
-                 (cons (coerce (reverse line) 'string) lines)
-               lines)))
-   ((or (eql (car input) #\Return) (eql (car input) #\Newline))
-    (l1-books-byte-lines
-     (if (and (eql (car input) #\Return) (eql (cadr input) #\Newline))
-         (cddr input)
-       (cdr input))
-     nil (cons (coerce (reverse line) 'string) lines)))
-   (t (l1-books-byte-lines (cdr input) (cons (car input) line) lines))))
-
 (mutual-recursion
  (defun l1-books-datum-text (datum)
    (declare (xargs :measure (1+ (* 2 (acl2-count datum)))))
@@ -127,23 +113,22 @@
      (cons (l1-books-datum-text (car items))
            (l1-books-datum-items-text (cdr items))))))
 
-(defun l1-books-fact-keys (lines keys)
-  (if (endp lines)
+(defun l1-books-fact-keys (forms keys)
+  (if (endp forms)
       keys
-    (if (text-starts-with (car lines) "(fact ")
+    (if (text-starts-with (car forms) "(fact ")
         (proof-with-checked-results
-            ((line (reader-reader-line (reader-reader (car lines))))
-             (name (proof-term-at (cadar line) 0)))
+            ((form (reader-reader-form (reader-reader (car forms))))
+             (name (proof-term-at (cadar form) 0)))
           (let ((name (proof-freeze name)))
             (l1-books-fact-keys
-             (cdr lines)
+             (cdr forms)
              (table-put keys (l1-books-datum-text name) name))))
-      (l1-books-fact-keys (cdr lines) keys))))
+      (l1-books-fact-keys (cdr forms) keys))))
 
 (defun l1-books-fact-names (source)
   (proof-with-checked-results
-      ((keys (l1-books-fact-keys
-              (l1-books-byte-lines (coerce source 'list) nil nil) nil)))
+      ((keys (l1-books-fact-keys (text-split-forms source nil) nil)))
     (table-values (seq-sorted keys))))
 
 (defun l1-books-select-helpers (entries needed helpers)
@@ -557,7 +542,7 @@
            (formals (or (l1-books-witness-formals arity 0) *proof-nil*))
            (extended (proof-proof-add-definition proof helper formals value)))
       (proof-with-checked-results
-          ((source (proof-line "define" (list *proof-nil* (list helper formals value)))))
+          ((source (proof-form "define" (list *proof-nil* (list helper formals value)))))
         (l1-books-witness-definitions (cdr functions) names extended value (cons source sources))))))
 
 (defun l1-books-witness-steps (formulas names proof definitions)
@@ -637,13 +622,13 @@
                      (witness (l1-witness-prove-witness
                                (cdr registered) data (list (car registered)) tag)))
                   (and witness
-                       (proof-with-checked-results ((source (proof-line "choose" choice)))
+                       (proof-with-checked-results ((source (proof-form "choose" choice)))
                          (l1-books-make-certificate
                           (concatenate 'string source (cadr witness))
                           (car witness) "" nil)))))))))
 
 (defun l1-books-skip (name reason)
-  (proof-with-checked-results ((source (proof-line "skip" (list name))))
+  (proof-with-checked-results ((source (proof-form "skip" (list name))))
     (l1-books-make-certificate source 0 reason nil)))
 
 (defun l1-books-theorem-direct-prepared (proof name formula rewriter)

@@ -8,8 +8,8 @@ counterexamples in `export/proofs/faithful-tests.lsp`,
 `export/proofs/faithful-outcome-tests.lsp` and
 `export/proofs/faithful-counterexamples.lsp`.
 
-The proofs concern the data returned by `bx-library-lines` and
-`bx-book-lines`. The predicates read ACL2's properties directly
+The proofs concern the data returned by `bx-library-forms` and
+`bx-book-export-forms`. The predicates read ACL2's properties directly
 and specify the transformations of those properties. For every
 returned statement, the proof traces its data to the event that
 produced it. This includes items released by an encapsulate and
@@ -17,24 +17,24 @@ library statements that have been reordered.
 
 ## Statement data
 
-Each theorem in this table assumes that the line has the indicated
+Each theorem in this table assumes that the statement has the indicated
 word and is in the first result of either entry function. The table
 lists any additional hypotheses.
 
 | Theorem | Claim and additional hypotheses |
 |---|---|
-| `faithful-define-statement` | With `plist-worldp-with-formals`, a `define` line carries every listed function's stored formals and unnormalized body and the first function's stored ruler-extenders. |
-| `faithful-define-ruler-extender-exception` | With `plist-worldp-with-formals` and a definition listed in the `define` line, the shared ruler-extenders match that definition's exactly when they agree with the first function's stored ruler-extenders. |
-| `faithful-theorem-statement` | A `theorem` line carries the ACL2 `theorem` property of its name. |
-| `faithful-axiom-statement` | An `axiom` line carries the ACL2 `theorem` property of its name. |
-| `faithful-fact-statement-has-world-record` | With `faithful-fact-world-p`, a `theorem` or `axiom` line has a formula present in its name's ACL2 `theorem` property. |
-| `faithful-package-statement` | With `faithful-package-world-p`, a `package` line gives the recorded imports of an open package and agrees with its imports axiom. For `COMMON-LISP` the known package table suffices. |
-| `faithful-hidden-package-statement` | With `faithful-known-packages-p`, a `hidden-package` line gives the recorded imports of a package that ACL2 holds hidden or whose hidden declaration is in a world landmark. |
-| `faithful-choose-statement` | With `plist-worldp-with-formals`, a `choose` line gives its name's stored formals and reconstructs its stored choice axiom as specified below. |
-| `faithful-constrain-statement` | With `plist-worldp-with-formals` and `faithful-constraint-world-p`, a `constrain` line lists exactly the recorded sibling functions with their stored arities, gives each formula a name and covers all and only the stored conjuncts when ACL2 records a constraint. |
-| `faithful-constrain-formula-source` | With `plist-worldp-with-formals`, `faithful-constraint-world-p`, `faithful-fact-world-p` and a formula pair in the `constrain` line, the formula and its label have one of the sources described below. |
+| `faithful-define-statement` | With `plist-worldp-with-formals`, a `define` statement carries every listed function's stored formals and unnormalized body and the first function's stored ruler-extenders. |
+| `faithful-define-ruler-extender-exception` | With `plist-worldp-with-formals` and a definition listed in the `define` statement, the shared ruler-extenders match that definition's exactly when they agree with the first function's stored ruler-extenders. |
+| `faithful-theorem-statement` | A `theorem` statement carries the ACL2 `theorem` property of its name. |
+| `faithful-axiom-statement` | An `axiom` statement carries the ACL2 `theorem` property of its name. |
+| `faithful-fact-statement-has-world-record` | With `faithful-fact-world-p`, a `theorem` or `axiom` statement has a formula present in its name's ACL2 `theorem` property. |
+| `faithful-package-statement` | With `faithful-package-world-p`, a `package` statement gives the recorded imports of an open package and agrees with its imports axiom. For `COMMON-LISP` the known package table suffices. |
+| `faithful-hidden-package-statement` | With `faithful-known-packages-p`, a `hidden-package` statement gives the recorded imports of a package that ACL2 holds hidden or whose hidden declaration is in a world landmark. |
+| `faithful-choose-statement` | With `plist-worldp-with-formals`, a `choose` statement gives its name's stored formals and reconstructs its stored choice axiom as specified below. |
+| `faithful-constrain-statement` | With `plist-worldp-with-formals` and `faithful-constraint-world-p`, a `constrain` statement lists exactly the recorded sibling functions with their stored arities, gives each formula a name and covers all and only the stored conjuncts when ACL2 records a constraint. |
+| `faithful-constrain-formula-source` | With `plist-worldp-with-formals`, `faithful-constraint-world-p`, `faithful-fact-world-p` and a formula pair in the `constrain` statement, the formula and its label have one of the sources described below. |
 | `faithful-constrain-name-in-use` | With the hypotheses of `faithful-constrain-formula-source` and a formula name in use in ACL2's world, the pair gives the formula in the `theorem` property of that very name. |
-| `faithful-reserve-statement` | A `reserve` line names a macro, constant, label, theory, single-threaded object or live object variable in ACL2's world. |
+| `faithful-reserve-statement` | A `reserve` statement names a macro, constant, label, theory, single-threaded object or live object variable in ACL2's world. |
 
 A definition body is ACL2's `unnormalized-body`, including translated
 `return-last` applications. The ruler-extenders come from its
@@ -42,7 +42,7 @@ A definition body is ACL2's `unnormalized-body`, including translated
 The definition and fact equalities use `nil` as the default for
 property lookups. The fact record theorem guarantees presence under
 its world hypothesis. The data tests check the presence of formals,
-bodies and fact formulas for the lines they exercise. The library
+bodies and fact formulas for the statements they exercise. The library
 omits axioms whose names are in the ground theory.
 
 For choice, `faithful-choice-axiom` builds the literal of
@@ -50,7 +50,7 @@ For choice, `faithful-choice-axiom` builds the literal of
 `faithful-beta-normal-form` substitutes the reduced actuals of each
 translated lambda application for its formals and preserves quoted
 data. With this transformation, the recorded `defchoose-axiom`
-equals the literal of the line. When both free-variable lists are
+equals the literal of the statement. When both free-variable lists are
 empty, it can instead equal the exact strengthened literal built
 with the same nullary call on both sides of the equality. The
 extra conjunct is then true by reflexivity.
@@ -96,25 +96,25 @@ decoded symbol and purpose to read the stored choice axiom, defining
 equation or indexed conjunct. The source theorem's hypotheses are
 `plist-worldp-with-formals`, `faithful-constraint-world-p` and
 `faithful-fact-world-p`, together with a formula pair in a returned
-`constrain` line.
+`constrain` statement.
 
 | Theorem | Claim and hypotheses |
 |---|---|
 | `faithful-generated-constraint-label-identifies-world-formula` | With the source hypotheses and a label unused in ACL2's world, the label decodes to the owner and exact formula of the pair. Its spelling also rules out names ending with the package rule's suffix. |
-| `faithful-shared-generated-label-has-one-formula-and-owner` | With the source hypotheses for both pairs, a shared generated label denotes the same stored formula and constraint owner in both returned lines. |
-| `faithful-generated-name-introductions-stay-with-owner` | With the source hypotheses, `faithful-function-event-world-p`, a generated label and another returned line introducing it, the other line is a `constrain` that gives the same formula and constraint owner. |
+| `faithful-shared-generated-label-has-one-formula-and-owner` | With the source hypotheses for both pairs, a shared generated label denotes the same stored formula and constraint owner in both returned statements. |
+| `faithful-generated-name-introductions-stay-with-owner` | With the source hypotheses, `faithful-function-event-world-p`, a generated label and another returned statement introducing it, the other statement is a `constrain` that gives the same formula and constraint owner. |
 
 The last theorem counts function names, fact names, reservations,
-package rules and constraint formula labels as introductions. A line
+package rules and constraint formula labels as introductions. A statement
 can mention a symbol in its data without introducing it. The theorem
-applies to lines from either entry in any order.
+applies to statements from either entry in any order.
 
 ## Constraint outcomes
 
 | Theorem | Claim and hypotheses |
 |---|---|
-| `faithful-book-constraint-statement-or-note` | With `plist-worldp-with-formals` and `faithful-constraint-world-p`, each selected encapsulate event with a signature gives a faithful constraint statement or a missing-label note in `bx-book-lines`. |
-| `faithful-library-constraint-statement-or-note` | Under the same world and signed-event conditions in the library range, `bx-library-lines` gives the faithful constraint statement, a missing-label note or an incomplete-library-order note. |
+| `faithful-book-constraint-statement-or-note` | With `plist-worldp-with-formals` and `faithful-constraint-world-p`, each selected encapsulate event with a signature gives a faithful constraint statement or a missing-label note in `bx-book-export-forms`. |
+| `faithful-library-constraint-statement-or-note` | Under the same world and signed-event conditions in the library range, `bx-library-forms` gives the faithful constraint statement, a missing-label note or an incomplete-library-order note. |
 | `faithful-book-exhausted-constraint-names-noted` | Under the book outcome hypotheses, when a selected formula lacks a label, a returned missing-label note names every sibling function and every formula with an available label. |
 | `faithful-library-exhausted-constraint-names-noted` | Under the library outcome hypotheses, when a selected formula lacks a label, a returned missing-label note names every sibling function and every formula with an available label. |
 
@@ -134,7 +134,7 @@ functions or the functions of previously deferred statements. The
 proof establishes that a deferred item has a later releasing
 event, including when a release places an item in an outer
 encapsulate's bucket. It also distinguishes a constraint's formula
-candidates from deferred lines. A cycle diagnostic does not
+candidates from deferred statements. A cycle diagnostic does not
 substitute for a library statement. The incomplete-order note
 accounts for exhaustion of the library walk's fuel, whose
 sufficiency is outside these theorems.
@@ -142,13 +142,13 @@ sufficiency is outside these theorems.
 ## Runner program text
 
 These theorems assume membership in the second result of the indicated
-entry function and the corresponding line word.
+entry function and the corresponding word of the form.
 
 | Theorem | Claim and additional hypotheses |
 |---|---|
 | `faithful-library-program-define` | With `plist-worldp-with-formals`, `faithful-stobj-program-world-p` and `faithful-nonprogram-fns-p` for the ground functions, each program definition gives the recorded formals and the body specified below. |
 | `faithful-book-program-define` | With `plist-worldp-with-formals` and `faithful-stobj-program-world-p`, each program definition gives the recorded formals and the body specified below. |
-| `faithful-attach-program-line` | An `attach` line gives the pair found in ACL2's `attachment` property, by reading its alist or following its reference to a function holding the alist. |
+| `faithful-attach-program-form` | An `attach` form gives the pair found in ACL2's `attachment` property, by reading its alist or following its reference to a function holding the alist. |
 
 A logic-mode body is the recorded unnormalized body. A program-mode
 body comes from that property when present and otherwise from a
@@ -170,7 +170,7 @@ these theorems.
 | `faithful-fact-world-p` | Each named theorem, axiom and choice landmark has its formula in the corresponding property. |
 | `faithful-function-event-world-p` | Each function listed by a `defun`, `defuns` or `defchoose` event landmark has a recorded `formals` property. |
 | `faithful-stobj-program-world-p` | Each program-mode function with a formal list named by a `defstobj` or `defabsstobj` event has a stored unnormalized body. |
-| `faithful-nonprogram-fns-p` | The ground functions supplied to `bx-library-lines` are outside program mode. The script reads their names from `spec/ground.txt`. |
+| `faithful-nonprogram-fns-p` | The ground functions supplied to `bx-library-forms` are outside program mode. The script reads their names from `spec/ground.txt`. |
 
 The seven world tests check every listed hypothesis at startup,
 after each of `misc/hidden-defpkg-checks/top`, `misc/defpun`,
@@ -179,7 +179,7 @@ and after `misc/defattach-example` and the package, choice,
 guard-holder and program-mode examples. They capture these worlds
 before admitting proof and test functions.
 
-The data tests check the statement and program lines in the startup
+The data tests check the statements and the program forms in the startup
 library range and the combined book range. The book test exercises
 all eight statement words, and the library and book outcome tests
 check every signed encapsulate in their ranges. The guard-holder
@@ -208,19 +208,19 @@ recorded formula.
 
 - **Different ruler-extenders in one clique.** ACL2 admits
   `faithful-even` with `:all` and `faithful-odd` with `(cons)`.
-  The single `define` line carries `:all`, and the notes name the
+  The single `define` statement carries `:all`, and the notes name the
   clique. The format has one field for the entire group. The
   `different ruler-extenders` test checks this result.
-- **A nested encapsulate can give two lines for one stored
+- **A nested encapsulate can give two statements for one stored
   constraint.** The inner signature function depends on the outer
   one, and ACL2 records their constraint under the outer function.
-  `bx-book-lines` returns two distinct `constrain` lines for that
+  `bx-book-export-forms` returns two distinct `constrain` statements for that
   owner. Both use `|FAITHFUL-NESTED-OUTER constraint 2|` for the same
   conjunct. The `nested constraint shares a generated label` test
   checks the shared owner, label and formula, and the order
   diagnostic.
 
-The data proofs concern the emitted lines. With the constraint
+The data proofs concern the emitted forms. With the constraint
 outcome theorems, they account for signed encapsulates in the
 selected ranges. Completeness for other event kinds and the overall
 admission order are outside their scope. The proofs also leave
@@ -229,37 +229,38 @@ recorded properties to their respective checks.
 
 ## Certification results
 
-On 2026-11-21, `sh export/proofs/faithful.sh` with ACL2 8.7 ended
-with `all faithfulness checks passed` in 377.36 seconds elapsed.
+On 2026-11-28, `sh export/proofs/faithful.sh` with ACL2 8.7, run by
+`sh export/prove.sh`, ended with `all faithfulness checks passed` in
+532 seconds elapsed, by the clock of `export/prove.sh`.
 All 19 proof books passed the certificate audit and all 24 tests
 passed. The eight world hypotheses returned true on all seven
 worlds. On the data tests, the independent predicates agreed with
-4,151 library statements, 394 book statements, 1,499 library
-program lines and 158 book program lines.
+4,150 library statements, 394 book statements, 1,499 library
+program forms and 158 book program forms.
 
-The proof books total 6,001 lines and 286,599 bytes, measured with
+The proof books total 6,003 lines and 287,173 bytes, measured with
 `wc -l -c export/proofs/faithful*.lisp` on the same date. The last
 column gives the certification time reported by ACL2 to the script.
 
 | Book | Lines | Seconds |
 |---|---:|---:|
-| `faithful-origin` | 549 | 12.39 |
-| `faithful-routing` | 593 | 0.74 |
-| `faithful-kinds` | 205 | 0.32 |
-| `faithful-definitions` | 290 | 0.29 |
-| `faithful-world` | 147 | 0.18 |
-| `faithful-packages` | 319 | 1.28 |
-| `faithful-choice` | 254 | 0.36 |
-| `faithful-conjuncts` | 234 | 0.85 |
-| `faithful-constraints` | 546 | 1.08 |
-| `faithful-candidates` | 320 | 0.39 |
-| `faithful-constraint-names` | 361 | 0.31 |
-| `faithful-constraint-outcomes` | 372 | 0.34 |
+| `faithful-origin` | 549 | 13.32 |
+| `faithful-routing` | 593 | 0.78 |
+| `faithful-kinds` | 206 | 0.34 |
+| `faithful-definitions` | 290 | 0.32 |
+| `faithful-world` | 147 | 0.20 |
+| `faithful-packages` | 319 | 1.25 |
+| `faithful-choice` | 255 | 0.38 |
+| `faithful-conjuncts` | 234 | 0.89 |
+| `faithful-constraints` | 546 | 1.15 |
+| `faithful-candidates` | 320 | 0.40 |
+| `faithful-constraint-names` | 361 | 0.33 |
+| `faithful-constraint-outcomes` | 372 | 0.32 |
 | `faithful-reserve` | 127 | 0.21 |
-| `faithful-label-spelling` | 273 | 0.73 |
-| `faithful-generated-names` | 528 | 2.49 |
-| `faithful-program-data` | 191 | 0.23 |
-| `faithful-program-items` | 232 | 0.67 |
-| `faithful-program` | 294 | 0.31 |
-| `faithful-attachments` | 166 | 0.20 |
-| **Total** | **6,001** | **23.37** |
+| `faithful-label-spelling` | 273 | 0.79 |
+| `faithful-generated-names` | 528 | 2.54 |
+| `faithful-program-data` | 191 | 0.25 |
+| `faithful-program-items` | 232 | 0.72 |
+| `faithful-program` | 294 | 0.33 |
+| `faithful-attachments` | 166 | 0.22 |
+| **Total** | **6,003** | **24.74** |

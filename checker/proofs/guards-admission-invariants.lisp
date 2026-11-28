@@ -28,7 +28,7 @@
               (and (or (not (entry-arity entry)) (natp (entry-arity entry)))
                    (or (not (entry-fact entry))
                        (guard-sized-clause-p (entry-fact entry)))
-                   (true-listp (entry-line entry)))))
+                   (true-listp (entry-statement entry)))))
    :hints (("Goal" :use cg-name-entry-record
             :expand ((guard-trie-value-p (name-entry name w) :name))
             :in-theory (disable name-entry guard-world-p cg-name-entry-record)))))
@@ -39,7 +39,7 @@
 (defthm cg-record-with-arity
   (implies (and (guard-world-p w) (natp arity))
            (let ((entry (name-entry name w)))
-             (guard-name-record-p (list arity (entry-fact entry) (entry-line entry)))))
+             (guard-name-record-p (list arity (entry-fact entry) (entry-statement entry)))))
   :hints (("Goal" :use cg-name-entry-fields
            :in-theory (disable cg-name-entry-fields))))
 
@@ -47,7 +47,7 @@
   (implies (and (guard-world-p w)
                 (or (not fact) (guard-sized-clause-p fact)))
            (let ((entry (name-entry name w)))
-             (guard-name-record-p (list (entry-arity entry) fact (entry-line entry)))))
+             (guard-name-record-p (list (entry-arity entry) fact (entry-statement entry)))))
   :hints (("Goal" :use cg-name-entry-fields
            :in-theory (disable cg-name-entry-fields))))
 
@@ -55,9 +55,9 @@
   (implies (and (guard-world-p w)
                 (guard-natural-list-p arities)
                 (guard-optional-clauses-p facts)
-                (true-listp line))
-           (guard-world-p (put-entries names arities facts line w)))
-  :hints (("Goal" :induct (put-entries names arities facts line w))))
+                (true-listp form))
+           (guard-world-p (put-entries names arities facts form w)))
+  :hints (("Goal" :induct (put-entries names arities facts form w))))
 
 (defthm cg-enable-fns-keeps-world
   (implies (and (guard-world-p w) (guard-function-arities-p fns))
@@ -125,9 +125,9 @@
   :hints (("Goal" :in-theory (enable guard-world-p))))
 
 (local
- (defthm cg-package-lookup-has-lines
+ (defthm cg-package-lookup-has-statements
    (implies (guard-world-p w)
-            (true-listp (prec-lines (trie-get key (w-pkgs w)))))
+            (true-listp (prec-statements (trie-get key (w-pkgs w)))))
    :hints (("Goal"
             :use ((:instance cg-trie-get-keeps-value
                              (node (w-pkgs w)) (kind :package)))
@@ -145,55 +145,55 @@
 (local
  (defthm cg-admit-package-keeps-world
    (implies (and (guard-world-p w)
-                 (not (stringp (admit-package data line w))))
-            (guard-world-p (car (admit-package data line w))))))
+                 (not (stringp (admit-package data form w))))
+            (guard-world-p (car (admit-package data form w))))))
 
 (local
  (defthm cg-admit-hidden-package-keeps-world
    (implies (and (guard-world-p w)
-                 (not (stringp (admit-hidden-package data line w))))
-            (guard-world-p (car (admit-hidden-package data line w))))))
+                 (not (stringp (admit-hidden-package data form w))))
+            (guard-world-p (car (admit-hidden-package data form w))))))
 
 (local
  (defthm cg-admit-define-keeps-world
-   (implies (and (guard-world-p w) (true-listp line)
-                 (not (stringp (admit-define data line book w))))
-            (guard-world-p (car (admit-define data line book w))))))
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-define data form book w))))
+            (guard-world-p (car (admit-define data form book w))))))
 
 (local
  (defthm cg-admit-constrain-keeps-world
-   (implies (and (guard-world-p w) (true-listp line)
-                 (not (stringp (admit-constrain data line book w))))
-            (guard-world-p (car (admit-constrain data line book w))))))
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-constrain data form book w))))
+            (guard-world-p (car (admit-constrain data form book w))))))
 
 (local
  (defthm cg-admit-choose-keeps-world
-   (implies (and (guard-world-p w) (true-listp line)
-                 (not (stringp (admit-choose data line book w))))
-            (guard-world-p (car (admit-choose data line book w))))))
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-choose data form book w))))
+            (guard-world-p (car (admit-choose data form book w))))))
 
 (local
  (defthm cg-admit-theorem-keeps-world
-   (implies (and (guard-world-p w) (true-listp line)
-                 (not (stringp (admit-theorem data line w))))
-            (guard-world-p (car (admit-theorem data line w))))))
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-theorem data form w))))
+            (guard-world-p (car (admit-theorem data form w))))))
 
 (local
  (defthm cg-admit-axiom-keeps-world
-   (implies (and (guard-world-p w) (true-listp line)
-                 (not (stringp (admit-axiom data line library w))))
-            (guard-world-p (car (admit-axiom data line library w))))))
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-axiom data form library w))))
+            (guard-world-p (car (admit-axiom data form library w))))))
 
 (local
  (defthm cg-admit-reserve-keeps-world
-   (implies (and (guard-world-p w) (true-listp line)
-                 (not (stringp (admit-reserve data line w))))
-            (guard-world-p (car (admit-reserve data line w))))))
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-reserve data form w))))
+            (guard-world-p (car (admit-reserve data form w))))))
 
 (defthm cg-prepare-statement-keeps-world
-  (implies (and (guard-world-p w) (true-listp line)
-                (not (stringp (prepare-statement line input w))))
-           (guard-world-p (car (prepare-statement line input w))))
+  (implies (and (guard-world-p w) (true-listp form)
+                (not (stringp (prepare-statement form input w))))
+           (guard-world-p (car (prepare-statement form input w))))
   :hints (("Goal"
            :in-theory (disable repeat-p admit-package admit-hidden-package
                                admit-define admit-constrain admit-choose
@@ -212,27 +212,27 @@
 
 (local
  (defthm cg-admit-define-pending
-   (implies (and (not (stringp (admit-define data line book w)))
-                 (cdr (admit-define data line book w)))
-            (guard-pending-p (cdr (admit-define data line book w))))
+   (implies (and (not (stringp (admit-define data form book w)))
+                 (cdr (admit-define data form book w)))
+            (guard-pending-p (cdr (admit-define data form book w))))
    :hints (("Goal" :in-theory (disable defs-terms-p)))))
 
 (local
  (defthm cg-admit-constrain-pending
-   (implies (and (not (stringp (admit-constrain data line book w)))
-                 (cdr (admit-constrain data line book w)))
-            (guard-pending-p (cdr (admit-constrain data line book w))))
+   (implies (and (not (stringp (admit-constrain data form book w)))
+                 (cdr (admit-constrain data form book w)))
+            (guard-pending-p (cdr (admit-constrain data form book w))))
    :hints (("Goal" :in-theory (disable constrain-arities)))))
 
 (local
  (defthm cg-admit-theorem-pending
-   (implies (and (not (stringp (admit-theorem data line w)))
-                 (cdr (admit-theorem data line w)))
-            (guard-pending-p (cdr (admit-theorem data line w))))))
+   (implies (and (not (stringp (admit-theorem data form w)))
+                 (cdr (admit-theorem data form w)))
+            (guard-pending-p (cdr (admit-theorem data form w))))))
 
 (defthm cg-prepared-pending
-  (implies (and (not (stringp (prepare-statement line input w)))
-                (cdr (prepare-statement line input w)))
-           (guard-pending-p (cdr (prepare-statement line input w))))
+  (implies (and (not (stringp (prepare-statement form input w)))
+                (cdr (prepare-statement form input w)))
+           (guard-pending-p (cdr (prepare-statement form input w))))
   :hints (("Goal" :in-theory (disable admit-define admit-constrain admit-theorem
                                      repeat-p guard-pending-p))))

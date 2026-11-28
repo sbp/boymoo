@@ -87,7 +87,7 @@
                                 (list name tail))
                           *proof-zero*)))
     (proof-with-checked-results
-        ((declaration (proof-line "define" (list (list *proof-if*) (list name formals body))))
+        ((declaration (proof-form "define" (list (list *proof-if*) (list name formals body))))
          (descent (library-library-builtin p 3 x))
          (literal (proof-step-first descent))
          (clause (append (cdr (proof-step-clause descent)) (list literal)))

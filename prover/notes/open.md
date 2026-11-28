@@ -3,7 +3,7 @@
 `api-open` prepares a base context from the ground theory and the
 given library. The context holds definitions, facts, primitives,
 auxiliary entries, declared names and the ordered fact and shortening
-equation buckets. Normalized given lines and their parses are indexed
+equation buckets. Normalized given forms and their parses are indexed
 by text in a balanced tree. The facts retain library order.
 
 `api-prove-open` retains the most recent successfully prepared

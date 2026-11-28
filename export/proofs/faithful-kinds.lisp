@@ -16,8 +16,8 @@
 
 (defthm faithful-statement-word-of-member
   (implies (and (faithful-statement-words-p items words)
-                (member-equal (cons :stmt line) items))
-           (member-equal (car line) words))
+                (member-equal (cons :stmt form) items))
+           (member-equal (car form) words))
   :hints (("Goal" :induct (faithful-statement-words-p items words)))
   :rule-classes nil)
 
@@ -60,12 +60,13 @@
             :in-theory (disable bx-program-body bx-exec)))))
 
 (defthm faithful-no-statement-in-program-defs-notes
-  (not (member-equal (cons :stmt line)
+  (not (member-equal (cons :stmt stmt)
                      (mv-nth 1 (bx-program-defs fns form translations wrld defs nil))))
   :hints (("Goal"
            :use ((:instance faithful-program-defs-notes-have-no-statement
                             (notes nil) (words nil))
                  (:instance faithful-statement-word-of-member
+                            (form stmt)
                             (items (mv-nth 1 (bx-program-defs
                                               fns form translations wrld defs nil)))
                             (words nil)))
@@ -188,10 +189,10 @@
                                 bx-stobj-items constraint-info fgetprop bx-names-reserved))))))
 
 (defthm faithful-statement-word-of-event
-  (implies (member-equal (cons :stmt line)
+  (implies (member-equal (cons :stmt form)
                          (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                     translations wrld)))
-           (member-equal (car line)
+           (member-equal (car form)
                          (faithful-event-statement-words (bx-ev-type ev))))
   :hints (("Goal"
            :use (faithful-event-items-words

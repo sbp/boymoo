@@ -139,29 +139,29 @@
  (in-theory (disable boymoo-compiler::data-definitions data-definitions-allocation-trace
                      data-definitions-storage-input-p)))
 
-(defun data-program-allocation-trace (lines packages state-data)
-  (if (atom lines)
+(defun data-program-allocation-trace (forms packages state-data)
+  (if (atom forms)
       nil
-    (let* ((line (car lines)) (word (car line)))
+    (let* ((form (car forms)) (word (car form)))
       (cond ((equal word "define")
-             (mv-let (rulers next) (boymoo-compiler::data-datum (cadr line) packages state-data)
+             (mv-let (rulers next) (boymoo-compiler::data-datum (cadr form) packages state-data)
                (declare (ignore rulers))
-               (append (data-datum-allocation-trace :datum (cadr line) packages state-data nil)
-                       (data-definitions-allocation-trace (cddr line) packages next)
+               (append (data-datum-allocation-trace :datum (cadr form) packages state-data nil)
+                       (data-definitions-allocation-trace (cddr form) packages next)
                        (data-program-allocation-trace
-                        (cdr lines) packages (boymoo-compiler::data-definitions (cddr line) packages next)))))
+                        (cdr forms) packages (boymoo-compiler::data-definitions (cddr form) packages next)))))
             ((or (equal word "attach") (equal word "entry"))
-             (append (data-formals-allocation-trace (cdr line) packages state-data)
+             (append (data-formals-allocation-trace (cdr form) packages state-data)
                      (data-program-allocation-trace
-                      (cdr lines) packages (boymoo-compiler::data-formals (cdr line) packages state-data))))
-            (t (data-program-allocation-trace (cdr lines) packages state-data))))))
+                      (cdr forms) packages (boymoo-compiler::data-formals (cdr form) packages state-data))))
+            (t (data-program-allocation-trace (cdr forms) packages state-data))))))
 
 (defthmd data-program-allocation-trace-is-the-program-block
-  (implies (and (data-state-sized-p state-data 80) (data-program-storage-input-p lines))
-           (equal (boymoo-compiler::data-block (boymoo-compiler::data-program-symbols lines packages state-data))
-                  (data-allocation-trace-block (data-program-allocation-trace lines packages state-data)
+  (implies (and (data-state-sized-p state-data 80) (data-program-storage-input-p forms))
+           (equal (boymoo-compiler::data-block (boymoo-compiler::data-program-symbols forms packages state-data))
+                  (data-allocation-trace-block (data-program-allocation-trace forms packages state-data)
                                                (boymoo-compiler::data-block state-data))))
-  :hints (("Goal" :induct (data-program-allocation-trace lines packages state-data)
+  :hints (("Goal" :induct (data-program-allocation-trace forms packages state-data)
                   :in-theory (enable data-datum-allocation-trace-is-the-datum-block
                                      data-formals-allocation-trace-is-the-formals-block
                                      data-definitions-allocation-trace-is-the-definition-block

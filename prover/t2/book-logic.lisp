@@ -507,10 +507,10 @@
 (defun t2-book-logic-rules-init (lib)
   (t2-book-logic-rules-update (t2-book-logic-rules-make lib nil nil nil) lib))
 
-(defun t2-book-logic-prefix-suffix (prefix lines)
-  (cond ((endp prefix) (cons t lines))
-        ((and (consp lines) (equal (car prefix) (car lines)))
-         (t2-book-logic-prefix-suffix (cdr prefix) (cdr lines)))
+(defun t2-book-logic-prefix-suffix (prefix forms)
+  (cond ((endp prefix) (cons t forms))
+        ((and (consp forms) (equal (car prefix) (car forms)))
+         (t2-book-logic-prefix-suffix (cdr prefix) (cdr forms)))
         (t nil)))
 
 ; Keep each clause's contribution or the failure returned while indexing it.

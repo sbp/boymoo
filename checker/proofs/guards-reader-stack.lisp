@@ -3,7 +3,7 @@
 (include-book "guards-invariants")
 
 ; Each frame is a list of data in reverse order. The bottom frame holds
-; the word and the data of the line read so far.
+; the word and the data of the form read so far.
 (defthm cg-reader-stack-is-list
   (implies (guard-reader-stack-p stack)
            (true-listp stack))
@@ -40,10 +40,30 @@
                                    (key (car (lex-part cs))) (node pkgs)))
            :in-theory (disable lex-part trie-get))))
 
-(verify-guards parse-loop
-  :hints (("Goal" :in-theory (disable lex-atom lex-part trie-get guard-reader-stack-p))))
+; The current package, if any, names a package record of a well-formed
+; table.
+(defthm cg-reader-current-package-lookup
+  (implies (and (guard-trie-p pkgs :package)
+                (guard-current-package-p cur))
+           (or (equal cur nil)
+               (and (consp cur)
+                    (character-listp (cdr cur))
+                    (true-listp (trie-get (car cur) pkgs)))))
+  :rule-classes nil
+  :hints (("Goal" :use ((:instance cg-package-record-of-lookup
+                                   (key (car cur)) (node pkgs)))
+           :in-theory (disable trie-get))))
 
-(verify-guards parse-line
+(defthm cg-lone-dot-is-cons
+  (implies (lone-dot-p cs) (consp cs))
+  :rule-classes :forward-chaining)
+
+(verify-guards parse-loop
+  :hints (("Goal" :use cg-reader-current-package-lookup
+           :in-theory (disable lex-atom lex-part trie-get guard-reader-stack-p
+                               skip-space space-char-p lone-dot-p))))
+
+(verify-guards parse-form
   :hints (("Goal" :in-theory (disable parse-loop pair-of lex-word))))
 
 (local
@@ -52,30 +72,13 @@
             (true-listp (rev-onto xs acc)))))
 
 (defthm cg-parse-loop-result-is-list
-  (true-listp (car (parse-loop cs stack elem pkgs)))
-  :hints (("Goal" :induct (parse-loop cs stack elem pkgs)
-           :in-theory (disable lex-atom))))
+  (true-listp (car (parse-loop cs stack elem pkgs cur)))
+  :hints (("Goal" :induct (parse-loop cs stack elem pkgs cur)
+           :in-theory (disable lex-atom skip-space space-char-p lone-dot-p))))
 
-(defthm cg-parse-line-result-is-list
-  (true-listp (parse-line cs words pkgs))
+(defthm cg-parse-form-result-is-list
+  (true-listp (parse-form cs words pkgs cur))
   :hints (("Goal" :in-theory (disable parse-loop lex-word pair-of))))
-
-(local
- (defthm cg-rev-onto-keeps-character-lists
-   (implies (and (guard-character-lists-p xs) (guard-character-lists-p acc))
-            (guard-character-lists-p (rev-onto xs acc)))))
-
-(defthm cg-split-lines-character-lists
-  (implies (and (character-listp cs)
-                (character-listp cur)
-                (guard-character-lists-p acc))
-           (guard-character-lists-p (split-lines cs cur acc)))
-  :hints (("Goal" :induct (split-lines cs cur acc)
-           :in-theory (disable rev-onto))))
-
-(defthm cg-lines-of-character-lists
-  (guard-character-lists-p (lines-of string))
-  :hints (("Goal" :in-theory (disable split-lines))))
 
 ; The reader of the inputs as strings (check.lisp).
 (local
@@ -89,8 +92,55 @@
 
 (verify-guards string-chars)
 
-(verify-guards string-lines)
+(verify-guards string-forms)
 
-(verify-guards line-chars)
+(verify-guards form-chars)
 
-(verify-guards text-lines)
+(verify-guards text-forms)
+
+; The current package and the in-package forms (check.lisp).
+(verify-guards chars-at-p)
+
+(verify-guards in-package-form-p
+  :hints (("Goal" :in-theory (disable chars-at-p))))
+
+(local
+ (defthm cg-package-record-found-is-cons
+   (implies (and (guard-trie-p pkgs :package) (trie-get key pkgs))
+            (consp (trie-get key pkgs)))
+   :hints (("Goal" :use ((:instance cg-package-record-of-lookup (node pkgs)))
+            :in-theory (disable cg-package-record-of-lookup trie-get)))))
+
+(verify-guards in-package-current
+  :hints (("Goal" :use ((:instance cg-package-record-of-lookup
+                                   (key (coerce (cadr form) 'list)) (node pkgs)))
+           :in-theory (disable cg-package-record-of-lookup trie-get part-text))))
+
+(defthm cg-in-package-current-is-current-package
+  (guard-current-package-p (in-package-current form pkgs))
+  :hints (("Goal" :in-theory (disable trie-get part-text))))
+
+(verify-guards forms-remain-p
+  :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                     in-package-current))))
+
+(verify-guards next-form
+  :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                     in-package-current))))
+
+(defthm cg-next-form-current-package
+  (implies (guard-current-package-p cur)
+           (guard-current-package-p (cdr (cdr (next-form forms words pkgs cur)))))
+  :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                     in-package-current guard-current-package-p))))
+
+(defthm cg-next-form-result-is-list
+  (true-listp (car (next-form forms words pkgs cur)))
+  :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                     in-package-current))))
+
+(defthm cg-next-form-shape
+  (and (consp (next-form forms words pkgs cur))
+       (consp (cdr (next-form forms words pkgs cur))))
+  :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                     in-package-current))))

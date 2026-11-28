@@ -24,4 +24,4 @@ No other book calls these. A word is a natural number below 2^64.
 
 ## Test
 
-`sh prover/test/siphash/run.sh`, from the root and after `sh prover/build.sh`, gives nine strings to `siphash-hexdigest` on a runner and compares the values with those written in the script. Two of them are the published values of SipHash-2-4 with this key: `726fdb47dd0e0e31` for the empty string and `a129ca6149be45e5` for the fifteen bytes 0 to 14. On 2026-11-23 it printed `siphash: 9 of 9 strings give the expected value`.
+`sh prover/test/siphash/run.sh`, from the root and after `sh prover/build.sh`, gives nine strings to `siphash-hexdigest`, evaluated in ACL2 with the certified book `siphash` by `sh prover/acl2-run.sh`, and compares the values with those written in the script. Two of them are the published values of SipHash-2-4 with this key: `726fdb47dd0e0e31` for the empty string and `a129ca6149be45e5` for the fifteen bytes 0 to 14. When every value agrees it prints `siphash: 9 of 9 strings give the expected value`.

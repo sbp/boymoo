@@ -13,15 +13,15 @@
    (if (zp x) nil (faithful-even (1- x)))))
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-rulers-lo)
-                 (max-absolute-event-number (w state)) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-rulers-lo)
+                        (max-absolute-event-number (w state)) nil "" "" (w state))
   (declare (ignore program aids))
-  (let* ((line (car statements))
-         (args (cadr line))
+  (let* ((form (car statements))
+         (args (cadr form))
          (even-rulers (faithful-ruler-extenders 'faithful-even (w state)))
          (odd-rulers (faithful-ruler-extenders 'faithful-odd (w state))))
     (faithful-test "different ruler-extenders"
-                   (and (equal (car line) "define")
+                   (and (equal (car form) "define")
                         (equal (strip-cars (cdr args)) '(faithful-even faithful-odd))
                         (eq even-rulers :all)
                         (equal odd-rulers '(cons))
@@ -33,7 +33,7 @@
                          notes)))))
 
 ; When an inner signature depends on an outer signature, ACL2 can
-; record a single constraint for both events. Both lines use the same
+; record a single constraint for both events. Both statements use the same
 ; owner and conjunct position to make the label.
 
 (assign faithful-nested-lo (max-absolute-event-number (w state)))
@@ -55,8 +55,8 @@
     :rule-classes nil))
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-nested-lo)
-                 (max-absolute-event-number (w state)) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-nested-lo)
+                        (max-absolute-event-number (w state)) nil "" "" (w state))
   (declare (ignore program aids))
   (let ((label '|FAITHFUL-NESTED-OUTER constraint 2|)
         (formula '(equal (faithful-nested-inner (cons x y))
@@ -83,4 +83,4 @@
                                (list label formula))
                         (not (faithful-first-statement-problem statements wrld))
                         (faithful-note-of-kind-p
-                         "line that could not be admitted in order" notes)))))
+                         "form that could not be admitted in order" notes)))))

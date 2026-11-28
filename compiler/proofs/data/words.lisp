@@ -230,16 +230,16 @@
                                       data-placed-characters-p boymoo-model::a64-load))))
 
 (defthm data-image-produced-by-data-build-has-header
-  (implies (proof-image-p (car (boymoo-compiler::data-build lines package-lines)))
-           (car (data-image-parts lines package-lines)))
+  (implies (proof-image-p (car (boymoo-compiler::data-build forms package-forms)))
+           (car (data-image-parts forms package-forms)))
   :hints (("Goal" :use data-build-image-and-index
                   :in-theory (disable data-image-parts boymoo-compiler::data-build
                                       proof-fragments-size proof-fragments-p
                                       boymoo-compiler::data-write boymoo-compiler::reverse-onto))))
 
 (defthmd data-build-loads-header-field
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (header (car (data-image-parts lines package-lines)))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (header (car (data-image-parts forms package-forms)))
          (word (nth field header))
          (address (+ base (* 8 field))))
     (implies (and (proof-image-at-p image base machine) (natp field) (< field 10)
@@ -247,16 +247,16 @@
              (equal (proof-load-word address machine) word)))
   :hints (("Goal" :use (data-build-places-header
                        (:instance data-placed-word-chunk-at-index
-                                  (chunks (car (data-image-parts lines package-lines))) (index field))
+                                  (chunks (car (data-image-parts forms package-forms))) (index field))
                        (:instance data-load-serialized-word
-                                  (word (nth field (car (data-image-parts lines package-lines))))
+                                  (word (nth field (car (data-image-parts forms package-forms))))
                                   (address (+ base (* 8 field)))))
                   :in-theory (disable data-image-parts boymoo-compiler::data-build
                                       proof-fragments-at-p proof-image-p proof-load-word
                                       data-placed-characters-p boymoo-compiler::prepend-word))))
 
 (defthmd data-build-loads-static-size
-  (let ((image (car (boymoo-compiler::data-build lines package-lines))))
+  (let ((image (car (boymoo-compiler::data-build forms package-forms))))
     (implies (and (proof-image-at-p image base machine) (unsigned-byte-p 64 (car image)))
              (equal (proof-static-size base machine) (car image))))
   :hints (("Goal" :use ((:instance data-build-loads-header-field (field 0))

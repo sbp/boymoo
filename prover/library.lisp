@@ -85,7 +85,7 @@
   (proof-with-checked-results
    ((proof (proof-proof-add-definition (library-library-proof library)
                                       name formals body))
-    (source (proof-line "define" (list *proof-nil* (list name formals body)))))
+    (source (proof-form "define" (list *proof-nil* (list name formals body)))))
    (library-make-library proof
                          (append (library-library-entries library)
                                  (list (list "define" name nil source))))))

@@ -8,7 +8,15 @@ mkdir "$dir"
 TMPDIR=$(pwd -P)/$dir
 export TMPDIR
 
-make -f runner/Makefile > "$dir/make.out"
+# The reference runner is the one that RUNNER names, or else
+# build/runner/boymoo-run, built here.
+if [ -n "${RUNNER-}" ]
+then
+  runner=$RUNNER
+else
+  make -f runner/Makefile > "$dir/make.out"
+  runner=build/runner/boymoo-run
+fi
 cp compiler/model/core.lisp compiler/model/package.lsp \
    compiler/model/core-test.lsp checks/version.lsp checks/canon.lisp \
    checks/canon.lsp "$dir/"
@@ -31,28 +39,38 @@ cat > "$dir/test.packages" <<'PACKAGES'
 (hidden-package "BOYMOO-CORE-HIDDEN" (COMMON-LISP::CAR))
 PACKAGES
 
-cat > "$dir/values.terms" <<'TERMS'
-(ACL2::CORE-LOOP (COMMON-LISP::QUOTE 3) (COMMON-LISP::QUOTE 4))
-(ACL2::CORE-ATTACHED (COMMON-LISP::QUOTE 7))
-(ACL2::CORE-REDEFINED (COMMON-LISP::QUOTE 9))
-(ACL2::CORE-MBE (COMMON-LISP::QUOTE 17))
-(COMMON-LISP::CAR (COMMON-LISP::QUOTE 7))
-(ACL2::BAD-ATOM<= (COMMON-LISP::QUOTE 1) (COMMON-LISP::QUOTE 2))
-(COMMON-LISP::ASH (COMMON-LISP::QUOTE 0) (COMMON-LISP::QUOTE 100000000000000000000))
-(ACL2::BINARY-LOGXOR (COMMON-LISP::QUOTE -2) (COMMON-LISP::QUOTE 3))
-(ACL2::CORE-LENGTH (COMMON-LISP::QUOTE (1 . 2)))
-(COMMON-LISP::CHAR (COMMON-LISP::QUOTE "ab") (COMMON-LISP::QUOTE -1))
-(COMMON-LISP::SUBSEQ (COMMON-LISP::QUOTE (1 . 2)) (COMMON-LISP::QUOTE 18446744073709551616) (COMMON-LISP::QUOTE COMMON-LISP::NIL))
-(ACL2::PKG-IMPORTS (COMMON-LISP::QUOTE "BOYMOO-CORE-VISIBLE"))
-(ACL2::INTERN-IN-PACKAGE-OF-SYMBOL (COMMON-LISP::QUOTE "CAR") (COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X))
-TERMS
-
-cat > "$dir/stops.terms" <<'TERMS'
-(ACL2::CORE-UNDEFINED (COMMON-LISP::QUOTE 1))
-(ACL2::PKG-WITNESS (COMMON-LISP::QUOTE ""))
-(ACL2::PKG-IMPORTS (COMMON-LISP::QUOTE "BOYMOO-CORE-HIDDEN"))
-(ACL2::SYMBOL-PACKAGE-NAME (COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X))
-TERMS
+# The terms are given one at a time, so that each stays a term of its own
+# and the script counts them; each is written followed by a line feed.
+: > "$dir/values.terms"
+: > "$dir/stops.terms"
+values=0
+stops=0
+value_term() {
+  printf '%s\n' "$1" >> "$dir/values.terms"
+  values=$((values + 1))
+}
+stop_term() {
+  stops=$((stops + 1))
+  printf '%s\n' "$1" > "$dir/stop.$stops.term"
+  printf '%s\n' "$1" >> "$dir/stops.terms"
+}
+value_term '(ACL2::CORE-LOOP (COMMON-LISP::QUOTE 3) (COMMON-LISP::QUOTE 4))'
+value_term '(ACL2::CORE-ATTACHED (COMMON-LISP::QUOTE 7))'
+value_term '(ACL2::CORE-REDEFINED (COMMON-LISP::QUOTE 9))'
+value_term '(ACL2::CORE-MBE (COMMON-LISP::QUOTE 17))'
+value_term '(COMMON-LISP::CAR (COMMON-LISP::QUOTE 7))'
+value_term '(ACL2::BAD-ATOM<= (COMMON-LISP::QUOTE 1) (COMMON-LISP::QUOTE 2))'
+value_term '(COMMON-LISP::ASH (COMMON-LISP::QUOTE 0) (COMMON-LISP::QUOTE 100000000000000000000))'
+value_term '(ACL2::BINARY-LOGXOR (COMMON-LISP::QUOTE -2) (COMMON-LISP::QUOTE 3))'
+value_term '(ACL2::CORE-LENGTH (COMMON-LISP::QUOTE (1 . 2)))'
+value_term '(COMMON-LISP::CHAR (COMMON-LISP::QUOTE "ab") (COMMON-LISP::QUOTE -1))'
+value_term '(COMMON-LISP::SUBSEQ (COMMON-LISP::QUOTE (1 . 2)) (COMMON-LISP::QUOTE 18446744073709551616) (COMMON-LISP::QUOTE COMMON-LISP::NIL))'
+value_term '(ACL2::PKG-IMPORTS (COMMON-LISP::QUOTE "BOYMOO-CORE-VISIBLE"))'
+value_term '(ACL2::INTERN-IN-PACKAGE-OF-SYMBOL (COMMON-LISP::QUOTE "CAR") (COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X))'
+stop_term '(ACL2::CORE-UNDEFINED (COMMON-LISP::QUOTE 1))'
+stop_term '(ACL2::PKG-WITNESS (COMMON-LISP::QUOTE ""))'
+stop_term '(ACL2::PKG-IMPORTS (COMMON-LISP::QUOTE "BOYMOO-CORE-HIDDEN"))'
+stop_term '(ACL2::SYMBOL-PACKAGE-NAME (COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X))'
 
 cat "$dir/values.terms" "$dir/stops.terms" > "$dir/queries.terms"
 
@@ -73,26 +91,50 @@ fi
 printf 'ACL2 8.7 certified core.lisp in logic mode.\n'
 
 run() {
-    build/runner/boymoo-run -j -m 32 -p spec/ground.txt \
+    "$runner" -j -m 32 -p spec/ground.txt \
         -p "$dir/test.packages" "$dir/test.program"
 }
 
+# The runner writes the value of each term; a stop gives the datum
+# KEYWORD::NO-VALUE, as the model does.
 run < "$dir/values.terms" > "$dir/runner.results"
-while IFS= read -r term; do
-    status=0
-    printf '%s\n' "$term" | run > "$dir/stop.out" 2> "$dir/stop.err" || status=$?
-    if [ "$status" -ne 1 ] || [ -s "$dir/stop.out" ] ||
-        ! grep -q 'no value:' "$dir/stop.err"; then
-        printf 'Unexpected runner stop (status %s) for %s\n' "$status" "$term" >&2
-        cat "$dir/stop.err" >&2
-        exit 1
-    fi
-    printf 'KEYWORD::NO-VALUE\n' >> "$dir/runner.results"
-done < "$dir/stops.terms"
+number=1
+while [ "$number" -le "$stops" ]
+do
+  status=0
+  run < "$dir/stop.$number.term" > "$dir/stop.out" 2> "$dir/stop.err" || status=$?
+  if [ "$status" -ne 1 ] || [ -s "$dir/stop.out" ] ||
+    ! grep -q 'no value:' "$dir/stop.err"
+  then
+    printf 'Unexpected runner stop (status %s) for %s\n' "$status" "$(cat "$dir/stop.$number.term")" >&2
+    cat "$dir/stop.err" >&2
+    exit 1
+  fi
+  printf 'KEYWORD::NO-VALUE\n' >> "$dir/runner.results"
+  number=$((number + 1))
+done
 
-diff -u "$dir/runner.results" "$dir/model.results"
-values=$(grep -c . "$dir/values.terms")
-stops=$(grep -c . "$dir/stops.terms")
+# Both files hold data separated by whitespace. The runner reads each as
+# the elements of one list, between two strings that mark its ends, and
+# compares the two lists as data, so that neither file is split at line
+# feeds and the layout of neither matters.
+{
+  printf '(COMMON-LISP::IF (COMMON-LISP::EQUAL (COMMON-LISP::QUOTE ("begin"\n'
+  cat "$dir/runner.results"
+  printf ' "end")) (COMMON-LISP::QUOTE ("begin"\n'
+  cat "$dir/model.results"
+  printf ' "end"))) (COMMON-LISP::QUOTE "agree") (COMMON-LISP::QUOTE "differ"))\n'
+} > "$dir/compare.term"
+run < "$dir/compare.term" > "$dir/compare.out"
+. compiler/decode.sh
+decode_string "$dir/compare.out" > "$dir/compare.bytes"
+printf agree > "$dir/agree"
+if ! cmp -s "$dir/agree" "$dir/compare.bytes"
+then
+  printf 'The runner and the model give different values; see %s/runner.results and %s/model.results.\n' \
+    "$dir" "$dir" >&2
+  exit 1
+fi
 printf '%s values and %s no-value stops agree with boymoo-run -j.\n' "$values" "$stops"
 printf 'The model distinguishes fuel exhaustion from a value of NIL.\n'
 printf 'The certificate, log and results are in %s.\n' "$dir"

@@ -19,7 +19,7 @@
                                             name formals body))
          (lib (library-library-with-proof lib proof)))
     (proof-with-checked-results
-     ((source (proof-line "define" (list *proof-nil* (list name formals body))))
+     ((source (proof-form "define" (list *proof-nil* (list name formals body))))
       (smaller (library-library-builtin lib 3 *library-x*))
       (first (proof-step-first smaller))
       (ordered (proof-proof-subsume proof smaller

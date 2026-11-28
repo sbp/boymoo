@@ -14,16 +14,16 @@
                  (b2-open-seen raw seen))))
     (if known (cdr known) (b2-api-parse raw))))
 
-(defun b2-open-fill (lib lines seen statement-record old-seen)
-  (if (endp lines)
+(defun b2-open-fill (lib forms seen statement-record old-seen)
+  (if (endp forms)
       (cons lib seen)
-    (let ((raw (b2-api-raw-line (car lines))))
+    (let ((raw (b2-api-raw-form (car forms))))
       (if (b2-open-seen raw seen)
-          (b2-open-fill lib (cdr lines) seen statement-record old-seen)
+          (b2-open-fill lib (cdr forms) seen statement-record old-seen)
         (proof-with-checked-results
          ((parsed (b2-open-parse raw statement-record old-seen))
           (next (b2-run-admit lib (car parsed) (cadr parsed))))
-         (b2-open-fill next (cdr lines) (b2-open-see raw parsed seen)
+         (b2-open-fill next (cdr forms) (b2-open-see raw parsed seen)
                        statement-record old-seen))))))
 
 ; Support replaces any public value with the same name at its public
@@ -48,10 +48,10 @@
       (b2-open-overlay (proof-proof-definitions proof) (proof-proof-definitions prelude))
       (proof-proof-primitives proof)))))
 
-; A prefix holds its input lines, public Library, seen index and working
+; A prefix holds its input forms, public Library, seen index and working
 ; Library with prelude support. The empty prefix belongs to the library.
-(defun b2-open-make-prefix (lines public seen support)
-  (list lines public seen (b2-open-add-support public support)))
+(defun b2-open-make-prefix (forms public seen support)
+  (list forms public seen (b2-open-add-support public support)))
 
 ; A session holds the empty prefix, the prelude, the current prefix, the
 ; most recent parsed statement and up to four measure tables.
@@ -63,20 +63,20 @@
                      (t (b2-open-make-prefix nil (car given) (cdr given) (car prelude))))))
     (list root prelude root nil nil)))
 
-(defun b2-open-prefix-tail (prefix lines)
-  (cond ((endp prefix) (cons t lines))
-        ((or (endp lines) (not (equal (car prefix) (car lines)))) nil)
-        (t (b2-open-prefix-tail (cdr prefix) (cdr lines)))))
+(defun b2-open-prefix-tail (prefix forms)
+  (cond ((endp prefix) (cons t forms))
+        ((or (endp forms) (not (equal (car prefix) (car forms)))) nil)
+        (t (b2-open-prefix-tail (cdr prefix) (cdr forms)))))
 
 (defun b2-open-extend-prefix (root prefix earlier support statement-record)
   (let* ((suffix (b2-open-prefix-tail (car prefix) earlier))
          (start (if suffix prefix root))
          (old-seen (if suffix nil (caddr prefix)))
-         (lines (if suffix (cdr suffix) earlier)))
-    (if (endp lines)
+         (forms (if suffix (cdr suffix) earlier)))
+    (if (endp forms)
         start
       (proof-with-checked-results
-       ((public (b2-open-fill (cadr start) lines (caddr start) statement-record old-seen)))
+       ((public (b2-open-fill (cadr start) forms (caddr start) statement-record old-seen)))
        (b2-open-make-prefix earlier (car public) (cdr public) support)))))
 
 (defun b2-open-measures (aids cache)
@@ -121,7 +121,7 @@
 
 (defun b2-api-prove-open (session statement earlier aids)
   (let* ((root (car session))
-         (raw (b2-api-raw-line statement)))
+         (raw (b2-api-raw-form statement)))
     (if (or (failure-p root) (b2-open-seen raw (caddr root)))
         (cons nil session)
       (let ((parsed (b2-open-parse raw (cadddr session) (caddr (caddr session)))))

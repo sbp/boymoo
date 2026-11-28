@@ -194,14 +194,17 @@ def walk_decrease(lib, goal, hypotheses):
     return lib.transport(proof, lib.ordinal_comparison(child, parent))
 
 
-def run_decrease(lib, goal, hypotheses):
+def run_decrease(lib, goal, hypotheses, shorter):
+    """Decrease a sum of two lengths when one list gets shorter. SHORTER
+    proves that a term is a shorter list than another under hypotheses."""
     _, child, parent = goal
     if child[1] == parent[1]:
         changed, unchanged = 2, 1
     else:
         changed, unchanged = 1, 2
     old = parent[changed][1]
-    assert child[changed] == (LEN, (CDR, old)) and parent[unchanged] == child[unchanged]
-    proof = lib.cite("LEN-CDR-LESS", (old,), hypotheses.require((CONSP, old)))
+    assert child[changed][0] == LEN and parent[unchanged] == child[unchanged]
+    proof = shorter(child[changed][1], old, hypotheses)
+    assert proof.first[0] == LESS
     proof = shift(lib, proof, parent[unchanged], left_offset=changed == 2)
     return lib.transport(proof, lib.ordinal_comparison(child, parent))

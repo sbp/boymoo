@@ -1,0 +1,6 @@
+(package "P" (COMMON-LISP::CAR))
+(in-package "P")
+(reserve CAR)
+(theorem T1 (CAR X)) ; not written
+(qed)
+(axiom A1 (QUOTE 1))

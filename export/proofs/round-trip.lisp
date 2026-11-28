@@ -1,4 +1,4 @@
-; A printed line, with its line feed, reads as its word and its data.
+; The printed text of a form reads as its word and its data.
 
 (in-package "ACL2")
 
@@ -24,7 +24,7 @@
   (consp (boymoo::pair-of (coerce word 'list) words)))
 
 ; Write a datum and its enclosing list in the order the reader sees
-; them. Each function leaves the given suffix of the line after its text.
+; them. Each function leaves the given suffix of the form after its text.
 (mutual-recursion
  (defun rt-object-text (x rest)
    (if (consp x)
@@ -109,9 +109,9 @@
             :in-theory (disable rt-object-text rt-tail-text)))))
 
 (local
- (defthm rt-bm-line-characters
+ (defthm rt-bm-form-characters
    (implies (rt-format-datum-p args)
-            (equal (coerce (bm-line word args) 'list)
+            (equal (coerce (bm-form word args) 'list)
                    (cons #\( (append (coerce word 'list)
                                     (rt-arguments-text args '(#\)))))))
    :hints (("Goal" :in-theory (disable bm-args rt-arguments-text)))))
@@ -133,13 +133,13 @@
    :hints (("Goal" :in-theory (disable rt-object-text rt-tail-text)
             :expand ((:free (rest) (rt-arguments-text args rest)))))))
 
-(defthm rt-bm-line-with-trailing-characters
+(defthm rt-bm-form-with-trailing-characters
   (implies (rt-format-datum-p args)
-           (equal (append (coerce (bm-line word args) 'list) rest)
+           (equal (append (coerce (bm-form word args) 'list) rest)
                   (cons #\( (append (coerce word 'list)
                                     (rt-arguments-text args (cons #\) rest))))))
   :rule-classes nil
-  :hints (("Goal" :in-theory (disable bm-line rt-arguments-text))))
+  :hints (("Goal" :in-theory (disable bm-form rt-arguments-text))))
 
 ; Advance the parser through a datum, or through the tail of an open
 ; list. A frame records the elements already seen, in reverse order.
@@ -168,29 +168,66 @@
    (implies (and (rt-format-datum-p x) (not (consp x))
                  (rt-written-symbols-pass-index-p x pkgs)
                  (rt-datum-boundary-p rest))
-            (equal (boymoo::parse-loop (append (rt-atom-text x) rest) stack t pkgs)
+            (equal (boymoo::parse-loop (append (rt-atom-text x) rest) stack t pkgs cur)
                    (boymoo::parse-loop rest
                                       (cons (cons (rt-datum-form x) (car stack))
                                             (cdr stack))
-                                      nil pkgs)))
+                                      nil pkgs cur)))
    :hints (("Goal" :use rt-lex-atom-of-text
             :in-theory (disable rt-datum-boundary-p rt-datum-form
                                 boymoo::parse-loop rt-lex-atom-of-text)
             :expand ((boymoo::parse-loop (append (rt-atom-text x) rest)
-                                         stack t pkgs))))))
+                                         stack t pkgs cur))))))
+
+; Neither a character that begins whitespace nor a dot alone begins the
+; text of an atom, and so of any datum.
+(local
+ (defthm rt-space-char-is-not-an-atom
+   (implies (boymoo::space-char-p (car cs))
+            (not (boymoo::lex-atom cs pkgs cur)))
+   :hints (("Goal" :in-theory (enable boymoo::lex-atom boymoo::space-char-p)))))
 
 (local
- (defthm rt-object-does-not-start-with-tail-marker
+ (defthm rt-object-does-not-start-with-space-or-dot
    (implies (and (rt-format-datum-p x)
                  (rt-written-symbols-pass-index-p x pkgs)
                  (rt-datum-boundary-p rest))
-            (not (and (equal (car (rt-object-text x rest)) #\.)
-                      (equal (cadr (rt-object-text x rest)) #\Space))))
+            (and (not (boymoo::space-char-p (car (rt-object-text x rest))))
+                 (not (boymoo::lone-dot-p (rt-object-text x rest)))))
    :hints (("Goal" :expand ((rt-object-text x rest))
-            :use rt-lex-atom-of-text
-            :in-theory (disable rt-datum-boundary-p rt-datum-form
-                                rt-lex-atom-of-text)
+            :use ((:instance rt-lex-atom-of-text (cur nil))
+                  (:instance rt-space-char-is-not-an-atom
+                             (cs (append (rt-atom-text x) rest)) (cur nil))
+                  (:instance rt-lone-dot-is-not-an-atom
+                             (cs (append (rt-atom-text x) rest)) (cur nil)))
+            :in-theory (e/d (boymoo::space-char-p boymoo::lone-dot-p)
+                            (rt-datum-boundary-p rt-datum-form
+                             rt-lex-atom-of-text rt-space-char-is-not-an-atom
+                             rt-lone-dot-is-not-an-atom))
             :do-not-induct t))))
+
+(local
+ (defthm rt-atom-does-not-start-with-space
+   (implies (and (rt-format-datum-p x) (not (consp x))
+                 (rt-written-symbols-pass-index-p x pkgs)
+                 (rt-atom-boundary-p rest))
+            (not (boymoo::space-char-p (car (append (rt-atom-text x) rest)))))
+   :hints (("Goal" :use ((:instance rt-lex-atom-of-text (cur nil))
+                         (:instance rt-space-char-is-not-an-atom
+                                    (cs (append (rt-atom-text x) rest)) (cur nil)))
+            :in-theory (disable rt-datum-form rt-lex-atom-of-text
+                                rt-space-char-is-not-an-atom)
+            :do-not-induct t))))
+
+; A single space skips to what follows it, unless that begins whitespace.
+(local
+ (defthm rt-skip-one-space
+   (implies (not (boymoo::space-char-p (car rest)))
+            (equal (boymoo::skip-space (cons #\Space rest) nil)
+                   (if (consp rest) rest rest)))
+   :hints (("Goal" :expand ((boymoo::skip-space (cons #\Space rest) nil)
+                            (boymoo::skip-space rest nil))
+            :in-theory (enable boymoo::space-char-p)))))
 
 (local
  (defthm rt-form-of-non-nil
@@ -201,30 +238,31 @@
 
 (local
  (defthm rt-open-list-frame
-   (equal (boymoo::parse-loop (cons #\( rest) stack t pkgs)
-          (boymoo::parse-loop rest (cons nil stack) t pkgs))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\( rest) stack t pkgs))
+   (equal (boymoo::parse-loop (cons #\( rest) stack t pkgs cur)
+          (boymoo::parse-loop rest (cons nil stack) t pkgs cur))
+   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\( rest) stack t pkgs cur))
             :in-theory (disable boymoo::parse-loop)))))
 
 (local
  (defthm rt-close-list-frame
    (implies (consp (cdr stack))
-            (equal (boymoo::parse-loop (cons #\) rest) stack nil pkgs)
+            (equal (boymoo::parse-loop (cons #\) rest) stack nil pkgs cur)
                    (boymoo::parse-loop
                     rest
                     (cons (cons (revappend (car stack) nil) (cadr stack))
                           (cddr stack))
-                    nil pkgs)))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\) rest) stack nil pkgs))
+                    nil pkgs cur)))
+   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\) rest) stack nil pkgs cur))
             :in-theory (disable boymoo::parse-loop)))))
 
 (local
  (defthm rt-space-before-element
-   (implies (not (and (equal (car rest) #\.) (equal (cadr rest) #\Space)))
-            (equal (boymoo::parse-loop (cons #\Space rest) stack nil pkgs)
-                   (boymoo::parse-loop rest stack t pkgs)))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\Space rest) stack nil pkgs))
-            :in-theory (disable boymoo::parse-loop)))))
+   (implies (and (not (boymoo::space-char-p (car rest)))
+                 (not (boymoo::lone-dot-p rest)))
+            (equal (boymoo::parse-loop (cons #\Space rest) stack nil pkgs cur)
+                   (boymoo::parse-loop rest stack t pkgs cur)))
+   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\Space rest) stack nil pkgs cur))
+            :in-theory (e/d (boymoo::space-char-p) (boymoo::parse-loop boymoo::lone-dot-p))))))
 
 (local
  (defthm rt-close-dotted-list-frame
@@ -233,19 +271,23 @@
             (equal (boymoo::parse-loop
                     (list* #\Space #\. #\Space
                            (append (rt-atom-text x) (cons #\) rest)))
-                    stack nil pkgs)
+                    stack nil pkgs cur)
                    (boymoo::parse-loop
                     rest
                     (cons (cons (revappend (car stack) (rt-datum-form x))
                                 (cadr stack))
                           (cddr stack))
-                    nil pkgs)))
+                    nil pkgs cur)))
    :hints (("Goal" :expand ((boymoo::parse-loop
                              (list* #\Space #\. #\Space
                                     (append (rt-atom-text x) (cons #\) rest)))
-                             stack nil pkgs))
-            :in-theory (e/d (rt-atom-boundary-p)
-                             (boymoo::parse-loop rt-datum-form))))))
+                             stack nil pkgs cur))
+            :use ((:instance rt-atom-does-not-start-with-space
+                             (rest (cons #\) rest))))
+            :in-theory (e/d (rt-atom-boundary-p boymoo::lone-dot-p
+                             boymoo::space-char-p)
+                            (boymoo::parse-loop rt-datum-form
+                             rt-atom-does-not-start-with-space))))))
 
 ; The next frame in the induction is the one produced after reading
 ; the next car. Its remaining cdr is the next tail.
@@ -267,20 +309,20 @@
             (if tailp
                 (implies (and (consp (cdr stack))
                               (or (null x) (rt-written-symbols-pass-index-p x pkgs)))
-                         (equal (boymoo::parse-loop (rt-tail-text x rest) stack nil pkgs)
+                         (equal (boymoo::parse-loop (rt-tail-text x rest) stack nil pkgs cur)
                                 (boymoo::parse-loop
                                  rest
                                  (cons (cons (revappend (car stack) (rt-datum-form x))
                                              (cadr stack))
                                        (cddr stack))
-                                 nil pkgs)))
+                                 nil pkgs cur)))
               (implies (and (consp stack) (rt-written-symbols-pass-index-p x pkgs)
                             (rt-datum-boundary-p rest))
-                       (equal (boymoo::parse-loop (rt-object-text x rest) stack t pkgs)
+                       (equal (boymoo::parse-loop (rt-object-text x rest) stack t pkgs cur)
                               (boymoo::parse-loop
                                rest
                                (cons (cons (rt-datum-form x) (car stack)) (cdr stack))
-                               nil pkgs)))))
+                               nil pkgs cur)))))
    :hints (("Goal" :induct (rt-parser-induction tailp x rest stack)
             :in-theory (disable boymoo::parse-loop rt-datum-boundary-p
                                 rt-object-text rt-tail-text)
@@ -291,11 +333,11 @@
  (defthm rt-parse-object
    (implies (and (rt-format-datum-p x) (rt-written-symbols-pass-index-p x pkgs)
                  (consp stack) (rt-datum-boundary-p rest))
-            (equal (boymoo::parse-loop (rt-object-text x rest) stack t pkgs)
+            (equal (boymoo::parse-loop (rt-object-text x rest) stack t pkgs cur)
                    (boymoo::parse-loop rest
                                       (cons (cons (rt-datum-form x) (car stack))
                                             (cdr stack))
-                                      nil pkgs)))
+                                      nil pkgs cur)))
    :hints (("Goal" :use ((:instance rt-parser-advances-through-object-and-tail
                                      (tailp nil)))))))
 
@@ -314,11 +356,11 @@
    (implies (and (rt-format-datum-p args) (consp stack)
                  (or (null args) (rt-written-symbols-pass-index-p args pkgs))
                  (rt-datum-boundary-p rest))
-            (equal (boymoo::parse-loop (rt-arguments-text args rest) stack nil pkgs)
+            (equal (boymoo::parse-loop (rt-arguments-text args rest) stack nil pkgs cur)
                    (boymoo::parse-loop
                     rest
                     (cons (revappend (rt-datum-form args) (car stack)) (cdr stack))
-                    nil pkgs)))
+                    nil pkgs cur)))
    :hints (("Goal" :induct (rt-arguments-induction args rest stack)
             :in-theory (disable boymoo::parse-loop rt-datum-boundary-p
                                 rt-object-text rt-tail-text)))))
@@ -343,28 +385,28 @@
    :rule-classes :type-prescription))
 
 (local
- (defthm rt-close-line-frame
+ (defthm rt-close-form-frame
    (implies (not (consp (cdr stack)))
-            (equal (boymoo::parse-loop (list* #\) #\Newline rest) stack nil pkgs)
+            (equal (boymoo::parse-loop (cons #\) rest) stack nil pkgs cur)
                    (cons (revappend (car stack) nil) rest)))
-   :hints (("Goal" :expand ((boymoo::parse-loop (list* #\) #\Newline rest)
-                                                 stack nil pkgs))
+   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\) rest) stack nil pkgs cur))
             :in-theory (disable boymoo::parse-loop)))))
 
-; An accepted word uses the tag in the word table. The line feed is
-; the one that bm-write-lines writes after calling the printer.
-(defthm rt-parse-printed-line-with-package-index
+; An accepted word uses the tag in the word table. The text is that of
+; one form, from its opening parenthesis to its closing one, as the
+; printer writes it; reading it needs no current package.
+(defthm rt-parse-printed-form-with-package-index
   (implies (and (rt-word-p word)
                 (rt-word-admitted-p word words)
                 (true-listp args)
                 (rt-format-datum-p args)
                 (or (null args) (rt-written-symbols-pass-index-p args pkgs)))
-           (equal (boymoo::parse-line
-                   (append (coerce (bm-line word args) 'list) '(#\Newline))
-                   words pkgs)
+           (equal (boymoo::parse-form (coerce (bm-form word args) 'list)
+                                      words pkgs cur)
                   (cons (cdr (boymoo::pair-of (coerce word 'list) words))
                         (rt-datum-form args))))
   :rule-classes nil
-  :hints (("Goal" :in-theory (disable bm-line boymoo::lex-word
-                                     boymoo::pair-of boymoo::parse-loop
-                                     rt-arguments-text rt-datum-form))))
+  :hints (("Goal" :use ((:instance rt-bm-form-with-trailing-characters (rest nil)))
+           :in-theory (disable bm-form boymoo::lex-word
+                               boymoo::pair-of boymoo::parse-loop
+                               rt-arguments-text rt-datum-form))))

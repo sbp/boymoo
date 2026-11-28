@@ -15,31 +15,23 @@
 #     book of runner/test/book.lisp, under build/export/books/;
 #   - sh checker/build.sh: the checker's program text in build/checker/.
 #
-# It needs make, cc, cksum and the POSIX tools that runner/test.sh uses,
+# It needs make, cc and the POSIX tools that runner/test.sh uses,
 # and not ACL2.  It compares the two runners on: (a) the reference
 # runner's own cases, those that runner/test.sh wrote, each line of a
 # .none file run alone, among them the calls of the five functions of the
 # prelude, under -j, and its cases of deep recursion, deep nesting, large
-# numbers, exhaustion of memory, text that is not in the format, -l and
-# the prelude; (b) 20,000 calls of the arithmetic primitives; (c) the functions
-# that the fast runner computes natively: 10,000 calls on which the
-# definitions finish, run three ways, by the native forms, with
-# BOYMOO_FAST_NATIVE=0, and on the reference runner, and 4,000 on large
-# integers, on which they do not, whose values must be those that ACL2
-# gave, as must those of 12 calls of functions of the library that loop
-# over the native functions while memory is collected; and it requires
-# that all eleven native forms be installed for the library's program
-# text; (d) the checker, on every case of checker/cases/ and
-# checker-js/cases/, and its reader of the inputs on texts of every kind
-# of line; (e) a recursion ten million calls deep, which goes
+# numbers, exhaustion of memory, text that is not in the format, -l, the
+# prelude, and the text of ACL2 Core, its layout, comments, bytes and bare
+# symbols; (b) 20,000 calls of the arithmetic primitives; (c) 10,000
+# calls of functions of the library on strings and integers, and 12 calls
+# of functions that loop over the quotient and string-append while memory
+# is collected; (d) the checker, on every case of checker/cases/ and
+# checker-js/cases/, and its reader of the forms of its inputs on texts
+# of several kinds; (e) a recursion ten million calls deep, which goes
 # past the fast runner's C stack and is finished by its interpreter.
 #
 # runner-fast/test/gen.awk writes the calls of (b) and (c), the same on
-# every run.  ACL2's values for the 4,000 calls and the 12 are the files
-# large.txt and loop.txt of runner-fast/test/expected/, the value of each
-# call on a line, which sh runner-fast/test/record.sh records, with ACL2;
-# cksum.txt, beside them, holds what cksum prints for the calls that were
-# recorded, and the calls written here must give the same.
+# every run.
 #
 # It writes into build/runner-fast/test/, with a cache of compiled code of
 # its own there, prints one line for each set, and ends with "all fast
@@ -52,7 +44,7 @@ make -f runner-fast/Makefile > /dev/null || exit 1
 make -f runner/Makefile > /dev/null || exit 1
 BOYMOO_FAST_CACHE=$T/cache
 export BOYMOO_FAST_CACHE
-unset BOYMOO_FAST BOYMOO_FAST_NATIVE BOYMOO_FAST_NOINLINE BOYMOO_FAST_VERBOSE BOYMOO_FAST_KEEP \
+unset BOYMOO_FAST BOYMOO_FAST_NOINLINE BOYMOO_FAST_VERBOSE BOYMOO_FAST_KEEP \
       BOYMOO_FAST_NAMES BOYMOO_FAST_ROOT
 mkdir -p $T
 
@@ -62,7 +54,7 @@ for f in build/export/library.program build/export/library.statements \
          $RT/facts.terms $RT/facts.none $RT/facts.packages $RT/edge.terms $RT/edge.none \
          $RT/book.terms $RT/book.none $RT/lib.terms $RT/lib.none $RT/arith.terms $RT/arith.none \
          $RT/prelude.terms $RT/prelude.none $RT/large.terms $RT/large.none \
-         $B.statements $B.program \
+         $RT/text-1.program $RT/text-1.in $RT/text-1.status $B.statements $B.program \
          build/checker/checker.statements build/checker/ground.program \
          build/checker/library.statements build/checker/checker.program; do
     if [ ! -f $f ]; then
@@ -155,7 +147,7 @@ ok=0
 n=0
 for text in '(' '(ACL2::LEN' '#\4' '-0' '01' '2/4' '1/1' '#C(1 0)' '#c(1 2)' 'ACL2::CAR' \
             '|ACL2|::X' '"\41"' 'ACL2::|X|' '()' '(1 . (2))' '(1 . COMMON-LISP::NIL)' \
-            '(1  2)' 'acl2::x' 'NO-SUCH-PACKAGE::X' 'ACL2::X' "($Q)" "($Q 1 2)" \
+            'acl2::x' 'NO-SUCH-PACKAGE::X' 'ACL2::X' "($Q)" "($Q 1 2)" \
             "(COMMON-LISP::CAR ($Q 1) ($Q 2))" "((COMMON-LISP::LAMBDA (ACL2::X) ACL2::Y) ($Q 1))" \
             "((COMMON-LISP::LAMBDA (ACL2::X ACL2::X) ACL2::X) ($Q 1) ($Q 2))" "(7 ($Q 1))"; do
     printf '%s\n' "$text" > $T/case.in
@@ -163,6 +155,22 @@ for text in '(' '(ACL2::LEN' '#\4' '-0' '01' '2/4' '1/1' '#C(1 0)' '#c(1 2)' 'AC
     n=$((n + 1))
 done
 report $ok "$n texts that are not in the format or terms that are not terms: the same on both runners"
+# The cases of the text of ACL2 Core that runner/test.sh wrote: each a
+# program text, a standard input and the status the reference runner
+# must end with.
+ok=0
+n=0
+for p in $RT/text-*.program
+do
+  c=${p%.program}
+  same $c.in -p spec/ground.txt -p build/export/library.statements $p && [ $rs -eq "$(cat $c.status)" ] \
+    || {
+      ok=1
+      echo "   on: $c"
+    }
+  n=$((n + 1))
+done
+report $ok "$n cases of the layout, comments, bytes and bare symbols of the text: the same on both runners"
 printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::X))' > $T/case.program
 echo "($Q 1)" > $T/case.in
 case_ "program text with no newline at its end" $LIB $T/case.program
@@ -192,79 +200,18 @@ awk -v set=arith -f runner-fast/test/gen.awk > $T/arith.in || exit 1
 same $T/arith.in $LIB $PROG && [ $rs -eq 0 ]
 report $? "$(grep -c . < $T/arith.in) calls of the arithmetic primitives: the same on both runners (status $rs)"
 
-# (c) The native functions.  First, 10,000 calls on which the
-#     definitions finish quickly, three ways: native, by the compiled
-#     definitions (BOYMOO_FAST_NATIVE=0), and on the reference runner.
-#     Every call has a value, so the status must be 0.
-awk -v set=natives -f runner-fast/test/gen.awk > $T/natives.in || exit 1
-BOYMOO_FAST_VERBOSE=1 "$F" $LIB $PROG < $T/natives.in > $T/natives.native 2> $T/natives.native.err
-s1=$?
-BOYMOO_FAST_NATIVE=0 "$F" $LIB $PROG < $T/natives.in > $T/natives.definition 2> $T/natives.definition.err
-s2=$?
-"$R" $LIB $PROG < $T/natives.in > $T/natives.reference 2> $T/natives.reference.err
-s3=$?
-[ $s3 -eq 0 ] && [ $s1 -eq $s3 ] && [ $s2 -eq $s3 ] && cmp -s $T/natives.native $T/natives.reference &&
-    cmp -s $T/natives.definition $T/natives.reference
-report $? "$(grep -c . < $T/natives.in) calls of the natively computed functions: the same native, by the definitions and on the reference (status $s3)"
-
-# recorded NAME: 0 if the calls of $T/NAME.in are those whose values
-# runner-fast/test/expected/NAME.txt records: cksum must print for them
-# what it printed when the values were recorded.
-E=runner-fast/test/expected
-recorded() {
-    [ "$1 $(cksum < $T/$1.in)" = "$(grep "^$1 " $E/cksum.txt)" ] && return 0
-    echo "   the calls of the set $1 are not those whose values are recorded in $E/$1.txt"
-    return 1
-}
-
-#     Then 4,000 calls of the quotient, the bitwise functions and ash on
-#     large integers, on which the definitions do not finish, so that
-#     neither they nor the reference runner can be run: the native values
-#     must be those that ACL2 gave, and each must be equal, by the
-#     primitive equal, to the integer read from its text, which holds only
-#     when the native form makes the one representation of its value.
-awk -v set=large -f runner-fast/test/gen.awk > $T/large.in || exit 1
-n=$(grep -c . < $T/large.in)
-"$F" $LIB $PROG < $T/large.in > $T/large.out 2> $T/large.err
-s1=$?
-recorded large && [ $s1 -eq 0 ] && cmp -s $T/large.out $E/large.txt
-report $? "$n calls of the quotient, the bitwise functions and ash on large integers: the values that ACL2 gave (status $s1)"
-paste -d ' ' $T/large.in $E/large.txt |
-    awk '{ v = $NF; $NF = ""; sub(/ $/, ""); print "(COMMON-LISP::EQUAL " $0 " (COMMON-LISP::QUOTE " v "))" }' > $T/equal.in
-"$F" $LIB $PROG < $T/equal.in > $T/equal.out 2> $T/equal.err
-s1=$?
-[ $s1 -eq 0 ] && [ "$(grep -c -v '^COMMON-LISP::T$' < $T/equal.out)" -eq 0 ] &&
-    [ "$(grep -c . < $T/equal.out)" -eq "$n" ]
-report $? "the same $n values, each equal to the integer of its text (status $s1)"
-
-#     Then 12 calls of three functions of the library that call a native
-#     function again and again while they hold data of their own, and make
-#     so many integers and strings that memory is collected many times
-#     inside the native functions: a native function must leave every
-#     datum of its callers where the collector finds it.  The values must
-#     be those that ACL2 gave.
+# (c) Calls of functions of the library on strings and integers, on which
+#     the definitions finish quickly: 10,000 calls, every one of which has
+#     a value, so the status must be 0.  Then 12 calls of functions of the
+#     library that call the quotient or string-append again and again
+#     while they hold data of their own, so that memory is collected
+#     inside compiled code many times.
+awk -v set=library -f runner-fast/test/gen.awk > $T/library.in || exit 1
+same $T/library.in $LIB $PROG && [ $rs -eq 0 ]
+report $? "$(grep -c . < $T/library.in) calls of functions of the library on strings and integers: the same on both runners (status $rs)"
 awk -v set=loop -f runner-fast/test/gen.awk > $T/loop.in || exit 1
-"$F" $LIB $PROG < $T/loop.in > $T/loop.out 2> $T/loop.err
-s1=$?
-recorded loop && [ $s1 -eq 0 ] && cmp -s $T/loop.out $E/loop.txt
-report $? "$(grep -c . < $T/loop.in) calls of functions of the library that loop over native functions, with memory collected inside them: the values that ACL2 gave (status $s1)"
-
-#     Last, every native form must be installed for the library's program
-#     text: under BOYMOO_FAST_VERBOSE=1 the fast runner prints, for each
-#     function of its table, the fingerprint of the definition found, the
-#     one expected, and whether the native form is used.
-ok=0
-for name in COMMON-LISP::LENGTH COMMON-LISP::CHAR COMMON-LISP::SUBSEQ ACL2::STRING-APPEND \
-            ACL2::NONNEGATIVE-INTEGER-QUOTIENT ACL2::BINARY-LOGAND ACL2::BINARY-LOGIOR \
-            ACL2::BINARY-LOGXOR ACL2::BINARY-LOGEQV COMMON-LISP::STRING\< COMMON-LISP::ASH; do
-    prints=$(sed -n "s/^boymoo-run-fast: $name: fingerprint \([0-9a-f]*\), expected \([0-9a-f]*\): native\$/\1 \2/p" \
-                 $T/natives.native.err)
-    if [ -z "$prints" ] || [ "${prints% *}" != "${prints#* }" ]; then
-        ok=1
-        echo "   not native: $name: $(grep "^boymoo-run-fast: $name:" $T/natives.native.err)"
-    fi
-done
-report $ok "the eleven native functions are installed for build/export/library.program"
+same $T/loop.in $LIB $PROG && [ $rs -eq 0 ]
+report $? "$(grep -c . < $T/loop.in) calls of functions of the library that loop over the quotient and string-append: the same on both runners (status $rs)"
 
 # (d) The checker, on every case, as checker/check.sh runs it.
 . checker/quote.sh
@@ -292,24 +239,25 @@ for d in checker/cases/*/ checker-js/cases/*/; do
 done
 report $ok "the checker on $n cases of checker/cases/ and checker-js/cases/: the same on both runners"
 
-#     The checker reads each input as the strings of its lines, by
-#     text-lines, with char from the prelude: on texts that are empty, end
-#     without a line feed, hold empty lines or a return, and hold every
-#     byte, the fast runner must give the value of the reference runner.
+#     The checker finds the forms of each input by text-forms, with char
+#     from the prelude: on texts that are empty, end without a line feed,
+#     hold blank lines, comments and a return, and hold every byte, the
+#     fast runner must give the value of the reference runner.
 mkdir -p $T/lines
 : > $T/lines/empty
-printf a > $T/lines/one
-printf 'a\n\nb\r\nc' > $T/lines/mixed
+printf '(a)' > $T/lines/one
+printf '(a)\n\n; c\n (b\n  c)\r\n' > $T/lines/mixed
 printf '\n\n' > $T/lines/feeds
 i=0
 while [ $i -lt 256 ]; do printf "\\$(printf %03o $i)"; i=$((i + 1)); done > $T/lines/bytes
-for f in empty one mixed feeds bytes; do
-    printf '(BOYMOO::TEXT-LINES '
-    quote $T/lines/$f
-    printf ')\n'
+for f in empty one mixed feeds bytes
+do
+  printf '(BOYMOO::TEXT-FORMS '
+  quote $T/lines/$f
+  printf ')\n'
 done > $T/lines.in
-same $T/lines.in $CHECK
-report $? "the checker's text-lines on five texts: the same on both runners"
+same $T/lines.in $CHECK && [ $rs -eq 0 ]
+report $? "the checker's text-forms on five texts: the same on both runners (status $rs)"
 
 # (e) A recursion deeper than the fast runner's C stack holds.
 echo "(ACL2::RT-DEEP ($Q 10000000))" > $T/case.in

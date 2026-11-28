@@ -15,7 +15,7 @@
 
 (defun t4-bookrun-skipped (name reason)
   (proof-with-checked-results
-   ((source (proof-line "skip" (list name))))
+   ((source (proof-form "skip" (list name))))
    (t4-bookrun-make-entry name source 0 reason)))
 
 (defun t4-bookrun-definition-names (definitions)
@@ -134,27 +134,6 @@
        nil)))
    (t nil)))
 
-(defun t4-bookrun-byte-lines (chars keepend reversed)
-  (declare (xargs :measure (acl2-count chars)))
-  (cond
-   ((endp chars)
-    (and reversed (list (coerce (reverse reversed) 'string))))
-   ((equal (char-code (car chars)) 10)
-    (cons (coerce (reverse (if keepend (cons (car chars) reversed) reversed)) 'string)
-          (t4-bookrun-byte-lines (cdr chars) keepend nil)))
-   ((equal (char-code (car chars)) 13)
-    (if (and (consp (cdr chars)) (equal (char-code (cadr chars)) 10))
-        (cons (coerce (reverse (if keepend (list* (cadr chars) (car chars) reversed)
-                                 reversed)) 'string)
-              (t4-bookrun-byte-lines (cddr chars) keepend nil))
-      (cons (coerce (reverse (if keepend (cons (car chars) reversed) reversed)) 'string)
-            (t4-bookrun-byte-lines (cdr chars) keepend nil))))
-   (t
-    (t4-bookrun-byte-lines (cdr chars) keepend (cons (car chars) reversed)))))
-
-(defun t4-bookrun-splitlines (source keepend)
-  (t4-bookrun-byte-lines (coerce source 'list) keepend nil))
-
 (defun t4-bookrun-byte-whitespace (char)
   (member-equal (char-code char) '(9 10 11 12 13 32)))
 
@@ -170,19 +149,19 @@
     (t4-bookrun-first-word (cdr chars)))
    (t (coerce (t4-bookrun-word-chars chars) 'string))))
 
-(defun t4-bookrun-sections-in (lines current reversed)
-  (if (endp lines)
+(defun t4-bookrun-sections-in (forms current reversed)
+  (if (endp forms)
       (list (reverse (if current (cons (reverse current) reversed) reversed)) nil)
-    (let* ((raw (car lines))
+    (let* ((raw (car forms))
            (word (t4-bookrun-first-word (cdr (coerce raw 'list)))))
       (cond
        ((failure-p word) (list (reverse reversed) word))
        ((and (member-equal word *t4-bookrun-proof-heads*) current)
-        (t4-bookrun-sections-in (cdr lines) (list raw) (cons (reverse current) reversed)))
-       (t (t4-bookrun-sections-in (cdr lines) (cons raw current) reversed))))))
+        (t4-bookrun-sections-in (cdr forms) (list raw) (cons (reverse current) reversed)))
+       (t (t4-bookrun-sections-in (cdr forms) (cons raw current) reversed))))))
 
 (defun t4-bookrun-section-scan (source)
-  (t4-bookrun-sections-in (t4-bookrun-splitlines source t) nil nil))
+  (t4-bookrun-sections-in (text-split-forms source t) nil nil))
 
 (defun t4-bookrun-sections (source)
   (let ((scan (t4-bookrun-section-scan source)))

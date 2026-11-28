@@ -1,11 +1,13 @@
 ; Boymoo, the checker: the reader of spec/formats.md, sections 1 and 2.
 ;
-; An input is a string.  It is split into lines, each the list of its
-; characters with its line feed; a last line without one stays as it is
-; and is refused.  A line is read in one pass, with an explicit stack for
-; the lists it holds, against the packages declared before it, and is
-; refused unless it is the one text of its word and data and every symbol
-; on it exists (spec/language.md, section 2).
+; An input is a string, a sequence of forms with whitespace between them
+; (check.lisp finds where each form begins and ends).  A form is read here
+; from its opening parenthesis to its closing one, in one pass, with an
+; explicit stack for the lists it holds, against the packages declared
+; before it and the current package, and is refused unless it is a text of
+; its word and data: whitespace only where the format allows it, each
+; atom in the one text of spec/formats.md, section 2, or a bare symbol,
+; and every symbol on it existing (spec/language.md, section 2).
 ;
 ; How a symbol is held.  The packages of an input are not packages of the
 ; runner, nor of ACL2 when the checker runs inside it.  So the symbol whose
@@ -14,7 +16,9 @@
 ; COMMON-LISP::NIL and COMMON-LISP::T are held as NIL and T themselves, so
 ; that lists end with NIL and the primitives that give T or NIL give the
 ; checker's own.  Two symbols of an input are the same exactly when the
-; symbols that hold them are.
+; symbols that hold them are.  A bare symbol is held as the symbol it
+; stands for, so a form with bare symbols reads as the same data as the
+; form that writes each of them with its package.
 
 (in-package "BOYMOO")
 
@@ -25,7 +29,7 @@
 ;
 ; The table of packages is a trie from the characters of a package's name to
 ; its record: its imports, a trie from the characters of each import's name
-; to the list of that import, whether it is hidden, and the lines that
+; to the list of that import, whether it is hidden, and the statements that
 ; declared it.  The value in the trie of imports is a list, never NIL, so
 ; that an import held as NIL, COMMON-LISP::NIL, is found as present: a
 ; package that imports it has no symbol named NIL of its own.
@@ -33,7 +37,7 @@
 (defmacro prec-imports (r) `(car ,r))
 (defmacro prec-trie (r) `(car (cdr ,r)))
 (defmacro prec-hidden (r) `(car (cdr (cdr ,r))))
-(defmacro prec-lines (r) `(car (cdr (cdr (cdr ,r)))))
+(defmacro prec-statements (r) `(car (cdr (cdr (cdr ,r)))))
 
 (defun guard-sized-clause-p (c)
   (declare (xargs :guard t))
@@ -81,7 +85,7 @@
                (symbol-listp (prec-imports value))
                (guard-trie-p (prec-trie value) :import)
                (booleanp (prec-hidden value))
-               (true-listp (prec-lines value))))
+               (true-listp (prec-statements value))))
          (:name (guard-name-record-p value))
          (:special (equal value t))
          (otherwise nil)))))
@@ -128,21 +132,50 @@
       (if (plain-char-p (car cs)) (all-plain-p (cdr cs)) nil)
     t))
 
-; The value of a hexadecimal digit, 0 to 9 or A to F, or NIL.
-(defun hex-value (c)
+; A byte that may stand in a text outside its strings, parts between bars
+; and characters, other than the line feed: from 32 to 126.
+(defun text-char-p (c)
   (declare (xargs :guard t))
   (if (characterp c)
       (let ((n (char-code c)))
-        (if (and (< 47 n) (< n 58))
-            (- n 48)
-          (if (and (< 64 n) (< n 71)) (- n 55) nil)))
+        (and (< 31 n) (< n 127)))
     nil))
+
+; A character that begins whitespace: a space, a line feed, or the
+; semicolon that begins a comment.
+(defun space-char-p (c)
+  (declare (xargs :guard t))
+  (or (equal c #\Space) (equal c #\Newline) (equal c #\;)))
+
+; ---------------------------------------------------------------------------
+; Whitespace (spec/formats.md, section 1): a run of spaces, line feeds and
+; comments.  A comment begins with a semicolon outside a string and outside
+; bars, and runs up to the next line feed, which is whitespace too, or to
+; the end of the text; each of its bytes is from 32 to 126.
+
+; The rest of CS after the whitespace at its start; COMMENT says that CS
+; begins inside a comment.  The whitespace ends at the first character
+; that is not whitespace.  A byte of a comment that is not from 32 to 126
+; ends it too: it is then the first character of the rest, and fails there,
+; since no datum, word or parenthesis begins with it.
+(defun skip-space (cs comment)
+  (declare (xargs :guard t))
+  (if (consp cs)
+      (let ((c (car cs)))
+        (if comment
+            (if (equal c #\Newline)
+                (skip-space (cdr cs) nil)
+              (if (text-char-p c) (skip-space (cdr cs) t) cs))
+          (if (if (equal c #\Space) t (equal c #\Newline))
+              (skip-space (cdr cs) nil)
+            (if (equal c #\;) (skip-space (cdr cs) t) cs))))
+    cs))
 
 ; ---------------------------------------------------------------------------
 ; Runs, quoted text and the parts of symbols
 ;
 ; Each function below returns NIL if the text is refused, and otherwise a
-; cons whose last cdr is the rest of the line.
+; cons whose last cdr is the rest of the form.
 
 ; The longest run of plain characters at the start of CS: (RUN . REST),
 ; RUN reversed onto ACC.
@@ -154,43 +187,27 @@
 
 ; The text after an opening quote CLOSE, a double quote or a bar, up to and
 ; with the closing one: (DEC RAW . REST), where DEC is the characters
-; written and RAW their text, both reversed onto what was given.  A
-; character from 32 to 126 other than CLOSE and the backslash stands for
-; itself; any other is written as a backslash and two hexadecimal digits,
-; and one that can stand for itself never is.
+; written and RAW their text, both reversed onto what was given.  CLOSE is
+; written as a backslash and CLOSE, the backslash as two backslashes, and
+; every other character, of any code from 0 to 255, as itself; a backslash
+; followed by anything else is refused.
 (defun lex-quoted (cs close dec raw)
   (declare (xargs :guard (characterp close)))
   (if (consp cs)
       (let ((c (car cs)))
         (if (equal c close)
             (cons dec (cons raw (cdr cs)))
-          (if (characterp c)
-              (let ((n (char-code c)))
-                (if (equal n 92)
-                    (if (and (consp (cdr cs)) (consp (cdr (cdr cs))))
-                        (let ((h1 (hex-value (car (cdr cs))))
-                              (h2 (hex-value (car (cdr (cdr cs))))))
-                          (if (and h1 h2)
-                              (let ((code (+ (* 16 h1) h2)))
-                                (if (if (< code 32)
-                                        t
-                                      (if (< 126 code)
-                                          t
-                                        (if (equal code 92)
-                                            t
-                                          (equal code (char-code close)))))
-                                    (lex-quoted (cdr (cdr (cdr cs))) close
-                                                (cons (code-char code) dec)
-                                                (cons (car (cdr (cdr cs)))
-                                                      (cons (car (cdr cs))
-                                                            (cons c raw))))
-                                  nil))
-                            nil))
-                      nil)
-                  (if (and (< 31 n) (< n 127))
-                      (lex-quoted (cdr cs) close (cons c dec) (cons c raw))
-                    nil)))
-            nil)))
+          (if (equal c #\\)
+              (if (and (consp (cdr cs))
+                       (or (equal (car (cdr cs)) close)
+                           (equal (car (cdr cs)) #\\)))
+                  (lex-quoted (cdr (cdr cs)) close
+                              (cons (car (cdr cs)) dec)
+                              (cons (car (cdr cs)) (cons c raw)))
+                nil)
+            (if (characterp c)
+                (lex-quoted (cdr cs) close (cons c dec) (cons c raw))
+              nil))))
     nil))
 
 ; A part of a symbol, its package name or its name: a run of plain
@@ -240,6 +257,35 @@
                   nil))
             nil))
       nil)))
+
+; A bare symbol: the name part P, a result of LEX-PART, without a package
+; (spec/formats.md, section 2).  CUR is the current package: NIL when there
+; is none, and otherwise (NAME . TEXT), the characters of the package's
+; name and the text of that name as a part of a symbol.  The symbol is the
+; one of that name that the package imports, if it imports one, and
+; otherwise the one of that name in the package, which exists exactly when
+; the package is declared.  With no current package, a bare symbol is
+; refused.  The result is (SYMBOL . REST).
+(defun lex-bare (p pkgs cur)
+  (declare (xargs :guard (and (consp p)
+                             (consp (cdr p))
+                             (character-listp (car (cdr p)))
+                             (or (equal cur nil)
+                                 (and (consp cur)
+                                      (character-listp (cdr cur))
+                                      (true-listp (trie-get (car cur) pkgs)))))
+                  :verify-guards nil))
+  (if (consp cur)
+      (let ((rec (trie-get (car cur) pkgs)))
+        (if rec
+            (let ((found (trie-get (car p) (prec-trie rec))))
+              (cons (if found
+                        (total-car found)
+                      (text-symbol
+                       (app (cdr cur) (cons #\: (cons #\: (car (cdr p)))))))
+                    (cdr (cdr p))))
+          nil))
+    nil))
 
 ; ---------------------------------------------------------------------------
 ; Numbers
@@ -300,18 +346,20 @@
               (if (equal (denominator q) den) (list q) nil))
           nil)))))
 
-; After #: a character, #\ and two hexadecimal digits, or a complex
-; rational, #C( a rational, a space, a rational other than 0, and ).
+; After #: a character, #\ and the character itself, of any code from 0
+; to 255, after which must stand a space, a line feed, a semicolon or a
+; closing parenthesis, which ends the atom; or a complex rational, #C( a
+; rational, a space, a rational other than 0, and ).
 (defun lex-sharp (cs)
   (declare (xargs :guard t
                   :verify-guards nil))
-  (if (and (consp cs) (equal (car cs) #\\)
-           (consp (cdr cs)) (consp (cdr (cdr cs))))
-      (let ((h1 (hex-value (car (cdr cs))))
-            (h2 (hex-value (car (cdr (cdr cs))))))
-        (if (and h1 h2)
-            (cons (code-char (+ (* 16 h1) h2)) (cdr (cdr (cdr cs))))
-          nil))
+  (if (and (consp cs) (equal (car cs) #\\))
+      (if (and (consp (cdr cs)) (characterp (car (cdr cs)))
+               (consp (cdr (cdr cs)))
+               (or (space-char-p (car (cdr (cdr cs))))
+                   (equal (car (cdr (cdr cs))) #\))))
+          (cons (car (cdr cs)) (cdr (cdr cs)))
+        nil)
     (if (and (consp cs) (equal (car cs) #\C)
              (consp (cdr cs)) (equal (car (cdr cs)) #\())
         (let* ((r1 (lex-plain (cdr (cdr cs)) nil))
@@ -328,16 +376,56 @@
             nil))
       nil)))
 
+; A run of plain characters that is no number and yet no bare symbol: one
+; that holds a digit and begins with a digit, +, -, ., ^ or _, or one made
+; only of dots.  ACL2 reads some such runs as numbers other than the one
+; their text would give here, refuses others, and leaves the rest to the
+; Lisp under it; so they are refused, and a symbol of such a name is
+; written with its package.
+(defun digit-char-in-p (cs)
+  (declare (xargs :guard t))
+  (if (consp cs)
+      (if (and (characterp (car cs))
+               (< 47 (char-code (car cs))) (< (char-code (car cs)) 58))
+          t
+        (digit-char-in-p (cdr cs)))
+    nil))
+
+(defun dots-p (cs)
+  (declare (xargs :guard t))
+  (if (consp cs)
+      (if (equal (car cs) #\.) (dots-p (cdr cs)) nil)
+    t))
+
+(defun number-like-p (run)
+  (declare (xargs :guard t))
+  (if (consp run)
+      (if (dots-p run)
+          t
+        (and (digit-char-in-p run)
+             (let ((c (car run)))
+               (or (digit-char-in-p (list c))
+                   (member-p c '(#\+ #\- #\. #\^ #\_))))))
+    nil))
+
 ; ---------------------------------------------------------------------------
 ; Atoms
 ;
 ; The first character decides the kind: a double quote begins a string, #
-; a character or a complex rational, a bar a symbol; a run of plain
-; characters is a package name if two colons follow it, and otherwise an
-; integer or a fraction.  The result is (ATOM . REST).
-(defun lex-atom (cs pkgs)
-  (declare (xargs :guard (let ((p (lex-part cs)))
-                          (or (not p) (true-listp (trie-get (car p) pkgs))))
+; a character or a complex rational.  Anything else begins with a part of
+; a symbol, a run of plain characters or a text between bars: if a colon
+; follows the part, it is the package name of a symbol, after which two
+; colons must stand; a run of plain characters that is the text of an
+; integer or a fraction is that number; a run that NUMBER-LIKE-P holds is
+; refused; and any other part is the name of a bare symbol, read with the
+; current package CUR.  The result is (ATOM . REST).
+(defun lex-atom (cs pkgs cur)
+  (declare (xargs :guard (and (let ((p (lex-part cs)))
+                               (or (not p) (true-listp (trie-get (car p) pkgs))))
+                             (or (equal cur nil)
+                                 (and (consp cur)
+                                      (character-listp (cdr cur))
+                                      (true-listp (trie-get (car cur) pkgs)))))
                   :verify-guards nil))
   (if (consp cs)
       (let ((c (car cs)))
@@ -348,14 +436,24 @@
               (lex-sharp (cdr cs))
             (if (equal c #\|)
                 (let ((p (lex-part cs)))
-                  (if p (lex-symbol-rest p pkgs) nil))
+                  (if p
+                      (if (and (consp (cdr (cdr p)))
+                               (equal (car (cdr (cdr p))) #\:))
+                          (lex-symbol-rest p pkgs)
+                        (lex-bare p pkgs cur))
+                    nil))
               (if (plain-char-p c)
                   (let ((r (lex-plain cs nil)))
                     (if (and (consp (cdr r)) (equal (car (cdr r)) #\:))
                         (let ((run (rev (car r))))
                           (lex-symbol-rest (cons run (cons run (cdr r))) pkgs))
                       (let ((v (number-value (rev (car r)))))
-                        (if v (cons (car v) (cdr r)) nil))))
+                        (if v
+                            (cons (car v) (cdr r))
+                          (let ((run (rev (car r))))
+                            (if (number-like-p run)
+                                nil
+                              (lex-bare (cons run (cons run (cdr r))) pkgs cur)))))))
                 nil)))))
     nil))
 
@@ -405,17 +503,46 @@
    :hints (("Goal" :in-theory (disable number-value lex-plain rev)))))
 
 (local
+ (defthm lex-bare-shorter
+   (implies (lex-bare p pkgs cur)
+            (equal (cdr (lex-bare p pkgs cur)) (cdr (cdr p))))))
+
+(local
  (defthm lex-atom-shorter
-   (implies (lex-atom cs pkgs)
-            (< (len (cdr (lex-atom cs pkgs))) (len cs)))
+   (implies (lex-atom cs pkgs cur)
+            (< (len (cdr (lex-atom cs pkgs cur))) (len cs)))
    :rule-classes :linear
    :hints (("Goal" :in-theory (disable number-value lex-plain rev lex-quoted
-                                       lex-part lex-symbol-rest lex-sharp)))))
+                                       lex-part lex-symbol-rest lex-sharp
+                                       lex-bare)))))
 
-(local (in-theory (disable lex-atom)))
+(local
+ (defthm skip-space-shorter
+   (<= (len (skip-space cs comment)) (len cs))
+   :rule-classes :linear))
+
+(local
+ (defthm skip-space-shorter-strict
+   (implies (and (consp cs) (space-char-p (car cs)))
+            (< (len (skip-space cs nil)) (len cs)))
+   :rule-classes :linear))
+
+(local
+ (defthm skip-space-after-dot-shorter
+   (implies (and (consp cs) (space-char-p (car cs)))
+            (< (len (skip-space (cdr (skip-space cs nil)) comment)) (len cs)))
+   :rule-classes :linear
+   :hints (("Goal" :use ((:instance skip-space-shorter
+                                    (cs (cdr (skip-space cs nil))))
+                         (:instance skip-space-shorter-strict))
+            :do-not-induct t
+            :in-theory (disable skip-space-shorter skip-space-shorter-strict
+                                skip-space)))))
+
+(local (in-theory (disable lex-atom skip-space space-char-p)))
 
 ; ---------------------------------------------------------------------------
-; Lines
+; Forms
 
 (defun guard-reader-frames-p (stack)
   (declare (xargs :guard t))
@@ -428,49 +555,77 @@
   (declare (xargs :guard t))
   (and (consp stack) (guard-reader-frames-p stack)))
 
-; The data of a line after its word.  STACK holds a frame for each list
+; The current package of a reader: NIL, or the characters of a package's
+; name and its text as a part of a symbol.
+(defun guard-current-package-p (cur)
+  (declare (xargs :guard t))
+  (or (equal cur nil)
+      (and (consp cur)
+           (character-listp (car cur))
+           (character-listp (cdr cur)))))
+
+; A dot alone: a dot after which stands no plain character and no colon,
+; so that it begins neither a longer run nor a package name.
+(defun lone-dot-p (cs)
+  (declare (xargs :guard t))
+  (and (consp cs)
+       (equal (car cs) #\.)
+       (not (and (consp (cdr cs))
+                 (or (plain-char-p (car (cdr cs)))
+                     (equal (car (cdr cs)) #\:))))))
+
+; The data of a form after its word.  STACK holds a frame for each list
 ; still open, the elements read so far in reverse, and last the frame of the
-; line itself, which holds the word.  ELEM says that an element must come
-; next; otherwise one has just been read.  The result is (ELEMENTS . REST)
-; when the line closes, where REST must be what follows its line feed.
-(defun parse-loop (cs stack elem pkgs)
-  (declare (xargs :guard (and (guard-reader-stack-p stack) (guard-trie-p pkgs :package))
+; form itself, which holds the word.  ELEM says that an element must come
+; next, and so that whitespace has just been read or a list opened;
+; otherwise an element or the word has just been read, after which come
+; whitespace or a closing parenthesis.  The result is (ELEMENTS . REST) when
+; the form closes, where REST is what follows its closing parenthesis.
+;
+; Inside a list, a dot alone that stands between whitespace after an
+; element is the dot of a list whose last cdr is not NIL: an atom other
+; than NIL follows it after whitespace, and then the closing parenthesis.
+; Anywhere else, among them the data of the form itself, which are a true
+; list, a dot alone is read as an atom, and refused as a run made only of
+; dots (LEX-ATOM).
+(defun parse-loop (cs stack elem pkgs cur)
+  (declare (xargs :guard (and (guard-reader-stack-p stack)
+                              (guard-trie-p pkgs :package)
+                              (guard-current-package-p cur))
                   :verify-guards nil
-                  :measure (len cs)))
+                  :measure (len cs)
+                  :hints (("Goal" :use ((:instance skip-space-shorter-strict))))))
   (if (consp cs)
       (if elem
           (if (equal (car cs) #\()
-              (parse-loop (cdr cs) (cons nil stack) t pkgs)
-            (let ((r (lex-atom cs pkgs)))
+              (parse-loop (cdr cs) (cons nil stack) t pkgs cur)
+            (let ((r (lex-atom cs pkgs cur)))
               (if r
                   (parse-loop (cdr r) (cons (cons (car r) (car stack)) (cdr stack))
-                              nil pkgs)
+                              nil pkgs cur)
                 nil)))
         (if (equal (car cs) #\))
             (if (consp (cdr stack))
                 (parse-loop (cdr cs)
                             (cons (cons (rev (car stack)) (car (cdr stack)))
                                   (cdr (cdr stack)))
-                            nil pkgs)
-              (if (and (consp (cdr cs)) (equal (car (cdr cs)) #\Newline))
-                  (cons (rev (car stack)) (cdr (cdr cs)))
-                nil))
-          (if (equal (car cs) #\Space)
-              (if (and (consp (cdr stack))
-                       (consp (cdr cs)) (equal (car (cdr cs)) #\.)
-                       (consp (cdr (cdr cs))) (equal (car (cdr (cdr cs))) #\Space))
-                  ; A list whose last cdr is not NIL: " . ", an atom other
-                  ; than NIL, and the closing parenthesis.
-                  (let ((r (lex-atom (cdr (cdr (cdr cs))) pkgs)))
-                    (if (and r (car r)
-                             (consp (cdr r)) (equal (car (cdr r)) #\)))
-                        (parse-loop (cdr (cdr r))
-                                    (cons (cons (rev-onto (car stack) (car r))
-                                                (car (cdr stack)))
-                                          (cdr (cdr stack)))
-                                    nil pkgs)
-                      nil))
-                (parse-loop (cdr cs) stack t pkgs))
+                            nil pkgs cur)
+              (cons (rev (car stack)) (cdr cs)))
+          (if (space-char-p (car cs))
+              (let ((rest (skip-space cs nil)))
+                (if (and (consp (cdr stack)) (lone-dot-p rest))
+                    (if (and (consp (cdr rest)) (space-char-p (car (cdr rest))))
+                        (let ((r (lex-atom (skip-space (cdr rest) nil) pkgs cur)))
+                          (if (and r (car r)
+                                   (consp (cdr r)) (equal (car (cdr r)) #\)))
+                              (parse-loop (cdr (cdr r))
+                                          (cons (cons (rev-onto (car stack) (car r))
+                                                      (car (cdr stack)))
+                                                (cdr (cdr stack)))
+                                          nil pkgs cur)
+                            nil))
+                      nil)
+                  (parse-loop rest stack t pkgs cur)))
             nil)))
     nil))
 
@@ -484,28 +639,20 @@
       (lex-word (cdr cs) (cons (car cs) acc))
     (cons acc cs)))
 
-; The line CS, the characters of one line with its line feed, as the list
-; of its word and its data; or NIL if it is refused.  WORDS is an
-; association list from the characters of each word that may stand here to
-; the keyword that names it.
-(defun parse-line (cs words pkgs)
-  (declare (xargs :guard (guard-trie-p pkgs :package)
+; The form CS, its characters from its opening parenthesis to its closing
+; one, as the list of its word and its data; or NIL if it is refused.
+; WORDS is an association list from the characters of each word that may
+; stand here to the keyword that names it.  CUR is the current package
+; (above).
+(defun parse-form (cs words pkgs cur)
+  (declare (xargs :guard (and (guard-trie-p pkgs :package)
+                              (guard-current-package-p cur))
                   :verify-guards nil))
   (if (and (consp cs) (equal (car cs) #\())
       (let* ((r (lex-word (cdr cs) nil))
              (w (pair-of (rev (car r)) words)))
         (if w
-            (let ((p (parse-loop (cdr r) (list (list (cdr w))) nil pkgs)))
+            (let ((p (parse-loop (cdr r) (list (list (cdr w))) nil pkgs cur)))
               (if (and p (equal (cdr p) nil)) (car p) nil))
           nil))
     nil))
-
-; The lines of the characters CS, each with its line feed, and last, if CS
-; does not end with a line feed, what follows the last one.
-(defun split-lines (cs cur acc)
-  (declare (xargs :guard t))
-  (if (consp cs)
-      (if (equal (car cs) #\Newline)
-          (split-lines (cdr cs) nil (cons (rev-onto cur (list #\Newline)) acc))
-        (split-lines (cdr cs) (cons (car cs) cur) acc))
-    (rev (if (consp cur) (cons (rev cur) acc) acc))))

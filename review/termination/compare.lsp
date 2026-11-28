@@ -138,41 +138,43 @@
                          :measure)
                  (tt-measures (cdr names) wrld)))))
 
+; The characters of the form STRING, a line that BM-FORM writes, without its
+; line feed, as the checker's PARSE-FORM reads them.
 (defun tt-chars (string)
-  (append (coerce string 'list) (list #\Newline)))
+  (coerce string 'list))
 
 (defun tt-text (x)
   (coerce (reverse (bm-obj x nil)) 'string))
 
-(defun tt-clause-lines (clauses)
+(defun tt-clause-forms (clauses)
   (cond ((endp clauses) nil)
-        (t (cons (tt-chars (bm-line "clause" (car clauses)))
-                 (tt-clause-lines (cdr clauses))))))
+        (t (cons (tt-chars (bm-form "clause" (car clauses)))
+                 (tt-clause-forms (cdr clauses))))))
 
 ; The trie that obligations.lisp reads (GIVEN there): for each function
-; of FNS, the text of its name to the line (measure F1 M1 ... Mk) for the
+; of FNS, the text of its name to the form (measure F1 M1 ... Mk) for the
 ; functions F1, ..., Fk of its definition, in the order of their
 ; RECURSIVEP property, with the measures of their justifications, and the
-; lines of ACL2's measure conjectures.  DONE associates the first function
-; of each definition already done with its lines.
+; forms of ACL2's measure conjectures.  DONE associates the first function
+; of each definition already done with its forms.
 (defun tt-given (fns done trie wrld)
   (cond
    ((endp fns) trie)
    (t (let* ((names (getpropc (car fns) 'recursivep nil wrld))
              (prev (assoc-eq (car names) done))
-             (lines
+             (forms
               (or (cdr prev)
                   (let ((clauses (tt-acl2-clauses names wrld)))
-                    (cons (tt-chars (bm-line "measure"
+                    (cons (tt-chars (bm-form "measure"
                                              (cons (car names)
                                                    (tt-measures names wrld))))
                           (if (eq clauses :failed)
                               nil
-                            (tt-clause-lines clauses)))))))
+                            (tt-clause-forms clauses)))))))
         (tt-given (cdr fns)
-                  (if prev done (acons (car names) lines done))
+                  (if prev done (acons (car names) forms done))
                   (boymoo::trie-put (coerce (tt-text (car fns)) 'list)
-                                    lines trie)
+                                    forms trie)
                   wrld)))))
 
 ;;; 4. The normal form
@@ -354,7 +356,7 @@
 
 (defun tt-acl2-texts (clauses)
   (cond ((endp clauses) nil)
-        (t (cons (concatenate 'string "    " (bm-line "clause" (car clauses)))
+        (t (cons (concatenate 'string "    " (bm-form "clause" (car clauses)))
                  (tt-acl2-texts (cdr clauses))))))
 
 ; ACL2's clauses with the relation REL read as O< and the domain MP as
@@ -378,7 +380,7 @@
         ((tt-o-p-clause-p (car clauses)) (tt-call-clauses (cdr clauses)))
         (t (cons (car clauses) (tt-call-clauses (cdr clauses))))))
 
-; The comparison of the record REC (N F RESULT CLAUSES) of a define line:
+; The comparison of the record REC (N F RESULT CLAUSES) of a define statement:
 ; (mv CLASS NOTE MINE THEIRS), CLASS a string, NOTE a string or NIL, and
 ; the two sides in normal form when they do not agree.
 (defun tt-compare (rec fnmap wrld)
@@ -486,16 +488,20 @@
                             chan state)
                    (tt-uncovered (cdr fns) done chan state wrld)))))
 
-; The line (measure F M REL) for each function of FNS, from its
-; justification, to compare with the prover's aids.
-(defun tt-measure-lines (fns wrld)
+; The form (measure F M REL "default") for each function of FNS, from its
+; justification: the prover's aid that gives F the measure M and the relation
+; REL of ACL2's world. The comparison with the aids of a book looks at F, M
+; and REL; the driver's test and prover/library.sh give these forms to the
+; prover as the aids of the library.
+(defun tt-measure-forms (fns wrld)
   (cond ((endp fns) nil)
         (t (let ((just (getpropc (car fns) 'justification nil wrld)))
-             (cons (bm-line "measure"
+             (cons (bm-form "measure"
                             (list (car fns)
                                   (access justification just :measure)
-                                  (access justification just :rel)))
-                   (tt-measure-lines (cdr fns) wrld))))))
+                                  (access justification just :rel)
+                                  "default"))
+                   (tt-measure-forms (cdr fns) wrld))))))
 
 ; The comparison for the functions with a justification in the part of
 ; the world (w state) between HI and its tail OLD: for the library, those
@@ -530,7 +536,7 @@
                        (tt-uncovered fns done chan state wrld)
                        (tt-line (list "functions " (tt-text (len fns))) chan state)
                        (close-output-channel chan state)
-                       (tt-write-file (tt-measure-lines fns wrld)
+                       (tt-write-file (tt-measure-forms fns wrld)
                                       (concatenate 'string out ".measures")
                                       state)
                        (value t)))))))))))))

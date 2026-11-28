@@ -56,13 +56,13 @@
                                        boymoo-compiler::data-words boymoo-compiler::reverse-onto)))))
 
 (defthmd data-build-size-includes-the-bucket-vector
-  (mv-let (common-lisp package-word state-data) (data-before-buckets lines package-lines)
+  (mv-let (common-lisp package-word state-data) (data-before-buckets forms package-forms)
     (declare (ignore package-word))
     (let* ((block (boymoo-compiler::data-block state-data))
            (offset (car block))
-           (image (car (boymoo-compiler::data-build lines package-lines))))
+           (image (car (boymoo-compiler::data-build forms package-forms))))
       (implies (and common-lisp (data-block-sized-p block 80)
-                    (not (boymoo-compiler::data-heap-limit lines nil)))
+                    (not (boymoo-compiler::data-heap-limit forms nil)))
                (and (equal (car image) (+ offset 32776)) (<= 32856 (car image))))))
   :hints (("Goal" :use data-build-image-and-index
                   :in-theory (disable boymoo-compiler::data-build data-before-buckets
@@ -70,10 +70,10 @@
                                       boymoo-compiler::data-write data-chunks-size))))
 
 (defthmd data-build-bounded-image-has-representable-size
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
          (size (car image)))
-    (implies (and (data-program-storage-input-p lines) (data-package-lines-storage-input-p package-lines)
-                  (mv-nth 0 (data-before-buckets lines package-lines)) (< size *proof-space-size*))
+    (implies (and (data-program-storage-input-p forms) (data-package-forms-storage-input-p package-forms)
+                  (mv-nth 0 (data-before-buckets forms package-forms)) (< size *proof-space-size*))
              (and (proof-image-p image) (<= 32856 size) (unsigned-byte-p 64 size)
                   (equal (mod size 8) 0))))
   :hints (("Goal" :use (data-build-image-has-exact-size-for-storage-input
@@ -81,4 +81,4 @@
                         data-build-declared-size-is-word-aligned)
                   :in-theory (disable boymoo-compiler::data-build data-before-buckets data-image-parts
                                       data-block-sized-p data-program-storage-input-p
-                                      data-package-lines-storage-input-p proof-image-p mod))))
+                                      data-package-forms-storage-input-p proof-image-p mod))))

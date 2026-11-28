@@ -16,7 +16,7 @@ Around the passes below are the reader (`read.lisp`), the index (`index.lisp`), 
 
 | Pass | Book | From | To | Depends on the target |
 |---|---|---|---|---|
-| P0 | `read`, `index`, `data` | program text | lines, definitions, constants | no |
+| P0 | `read`, `index`, `data` | program text | forms, definitions, constants | no |
 | P1 | `resolve.lisp` | L0 | L1 | no |
 | P2 | `simplify.lisp` | L1 | L1 | no |
 | P3 | `lower.lisp` | L1 | QIR-A | no |
@@ -32,11 +32,11 @@ Around the passes below are the reader (`read.lisp`), the index (`index.lisp`), 
 
 ## 3. The languages
 
-All names are strings, as `read.lisp` gives them (`"ACL2::FOO"`). A **datum word** is the 64-bit encoding of `compiler/README.md`, "The data". A constant of the program is the value that `data-build` gives for its text: a natural number, the word, or a cons whose `cdr` is the integer `n` of an immediate integer, whose word is `2n + 1` modulo 2<sup>64</sup>. The passes below write every constant as a word.
+All names are strings, as `read.lisp` gives them (`"ACL2::FOO"`): the reader writes every symbol with its package, a bare symbol included, and every quoted datum as its canonical text, so that no pass sees how the input was laid out. A **datum word** is the 64-bit encoding of `compiler/README.md`, "The data". A constant of the program is the value that `data-build` gives for its text: a natural number, the word, or a cons whose `cdr` is the integer `n` of an immediate integer, whose word is `2n + 1` modulo 2<sup>64</sup>. The passes below write every constant as a word.
 
 ### L0
 
-The definitions as `index-lines` gives them: `(NAME FORMALS BODY)`, where `FORMALS` is a list of strings or `"COMMON-LISP::NIL"`, and a term is a variable (a string), `("COMMON-LISP::QUOTE" TEXT)`, `(HEAD ARG ...)` with `HEAD` a name, or `(("COMMON-LISP::LAMBDA" FORMALS BODY) ARG ...)`. A lambda body refers only to the lambda's formals.
+The definitions as `index-forms` gives them: `(NAME FORMALS BODY)`, where `FORMALS` is a list of strings or `"COMMON-LISP::NIL"`, and a term is a variable (a string), `("COMMON-LISP::QUOTE" TEXT)`, `(HEAD ARG ...)` with `HEAD` a name, or `(("COMMON-LISP::LAMBDA" FORMALS BODY) ARG ...)`. A lambda body refers only to the lambda's formals.
 
 ### L1, resolved terms
 

@@ -1,8 +1,16 @@
 # Driver functions
 
-`library`, `statements`, `aids` and `ground` are strings holding file text.
-An obligation number is its one-based line number in `statements`, counting
-every line. A rank is a zero-based position in an obligation's tactic order.
+`library`, `statements`, `aids` and `ground` are strings holding file text
+in the format of `spec/formats.md`, with any layout, comments, bare symbols
+and `in-package` forms. The driver reads the first three with
+`forms-text-read` of `prover/driver/forms.lisp`, which gives each form as its
+canonical text followed by a line feed; a text that is not in the format
+gives its failure, of the kind `"value"`. The library is read with the
+packages of the ground theory, the statements with those of the library as
+well, and the aids with those of the statements as well; each text begins
+with no current package. An obligation number is the one-based number of
+its form in `statements`, counted as a checker's verdict counts forms, so an
+`in-package` form is not counted. A rank is a zero-based position in an obligation's tactic order.
 Set names are uppercase strings, such as `"T1"` and `"H4"`.
 
 Options are an association list of `(key . value)` pairs. `:sets` supplies
@@ -14,8 +22,8 @@ natural number, limits the number of ranks to try.
 
 | Function | Arguments and result |
 |---|---|
-| `(driver-open set library)` | Prepares a session for the named set. Here `library` is a list of lines. |
-| `(driver-attempt set session statement line earlier aids)` | `statement` is the parsed statement for `line`. `earlier` and `aids` are lists of lines for the attempt. Returns `(cons blocks session2)`. `blocks` is the ordered list of proof blocks, or `nil` for a miss, an invalid answer or a set failure. |
+| `(driver-open set library)` | Prepares a session for the named set. Here `library` is a list of forms, each in canonical text followed by a line feed. |
+| `(driver-attempt set session statement form earlier aids)` | `statement` is the parsed statement for `form`, a form in canonical text. `earlier` and `aids` are lists of such forms for the attempt. Returns `(cons blocks session2)`. `blocks` is the ordered list of proof blocks, or `nil` for a miss, an invalid answer or a set failure. |
 | `(driver-search library statements aids options)` | Returns the proof entries in statement order, including entries without certificates. |
 | `(driver-prove library statements aids options)` | Returns the assembled proof text. |
 | `(driver-prove-checked ground library statements aids options)` | Returns `(proof-text verdict)`. The verdict is the checker's first line, without a line feed. A library rejection or a rejection that persists with all skips can be returned as the verdict. |

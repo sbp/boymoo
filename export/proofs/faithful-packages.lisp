@@ -148,10 +148,10 @@
 
 (local
  (defthm faithful-package-data-of-items
-   (implies (and (equal (car line) "package")
+   (implies (and (equal (car form) "package")
                  (faithful-package-world-p wrld)
-                 (member-equal (cons :stmt line) (bx-package-items name form wrld)))
-            (faithful-package-data-p (cadr line) wrld))
+                 (member-equal (cons :stmt form) (bx-package-items name event-form wrld)))
+            (faithful-package-data-p (cadr form) wrld))
    :hints (("Goal"
             :use (faithful-package-axiom-in-world
                   faithful-name-of-package-entry)
@@ -164,12 +164,12 @@
 
 (local
  (defthm faithful-hidden-package-data-of-items
-   (implies (and (equal (car line) "hidden-package")
+   (implies (and (equal (car form) "hidden-package")
                  (faithful-known-packages-p wrld)
-                 (or (not (faithful-hidden-flag-p form))
+                 (or (not (faithful-hidden-flag-p event-form))
                      (faithful-hidden-declaration-in-world-p name wrld))
-                 (member-equal (cons :stmt line) (bx-package-items name form wrld)))
-            (faithful-hidden-package-data-p (cadr line) wrld))
+                 (member-equal (cons :stmt form) (bx-package-items name event-form wrld)))
+            (faithful-hidden-package-data-p (cadr form) wrld))
    :hints (("Goal"
             :in-theory (e/d (faithful-hidden-package-data-p faithful-hidden-flag-p)
                             (fgetprop global-val))
@@ -181,12 +181,12 @@
 
 (local
  (defthm faithful-package-items-of-event
-   (implies (and (member-equal (car line) '("package" "hidden-package"))
-                 (member-equal (cons :stmt line)
+   (implies (and (member-equal (car form) '("package" "hidden-package"))
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
             (and (eq (access-event-tuple-type ev) 'defpkg)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (bx-package-items (car (faithful-event-names ev))
                                                  (access-event-tuple-form ev)
                                                  wrld))))
@@ -213,28 +213,28 @@
 
 (local
  (defthm faithful-package-items-of-origin
-   (let* ((origin (faithful-statement-origin line lo hi translations wrld))
+   (let* ((origin (faithful-statement-origin form lo hi translations wrld))
           (event (car origin)))
-     (implies (and (member-equal (car line) '("package" "hidden-package"))
+     (implies (and (member-equal (car form) '("package" "hidden-package"))
                    origin)
               (and (eq (access-event-tuple-type event) 'defpkg)
                    (faithful-event-landmark-p event wrld)
                    (member-equal
-                    (cons :stmt line)
+                    (cons :stmt form)
                     (bx-package-items (car (faithful-event-names event))
                                       (access-event-tuple-form event) wrld)))))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   faithful-landmark-of-statement-origin
                   (:instance faithful-package-items-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items bx-package-items faithful-event-names
                                 access-event-tuple-type access-event-tuple-form)
             :do-not-induct t))
@@ -242,19 +242,19 @@
 
 (local
  (defthm faithful-package-of-origin
-   (implies (and (equal (car line) "package")
+   (implies (and (equal (car form) "package")
                  (faithful-package-world-p wrld)
-                 (faithful-statement-origin line lo hi translations wrld))
-            (faithful-package-data-p (cadr line) wrld))
+                 (faithful-statement-origin form lo hi translations wrld))
+            (faithful-package-data-p (cadr form) wrld))
    :hints (("Goal"
             :use (faithful-package-items-of-origin
                   (:instance faithful-package-data-of-items
                              (name (car (faithful-event-names
                                          (car (faithful-statement-origin
-                                               line lo hi translations wrld)))))
-                             (form (access-event-tuple-form
+                                               form lo hi translations wrld)))))
+                             (event-form (access-event-tuple-form
                                     (car (faithful-statement-origin
-                                          line lo hi translations wrld))))))
+                                          form lo hi translations wrld))))))
             :in-theory (disable bx-package-items faithful-event-names
                                 access-event-tuple-type access-event-tuple-form)
             :do-not-induct t))
@@ -262,20 +262,20 @@
 
 (local
  (defthm faithful-hidden-package-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (equal (car line) "hidden-package")
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (equal (car form) "hidden-package")
                    (faithful-known-packages-p wrld)
                    origin)
-              (faithful-hidden-package-data-p (cadr line) wrld)))
+              (faithful-hidden-package-data-p (cadr form) wrld)))
    :hints (("Goal"
             :use (faithful-package-items-of-origin
                   (:instance faithful-hidden-package-data-of-items
                              (name (car (faithful-event-names
                                          (car (faithful-statement-origin
-                                               line lo hi translations wrld)))))
-                             (form (access-event-tuple-form
+                                               form lo hi translations wrld)))))
+                             (event-form (access-event-tuple-form
                                     (car (faithful-statement-origin
-                                          line lo hi translations wrld))))))
+                                          form lo hi translations wrld))))))
             :in-theory (e/d (faithful-hidden-declaration-p)
                             (bx-package-items faithful-event-names
                              access-event-tuple-type access-event-tuple-form))
@@ -284,36 +284,36 @@
 
 (defthm faithful-package-statement
   (implies
-   (and (equal (car line) "package")
+   (and (equal (car form) "package")
         (faithful-package-world-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-package-data-p (cadr line) wrld))
+   (faithful-package-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-package-of-origin (lo 0))
                  faithful-package-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines)
+           :in-theory (disable bx-library-forms bx-book-export-forms)
            :do-not-induct t))
   :rule-classes nil)
 
 (defthm faithful-hidden-package-statement
   (implies
-   (and (equal (car line) "hidden-package")
+   (and (equal (car form) "hidden-package")
         (faithful-known-packages-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-hidden-package-data-p (cadr line) wrld))
+   (faithful-hidden-package-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-hidden-package-of-origin (lo 0))
                  faithful-hidden-package-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines)
+           :in-theory (disable bx-library-forms bx-book-export-forms)
            :do-not-induct t))
   :rule-classes nil)

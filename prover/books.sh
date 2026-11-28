@@ -1,5 +1,11 @@
 #!/bin/sh
-# Prove books and have both checkers judge them from the repository root.
+# Prove books with the compiled driver, build/compiler/prover, and have the
+# checker in ACL2 Core, compiled (compiler/check.sh), and the JavaScript
+# checker (checker-js/check.sh) judge them.  From the root of the
+# repository, after sh compiler/build-prover.sh and
+# sh compiler/build-checker.sh (prover/README.md, "Library and books").
+# The results are under build/prover/books-compiled/.
+
 set -u
 export LC_ALL=C
 set -f
@@ -16,13 +22,9 @@ fail() {
     exit 2
 }
 
-driver=${PROVER_DRIVER:-fast}
 library=build/export/library.statements
-case $driver in
-    fast) work=build/prover/books; default_proofs=build/prover/library.proofs ;;
-    compiled) work=build/prover/books-compiled; default_proofs=build/prover/library-compiled.proofs ;;
-    *) fail 'PROVER_DRIVER must be fast or compiled.' ;;
-esac
+work=build/prover/books-compiled
+default_proofs=build/prover/library-compiled.proofs
 
 run_bounded() {
     if [ -n "$seconds" ]; then timeout -k 5 "$seconds" "$@"; else "$@"; fi
@@ -49,9 +51,11 @@ record_book() {
         printf 'unresolved\nThe driver %s. All obligations remain.\n' "$(stop_reason "$status")"
         return
     fi
-    known=$work/library-helpers
-    [ -f "$known" ] || known=$library_proofs
-    if ! awk -v known="$known" -f prover/tools/repeats.awk "$base.raw" > "$base.proofs"; then
+    # Leave out each helper entry that the library's proofs or an earlier
+    # entry already state (forms/forms.sh repeats).
+    if ! sh forms/forms.sh -p "$library" -p "$statements" repeats -k "$library_proofs" \
+      "$base.raw" > "$base.proofs"
+    then
         printf 'unresolved\nCould not assemble the proof file. All obligations remain.\n'
         rm -f "$base.proofs"
         return
@@ -59,12 +63,7 @@ record_book() {
     rm -f "$base.raw"
 
     set -- "$library" "$statements" "$base.proofs" "$library_proofs"
-    if [ "$driver" = compiled ]; then
-        run_bounded sh compiler/check.sh "$@" > "$base.core" 2> "$base.core-errors"
-    else
-        run_bounded env RUNNER=build/runner-fast/boymoo-run-fast sh checker/check.sh "$@" \
-            > "$base.core" 2> "$base.core-errors"
-    fi
+    run_bounded sh compiler/check.sh "$@" > "$base.core" 2> "$base.core-errors"
     status=$?
     core=
     if [ "$status" -ne 0 ]; then core_report=$(stop_reason "$status")
@@ -83,7 +82,13 @@ record_book() {
         printf 'unresolved\n'
     fi
     printf 'The ACL2 Core checker %s. The JavaScript checker %s.\n' "$core_report" "$second_report"
-    awk '/^\(skip / { print "Unproved obligation " substr($0, 7, length($0) - 7) "." }' "$base.proofs"
+    # The skip entries of the proofs, each read as a form by checks/reader.py.
+    sh canonicaliser/canonicalise.sh -p "$library" -p "$statements" -w skip "$base.proofs" \
+      | python3 -B -c 'import sys; sys.path.insert(0, "checks"); import reader
+packages = reader.packages_of(*(open(name, "rb").read() for name in sys.argv[1:]))
+for word, data in reader.forms(sys.stdin.buffer.read(), packages):
+    print("Unproved obligation " + reader.write(data[0]).decode("latin-1") + ".")' \
+      spec/ground.txt "$library" "$statements"
 }
 
 prove_book() {
@@ -187,10 +192,8 @@ if [ "$summary" -eq 1 ]; then
     exit
 fi
 
-if [ "$driver" = compiled ]; then
-    [ -x build/compiler/prover ] || fail 'Run sh compiler/build-prover.sh first.'
-    [ -x build/compiler/checker ] || fail 'Run sh compiler/build-checker.sh first.'
-fi
+[ -x build/compiler/prover ] || fail 'Run sh compiler/build-prover.sh first.'
+[ -x build/compiler/checker ] || fail 'Run sh compiler/build-checker.sh first.'
 mkdir -p "$work" || exit 2
 mkdir "$work/lock" || fail "another run holds $work/lock"
 trap 'rmdir "$work/lock"' 0
@@ -207,10 +210,6 @@ if [ -z "$library_proofs" ]; then
 fi
 [ -s "$library_proofs" ] || fail "no file $library_proofs"
 [ -s "$library" ] || fail "no file $library"
-
-# repeats.awk needs the helper head lines of the library's proofs.
-awk '/^\((define|lemma|choose) /' "$library_proofs" > "$work/library-helpers.tmp" || exit 2
-mv "$work/library-helpers.tmp" "$work/library-helpers" || exit 2
 
 for book do rm -f "$work/$book.result"; done
 start=$(date +%s)

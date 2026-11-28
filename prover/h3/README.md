@@ -7,7 +7,8 @@ induction, measure, and witness recipes.
 
 ## Interface
 
-The statement is one line in the interchange format. The earlier lines
+The statement is one form in canonical text, as the driver gives it
+(`prover/OPEN.md`). The earlier statements
 are the declarations preceding that statement. The library is a list of
 given declarations and the aids are a list of records for the book.
 See [the interchange formats](../../spec/formats.md).
@@ -31,29 +32,32 @@ See [book responsibilities](OWNERS.md) and [failure handling](notes/failures.md)
 ## Build and test
 
 Run the commands from the repository root. The build needs the certified
-shared books and the exporter's certified books. The runner also needs
-the library statements and program in `build/export/`.
+shared books and the exporter's certified books.
 
 ```sh
 sh prover/h3/build.sh
-sh prover/driver/build.sh
+sh compiler/build-prover.sh
+sh compiler/build-checker.sh
 sh prover/h3/test.sh
 ```
 
-The driver is built once every set is built. The test runs
-`sh prover/driver/test.sh --sets H3 prover/h3/expected.tsv`: for each input
-of `prover/h3/expected.tsv` the driver, with H3's tactics alone, writes a
-proof file, and the checker in ACL2 Core and the second checker judge
-it. The two must give the same verdict, and the verdict and the number
-of obligations proved must be the table's. The table was recorded on
-2026-11-24 with `sh prover/driver/test.sh --sets H3 --record`.
+`sh compiler/build-prover.sh` builds the driver, once every set is built,
+and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
+The test runs `sh prover/driver/test.sh --sets H3 prover/h3/expected.tsv`:
+for each input of `prover/h3/expected.tsv` the compiled driver, with H3's
+tactics alone, writes a proof file, and the compiled checker in ACL2 Core
+and the JavaScript checker judge it. The two must give the same verdict,
+and the verdict and the number of obligations proved must be the table's.
+The table was recorded on 2026-11-24 with
+`sh prover/driver/test.sh --sets H3 --record`.
 
-To evaluate one term per input line, use the fast runner.
+To evaluate terms from standard input, in the format of `spec/formats.md`,
+in ACL2 with the certified books, run the following command.
 
 ```sh
-RUNNER=build/runner-fast/boymoo-run-fast sh prover/h3/run.sh -v
+sh prover/h3/acl2-run.sh -v
 ```
 
-The runner writes values to standard output and timing to standard error.
-Building the fast runner uses `make` and a C compiler. The books are
-certified with ACL2.
+It writes values to standard output, `no value` for a term that has none,
+and the evaluation CPU time to standard error. The books are certified
+with ACL2.

@@ -17,8 +17,8 @@
 #     guards        the guards of the core, verified, and the guards of
 #                   its three entry functions evaluated on ACL2's worlds
 #     structure     completeness without repeats, and order
-#     well-formed   the lines are statements and program text of the format
-#     faithful      each line says what ACL2's world holds
+#     well-formed   the forms are statements and program text of the format
+#     faithful      each form says what ACL2's world holds
 #
 # No set needs another's books.  The guards set certifies its books
 # afresh each time (export/certify.sh --fresh-guards).

@@ -20,7 +20,7 @@
   (if (not (stringp raw))
       '(:failure "failure" "")
     (let* ((text (text-strip-right raw *h3-api-line-ends*))
-           (result (reader-reader-line (reader-reader-init text))))
+           (result (reader-reader-form (reader-reader-init text))))
       (if (failure-p result)
           result
         (proof-freeze (car result))))))
@@ -98,26 +98,26 @@
         ((member-equal kind '("theorem" "axiom")) (list (car fields)))
         (t nil)))
 
-(defun h3-api-admit-lines (lib lines)
+(defun h3-api-admit-forms (lib forms)
   (cond
-   ((h3-api-sequence-failure lines))
-   ((endp lines) lib)
+   ((h3-api-sequence-failure forms))
+   ((endp forms) lib)
    (t
     (proof-with-checked-results
-     ((parsed (h3-api-read-declaration (car lines))))
+     ((parsed (h3-api-read-declaration (car forms))))
      (if parsed
          (proof-with-checked-results
           ((next (h3-api-admit lib (car parsed) (cadr parsed))))
-          (h3-api-admit-lines next (cdr lines)))
-       (h3-api-admit-lines lib (cdr lines)))))))
+          (h3-api-admit-forms next (cdr forms)))
+       (h3-api-admit-forms lib (cdr forms)))))))
 
-(defun h3-api-library (lines)
-  (h3-api-admit-lines (library-library-init (proof-proof-init)) lines))
+(defun h3-api-library (forms)
+  (h3-api-admit-forms (library-library-init (proof-proof-init)) forms))
 
 (defun h3-api-world (library earlier)
   (proof-with-checked-results
    ((base (h3-api-library library)))
-   (h3-api-admit-lines (library-library-with-entries base nil) earlier)))
+   (h3-api-admit-forms (library-library-with-entries base nil) earlier)))
 
 (defun h3-api-measures (aids)
   (cond
@@ -199,21 +199,6 @@
        (or (<= 0 (text-find text (car tokens)))
            (h3-api-token-present-p (cdr tokens) text))))
 
-(defun h3-api-proof-lines (chars reversed)
-  (cond
-   ((endp chars)
-    (and reversed (list (coerce (reverse reversed) 'string))))
-   ((eql (car chars) #\Newline)
-    (cons (coerce (reverse (cons #\Newline reversed)) 'string)
-          (h3-api-proof-lines (cdr chars) nil)))
-   ((eql (car chars) #\Return)
-    (if (eql (cadr chars) #\Newline)
-        (cons (coerce (reverse (list* #\Newline #\Return reversed)) 'string)
-              (h3-api-proof-lines (cddr chars) nil))
-      (cons (coerce (reverse (cons #\Return reversed)) 'string)
-            (h3-api-proof-lines (cdr chars) nil))))
-   (t (h3-api-proof-lines (cdr chars) (cons (car chars) reversed)))))
-
 (defun h3-api-local-name (source symbol)
   (let ((digest (text-upper (siphash-hexdigest source))))
     (proof-with-checked-results
@@ -259,14 +244,13 @@
      (let* ((object (h3-api-entries-with-progress
                      object (table-put (h3-api-entries-names object) symbol renamed)
                      (h3-api-entries-output object) (h3-api-entries-active object)))
-            (split (text-find source *h3-api-newline*))
-            (end (if (< split 0) (length source) split)))
+            (end (text-form-end-index (coerce source 'list) :code 0 0)))
        (proof-with-checked-results
         ((head (h3-api-read (subseq source 0 end)))
          (fields (h3-api-entries-fields (1- n) object (car head) (cadr head) nil))
-         (line (proof-line (car head) (car fields))))
+         (form (proof-form (car head) (car fields))))
         (let* ((object (cdr fields))
-               (text (concatenate 'string (text-strip-right line *h3-api-newline*)
+               (text (concatenate 'string (text-strip-right form *h3-api-newline*)
                                   (subseq source end nil))))
           (h3-api-entries-with-progress
            object (h3-api-entries-names object)
@@ -353,9 +337,7 @@
    (declare (xargs :measure (nfix n)))
    (cond ((zp n) '(:failure "fuel" "h3-api-entries-rewrite"))
          ((not (h3-api-entries-tokens object)) (cons text object))
-         (t (h3-api-entries-rewrite-lines (1- n) object
-                                          (h3-api-proof-lines (coerce text 'list) nil)
-                                          own nil))))
+         (t (h3-api-entries-rewrite-forms (1- n) object (text-split-forms text t) own nil))))
 
  (defun h3-api-entries-map (n object method values own)
    (declare (xargs :measure (nfix n)))
@@ -395,23 +377,23 @@
        (body (h3-api-entries-term (1- n) (cdr name) (caddr definition))))
       (cons (list (car name) (cadr definition) (car body)) (cdr body)))))
 
- (defun h3-api-entries-rewrite-lines (n object lines own reversed)
+ (defun h3-api-entries-rewrite-forms (n object forms own reversed)
    (declare (xargs :measure (nfix n)))
    (cond
-    ((zp n) '(:failure "fuel" "h3-api-entries-rewrite-lines"))
-    ((endp lines) (cons (text-join "" (reverse reversed)) object))
+    ((zp n) '(:failure "fuel" "h3-api-entries-rewrite-forms"))
+    ((endp forms) (cons (text-join "" (reverse reversed)) object))
     (t
-     (let ((raw (car lines)))
+     (let ((raw (car forms)))
        (proof-with-checked-results
         ((rewritten
           (if (h3-api-token-present-p (h3-api-entries-tokens object) raw)
               (proof-with-checked-results
                ((parsed (h3-api-read raw))
                 (fields (h3-api-entries-fields (1- n) object (car parsed) (cadr parsed) own))
-                (line (proof-line (car parsed) (car fields))))
-               (cons line (cdr fields)))
+                (form (proof-form (car parsed) (car fields))))
+               (cons form (cdr fields)))
             (cons raw object))))
-        (h3-api-entries-rewrite-lines (1- n) (cdr rewritten) (cdr lines) own
+        (h3-api-entries-rewrite-forms (1- n) (cdr rewritten) (cdr forms) own
                                       (cons (car rewritten) reversed))))))))
 
 (defun h3-api-book-entry-prepared (lib kind fields aids prepared)

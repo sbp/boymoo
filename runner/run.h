@@ -126,6 +126,11 @@ long pkg_find(const unsigned char *name, size_t len);
 V intern_in(int pkg, const unsigned char *name, size_t len);
 void declare_package(int hidden);   /* name and imports on the stack */
 V mkstring(const unsigned char *s, size_t len);
+long current_package(void);         /* the package of bare symbols, or -1 */
+void set_current_package(long pkg);
+void in_package(void);              /* (in-package NAME), NAME on the stack */
+const unsigned char *skip_space(const unsigned char *p, const unsigned char *e, long *lines);
+const unsigned char *form_end(const unsigned char *p, const unsigned char *e, long *lines);
 const unsigned char *read_datum(const unsigned char *p, const unsigned char *e);
 const unsigned char *skip_datum(const unsigned char *p, const unsigned char *e);
 int equal(V a, V b);
@@ -143,7 +148,7 @@ enum { P_ACL2_NUMBERP, P_BAD_ATOM_LE, P_TIMES, P_PLUS, P_MINUS, P_RECIP,
        P_STRINGP, P_SYMBOL_NAME, P_SYMBOL_PACKAGE_NAME, P_SYMBOLP, NPRIMS };
 extern const char *const prim_pkg[NPRIMS], *const prim_name[NPRIMS];
 extern int prelude;                 /* whether the runner starts with the prelude (-j) */
-void index_define(const unsigned char *p, const unsigned char *e, int file, long line);
+void index_define(const unsigned char *p, const unsigned char *e, int file, long line);  /* the form p..e */
 void set_attach(void);              /* two symbols on the stack */
 void build_all(void);
 V run_term(void);                   /* the term on the stack */

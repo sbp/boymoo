@@ -331,10 +331,14 @@
       (t3-logic-token-plain-end source size (1+ index))
     index))
 
+; Inside a string or a part between bars, a backslash stands before the
+; delimiter or a backslash.
 (defun t3-logic-token-delimited-end (source size index delimiter)
   (declare (xargs :measure (nfix (- size index))))
   (cond ((or (not (integerp index)) (not (integerp size)) (<= size index)) nil)
         ((eql (char source index) delimiter) (1+ index))
+        ((eql (char source index) #\\)
+         (t3-logic-token-delimited-end source size (+ 2 index) delimiter))
         (t (t3-logic-token-delimited-end source size (1+ index) delimiter))))
 
 (defun t3-logic-token-symbol-end (source size index)
@@ -365,9 +369,11 @@
   (if (endp chars)
       nil
     (let ((next (cons (car chars) reversed)))
-      (if (eql (car chars) delimiter)
-          (cons next (cdr chars))
-        (t3-logic-token-delimited-chars (cdr chars) delimiter next)))))
+      (cond ((eql (car chars) delimiter) (cons next (cdr chars)))
+            ((and (eql (car chars) #\\) (consp (cdr chars)))
+             (t3-logic-token-delimited-chars (cddr chars) delimiter
+                                             (cons (cadr chars) next)))
+            (t (t3-logic-token-delimited-chars (cdr chars) delimiter next))))))
 
 (defun t3-logic-token-part-chars (chars reversed)
   (cond
@@ -395,7 +401,10 @@
                     (t3-logic-token-delimited-chars (cdr chars) #\" (list first))
                   (t3-logic-token-qualified-chars
                    (or plain (t3-logic-token-part-chars chars nil))))))
-    (cond (match (list t (car match) (cdr match)))
+    (cond ((and (eql first #\#) (eql (cadr chars) #\\) (consp (cddr chars)))
+           ; A character, #\ and its byte, which may be a quote or a bar.
+           (list nil (list (caddr chars) #\\ #\#) (cdddr chars)))
+          (match (list t (car match) (cdr match)))
           (plain (list nil (car plain) (cdr plain)))
           (t (list nil (list first) (cdr chars))))))
 

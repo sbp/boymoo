@@ -16,8 +16,9 @@ the argument and result forms. The book responsibilities are in
 (t4-api-prove-all library cases)
 ```
 
-A statement is a line of text in the statement format. The library,
-earlier statements, and aids are lists of lines. Aid lines supply
+A statement is a form in canonical text followed by a line feed, as the
+driver gives it (`prover/OPEN.md`). The library, earlier statements, and
+aids are lists of such forms. The aids supply
 measures and enabled function names. Each case in `prove-all` is
 `(statement earlier aids)`.
 
@@ -38,7 +39,8 @@ Run the commands from the repository root.
 
 ```sh
 sh prover/t4/build.sh
-RUNNER=build/runner-fast/boymoo-run-fast sh prover/t4/run.sh -v
+sh compiler/build-prover.sh
+sh compiler/build-checker.sh
 sh prover/t4/test.sh
 ```
 
@@ -48,15 +50,19 @@ and ground definitions in `build/export/`. It certifies the books in
 exports are in `build/prover/t4/`. Pass a book name to `build.sh` to select
 a prefix.
 
-The runner uses the exported program and the library export. Give it
-one canonical term per input line. It writes one canonical answer per
-line and, with `-v`, reports load and run seconds on standard error.
+`sh prover/t4/acl2-run.sh` evaluates terms in ACL2 with the certified
+books. Give it terms from standard input, in the format of
+`spec/formats.md`. It writes one canonical value for each, `no value` for
+a term that has none, and, with `-v`, reports the evaluation CPU time on
+standard error.
 
-The test needs the driver, built with `sh prover/driver/build.sh` once
-every set is built. It runs
-`sh prover/driver/test.sh --sets T4 prover/t4/expected.tsv`: for each input
-of `prover/t4/expected.tsv` the driver, with T4's tactics alone, writes a
-proof file, and the checker in ACL2 Core and the second checker judge
-it. The two must give the same verdict, and the verdict and the number
-of obligations proved must be the table's. The table was recorded on
-2026-11-24 with `sh prover/driver/test.sh --sets T4 --record`.
+The test needs the compiled driver and checker:
+`sh compiler/build-prover.sh` builds the driver, once every set is built,
+and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
+It runs `sh prover/driver/test.sh --sets T4 prover/t4/expected.tsv`: for
+each input of `prover/t4/expected.tsv` the compiled driver, with T4's
+tactics alone, writes a proof file, and the compiled checker in ACL2 Core
+and the JavaScript checker judge it. The two must give the same verdict,
+and the verdict and the number of obligations proved must be the table's.
+The table was recorded on 2026-11-24 with
+`sh prover/driver/test.sh --sets T4 --record`.

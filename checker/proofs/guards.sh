@@ -35,15 +35,20 @@ import hashlib
 import sys
 
 sys.path.insert(0, "checks")
-from reader import Reader, write
+from reader import canonical, forms, packages_of, write
 
-with open(sys.argv[1], "rb") as statements:
-    data = statements.read()
-print("checker statements SHA-256 " + hashlib.sha256(data).hexdigest())
+def read(path):
+    with open(path, "rb") as text:
+        return text.read()
+
+texts = [read(path) for path in ("spec/ground.txt", "build/checker/library.statements")]
+data = read(sys.argv[1])
+packages = packages_of(*texts, data)
+print("checker statements, canonical text, SHA-256 "
+      + hashlib.sha256(canonical(forms(data, packages))).hexdigest())
 
 def definitions(text, primitives=False):
-    for line in text.split(b"\n")[:-1]:
-        word, fields = Reader(line).line()
+    for word, fields in forms(text, packages):
         if word == b"define":
             for definition in fields[1:]:
                 yield definition[0]
@@ -52,15 +57,14 @@ def definitions(text, primitives=False):
 
 with open(sys.argv[2], "w") as functions:
     for name in definitions(data):
-        print(write(name).decode("ascii"), file=functions)
+        print(write(name).decode("latin-1"), file=functions)
 
 # The primitives and the functions of the ground theory and of the
 # checker's library.
 with open(sys.argv[3], "w") as allowed:
-    for path in ("spec/ground.txt", "build/checker/library.statements"):
-        with open(path, "rb") as text:
-            for name in definitions(text.read(), primitives=True):
-                print(write(name).decode("ascii"), file=allowed)
+    for text in texts:
+        for name in definitions(text, primitives=True):
+            print(write(name).decode("latin-1"), file=allowed)
 PY
 
 for book in $books; do
@@ -175,7 +179,7 @@ LISP
     (bm-file-string "spec/ground.txt" state)
     (if (and (stringp text)
              (boymoo::guard-world-p
-              (boymoo::load-ground (boymoo::lines-of text) (boymoo::initial-world))))
+              (boymoo::load-ground (boymoo::text-forms text) nil (boymoo::initial-world))))
         (value (cw "~%guard-ground-world ok~%"))
       (er soft 'audit-ground-world "The ground theory fails the world invariant."))))
 (audit-ground-world state)

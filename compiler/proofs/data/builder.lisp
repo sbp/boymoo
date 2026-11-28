@@ -106,7 +106,7 @@
 
 (local
  (in-theory (disable boymoo-compiler::data-datum boymoo-compiler::data-list-datum
-                     boymoo-compiler::read-lines)))
+                     boymoo-compiler::read-forms)))
 
 (defthm data-constant-preserves-bucket-tree
   (implies (data-state-buckets-p state-data)
@@ -170,7 +170,7 @@
 
 (defthm data-program-symbols-preserve-bucket-tree
   (implies (data-state-buckets-p state-data)
-           (data-state-buckets-p (boymoo-compiler::data-program-symbols lines packages state-data)))
+           (data-state-buckets-p (boymoo-compiler::data-program-symbols forms packages state-data)))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-definitions))))
 
 (defthm data-imports-preserve-bucket-tree
@@ -188,12 +188,12 @@
 (defthm data-package-declarations-preserve-bucket-tree
   (implies (data-state-buckets-p state-data)
            (data-state-buckets-p (mv-nth 1 (boymoo-compiler::data-package-declarations
-                                           lines packages declared declarations state-data names)))))
+                                           forms packages declared declarations state-data names)))))
 
 (defthm data-packages-preserve-bucket-tree
   (implies (data-state-buckets-p state-data)
            (data-state-buckets-p (mv-nth 1 (boymoo-compiler::data-packages
-                                           lines number packages state-data reversed))))
+                                           forms number packages state-data reversed))))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-package-vectors
                                       boymoo-compiler::data-package-declarations))))
 
@@ -206,16 +206,16 @@
          (equal (boymoo-compiler::index-get "COMMON-LISP::T" index) *proof-t*))))
 
 (defthm data-build-body-has-bucket-tree
-  (data-state-buckets-p (mv-nth 2 (data-before-buckets lines package-lines)))
+  (data-state-buckets-p (mv-nth 2 (data-before-buckets forms package-forms)))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-packages
                                       boymoo-compiler::data-initial
                                       boymoo-compiler::data-program-symbols))))
 
 (defthmd data-build-count-matches-image-for-sized-body
-  (mv-let (common-lisp package-word state-data) (data-before-buckets lines package-lines)
+  (mv-let (common-lisp package-word state-data) (data-before-buckets forms package-forms)
     (declare (ignore package-word))
     (implies (and common-lisp (data-block-sized-p (boymoo-compiler::data-block state-data) 80))
-             (proof-image-p (car (boymoo-compiler::data-build lines package-lines)))))
+             (proof-image-p (car (boymoo-compiler::data-build forms package-forms)))))
   :hints (("Goal" :use (data-build-count-matches-image-under-body-invariant
                        data-build-body-has-bucket-tree)
                   :in-theory (e/d (data-state-buckets-p)

@@ -85,10 +85,10 @@
 (defun structure-test-index-names (statements names packages)
   (if (endp statements)
       (mv names packages)
-    (let ((line (car statements)))
+    (let ((form (car statements)))
       (structure-test-index-names (cdr statements)
-                                  (structure-record-names (structure-names line) names)
-                                  (structure-record-package line packages)))))
+                                  (structure-record-names (structure-names form) names)
+                                  (structure-record-package form packages)))))
 
 (defun structure-test-missing-name (names record symbols packages notes
                                           ground-definitions libraryp wrld)
@@ -118,32 +118,32 @@
   (cond ((endp notes) nil)
         ((and (equal (caar notes) "note")
               (member-equal (caadar notes)
-                            '("line that could not be admitted in order"
-                              "library whose lines could not be admitted in order")))
+                            '("form that could not be admitted in order"
+                              "library whose forms could not be admitted in order")))
          (cadar notes))
         (t (structure-test-first-order-note (cdr notes)))))
 
 ; Check each manufactured formula name against the independent count of
 ; records that could take it in the two ranges.
 
-(defun structure-test-generated-formula-names (formulas lines records wrld)
+(defun structure-test-generated-formula-names (formulas forms records wrld)
   (and (consp formulas)
        (let ((name (caar formulas)))
          (or (and (structure-unregistered-symbol-p name wrld)
                   (not (and (structure-name-source name)
                             (equal (structure-name-opportunities name records wrld) 1)
-                            (equal (structure-introduction-count name lines nil) 1)))
+                            (equal (structure-introduction-count name forms nil) 1)))
                   (list :generated-name name))
-             (structure-test-generated-formula-names (cdr formulas) lines records wrld)))))
+             (structure-test-generated-formula-names (cdr formulas) forms records wrld)))))
 
-(defun structure-test-generated-statements (remaining lines records wrld)
+(defun structure-test-generated-statements (remaining forms records wrld)
   (and (consp remaining)
        (or (and (equal (caar remaining) "constrain")
                 (structure-test-generated-formula-names
-                 (cadr (cadar remaining)) lines records wrld))
-           (structure-test-generated-statements (cdr remaining) lines records wrld))))
+                 (cadr (cadar remaining)) forms records wrld))
+           (structure-test-generated-statements (cdr remaining) forms records wrld))))
 
-(defun structure-test-file (lines notes projection boot-hi lo hi libraryp wrld)
+(defun structure-test-file (forms notes projection boot-hi lo hi libraryp wrld)
   (let* ((definitions (structure-test-ground-definitions projection))
          (signatures (structure-test-ground-arities projection))
          (names (structure-ground-names definitions))
@@ -154,14 +154,14 @@
     (or (and (not (structure-test-groundp projection wrld)) :ground)
         (structure-test-first-order-note notes)
         (mv-let (failures remaining-fns remaining-names remaining-packages earlier)
-          (structure-order-scan lines signatures names packages nil)
+          (structure-order-scan forms signatures names packages nil)
           (declare (ignore remaining-fns remaining-names remaining-packages earlier))
           (and failures (list :statement-order (caar failures) (caadr (car failures)))))
         (and (not (structure-naming-recordsp all-records)) :generated-name-record-shape)
         (and (not (structure-range-recordsp wrld 0 boot-hi)) :generated-name-library-range)
-        (structure-test-generated-statements lines lines all-records wrld)
+        (structure-test-generated-statements forms forms all-records wrld)
         (mv-let (written-names written-packages)
-          (structure-test-index-names lines nil nil)
+          (structure-test-index-names forms nil nil)
           (structure-test-missing-record
            records written-names written-packages notes definitions libraryp wrld)))))
 
@@ -172,7 +172,7 @@
         (and (not (structure-library-prefix-matches-p library definitions boot-hi wrld))
              :library-prefix)
         (mv-let (statements program notes aids)
-          (bx-book-lines definitions boot-hi lo hi nil "" "" wrld)
+          (bx-book-export-forms definitions boot-hi lo hi nil "" "" wrld)
           (declare (ignore program aids))
           (structure-test-file (append library statements) notes
                                projection boot-hi lo hi nil wrld)))))
@@ -215,30 +215,30 @@
              ((lambda (x) (structure-example-choice)) (structure-example-choice)))
           (structure-test-minimal-world *primitive-formals-and-guards*))))
     (mv-let (statements program notes aids)
-      (bx-book-lines nil 0 0 1 nil "" "" wrld)
+      (bx-book-export-forms nil 0 0 1 nil "" "" wrld)
       (declare (ignore program aids))
       (and (plist-worldp wrld)
            (equal statements
                   '(("choose" (structure-example-choice (x) nil (structure-example-choice) nil))))
            (not (structure-orderp statements nil nil (structure-ground-packages)))
            (equal (structure-test-first-order-note notes)
-                  '("line that could not be admitted in order"
+                  '("form that could not be admitted in order"
                     ((structure-example-choice) nil
                      ((:not-in-use (structure-example-choice))))))))))
 
 (defun structure-test-import-shadowing ()
-  (let ((lines '(("package" ("ACL2-PC" (acl2::structure-example-import)))
+  (let ((forms '(("package" ("ACL2-PC" (acl2::structure-example-import)))
                  ("theorem"
                   (structure-example-import-theorem
                    (quote acl2-pc::structure-example-import))))))
     (mv-let (notes signatures names packages seen)
-      (bx-check-stmts lines nil nil (structure-ground-packages) nil nil)
+      (bx-check-stmts forms nil nil (structure-ground-packages) nil nil)
       (declare (ignore signatures names packages seen))
       (and (equal (bx-select :note notes)
-                  '(("line that could not be admitted in order"
+                  '(("form that could not be admitted in order"
                      (nil structure-example-import-theorem
                       ((:name-imported (acl2-pc::structure-example-import)))))))
-           (not (structure-orderp lines nil nil (structure-ground-packages)))))))
+           (not (structure-orderp forms nil nil (structure-ground-packages)))))))
 
 (defun structure-test-invalid-library ()
   (let ((wrld
@@ -254,17 +254,17 @@
           '(structure-example-broken unnormalized-body structure-example-absent)
           (structure-test-minimal-world *primitive-formals-and-guards*))))
     (mv-let (library lib-program lib-notes)
-      (bx-library-lines nil 1 nil wrld)
+      (bx-library-forms nil 1 nil wrld)
       (declare (ignore lib-program))
       (mv-let (book program notes aids)
-        (bx-book-lines nil 1 1 2 nil "" "" wrld)
+        (bx-book-export-forms nil 1 1 2 nil "" "" wrld)
         (declare (ignore program aids))
         (and (equal library '(("define" (nil (structure-example-broken nil
                                                (structure-example-absent))))))
              (equal book '(("theorem" (structure-example-use (structure-example-broken)))))
              (equal (structure-order-note-count lib-notes) 1)
              (equal (structure-test-first-order-note notes)
-                    (list "library whose lines could not be admitted in order"
+                    (list "library whose forms could not be admitted in order"
                           (list (structure-test-first-order-note lib-notes)))))))))
 
 (defun structure-test-reservation-note ()
@@ -275,11 +275,11 @@
                       (structure-test-minimal-world *primitive-formals-and-guards*)))
          (name 'structure-example-reservation))
     (mv-let (statements program notes aids)
-      (bx-book-lines nil 0 0 1 nil "" "" wrld)
+      (bx-book-export-forms nil 0 0 1 nil "" "" wrld)
       (declare (ignore program aids))
       (and (plist-worldp wrld)
            (not (structure-no-statement-due-p name (cddr entry) wrld))
-           (not (structure-lines-supply-p name statements))
+           (not (structure-forms-supply-p name statements))
            (structure-notes-report-p name notes)))))
 
 (defun structure-test-unlisted-sibling-note ()
@@ -307,11 +307,11 @@
          (name 'structure-example-sibling)
          (choice-name 'structure-example-unlisted-choice))
     (mv-let (statements program notes aids)
-      (bx-book-lines nil 0 0 3 nil "" "" wrld)
+      (bx-book-export-forms nil 0 0 3 nil "" "" wrld)
       (declare (ignore program aids))
       (and (plist-worldp wrld)
-           (not (structure-lines-supply-p name statements))
-           (not (structure-lines-supply-p choice-name statements))
+           (not (structure-forms-supply-p name statements))
+           (not (structure-forms-supply-p choice-name statements))
            (structure-notes-report-p name notes)
            (structure-notes-report-p choice-name notes)))))
 
@@ -325,7 +325,7 @@
                       ground-entry '(car-cons theorem quote t)
                       (structure-test-minimal-world *primitive-formals-and-guards*))))
     (mv-let (statements program notes)
-      (bx-library-lines nil 2 nil wrld)
+      (bx-library-forms nil 2 nil wrld)
       (declare (ignore program))
       (and (plist-worldp wrld)
            (equal statements '(("axiom" (structure-example-axiom (quote t)))))
@@ -335,23 +335,23 @@
 ; transition, using the branch that prints a name in an order note.
 
 (defun structure-test-repeat-cases ()
-  (let* ((line '("reserve" (structure-example-repeat)))
+  (let* ((form '("reserve" (structure-example-repeat)))
          (conflict '("theorem" (structure-example-repeat (quote t))))
          (name 'structure-example-repeat)
          (packages (structure-ground-packages))
          (hidden '("hidden-package" ("STRUCTURE-EXAMPLE" nil)))
          (open '("package" ("STRUCTURE-EXAMPLE" nil))))
     (mv-let (notes signatures names declared seen)
-      (bx-check-stmts (list line line) nil nil packages nil nil)
+      (bx-check-stmts (list form form) nil nil packages nil nil)
       (declare (ignore signatures names declared seen))
       (mv-let (conflicts signatures names declared seen)
-        (bx-check-stmts (list line line conflict) nil nil packages nil nil)
+        (bx-check-stmts (list form form conflict) nil nil packages nil nil)
         (declare (ignore signatures names declared seen))
         (and (not notes)
-             (equal (structure-introduction-count name (list line line) nil) 1)
-             (equal (structure-introduction-count name (list line line conflict) nil) 2)
+             (equal (structure-introduction-count name (list form form) nil) 1)
+             (equal (structure-introduction-count name (list form form conflict) nil) 2)
              (structure-order-notes-report-conflict-p
-              name (bx-note-lines (bx-select :note conflicts)))
+              name (bx-note-forms (bx-select :note conflicts)))
              (equal (structure-introduction-count "STRUCTURE-EXAMPLE"
                                                   (list hidden open open) nil)
                     1)
@@ -364,12 +364,12 @@
 ; Keep the actual startup library for a fresh session that includes a
 ; sample book before the proof support books.
 
-(defun structure-test-write-library (lines file state)
+(defun structure-test-write-library (forms file state)
   (declare (xargs :stobjs state))
   (mv-let (channel state)
     (open-output-channel file :object state)
     (if channel
-        (pprogn (print-object$+ lines channel :serialize-character #\Z)
+        (pprogn (print-object$+ forms channel :serialize-character #\Z)
                 (close-output-channel channel state)
                 (value :structure-library-written))
       (er soft 'structure-test-write-library "Cannot write ~x0." file))))
@@ -379,12 +379,12 @@
   (mv-let (channel state)
     (open-input-channel file :object state)
     (if channel
-        (mv-let (eof lines state)
+        (mv-let (eof forms state)
           (read-object channel state)
           (pprogn (close-input-channel channel state)
                   (if eof
                       (er soft 'structure-test-read-library "Empty object file ~x0." file)
-                    (value lines))))
+                    (value forms))))
       (er soft 'structure-test-read-library "Cannot read ~x0." file))))
 
 (defun structure-test-cross-file-repeat ()
@@ -395,15 +395,15 @@
                       '(structure-example-cross-file label . t)
                       (structure-test-minimal-world *primitive-formals-and-guards*))))
     (mv-let (library library-program library-notes)
-      (bx-library-lines nil 1 nil wrld)
+      (bx-library-forms nil 1 nil wrld)
       (declare (ignore library-program library-notes))
       (mv-let (book program notes aids)
-        (bx-book-lines nil 1 1 2 nil "" "" wrld)
+        (bx-book-export-forms nil 1 1 2 nil "" "" wrld)
         (declare (ignore program aids))
         (and (equal library '(("reserve" (structure-example-cross-file))))
              (equal book library)
-             (equal (bm-line (caar book) (cadar book))
-                    (bm-line (caar library) (cadar library)))
+             (equal (bm-form (caar book) (cadar book))
+                    (bm-form (caar library) (cadar library)))
              (equal (structure-introduction-count name book library) 0)
              (equal (structure-introduction-count name (append library book) nil) 1)
              (not (posp (structure-order-note-count notes))))))))
@@ -417,13 +417,13 @@
                       '(structure-example-unsupported-choice defchoose-axiom quote t)
                       (structure-test-minimal-world *primitive-formals-and-guards*))))
     (mv-let (statements program notes aids)
-      (bx-book-lines nil 0 0 1 nil "" "" wrld)
+      (bx-book-export-forms nil 0 0 1 nil "" "" wrld)
       (declare (ignore program aids))
-      (and (not (structure-lines-supply-p name statements))
+      (and (not (structure-forms-supply-p name statements))
            (structure-notes-report-p name notes)))))
 
 ; A library conflict is carried in a book's notes, even when the book
-; itself only repeats a line.
+; itself only repeats a statement.
 
 (defun structure-test-library-name-conflict ()
   (let* ((name 'structure-example-conflict)
@@ -435,10 +435,10 @@
                       '(structure-example-conflict theorem quote t)
                       (structure-test-minimal-world *primitive-formals-and-guards*))))
     (mv-let (library lib-program lib-notes)
-      (bx-library-lines nil 2 nil wrld)
+      (bx-library-forms nil 2 nil wrld)
       (declare (ignore lib-program lib-notes))
       (mv-let (book program notes aids)
-        (bx-book-lines nil 2 2 3 nil "" "" wrld)
+        (bx-book-export-forms nil 2 2 3 nil "" "" wrld)
         (declare (ignore program aids))
         (and (equal book '(("reserve" (structure-example-conflict))))
              (equal (structure-introduction-count name (append library book) nil) 2)
@@ -471,10 +471,10 @@
                      ("define" (nil (structure-example-g nil (structure-example-f))))
                      ("define" (nil (structure-example-h nil (structure-example-g)))))))
     (mv-let (library lib-program lib-notes)
-      (bx-library-lines nil 3 nil wrld)
+      (bx-library-forms nil 3 nil wrld)
       (declare (ignore lib-program))
       (mv-let (book program notes aids)
-        (bx-book-lines nil 0 0 3 nil "" "" wrld)
+        (bx-book-export-forms nil 0 0 3 nil "" "" wrld)
         (declare (ignore program aids))
         (and (equal book expected)
              (equal library expected)

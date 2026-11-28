@@ -148,7 +148,7 @@
         (let ((rest (proof-write-list (cdr data))))
           (if (failure-p rest) rest (cons datum rest)))))))
 
-(defun proof-line (word data)
+(defun proof-form (word data)
   (let ((args (proof-write-list data)))
     (if (failure-p args)
         args
@@ -244,8 +244,9 @@
 (defun proof-unique (items)
   (proof-unique-items items nil))
 
-; The result of a visit carries its number, the step and line dictionaries,
-; and the next free number. The line dictionary has the newest entry first.
+; The result of a visit carries its number, the dictionaries of steps and of
+; written steps, and the next free number. The dictionary of written steps
+; has the newest entry first.
 (mutual-recursion
  (defun proof-serialize-visit (step numbers emitted next)
    (declare (xargs :measure (acl2-count step)))
@@ -258,7 +259,7 @@
                                                 numbers emitted next)))
            (if (failure-p args)
                args
-             (let ((source (proof-line (proof-step-word step) (car args))))
+             (let ((source (proof-form (proof-step-word step) (car args))))
                (if (failure-p source)
                    source
                  (let* ((numbers (cadr args))
@@ -284,16 +285,16 @@
                rest
              (cons (cons (car first) (car rest)) (cdr rest)))))))))
 
-(defun proof-emitted-lines (emitted lines)
+(defun proof-emitted-forms (emitted forms)
   (if (endp emitted)
-      lines
-    (proof-emitted-lines (cdr emitted) (cons (caar emitted) lines))))
+      forms
+    (proof-emitted-forms (cdr emitted) (cons (caar emitted) forms))))
 
 (defun proof-serialize (last)
   (let ((visited (proof-serialize-visit last nil nil 1)))
     (if (failure-p visited)
         visited
-      (proof-emitted-lines (caddr visited) nil))))
+      (proof-emitted-forms (caddr visited) nil))))
 
 (defun proof-entry-proofs (proofs)
   (if (endp proofs)
@@ -305,10 +306,10 @@
           (if (failure-p rest)
               rest
             (list (cons (len steps) (car rest))
-                  (append steps (cons (proof-line "qed" nil) (cadr rest))))))))))
+                  (append steps (cons (proof-form "qed" nil) (cadr rest))))))))))
 
 (defun proof-proof-entry (kind name fields proofs)
-  (let ((header (proof-line kind fields)))
+  (let ((header (proof-form kind fields)))
     (if (failure-p header)
         header
       (let ((body (proof-entry-proofs proofs)))

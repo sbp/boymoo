@@ -16,9 +16,9 @@
 
 (assign structure-exhaustion-control
   (mv-let (statements program notes aids)
-    (bx-book-lines (structure-test-ground-definitions (@ structure-ground-spec))
-                   (@ structure-boot-hi) (@ structure-exhaustion-lo)
-                   (@ structure-exhaustion-hi) nil "" "" (w state))
+    (bx-book-export-forms (structure-test-ground-definitions (@ structure-ground-spec))
+                          (@ structure-boot-hi) (@ structure-exhaustion-lo)
+                          (@ structure-exhaustion-hi) nil "" "" (w state))
     (declare (ignore program notes aids))
     (equal statements
            '(("constrain"
@@ -65,10 +65,10 @@
 (defun structure-test-real-exhaustion (actual-prefix ground boot-hi lo hi wrld)
   (let ((record (structure-test-find-exhausted-theorem (structure-range-events wrld lo hi nil))))
     (mv-let (library lib-program lib-notes)
-      (bx-library-lines ground hi nil wrld)
+      (bx-library-forms ground hi nil wrld)
       (declare (ignore lib-program))
       (mv-let (book program notes aids)
-        (bx-book-lines ground boot-hi lo hi nil "" "" wrld)
+        (bx-book-export-forms ground boot-hi lo hi nil "" "" wrld)
         (declare (ignore program aids))
         (and (plist-worldp wrld)
              (structure-library-prefix-matches-p actual-prefix ground boot-hi wrld)

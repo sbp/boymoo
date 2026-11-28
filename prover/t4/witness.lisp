@@ -255,10 +255,10 @@
            (formals (or parameters *proof-nil*))
            (witness (t4-witness-comparison-witness comparison)))
       (proof-with-checked-results
-          ((define-selector (proof-line "define" (list *proof-nil*
+          ((define-selector (proof-form "define" (list *proof-nil*
                                                       (list *t4-witness-selector* formals
                                                             chosen-argument))))
-           (define-predicate (proof-line "define" (list *proof-nil*
+           (define-predicate (proof-form "define" (list *proof-nil*
                                                        (list *t4-witness-predicate* formals
                                                              body))))
            (proof (proof-proof-add-definition

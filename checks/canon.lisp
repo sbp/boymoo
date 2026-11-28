@@ -2,10 +2,20 @@
 ; by ACL2.  It is the one printer of the formats in this repository: the
 ; checks, the exporter, its read-back check and the tests of the runner
 ; all print with it, the scripts through checks/canon.lsp.  It is a book
-; with no state: (bm-line WORD ARGS) is the text of the line whose word is
-; WORD and whose data are ARGS, and (bm-obj X ACC) puts the text of the
-; datum X, in reverse, before the characters ACC.  Its functions are in
-; logic mode with verified guards.
+; with no state: (bm-form WORD ARGS) is the canonical text of the form
+; whose word is WORD and whose data are ARGS, without the line feed that
+; follows each form in canonical text, and (bm-obj X ACC) puts the text
+; of the datum X, in reverse, before the characters ACC.  Its functions
+; are in logic mode with verified guards.
+;
+; The text of every atom is ACL2's own, so that ACL2's reader reads the
+; text as the same datum.  In a string only the double quote and the
+; backslash are written after a backslash, and between bars only the bar
+; and the backslash; every other character, whatever its code from 0 to
+; 255, is written as its one byte.  A character is #\ followed by its one
+; byte.  A string, a part between bars or a character may therefore hold
+; a line feed, and so may the text of a form, which is one line of
+; canonical text only when none of its atoms holds one.
 
 (in-package "ACL2")
 
@@ -13,11 +23,6 @@
 
 ; Every function below adds characters to ACC, a list of characters in
 ; reverse order.
-
-(defun bm-hex2 (n)
-  (declare (xargs :guard (and (natp n) (< n 256)) :verify-guards nil))
-  (list (char "0123456789ABCDEF" (floor n 16))
-        (char "0123456789ABCDEF" (mod n 16))))
 
 (defun bm-plain-charp (c)
   (declare (xargs :guard (characterp c) :verify-guards t))
@@ -33,23 +38,19 @@
            (bm-all-plain (cdr chars)))))
 
 ; The characters of a string or of a name between bars.  DELIM is the
-; closing character, which is escaped, as is the backslash and every
-; character whose code is not from 32 to 126.
+; closing character, #\" or #\|.  It and the backslash are each written
+; after a backslash; every other character is written as itself.
 
 (defun bm-escaped (chars delim acc)
   (declare (xargs :guard (and (character-listp chars) (characterp delim)
                              (character-listp acc))
                   :verify-guards nil))
   (cond ((endp chars) acc)
-        (t (let* ((c (car chars))
-                  (n (char-code c)))
-             (bm-escaped
-              (cdr chars) delim
-              (if (and (<= 32 n) (<= n 126)
-                       (not (eql c delim))
-                       (not (eql c #\\)))
-                  (cons c acc)
-                (revappend (cons #\\ (bm-hex2 n)) acc)))))))
+        (t (let ((c (car chars)))
+             (bm-escaped (cdr chars) delim
+                         (if (or (eql c delim) (eql c #\\))
+                             (list* c #\\ acc)
+                           (cons c acc)))))))
 
 ; One part of a symbol: the name of its package, or its own name.
 
@@ -94,8 +95,7 @@
                                   (bm-rat (realpart x)
                                           (revappend '(#\# #\C #\()
                                                      acc))))))
-         ((characterp x)
-          (revappend (list* #\# #\\ (bm-hex2 (char-code x))) acc))
+         ((characterp x) (list* x #\\ #\# acc))
          ((stringp x)
           (cons #\" (bm-escaped (coerce x 'list) #\" (cons #\" acc))))
          ((symbolp x)
@@ -121,10 +121,10 @@
   (cond ((endp args) acc)
         (t (bm-args (cdr args) (bm-obj (car args) (cons #\Space acc))))))
 
-; A line: a word, which is a string of lower case letters and hyphens,
+; A form: a word, which is a string of lower case letters and hyphens,
 ; and the data after it.
 
-(defun bm-line (word args)
+(defun bm-form (word args)
   (declare (xargs :guard (and (stringp word) (true-listp args))
                   :verify-guards nil))
   (coerce (reverse (cons #\) (bm-args args
@@ -135,43 +135,11 @@
 (encapsulate
  ()
 
- ; Each byte indexes two characters in the hexadecimal alphabet.
- (local (defun bm-hex-indices-p (n)
-          (and (natp (floor n 16)) (< (floor n 16) 16)
-               (natp (mod n 16)) (< (mod n 16) 16))))
- (local (defun bm-check-hex-indices (n)
-          (and (bm-hex-indices-p n)
-               (or (zp n) (bm-check-hex-indices (1- n))))))
- (local (defthm bm-check-hex-indices-below
-          (implies (and (natp n) (bm-check-hex-indices n)
-                        (natp i) (<= i n))
-                   (bm-hex-indices-p i))
-          :hints (("Goal" :in-theory (disable bm-hex-indices-p)))))
- (local (defthm bm-hex-indices-in-bounds
-          (implies (and (natp n) (< n 256))
-                   (and (integerp (floor n 16)) (<= 0 (floor n 16))
-                        (< (floor n 16) 16)
-                        (integerp (mod n 16)) (<= 0 (mod n 16))
-                        (< (mod n 16) 16)))
-          :hints (("Goal" :use ((:instance bm-check-hex-indices-below (n 255) (i n)))
-                   :in-theory (disable floor mod bm-check-hex-indices-below)))))
-
- (verify-guards bm-hex2 :hints (("Goal" :in-theory (disable floor mod))))
-
  ; Each printing step preserves a character-list accumulator.
- (local (defthm bm-characterp-nth
-          (implies (and (character-listp chars) (< (nfix i) (len chars)))
-                   (characterp (nth i chars)))))
- (local (defthm bm-character-listp-hex2
-          (implies (and (natp n) (< n 256))
-                   (character-listp (bm-hex2 n)))
-          :hints (("Goal" :in-theory (disable floor mod)))))
-
- (verify-guards bm-escaped :hints (("Goal" :in-theory (disable bm-hex2))))
+ (verify-guards bm-escaped)
  (local (defthm bm-character-listp-escaped
           (implies (and (character-listp chars) (character-listp acc))
-                   (character-listp (bm-escaped chars delim acc)))
-          :hints (("Goal" :in-theory (disable bm-hex2)))))
+                   (character-listp (bm-escaped chars delim acc)))))
 
  (verify-guards bm-part)
  (local (defthm bm-character-listp-part
@@ -209,7 +177,7 @@
                      (character-listp (bm-obj x acc))))
           :rule-classes nil
           :hints (("Goal" :induct (bm-character-list-induction tailp x acc)
-                   :in-theory (e/d (illegal) (bm-hex2 bm-escaped bm-part bm-rat))
+                   :in-theory (e/d (illegal) (bm-escaped bm-part bm-rat))
                    :expand ((bm-obj x acc) (bm-tail x acc))))))
  (local (defthm bm-character-listp-obj
           (implies (character-listp acc) (character-listp (bm-obj x acc)))
@@ -220,13 +188,13 @@
                  (er hard? 'bm-obj "Not a datum of ACL2 Core: ~x0" x))
           :hints (("Goal" :in-theory (enable illegal)))))
  (verify-guards bm-obj
-   :hints (("Goal" :in-theory (disable bm-hex2 bm-escaped bm-part bm-rat))))
+   :hints (("Goal" :in-theory (disable bm-escaped bm-part bm-rat))))
 
  (verify-guards bm-args)
  (local (defthm bm-character-listp-args
           (implies (character-listp acc)
                    (character-listp (bm-args args acc)))))
- (verify-guards bm-line
+ (verify-guards bm-form
    :hints (("Goal" :use ((:instance bm-character-listp-args
                                     (acc (revappend (coerce word 'list)
                                                     (list #\()))))

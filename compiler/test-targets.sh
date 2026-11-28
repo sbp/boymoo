@@ -2,7 +2,9 @@ set -eu
 export LC_ALL=C
 
 # The compiler is the compiled compiler named as the argument, or the
-# many-pass compiler, build/compiler/compiler-2, if none is named.
+# many-pass compiler, build/compiler/compiler-2, if none is named. The
+# package statements of the ground theory are picked out by the
+# canonicaliser, with the runner that RUNNER names, if it is set.
 if [ "$#" -gt 1 ]; then
     printf '%s\n' 'Usage: sh compiler/test-targets.sh [COMPILER]' >&2
     exit 2
@@ -20,9 +22,18 @@ fi
 dir=$(mktemp -d build/compiler/targets.XXXXXX)
 export TMPDIR="$PWD/$dir"
 image=
+# The container that runs the Linux executable has a name, so that every
+# way out of the script can stop it; its processor time is capped by the
+# kernel, and it keeps no log.
+container=
+container_name=boymoo-compiler-test-targets-$$
 
 cleanup() {
     status=$?
+    if [ -n "$container" ]
+    then
+        docker kill "$container" > /dev/null 2>&1 || true
+    fi
     if [ -n "$image" ] && ! timeout 10 docker image rm "$image" > /dev/null; then
         status=1
     fi
@@ -142,7 +153,7 @@ check_run() {
 }
 
 {
-    awk '/^\((package|hidden-package) /' spec/ground.txt
+    sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt
     printf '%s\n' '(define COMMON-LISP::NIL (ACL2::ECHO-INPUT (ACL2::INPUT) ACL2::INPUT))' \
         '(entry ACL2::ECHO-INPUT)'
 } > "$dir/echo.program"
@@ -165,5 +176,6 @@ if ! colima_reachable; then
 fi
 tar -cf "$dir/linux.tar" -C "$dir" linux
 image=$(timeout 15 docker import --platform linux/arm64 "$dir/linux.tar")
-check_run Linux timeout 15 docker run --rm -i --platform linux/arm64 --pull=never \
-    --network none --read-only "$image" ./linux
+container=$container_name
+check_run Linux docker run --rm -i --name "$container" --log-driver none --ulimit cpu=10 \
+  --platform linux/arm64 --pull=never --network none --read-only "$image" ./linux

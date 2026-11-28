@@ -11,31 +11,31 @@
                  (cons lib (h3-book-tactics-prepare-facts (library-library-proof lib))))))
     (h3-open-session base nil nil)))
 
-(defun h3-open-prefix-suffix (prefix lines)
-  (cond ((null prefix) (cons t lines))
-        ((and (consp prefix) (consp lines) (equal (car prefix) (car lines)))
-         (h3-open-prefix-suffix (cdr prefix) (cdr lines)))
+(defun h3-open-prefix-suffix (prefix forms)
+  (cond ((null prefix) (cons t forms))
+        ((and (consp prefix) (consp forms) (equal (car prefix) (car forms)))
+         (h3-open-prefix-suffix (cdr prefix) (cdr forms)))
         (t nil)))
 
-(defun h3-open-admit-extension (lib lines reversed-names)
+(defun h3-open-admit-extension (lib forms reversed-names)
   (cond
-   ((h3-api-sequence-failure lines))
-   ((endp lines) (cons lib (reverse reversed-names)))
+   ((h3-api-sequence-failure forms))
+   ((endp forms) (cons lib (reverse reversed-names)))
    (t
     (proof-with-checked-results
-     ((parsed (h3-api-read-declaration (car lines))))
+     ((parsed (h3-api-read-declaration (car forms))))
      (if parsed
          (let ((kind (car parsed)) (fields (cadr parsed)))
            (proof-with-checked-results
             ((next (h3-api-admit lib kind fields)))
-            (h3-open-admit-extension next (cdr lines)
+            (h3-open-admit-extension next (cdr forms)
                                       (revappend (h3-api-admitted-names kind fields) reversed-names))))
-       (h3-open-admit-extension lib (cdr lines) reversed-names))))))
+       (h3-open-admit-extension lib (cdr forms) reversed-names))))))
 
-(defun h3-open-extend-world (world lines)
+(defun h3-open-extend-world (world forms)
   (let ((lib (car world)))
     (proof-with-checked-results
-     ((admitted (h3-open-admit-extension lib lines nil)))
+     ((admitted (h3-open-admit-extension lib forms nil)))
      (if (endp (cdr admitted))
          world
        (let ((next (car admitted)))

@@ -11,7 +11,7 @@ the search operations and their data.
 - `(h2-api-prove-open session statement earlier aids)` returns a pair of
   the answer and the updated session.
 - `(h2-api-prove-all library cases)` runs the cases in order in one
-  session. Each case is a list of the statement, earlier lines, and aids.
+  session. Each case is a list of the statement, earlier statements, and aids.
 
 A certificate is `(lemmas entry)`, with a list of auxiliary entry strings
 in dependency order and the proof entry string for the statement. Each
@@ -23,15 +23,21 @@ Run these commands from the repository root.
 
 ```sh
 sh prover/h2/build.sh
-RUNNER=build/runner-fast/boymoo-run-fast sh prover/h2/run.sh -v
+sh compiler/build-prover.sh
+sh compiler/build-checker.sh
 sh prover/h2/test.sh
 ```
 
-The build certifies the books and exports `open`. The run command reads
-one canonical call per line and writes one result per line. With `-v`
-it reports load and evaluation times on standard error. The test is `sh prover/driver/test.sh --sets H2 prover/h2/expected.tsv`:
-for each input of `prover/h2/expected.tsv` the driver, with H2's tactics
-alone, writes a proof file, and the checker in ACL2 Core and the second
-checker judge it. The two must give the same verdict, and the verdict and
-the number of obligations proved must be the table's.
+The build certifies the books and exports `open`.
+`sh prover/h2/acl2-run.sh` reads calls from standard input, in the format
+of `spec/formats.md`, and writes the value of each in canonical text,
+evaluated in ACL2 with the certified books, or `no value` for a call that
+has none. With `-v` it reports the evaluation CPU time on standard error.
+`sh compiler/build-prover.sh` builds the driver, once every set is built,
+and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
+The test is `sh prover/driver/test.sh --sets H2 prover/h2/expected.tsv`:
+for each input of `prover/h2/expected.tsv` the compiled driver, with H2's
+tactics alone, writes a proof file, and the compiled checker in ACL2 Core
+and the JavaScript checker judge it. The two must give the same verdict,
+and the verdict and the number of obligations proved must be the table's.
 [DETAILS.md](DETAILS.md) lists the tools and inputs.

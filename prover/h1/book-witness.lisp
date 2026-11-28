@@ -158,7 +158,7 @@
 (defun h1-book-witness-definition (proof name formals body)
   (proof-with-checked-results
    ((proof (h1-tactics-prover-add-definition proof name formals body))
-    (source (proof-line "define" (list *proof-nil* (list name formals body)))))
+    (source (proof-form "define" (list *proof-nil* (list name formals body)))))
    (h1-book-witness-publish-entries proof (list (list "define" name nil source)))))
 
 (defun h1-book-witness-lemma (proof name claim step conditions)
@@ -995,7 +995,7 @@
      ((calls (termination-recursive-calls *termination-all* definitions))
       (measure (h1-book-termination-termination-entry proof definitions calls nil))
       (proof (h1-book-witness-add-evaluator-definitions proof definitions))
-      (source (proof-line "define" (cons *termination-all* definitions))))
+      (source (proof-form "define" (cons *termination-all* definitions))))
      (let ((entry (list "define" value nil source)))
        (h1-book-witness-evaluator-witness-with-proof
         witness (h1-book-witness-publish-entries proof (list entry measure)))))))

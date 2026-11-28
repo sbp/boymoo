@@ -268,7 +268,7 @@
              (evaluator (evaluator-proofs-evaluator-with-lib evaluator lib)))
         (if (failure-p value)
             (cons value evaluator)
-          (let ((source (proof-line "define" data))
+          (let ((source (proof-form "define" data))
                 (entry (car value)))
             (if (failure-p source)
                 (cons source evaluator)

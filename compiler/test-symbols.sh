@@ -7,17 +7,21 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
+runner=${RUNNER:-build/runner/boymoo-run}
+export RUNNER="$runner"
+
 mkdir -p build/compiler
 dir=$(mktemp -d build/compiler/symbols.XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 source=compiler/test-symbols.txt
-awk '/^\((package|hidden-package) /' "$source" > "$dir/packages"
-awk '/^\(define /' "$source" > "$dir/program"
+# The canonicaliser picks out the forms of each kind by reading them.
+sh canonicaliser/canonicalise.sh -w package -w hidden-package "$source" > "$dir/packages"
+sh canonicaliser/canonicalise.sh -w define "$source" > "$dir/program"
 {
-    awk '/^\((package|hidden-package) /' spec/ground.txt
-    cat "$source"
-    printf '(entry BOYMOO-SYMBOL-TEST::MAIN)\n'
+  sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt
+  cat "$source"
+  printf '\n(entry BOYMOO-SYMBOL-TEST::MAIN)\n'
 } > "$dir/input"
 if [ "$#" -eq 1 ]; then
     "$1" < "$dir/input" > "$dir/executable"
@@ -38,7 +42,7 @@ check() {
         printf ')\n'
     } > "$dir/term"
     reference_status=0
-    build/runner/boymoo-run -j -p spec/ground.txt -p "$dir/packages" \
+    "$runner" -j -p spec/ground.txt -p "$dir/packages" \
         "$dir/program" < "$dir/term" > "$dir/reference.out" 2> "$dir/reference.err" ||
         reference_status=$?
     native_status=0

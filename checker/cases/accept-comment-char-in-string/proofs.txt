@@ -1,0 +1,3 @@
+(theorem ACL2::SEMICOLON-IN-STRING)
+(compute (COMMON-LISP::STRINGP (COMMON-LISP::QUOTE "a;b")))
+(qed)

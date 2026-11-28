@@ -1,8 +1,8 @@
-# Proof text and line handling
+# Proof text and forms
 
-`h4-api-lines` accepts source lines or splits a source string at line
-breaks while keeping line terminators. A carriage return followed by a
-line feed is a single break.
+The entry functions take lists of forms, each a string in canonical text
+followed by a line feed, as the driver gives them (`prover/OPEN.md`).
+`h4-api-as-bytes` adds the final line feed to a form that lacks it.
 
 `h4-api-encoding-ascii-text` checks the character range of proof text.
 `h4-api-encoding-rename` scans the source for substitutable written names.

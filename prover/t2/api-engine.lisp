@@ -534,11 +534,6 @@
     (("sym" "ACL2" "DO$") . ((("sym" "ACL2" "LEX-FIX") (("sym" "ACL2" "APPLY$") ("sym" "ACL2" "MEASURE-FN") (("sym" "COMMON-LISP" "CONS") ("sym" "ACL2" "ALIST") (("sym" "COMMON-LISP" "QUOTE") ("sym" "COMMON-LISP" "NIL"))))) ("sym" "ACL2" "L<")))
     ))
 
-(defun t2-api-engine-lines (source)
-  (if (stringp source)
-      (t2-books-split-lines source t t)
-    source))
-
 (defun t2-api-engine-event (source)
   (t2-api-names-parsed source))
 
@@ -548,17 +543,17 @@
 (defun t2-api-engine-library-measures ()
   *t2-api-engine-default-measures*)
 
-(defun t2-api-engine-aid-lines (lines aids)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (or (failure-p aids) (endp lines))
+(defun t2-api-engine-aid-forms (forms aids)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (or (failure-p aids) (endp forms))
       aids
-    (t2-api-engine-aid-lines
-     (cdr lines)
-     (proof-with-checked-results ((event (t2-api-engine-event (car lines))))
+    (t2-api-engine-aid-forms
+     (cdr forms)
+     (proof-with-checked-results ((event (t2-api-engine-event (car forms))))
        (t2-books-parse-aid (car event) (cadr event) (car aids) (cadr aids))))))
 
 (defun t2-api-engine-aids-for (aids)
-  (t2-api-engine-aid-lines aids (list nil nil)))
+  (t2-api-engine-aid-forms aids (list nil nil)))
 
 (defun t2-api-engine-enrich-families (generator families complete)
   (declare (xargs :measure (acl2-count families)))
@@ -574,18 +569,18 @@
 (defun t2-api-engine-enrich (generator)
   (t2-api-engine-enrich-families generator *t2-books-book-lemmas* t))
 
-(defun t2-api-engine-admit-lines (generator lines)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (or (failure-p generator) (endp lines))
+(defun t2-api-engine-admit-forms (generator forms)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (or (failure-p generator) (endp forms))
       generator
-    (t2-api-engine-admit-lines
-     (proof-with-checked-results ((event (t2-api-engine-event (car lines))))
+    (t2-api-engine-admit-forms
+     (proof-with-checked-results ((event (t2-api-engine-event (car forms))))
        (t2-tactics-generator-admit-given generator (car event) (cadr event)))
-     (cdr lines))))
+     (cdr forms))))
 
 (defun t2-api-engine-base (library book)
   (proof-with-checked-results ((generator (t2-api-engine-core))
-                               (generator (t2-api-engine-admit-lines generator library)))
+                               (generator (t2-api-engine-admit-forms generator library)))
     (if book
         (let ((result (t2-api-engine-enrich generator)))
           (list (cdr result) (car result)))
@@ -594,7 +589,7 @@
 (defun t2-api-engine-context (library earlier book)
   (proof-with-checked-results
       ((base (t2-api-engine-base library book))
-       (generator (t2-api-engine-admit-lines (car base) earlier)))
+       (generator (t2-api-engine-admit-forms (car base) earlier)))
     (list generator (cadr base))))
 
 (defun t2-api-engine-formal-minimum (definitions limit)
@@ -836,12 +831,10 @@
         (t2-api-engine-proof-text result prefix)))))
 
 (defun t2-api-engine-prove-target (target earlier library aids prefix)
-  (proof-with-checked-results ((aids (t2-api-engine-aids-for (t2-api-engine-lines aids))))
+  (proof-with-checked-results ((aids (t2-api-engine-aids-for aids)))
     (let* ((define-p (equal (t2-books-obligation-kind target) "define"))
            (stored (and define-p (table-update (t2-api-engine-library-measures) (car aids))))
            (hints (cadr aids))
-           (library (t2-api-engine-lines library))
-           (earlier (t2-api-engine-lines earlier))
            (book (or (not define-p) (not (endp hints)))))
       (proof-with-checked-results ((context (t2-api-engine-context library earlier book)))
         (let ((result (t2-api-engine-generate (car context) target hints stored)))

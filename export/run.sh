@@ -53,7 +53,9 @@ fi
 xargs -n 1 -P 2 sh export/book.sh < build/export/books.list
 end=$(date +%s)
 
-# Every file in the formats, read by the reader of checks/reader.py.
+# Every file in the formats, read by checks/reader.py, which writes a line
+# for each file (-c); the package statements of each file are in force in
+# the files after it.
 files="build/export/library.statements build/export/library.program build/export/library.notes build/export/library.readback"
 while read -r book; do
     for kind in statements program aids notes readback; do
@@ -61,7 +63,7 @@ while read -r book; do
         [ -f "$f" ] && files="$files $f"
     done
 done < build/export/books.list
-python3 checks/reader.py $files > build/export/reader.txt
+python3 checks/reader.py -c $files > build/export/reader.txt
 reader=$?
 
 {

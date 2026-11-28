@@ -514,8 +514,8 @@
            (key (concatenate 'string (h2-books-string-set-key name) "\"")))
       (h2-books-written-name-index (cdr names) (h2-search-index-put key name tree)))))
 
-(defun h2-books-book-proof-index-prefix-names (proof lines)
-  (if (consp (nthcdr 31 lines))
+(defun h2-books-book-proof-index-prefix-names (proof forms)
+  (if (consp (nthcdr 31 forms))
       (h2-books-book-proof-with-names-as-written
        proof (cons :h2-written-name-index
                    (h2-books-written-name-index (h2-books-book-proof-names-as-written proof) nil)))
@@ -1180,13 +1180,13 @@
 (defun h2-books-book-proof-index-lemmas (proof)
   (h2-books-run-index-lemmas 1000000 proof nil))
 
-(defun h2-books-admit-library (lines proof)
-  (if (endp lines)
+(defun h2-books-admit-library (forms proof)
+  (if (endp forms)
       proof
-    (proof-with-checked-results ((record (proof-list-of-length (car lines) 3))
+    (proof-with-checked-results ((record (proof-list-of-length (car forms) 3))
                                  (admitted (h2-books-book-proof-admit proof (cadr record) (caddr record)))
                                  (next (h2-books-book-proof-note-package admitted (cadr record) (caddr record))))
-      (h2-books-admit-library (cdr lines) next))))
+      (h2-books-admit-library (cdr forms) next))))
 
 (defun h2-books-index-library (facts proof index)
   (if (endp facts)

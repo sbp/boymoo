@@ -38,10 +38,10 @@
          (h2-open-tree-balance tree (h2-open-tree-add key value (caddr tree)) (cadddr tree)))
         (t (h2-open-tree-balance tree (caddr tree) (h2-open-tree-add key value (cadddr tree))))))
 
-(defun h2-open-tree-add-lines (lines tree)
-  (if (endp lines)
+(defun h2-open-tree-add-keys (keys tree)
+  (if (endp keys)
       tree
-    (h2-open-tree-add-lines (cdr lines) (h2-open-tree-add (car lines) nil tree))))
+    (h2-open-tree-add-keys (cdr keys) (h2-open-tree-add (car keys) nil tree))))
 
 (defun h2-open-index-library (parsed seen private)
   (if (endp parsed)
@@ -49,7 +49,7 @@
     (let ((raw (caar parsed)))
       (h2-open-index-library
        (cdr parsed) (h2-open-tree-add raw (car parsed) seen)
-       (h2-open-tree-add-lines (h2-api-private-findall raw) private)))))
+       (h2-open-tree-add-keys (h2-api-private-findall raw) private)))))
 
 (defun h2-open-make-context (proof seen private trial)
   (list :h2-session-context proof seen private trial))
@@ -69,8 +69,8 @@
 
 (defun h2-open-library-context (library)
   (proof-with-checked-results
-      ((lines (h2-api-input-sequence library))
-       (parsed (h2-api-parse-lines lines nil))
+      ((forms (h2-api-input-sequence library))
+       (parsed (h2-api-parse-forms forms nil))
        (proof (h2-books-book-proof-init parsed)))
     (let* ((indexes (h2-open-index-library parsed nil nil))
            (proof (h2-books-book-proof-prepare-calls (h2-books-book-proof-fork proof)))
@@ -83,51 +83,51 @@
     (h2-open-make-session base nil base nil)))
 
 ; A successful comparison returns the suffix, including a successful empty suffix.
-(defun h2-open-prefix-suffix (prefix lines)
-  (cond ((endp prefix) (cons t lines))
-        ((or (endp lines) (not (equal (car prefix) (car lines)))) nil)
-        (t (h2-open-prefix-suffix (cdr prefix) (cdr lines)))))
+(defun h2-open-prefix-suffix (prefix forms)
+  (cond ((endp prefix) (cons t forms))
+        ((or (endp forms) (not (equal (car prefix) (car forms)))) nil)
+        (t (h2-open-prefix-suffix (cdr prefix) (cdr forms)))))
 
-(defun h2-open-line-end (line length)
+(defun h2-open-form-end (form length)
   (declare (xargs :measure (nfix length)))
   (if (and (not (zp length))
-           (member-equal (char line (1- length)) '(#\Return #\Newline)))
-      (h2-open-line-end line (1- length))
+           (member-equal (char form (1- length)) '(#\Return #\Newline)))
+      (h2-open-form-end form (1- length))
     (nfix length)))
 
-(defun h2-open-line-key (line)
-  (if (stringp line)
-      (let* ((length (length line))
-             (end (h2-open-line-end line length)))
-        (if (and (= (1+ end) length) (eql (char line end) #\Newline))
-            line
-          (concatenate 'string (subseq line 0 end) *h2-api-newline*)))
+(defun h2-open-form-key (form)
+  (if (stringp form)
+      (let* ((length (length form))
+             (end (h2-open-form-end form length)))
+        (if (and (= (1+ end) length) (eql (char form end) #\Newline))
+            form
+          (concatenate 'string (subseq form 0 end) *h2-api-newline*)))
     nil))
 
-(defun h2-open-parse-line (line key known)
+(defun h2-open-parse-form (form key known)
   (let ((node (and key (h2-api-string-tree-find key known))))
-    (if node (nth 4 node) (h2-api-parse line))))
+    (if node (nth 4 node) (h2-api-parse form))))
 
-(defun h2-open-advance-lines (lines context known)
-  (if (endp lines)
+(defun h2-open-advance-forms (forms context known)
+  (if (endp forms)
       context
-    (let* ((line (car lines))
-           (key (h2-open-line-key line))
+    (let* ((form (car forms))
+           (key (h2-open-form-key form))
            (seen (h2-open-context-seen context)))
       (if (and key (h2-api-string-tree-has-p key seen))
-          (h2-open-advance-lines (cdr lines) context known)
+          (h2-open-advance-forms (cdr forms) context known)
         (proof-with-checked-results
-            ((parsed (h2-open-parse-line line key known))
+            ((parsed (h2-open-parse-form form key known))
              (proof (h2-books-book-proof-add-statement (h2-open-context-proof context)
                                                       (cadr parsed) (caddr parsed))))
           (let* ((raw (car parsed))
                  (proof (if (equal (cadr parsed) "define")
                             (h2-books-book-proof-note-definition-calls proof (cdr (caddr parsed)))
                           proof))
-                 (private (h2-open-tree-add-lines (h2-api-private-findall raw)
-                                                  (h2-open-context-private context))))
-            (h2-open-advance-lines
-             (cdr lines)
+                 (private (h2-open-tree-add-keys (h2-api-private-findall raw)
+                                                 (h2-open-context-private context))))
+            (h2-open-advance-forms
+             (cdr forms)
              (h2-open-make-context proof (h2-open-tree-add raw parsed seen) private :unprepared)
              known)))))))
 
@@ -137,14 +137,14 @@
          (previous (h2-open-session-context session))
          (context (if suffix previous base))
          (known (and (not suffix) (h2-open-context-seen previous)))
-         (lines (if suffix (cdr suffix) earlier))
+         (forms (if suffix (cdr suffix) earlier))
          (context (if index-names
                       (update-nth 1
-                                  (h2-books-book-proof-index-prefix-names (h2-open-context-proof context) lines)
+                                  (h2-books-book-proof-index-prefix-names (h2-open-context-proof context) forms)
                                   context)
                     context)))
     (proof-with-checked-results
-        ((context (h2-open-advance-lines lines context known)))
+        ((context (h2-open-advance-forms forms context known)))
       (let ((context (if index-names
                          (update-nth 1
                                      (h2-books-book-proof-restore-written-names (h2-open-context-proof context))
@@ -162,14 +162,14 @@
                                        (car aids) (cadr aids)))))
     (and entries (h2-api-namespaced-with-tree entries (h2-api-private-findall (car parsed)) private))))
 
-(defun h2-open-prove-current (session parsed name lines)
+(defun h2-open-prove-current (session parsed name forms)
   (let* ((context (h2-open-session-context session))
          (cache (h2-open-session-aids-cache session))
-         (found (assoc-equal lines cache))
-         (aids (if found (cdr found) (h2-api-aids lines))))
+         (found (assoc-equal forms cache))
+         (aids (if found (cdr found) (h2-api-aids forms))))
     (if (failure-p aids)
         (cons nil session)
-      (let* ((cache (cons (cons lines aids) (seq-slice (remove-assoc-equal lines cache) 0 3)))
+      (let* ((cache (cons (cons forms aids) (seq-slice (remove-assoc-equal forms cache) 0 3)))
              (trial (h2-open-context-trial context))
              (trial (if (eq trial :unprepared)
                         (h2-api-proof-trial (h2-open-context-proof context))
@@ -184,7 +184,7 @@
   (proof-with-checked-results
       ((earlier (h2-api-input-sequence earlier))
        (aids (h2-api-input-sequence aids))
-       (parsed (h2-open-parse-line statement (h2-open-line-key statement) known)))
+       (parsed (h2-open-parse-form statement (h2-open-form-key statement) known)))
     (if (member-equal (cadr parsed) '("define" "constrain" "theorem"))
         (proof-with-checked-results ((name (h2-books-statement-name (cadr parsed) (caddr parsed))))
           (and name (list parsed name earlier aids)))

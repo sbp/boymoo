@@ -127,19 +127,19 @@
             wrld))
   :hints (("Goal" :in-theory (disable bx-enclose bx-events))))
 
-; The selectors use the line-specific lists of names and terms.
+; The selectors use the lists of names and terms of each kind of form.
 
 (verify-guards bx-definitions-p)
 (verify-guards bx-named-formulas-p)
 (verify-guards bx-arity-list-p)
-(verify-guards bx-line-p)
-(verify-guards bx-line-list-p)
-(verify-guards bx-definition-lines-p)
+(verify-guards bx-form-p)
+(verify-guards bx-form-list-p)
+(verify-guards bx-define-forms-p)
 (verify-guards bx-item-list-p)
 (verify-guards bx-bodies)
 
-(defthm bx-line-p-implies-cons
-  (implies (bx-line-p x)
+(defthm bx-form-p-implies-cons
+  (implies (bx-form-p x)
            (and (consp x) (true-listp x)))
   :rule-classes (:rewrite :forward-chaining))
 
@@ -177,7 +177,7 @@
                                      bx-named-formulas-p bx-bodies))))
 
 (defthm bx-symbol-listp-of-introduced
-  (implies (bx-line-p stmt) (symbol-listp (bx-introduced stmt)))
+  (implies (bx-form-p stmt) (symbol-listp (bx-introduced stmt)))
   :hints (("Goal" :in-theory (disable bx-definitions-p bx-arity-list-p strip-cars))))
 
 (local
@@ -185,23 +185,23 @@
    (implies (symbol-listp x) (symbol-listp (set-difference-equal x y)))))
 
 (defthm bx-symbol-listp-of-used
-  (implies (bx-line-p stmt) (symbol-listp (bx-used stmt)))
+  (implies (bx-form-p stmt) (symbol-listp (bx-used stmt)))
   :hints (("Goal" :in-theory (disable bx-definitions-p bx-arity-list-p
                                      bx-named-formulas-p bx-bodies strip-cars
                                      strip-cadrs set-difference-equal))))
 
-(defthm bx-line-listp-implies-alistp
-  (implies (bx-line-list-p x) (alistp x))
+(defthm bx-form-listp-implies-alistp
+  (implies (bx-form-list-p x) (alistp x))
   :rule-classes (:rewrite :forward-chaining))
 
-(defthm bx-definition-lines-imply-lines
-  (implies (bx-definition-lines-p x) (bx-line-list-p x))
-  :hints (("Goal" :in-theory (disable bx-line-p)))
+(defthm bx-define-forms-imply-forms
+  (implies (bx-define-forms-p x) (bx-form-list-p x))
+  :hints (("Goal" :in-theory (disable bx-form-p)))
   :rule-classes (:rewrite :forward-chaining))
 
 (defthm bx-item-listp-implies-alistp
   (implies (bx-item-list-p x) (alistp x))
-  :hints (("Goal" :in-theory (disable bx-line-p)))
+  :hints (("Goal" :in-theory (disable bx-form-p)))
   :rule-classes (:rewrite :forward-chaining))
 
 (defthm bx-item-listp-implies-true-listp
@@ -212,7 +212,7 @@
 (defthm bx-item-listp-of-append
   (implies (and (bx-item-list-p x) (bx-item-list-p y))
            (bx-item-list-p (append x y)))
-  :hints (("Goal" :in-theory (disable bx-line-p))))
+  :hints (("Goal" :in-theory (disable bx-form-p))))
 
 (defthm bx-item-list-p-of-cons-note
   (equal (bx-item-list-p (cons (bx-note key data) items))
@@ -227,37 +227,37 @@
 (verify-guards bx-select)
 (verify-guards bx-add-names)
 (verify-guards bx-add-defined
-  :hints (("Goal" :in-theory (disable bx-line-p bx-introduced))))
+  :hints (("Goal" :in-theory (disable bx-form-p bx-introduced))))
 (verify-guards bx-items-used
-  :hints (("Goal" :in-theory (disable bx-line-p bx-used))))
+  :hints (("Goal" :in-theory (disable bx-form-p bx-used))))
 (verify-guards bx-items-introduced
-  :hints (("Goal" :in-theory (disable bx-line-p bx-introduced))))
+  :hints (("Goal" :in-theory (disable bx-form-p bx-introduced))))
 
-(defthm bx-select-statements-are-lines
+(defthm bx-select-statements-are-forms
   (implies (bx-item-list-p items)
-           (bx-line-list-p (bx-select :stmt items)))
-  :hints (("Goal" :induct (bx-select :stmt items) :in-theory (disable bx-line-p))))
+           (bx-form-list-p (bx-select :stmt items)))
+  :hints (("Goal" :induct (bx-select :stmt items) :in-theory (disable bx-form-p))))
 
-(defthm bx-select-programs-are-definition-lines
+(defthm bx-select-programs-are-define-forms
   (implies (bx-item-list-p items)
-           (bx-definition-lines-p (bx-select :prog items)))
-  :hints (("Goal" :induct (bx-select :prog items) :in-theory (disable bx-line-p))))
+           (bx-define-forms-p (bx-select :prog items)))
+  :hints (("Goal" :induct (bx-select :prog items) :in-theory (disable bx-form-p))))
 
 (defthm bx-select-notes-are-lists
   (implies (bx-item-list-p items)
            (true-list-listp (bx-select :note items)))
-  :hints (("Goal" :induct (bx-select :note items) :in-theory (disable bx-line-p))))
+  :hints (("Goal" :induct (bx-select :note items) :in-theory (disable bx-form-p))))
 
 (local
  (defthm bx-symbol-listp-of-items-introduced
    (implies (bx-item-list-p items)
             (symbol-listp (bx-items-introduced items)))
-   :hints (("Goal" :in-theory (disable bx-line-p bx-introduced)))))
+   :hints (("Goal" :in-theory (disable bx-form-p bx-introduced)))))
 
 (local
  (defthm bx-symbol-listp-of-items-used
    (implies (bx-item-list-p items) (symbol-listp (bx-items-used items)))
-   :hints (("Goal" :in-theory (disable bx-line-p bx-used)))))
+   :hints (("Goal" :in-theory (disable bx-form-p bx-used)))))
 
 ; Lists of definitions are constructed from stored bodies or translated
 ; program bodies. The stobj ordering only permutes the functions supplied.
@@ -455,7 +455,7 @@
 (verify-guards bx-formula-cands)
 (verify-guards bx-later-item-lists-p)
 (verify-guards bx-later-items
-  :hints (("Goal" :in-theory (disable bx-item-list-p bx-line-p))))
+  :hints (("Goal" :in-theory (disable bx-item-list-p bx-form-p))))
 
 (local
  (defthm bx-pending-p-of-put-assoc-equal
@@ -874,7 +874,7 @@
                                                     pending defined translations wrld)))))
            :in-theory (disable bx-event-items bx-event-items-shape
                                bx-items-used bx-items-introduced bx-add-defined
-                               bx-add-candidates bx-line-p bx-item-list-p)
+                               bx-add-candidates bx-form-p bx-item-list-p)
            :do-not-induct t)))
 
 (defthm bx-items-shape
@@ -886,7 +886,7 @@
            (bx-item-list-p (bx-items pairs pending defined translations wrld acc)))
   :hints (("Goal" :induct (bx-items pairs pending defined translations wrld acc)
            :in-theory (disable bx-event-items bx-items-used bx-items-introduced
-                               bx-add-defined bx-add-candidates bx-line-p))))
+                               bx-add-defined bx-add-candidates bx-form-p))))
 
 (defthm bx-enclose-inputs-of-event-range
   (implies (bx-export-world-p wrld)

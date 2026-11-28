@@ -1,7 +1,7 @@
 # Proof interface checks
 
 The interface check supplies an engine with three possible replies. It
-checks that the statement and line groups reach the engine with the
+checks that the statement and the three lists of forms reach the engine with the
 `T2` prefix, and that the interface returns the proof or `nil` as specified
 in `prover/t2/sig/api.md`.
 

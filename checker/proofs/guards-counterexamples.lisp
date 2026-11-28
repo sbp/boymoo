@@ -30,11 +30,11 @@
   :rule-classes nil)
 
 ; Duplicate detection can see a malformed definition. The total
-; projection of 7 gives NIL, and admission rejects the line.
+; projection of 7 gives NIL, and admission rejects the statement.
 (defthm cg-malformed-definition-is-rejected
   (equal (check "" "" "(define COMMON-LISP::NIL 7)
 " "")
-         '("rejected statements 1" "a define line needs ruler-extenders and definitions"))
+         '("rejected statements 1" "a define form needs ruler-extenders and definitions"))
   :rule-classes nil)
 
 (defthm cg-malformed-definition-has-no-first-name
@@ -42,7 +42,8 @@
   :rule-classes nil)
 
 ; A number used as a ground package name is outside the ACL2 guard
-; of COERCE and fails the shape check for ground package lines.
+; of COERCE and fails the shape check for the ground theory's package
+; statements.
 (make-event
  (let ((wrld (w state)))
    (value

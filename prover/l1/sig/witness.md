@@ -43,4 +43,4 @@ A failure is the entire result unless specified otherwise.
 take the arguments of the corresponding calls above and return
 `(cons result proof)`. When a witness entry is constructed, the Proof
 has the two temporary helper definitions and their facts removed.
-`(l1-witness-admitted-fact-names kind data choice)` returns the names of the facts written by a successful `l1-witness-admit`, in write order. `choice` is the choice component of that result. The names may repeat if a line writes the same fact more than once.
+`(l1-witness-admitted-fact-names kind data choice)` returns the names of the facts written by a successful `l1-witness-admit`, in write order. `choice` is the choice component of that result. The names may repeat if a statement writes the same fact more than once.

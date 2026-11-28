@@ -27,9 +27,13 @@
        (or (and (eql (car chars) #\A) (consp (h4-api-encoding-name-stem chars)))
            (h4-api-encoding-contains-name-stem-p (cdr chars)))))
 
+; A string or a part between bars, after its opening quote or bar: a
+; backslash stands before the delimiter or a backslash inside it.
 (defun h4-api-encoding-delimiter-width (chars delimiter width)
   (cond ((endp chars) nil)
         ((eql (car chars) delimiter) width)
+        ((and (eql (car chars) #\\) (consp (cdr chars)))
+         (h4-api-encoding-delimiter-width (cddr chars) delimiter (+ 2 width)))
         (t (h4-api-encoding-delimiter-width (cdr chars) delimiter (1+ width)))))
 
 ; A failed name also gives the width up to the boundary. Every stem
@@ -56,6 +60,8 @@
            (let ((token (h4-api-encoding-name-token chars)))
              (and (or names-only (eq (car token) :text)) token))))
      (names-only nil)
+     ; A character, #\ and its byte, which may be a parenthesis or a quote.
+     ((and (eql current #\#) (eql (cadr chars) #\\) (consp (cddr chars))) '(:character . 3))
      ((eql current #\()
       (if (reader-prefix-p *h4-api-encoding-quote-opening* chars)
           (cons :quotation (len *h4-api-encoding-quote-opening*))
@@ -163,7 +169,7 @@
                      ((equal kind "define")
                       (h4-api-encoding-rename content (list (cons old new)) names-only))
                      (t '(:failure "failure" ""))))
-       (text (h4-api-encoding-ascii-text output)))
+       (text output))
       (list new text)))))
 
 (defun h4-api-encoding-remember (key value cache capacity)

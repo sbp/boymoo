@@ -4,9 +4,13 @@ The host reads the library, statements and aids as text and passes those
 strings to the driver. `driver-prove` returns the proof file as a string
 in statement order. `driver-prove-checked` also takes the ground theory as
 text, calls the ACL2 Core checker and returns the proof text and verdict.
-The host writes the proof bytes and reports the verdict. The command
-`sh prover/driver/prove.sh` shows how to quote inputs for the runner and
-decode its output. See the [driver signatures](sig/driver.md).
+The host writes the proof bytes and reports the verdict. The compiled
+driver, `build/compiler/prover`, holds a small host: its entry,
+`compiler/prover-entry.lisp`, takes the inputs as the fields of one frame
+on standard input, calls `driver-prove`, or `driver-prove-checked` when the
+frame holds the ground theory, and writes the proof bytes;
+`sh prover/driver/prove.sh` writes the frame (`prover/README.md`,
+"Executable driver"). See the [driver signatures](sig/driver.md).
 
 ## Clocks and processes
 
@@ -36,7 +40,7 @@ replies and omit the current obligation after a worker loss. A timed-out
 attempt can leave its obligation eligible while its total allowance
 remains. A persistent worker can start a session with `driver-open`,
 pass it to `driver-attempt`, and keep the session in each reply. The host
-can send only the new suffix when the earlier lines extend those of the
+can send only the new suffix when the earlier statements extend those of the
 previous request. A host policy may cap certificate replies at 108 MB,
 stop active workers at 72 percent of their memory allowance, and retire
 idle workers at half their allowance.
@@ -45,11 +49,11 @@ idle workers at half their allowance.
 
 A persistent answer store needs file access and coordination between
 writers. Scope answers by set, set version, library and statement text.
-Record a completed miss with its exact earlier lines, aids and attempt
+Record a completed miss with its exact earlier statements, aids and attempt
 budget. A stored certificate can be reused when its dependencies are
 available. `cache-subset-dependencies` gives the declaration digests for
 its block strings and statement when the host supplies the declaration
-indexes. Record refusals with the certificate and the full earlier lines
+indexes. Record refusals with the certificate and the full earlier statements
 and aids of the input that refused it. The host can share stored blocks
 by their contents.
 
@@ -80,14 +84,14 @@ with `driver-entries-from-answers` and their removal positions with
 
 For a library sweep, the host reads the export and stored measures,
 chooses the rows and records the result of each case. Give each statement
-the library lines that precede it. Use `:library-order` with
+the library statements that precede it. Use `:library-order` with
 `driver-plan`, collect certificates and assemble and check the proof.
 Record unproved cases in the ledger as well.
 
 For a book sweep, the host reads the manifest and exports, sets case and
 sweep deadlines, and keeps proof files and a ledger so it can resume. Use
 `driver-plan` for each book. To reuse an attempt across books, compute the
-earlier lines common to the occurrences and pass them followed by the
-target to `driver-attempts`. Map the answer back to the target line number
+earlier statements common to the occurrences and pass them followed by the
+target to `driver-attempts`. Map the answer back to the number of the target's form
 in each book. Assemble and check each proof against its full input before
 recording the proved obligations and verdict.

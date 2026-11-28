@@ -60,8 +60,8 @@
    (implies (and (guard-world-p w)
                  (guard-pending-p p)
                  (guard-proof-context-p back)
-                 (not (stringp (pending-entry line p back give-on-skip w))))
-            (let ((r (pending-entry line p back give-on-skip w)))
+                 (not (stringp (pending-entry form p back give-on-skip w))))
+            (let ((r (pending-entry form p back give-on-skip w)))
               (and (guard-proof-context-p (car r))
                    (guard-world-p (cdr r)))))))
 
@@ -80,9 +80,9 @@
  (defthm cg-entry-head-keeps-state
    (implies (and (guard-world-p w)
                  (guard-pending-p p)
-                 (true-listp line)
-                 (not (stringp (entry-head line p library w))))
-            (let ((r (entry-head line p library w)))
+                 (true-listp form)
+                 (not (stringp (entry-head form p library w))))
+            (let ((r (entry-head form p library w)))
               (and (guard-proof-context-p (car r))
                    (guard-world-p (cdr r)))))
    :hints (("Goal" :in-theory (disable prepare-statement lemma-head pending-entry)))))
@@ -101,19 +101,19 @@
    (implies (and (guard-world-p w)
                  (guard-proof-context-p ctx)
                  (equal (car ctx) :proof)
-                 (not (stringp (proof-step line ctx w))))
-            (let ((r (proof-step line ctx w)))
+                 (not (stringp (proof-step form ctx w))))
+            (let ((r (proof-step form ctx w)))
               (and (guard-proof-context-p (car r))
                    (guard-world-p (cdr r)))))
    :hints (("Goal" :in-theory (disable check-step sum member-p)))))
 
-(defthm cg-proof-line-keeps-state
+(defthm cg-proof-form-keeps-state
   (implies (and (guard-world-p w)
                 (guard-proof-context-p ctx)
                 (consp ctx)
-                (true-listp line)
-                (not (stringp (proof-line line ctx library w))))
-           (let ((r (proof-line line ctx library w)))
+                (true-listp form)
+                (not (stringp (proof-form form ctx library w))))
+           (let ((r (proof-form form ctx library w)))
              (and (guard-proof-context-p (car r))
                   (guard-world-p (cdr r)))))
   :hints (("Goal" :expand ((guard-proof-context-p ctx))
@@ -141,8 +141,8 @@
 (defthm cg-run-keeps-world
   (implies (and (guard-world-p w)
                 (guard-proof-context-p ctx)
-                (not (rejected-p (run slines sn plines pn ctx input w))))
-           (guard-world-p (run slines sn plines pn ctx input w)))
-  :hints (("Goal" :induct (run slines sn plines pn ctx input w)
-           :in-theory (disable prepare-statement parse-line proof-line
+                (not (rejected-p (run sforms sn scur pforms pn pcur ctx input w))))
+           (guard-world-p (run sforms sn scur pforms pn pcur ctx input w)))
+  :hints (("Goal" :induct (run sforms sn scur pforms pn pcur ctx input w)
+           :in-theory (disable prepare-statement next-form forms-remain-p proof-form
                                guard-proof-context-p rejected-p rejection))))

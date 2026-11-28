@@ -1,11 +1,18 @@
 ; The read-back check of the exporter.  ACL2 reads each file that
-; export/export.lsp writes, in the formats of spec/formats.md, and confirms
-; that every line is what its world holds: that each statement is the
-; event of the world with that name, and each line of program text the
-; definition or the attachment that the world holds.  The reading and the
-; comparison are written here from the specification, and use nothing of
-; the exporter (export/core.lisp, export/export.lsp) and nothing of the
-; printer but to print the results.
+; export/export.lsp writes, with its own reader, and confirms that every
+; form is what its world holds: that each statement is the event of the
+; world with that name, and each form of program text the definition or
+; the attachment that the world holds.  The comparison is written here
+; from the specification, and uses nothing of the exporter
+; (export/core.lisp, export/export.lsp) and nothing of the printer but to
+; print the results.
+;
+; The files are read by ACL2's own reader, through checks/acl2-read.lsp,
+; since every text of ACL2 Core is a text that ACL2 reads as the same data
+; (spec/formats.md, section 2).  That ACL2's reading is the reading that
+; the specification gives is confirmed apart: checks/reader.py reads the
+; same files (export/run.sh), and checks/acl2-reads.lsp compares ACL2's
+; reading of them with the canonicaliser's.
 ;
 ; Load this file, from the root of the repository, into the session in
 ; which the world to be checked is in place, and only after the number of
@@ -19,26 +26,28 @@
 ; is :library or :book; the range is the events numbered above LO and at
 ; most HI; GROUND-FNS is the list of the functions that spec/ground.txt
 ; defines.  RB-READBACK reads PREFIX.statements and PREFIX.program, checks
-; every line, and writes PREFIX.readback, whose lines are
+; every form, and writes PREFIX.readback, whose forms are
 ;
-;   (readback FILE LINES CONFIRMED)   for "statements" and for "program";
-;   (mismatch FILE N WHAT)            for each of the first 50 lines of a
+;   (readback FILE FORMS CONFIRMED)   for "statements" and for "program";
+;   (mismatch FILE N WHAT)            for each of the first 50 forms of a
 ;                                     file that are not confirmed: the
-;                                     number of the line, counted from 1,
-;                                     and why; N is 0 if the file cannot
-;                                     be read;
+;                                     number of the form, counted from 1
+;                                     as spec/formats.md, section 1,
+;                                     counts forms, and why; N is 0 if the
+;                                     file cannot be read;
 ;   (complete WHAT N M)               N of the M names of a kind that the
 ;                                     range introduces, or of its DEFPKG
 ;                                     events, are introduced by exactly
-;                                     one line of the statements, and that
-;                                     line is confirmed; and, for the
-;                                     library, of the M functions that
-;                                     have an attachment, the N that have
-;                                     an attach line.
+;                                     one statement, and that statement is
+;                                     confirmed; and, for the library, of
+;                                     the M functions that have an
+;                                     attachment, the N that have an
+;                                     attach form.
 ;
-; It returns (value (list CONFIRMED MISMATCHES)): the number of statement
-; lines confirmed, and the number of lines of both files that are not, a
-; file that cannot be read counting as one.
+; It returns (value (list CONFIRMED MISMATCHES)): the number of statements
+; confirmed, and the number of forms of both files that are not, a file
+; that cannot be read counting as one.  A form that ACL2's reader cannot
+; read is not confirmed, and nothing after it in its file is read.
 ;
 ; The library is ACL2's own world less the ground theory: for KIND
 ; :library, the functions of GROUND-FNS, ACL2's axioms and the constants T
@@ -47,315 +56,12 @@
 
 (in-package "ACL2")
 
+(ld "../checks/acl2-read.lsp")
+
 (program)
 (set-state-ok t)
 
-;;; 1. Packages
-
-; Reading a symbol PKG::NAME interns NAME in the package PKG, by way of a
-; symbol of that package.  For a package that ACL2 knows and does not
-; hide, PKG-WITNESS gives one.  ACL2 refuses PKG-WITNESS for a hidden
-; package (the lines no-plain of checks/expected/facts.txt), so for those
-; the symbol is found by the Common Lisp under ACL2, which holds every
-; package of the world; that needs a trust tag.
-
-(defun rb-hidden-witness (name)
-  (declare (ignore name))
-  nil)
-
-(defttag :rb-readback)
-
-(progn! (set-raw-mode t)
-        (defun rb-hidden-witness (name)
-          (let ((p (find-package name)))
-            (and p (intern "ACL2-PKG-WITNESS" p)))))
-
-(defttag nil)
-
-; An alist from the name of each package of the world to a symbol of it.
-
-(defun rb-witnesses (entries)
-  (cond ((endp entries) nil)
-        (t (let* ((name (package-entry-name (car entries)))
-                  (sym (if (package-entry-hidden-p (car entries))
-                           (rb-hidden-witness name)
-                         (pkg-witness name))))
-             (if sym
-                 (cons (cons name sym) (rb-witnesses (cdr entries)))
-               (rb-witnesses (cdr entries)))))))
-
-;;; 2. Reading the format of spec/formats.md, sections 1 and 2
-
-; S is the text of a whole file, I the position at which to read, and N
-; the position of the line feed that ends the line.  A reading function
-; returns (mv err value i): ERR is NIL, or a string that says why the text
-; is not the one text of a datum; I is the position after what was read.
-
-(defun rb-plain-p (c)
-  (or (and (char<= #\A c) (char<= c #\Z))
-      (and (char<= #\0 c) (char<= c #\9))
-      (member c '(#\- #\+ #\* #\/ #\< #\= #\> #\! #\? #\$ #\% #\& #\_ #\^
-                  #\~ #\. #\@))))
-
-(defun rb-all-plain-p (str i n)
-  (or (<= n i)
-      (and (rb-plain-p (char str i))
-           (rb-all-plain-p str (+ i 1) n))))
-
-(defun rb-plain-end (s i n)
-  (if (and (< i n) (rb-plain-p (char s i)))
-      (rb-plain-end s (+ i 1) n)
-    i))
-
-(defun rb-hex-digit (c)
-  (cond ((and (char<= #\0 c) (char<= c #\9)) (- (char-code c) 48))
-        ((and (char<= #\A c) (char<= c #\F)) (- (char-code c) 55))
-        (t nil)))
-
-; The code written by two hexadecimal digits at I, or NIL.
-
-(defun rb-hex2 (s i n)
-  (and (< (+ i 1) n)
-       (let ((a (rb-hex-digit (char s i)))
-             (b (rb-hex-digit (char s (+ i 1)))))
-         (and a b (+ (* 16 a) b)))))
-
-; The characters of a string, or of a symbol part between bars, up to the
-; closing DELIM, #\" or #\|.  A character from 32 to 126 other than DELIM
-; and the backslash stands for itself, and every other character is
-; written as a backslash and two hexadecimal digits; only such a character
-; may be written so.  ACC holds the characters read, in reverse order.
-
-(defun rb-escaped (s i n delim acc)
-  (cond
-   ((<= n i) (mv "a string or a name between bars is not closed" nil i))
-   ((eql (char s i) delim) (mv nil (coerce (reverse acc) 'string) (+ i 1)))
-   ((not (eql (char s i) #\\))
-    (rb-escaped s (+ i 1) n delim (cons (char s i) acc)))
-   (t (let ((k (rb-hex2 s (+ i 1) n)))
-        (cond ((null k)
-               (mv "a backslash is not followed by two upper case hexadecimal digits"
-                   nil i))
-              ((and (<= 32 k) (<= k 126)
-                    (not (eql k 92))
-                    (not (eql k (char-code delim))))
-               (mv "a character that can be written as itself is written with a backslash"
-                   nil i))
-              (t (rb-escaped s (+ i 3) n delim (cons (code-char k) acc))))))))
-
-; Numbers.  Each function looks at the text from I to J, a run of plain
-; characters, and returns the number it is the one text of, or NIL.
-
-(defun rb-digits (s i j v)
-  (cond ((<= j i) v)
-        ((and (char<= #\0 (char s i)) (char<= (char s i) #\9))
-         (rb-digits s (+ i 1) j (+ (* 10 v) (- (char-code (char s i)) 48))))
-        (t nil)))
-
-; A positive number: a digit from 1 to 9, then digits.
-
-(defun rb-positive (s i j)
-  (and (< i j)
-       (not (eql (char s i) #\0))
-       (rb-digits s i j 0)))
-
-(defun rb-integer (s i j)
-  (cond ((and (= j (+ i 1)) (eql (char s i) #\0)) 0)
-        ((and (< i j) (eql (char s i) #\-))
-         (let ((p (rb-positive s (+ i 1) j)))
-           (and p (- p))))
-        (t (rb-positive s i j))))
-
-(defun rb-slash (s i j)
-  (cond ((<= j i) nil)
-        ((eql (char s i) #\/) i)
-        (t (rb-slash s (+ i 1) j))))
-
-; A fraction is an integer other than 0, a slash, and a positive number
-; greater than 1 with which it has no common factor: that is, the
-; denominator of the fraction is that number.
-
-(defun rb-rational (s i j)
-  (let ((k (rb-slash s i j)))
-    (if (null k)
-        (rb-integer s i j)
-      (let ((a (rb-integer s i k))
-            (b (rb-positive s (+ k 1) j)))
-        (and a b
-             (not (eql a 0))
-             (< 1 b)
-             (eql (denominator (/ a b)) b)
-             (/ a b))))))
-
-; A character #\XX, or a complex rational #C(R I) with I not 0.
-
-(defun rb-sharp (s i n)
-  (cond
-   ((and (< (+ i 1) n) (eql (char s (+ i 1)) #\\))
-    (let ((k (rb-hex2 s (+ i 2) n)))
-      (if k
-          (mv nil (code-char k) (+ i 4))
-        (mv "a character is not written with two upper case hexadecimal digits"
-            nil i))))
-   ((and (< (+ i 2) n)
-         (eql (char s (+ i 1)) #\C)
-         (eql (char s (+ i 2)) #\())
-    (let* ((a (+ i 3))
-           (b (rb-plain-end s a n))
-           (re (rb-rational s a b))
-           (c (+ b 1))
-           (d (rb-plain-end s (min c n) n))
-           (im (and (< c n) (rb-rational s c d))))
-      (if (and re im
-               (eql (char s b) #\Space)
-               (not (eql im 0))
-               (< d n)
-               (eql (char s d) #\)))
-          (mv nil (complex re im) (+ d 1))
-        (mv "not the one text of a complex rational" nil i))))
-   (t (mv "# begins neither a character nor a complex rational" nil i))))
-
-; One part of a symbol, its package name or its name: plain characters,
-; at least one; or characters between bars, if they are not all plain or
-; there are none.
-
-(defun rb-part (s i n)
-  (cond
-   ((and (< i n) (eql (char s i) #\|))
-    (mv-let (err str j)
-      (rb-escaped s (+ i 1) n #\| nil)
-      (cond (err (mv err nil i))
-            ((and (< 0 (length str))
-                  (rb-all-plain-p str 0 (length str)))
-             (mv "a symbol part that can be written plain is written between bars"
-                 nil i))
-            (t (mv nil str j)))))
-   (t (let ((j (rb-plain-end s i n)))
-        (if (= i j)
-            (mv "no datum begins with this character" nil i)
-          (mv nil (subseq s i j) j))))))
-
-; The symbol PKG::NAME.  It exists when ACL2 knows the package PKG and
-; the symbol that NAME gives in PKG is PKG's own, not an import.
-
-(defun rb-intern (pkg name i pkgs)
-  (let ((w (cdr (assoc-equal pkg pkgs))))
-    (if (null w)
-        (mv (concatenate 'string "ACL2 knows no package " pkg) nil i)
-      (let ((sym (intern-in-package-of-symbol name w)))
-        (if (equal (symbol-package-name sym) pkg)
-            (mv nil sym i)
-          (mv (concatenate 'string "the symbol " pkg "::" name
-                           " does not exist: its package imports a symbol of that name")
-              nil i))))))
-
-(mutual-recursion
-
- (defun rb-datum (s i n pkgs)
-   (cond
-    ((<= n i) (mv "a datum is missing" nil i))
-    ((eql (char s i) #\() (rb-list s (+ i 1) n pkgs))
-    ((eql (char s i) #\") (rb-escaped s (+ i 1) n #\" nil))
-    ((eql (char s i) #\#) (rb-sharp s i n))
-    (t (mv-let (err part j)
-         (rb-part s i n)
-         (cond
-          (err (mv err nil i))
-          ((and (< (+ j 1) n) (eql (char s j) #\:) (eql (char s (+ j 1)) #\:))
-           (mv-let (err name k)
-             (rb-part s (+ j 2) n)
-             (if err
-                 (mv err nil k)
-               (rb-intern part name k pkgs))))
-          ((eql (char s i) #\|)
-           (mv "a name between bars is not followed by ::" nil j))
-          (t (let ((r (rb-rational s i j)))
-               (if r
-                   (mv nil r j)
-                 (mv "plain characters that are neither a symbol nor the one text of a number"
-                     nil i)))))))))
-
-; A cons, after its opening parenthesis.  ACC holds the elements read, in
-; reverse order.
-
- (defun rb-list (s i n pkgs)
-   (if (and (< i n) (eql (char s i) #\)))
-       (mv "() is written for COMMON-LISP::NIL" nil i)
-     (mv-let (err x j)
-       (rb-datum s i n pkgs)
-       (if err
-           (mv err nil j)
-         (rb-rest s j n pkgs (list x))))))
-
- (defun rb-rest (s i n pkgs acc)
-   (cond
-    ((<= n i) (mv "a list is not closed" nil i))
-    ((eql (char s i) #\)) (mv nil (reverse acc) (+ i 1)))
-    ((not (eql (char s i) #\Space))
-     (mv "the elements of a list are not separated by one space" nil i))
-    ((and (< (+ i 2) n)
-          (eql (char s (+ i 1)) #\.)
-          (eql (char s (+ i 2)) #\Space))
-     (mv-let (err x j)
-       (rb-datum s (+ i 3) n pkgs)
-       (cond (err (mv err nil j))
-             ((consp x) (mv "a cons is written after a dot" nil i))
-             ((null x) (mv "COMMON-LISP::NIL is written after a dot" nil i))
-             ((not (and (< j n) (eql (char s j) #\))))
-              (mv "a list does not end after its last cdr" nil j))
-             (t (mv nil (revappend acc x) (+ j 1))))))
-    (t (mv-let (err x j)
-         (rb-datum s (+ i 1) n pkgs)
-         (if err
-             (mv err nil j)
-           (rb-rest s j n pkgs (cons x acc))))))))
-
-; A line: an opening parenthesis, a word of lower case letters and
-; hyphens, data each after one space, and a closing parenthesis just
-; before the line feed.  Returns (mv err word data).
-
-(defun rb-word-end (s i n)
-  (if (and (< i n)
-           (or (and (char<= #\a (char s i)) (char<= (char s i) #\z))
-               (eql (char s i) #\-)))
-      (rb-word-end s (+ i 1) n)
-    i))
-
-(defun rb-data (s i n pkgs acc)
-  (cond ((and (= (+ i 1) n) (eql (char s i) #\))) (mv nil (reverse acc)))
-        ((and (< i n) (eql (char s i) #\Space))
-         (mv-let (err x j)
-           (rb-datum s (+ i 1) n pkgs)
-           (if err
-               (mv err nil)
-             (rb-data s j n pkgs (cons x acc)))))
-        (t (mv "the line does not end after its data" nil))))
-
-(defun rb-read-line (s i n pkgs)
-  (if (not (and (< i n) (eql (char s i) #\()))
-      (mv "the line does not begin with (" nil nil)
-    (let ((j (rb-word-end s (+ i 1) n)))
-      (if (= j (+ i 1))
-          (mv "the line has no word" nil nil)
-        (mv-let (err data)
-          (rb-data s j n pkgs nil)
-          (if err
-              (mv err nil nil)
-            (mv nil (subseq s (+ i 1) j) data)))))))
-
-; The position of the line feed that ends the line that begins at I, or
-; LEN if there is none; and whether every character before it has a code
-; from 32 to 126.
-
-(defun rb-line-end (s i len ok)
-  (cond ((<= len i) (mv len ok))
-        ((eql (char s i) #\Newline) (mv i ok))
-        (t (rb-line-end s (+ i 1) len
-                        (and ok
-                             (<= 32 (char-code (char s i)))
-                             (<= (char-code (char s i)) 126))))))
-
-;;; 3. What the world holds
+;;; 1. What the world holds
 
 ; ENV is (KIND LO HI GROUND TYPES PACKAGES): KIND, LO, HI and GROUND are
 ; the arguments of RB-READBACK; TYPES is a fast alist that maps each name
@@ -449,13 +155,13 @@
 (defun rb-constrained-p (f wrld)
   (not (eq (car (getpropc f 'constraint-lst-etc '(t . nil) wrld)) t)))
 
-;;; 4. The statements
+;;; 2. The statements
 
-; Each check returns NIL if the line is what the world holds, or a string
+; Each check returns NIL if the form is what the world holds, or a string
 ; that says why not.
 
 ; A definition (F FORMALS BODY) in logic mode, with the ruler-extenders
-; RULERS of its line.  F may be a function of the ground theory when
+; RULERS of its form.  F may be a function of the ground theory when
 ; GROUND-OK.
 
 (defun rb-logic-def-msg (d rulers ground-ok env wrld)
@@ -534,7 +240,7 @@
                  (rb-program-def-msg (car defs) rulers env wrld))
                (rb-defs-msg (cdr defs) rulers mode ground-ok env wrld)))))
 
-; The functions of one line were introduced by one event, and if ACL2
+; The functions of one form were introduced by one event, and if ACL2
 ; holds a clique of several functions for one of them, they are that
 ; clique.
 
@@ -555,19 +261,35 @@
 (defun rb-clique-msg (fns wrld)
   (let ((clique (rb-clique fns wrld)))
     (cond ((not (no-duplicatesp-eq fns))
-           "a function stands twice on the line")
+           "a function stands twice in the form")
           ((not (rb-same-number (cdr fns)
                                 (getpropc (car fns) 'absolute-event-number nil wrld)
                                 wrld))
-           "the functions of the line were not introduced by one event")
+           "the functions of the form were not introduced by one event")
           ((and clique (not (rb-set-equal fns clique)))
-           "the functions of the line are not the clique that ACL2 holds")
+           "the functions of the form are not the clique that ACL2 holds")
           (t nil))))
 
 ; The names that the exporter makes for a formula of a constraint that
 ; ACL2 holds under no name of its own: "G definition" or "G choice" in the
 ; package of G, or "C constraint I", each possibly followed by a space and
 ; a positive number, which the exporter adds when the name is in use.
+
+; The number written in decimal from I to J of the string S, added to V
+; times a power of ten, or NIL if a character there is not a digit.
+
+(defun rb-digits (s i j v)
+  (cond ((<= j i) v)
+        ((and (char<= #\0 (char s i)) (char<= (char s i) #\9))
+         (rb-digits s (+ i 1) j (+ (* 10 v) (- (char-code (char s i)) 48))))
+        (t nil)))
+
+; A positive number from I to J: a digit from 1 to 9, then digits.
+
+(defun rb-positive (s i j)
+  (and (< i j)
+       (not (eql (char s i) #\0))
+       (rb-digits s i j 0)))
 
 (defun rb-numbered-p (str base)
   (let ((m (length base))
@@ -656,7 +378,7 @@
 
 ; ACL2 holds a known constraint L as the conjuncts of the formulas of the
 ; events that make it (its function FLATTEN-ANDS-IN-LIT), each conjunct
-; once.  So the conjuncts of each formula of the line, taken as it stands
+; once.  So the conjuncts of each formula of the form, taken as it stands
 ; or with its guard holders removed, are members of L, and together they
 ; are all of L.  RB-CONJUNCTS gives those that are members of L, or :NONE.
 
@@ -671,7 +393,7 @@
   (cond ((endp formulas)
          (if (subsetp-equal l acc)
              nil
-           "the formulas of the line do not give every conjunct of the constraint that ACL2 holds"))
+           "the formulas of the form do not give every conjunct of the constraint that ACL2 holds"))
         (t (let ((c (rb-conjuncts (cadr (car formulas)) l wrld)))
              (if (eq c :none)
                  (rb-msg (car (car formulas))
@@ -710,13 +432,13 @@
         (and (null c) (rb-msg (car fns) "is not constrained"))
         (rb-sharing-msg (cdr fns) c wrld)
         (and (not (no-duplicatesp-eq fns))
-             "a function stands twice on the line")
+             "a function stands twice in the form")
         (and sibs (not (rb-set-equal fns sibs))
-             "the functions of the line are not those that share the constraint")
+             "the functions of the form are not those that share the constraint")
         (and (not (unknown-constraints-p l))
              (rb-cover-msg formulas l wrld nil))
         (and (not (no-duplicatesp-eq (strip-cars formulas)))
-             "a formula name stands twice on the line")
+             "a formula name stands twice in the form")
         (rb-formulas-msg formulas fns c l env wrld))))
 
 ; The axiom of (choose F BOUND FREE BODY FREE2), as spec/logic.md,
@@ -801,7 +523,7 @@
            "the second free variables are not distinct new variables, one for each free variable")
           ((not (equal (rb-beta axiom)
                        (rb-beta (rb-choice-axiom f bound free body free2))))
-           (rb-msg f "has another axiom than the one built from the line"))
+           (rb-msg f "has another axiom than the one built from the form"))
           (t nil))))
 
 (defun rb-theorem-msg (name term type env wrld)
@@ -824,7 +546,7 @@
           ((rb-has name 'theorem wrld) (rb-msg name "is a theorem"))
           (t nil))))
 
-; A package line: a DEFPKG event of the range declares the package.  An
+; A package statement: a DEFPKG event of the range declares the package.  An
 ; open package is not hidden in the world, and the axiom that ACL2 keeps
 ; under the name NAME-PACKAGE gives its imports.  A hidden package was left
 ; hidden, with these imports, by a DEFPKG event of the range.
@@ -851,7 +573,7 @@
   (let ((why (rb-package-why name imports hidden env wrld)))
     (and why (concatenate 'string "the package " name why))))
 
-; The shapes of the data of each kind of line, spec/formats.md, section 4.
+; The shapes of the data of each kind of form, spec/formats.md, section 4.
 
 (defun rb-defs-shape-p (defs)
   (if (atom defs)
@@ -876,8 +598,8 @@
          (or (not natp-second) (natp (cadr (car x))))
          (rb-pairs-shape-p (cdr x) natp-second))))
 
-; Checks a line of the statements.  Returns (mv msg intros): MSG is NIL
-; if the line is confirmed, and INTROS is the names that it introduces,
+; Checks a statement.  Returns (mv msg intros): MSG is NIL
+; if the statement is confirmed, and INTROS is the names that it introduces,
 ; when its data have the shape of its kind.
 
 (defun rb-check-statement (word data env wrld)
@@ -889,14 +611,14 @@
             (list (if (equal word "hidden-package")
                       (cons :hidden (car data))
                     (car data))))
-      (mv "the data are not those of a package line" nil)))
+      (mv "the data are not those of a package statement" nil)))
    ((equal word "define")
     (if (rb-define-shape-p data)
         (let ((fns (strip-cars (cdr data))))
           (mv (or (rb-defs-msg (cdr data) (car data) :logic nil env wrld)
                   (rb-clique-msg fns wrld))
               fns))
-      (mv "the data are not those of a define line" nil)))
+      (mv "the data are not those of a define form" nil)))
    ((equal word "constrain")
     (if (and (= (len data) 2)
              (consp (car data))
@@ -904,7 +626,7 @@
              (rb-pairs-shape-p (cadr data) nil))
         (mv (rb-constrain-msg (car data) (cadr data) env wrld)
             (append (strip-cars (car data)) (strip-cars (cadr data))))
-      (mv "the data are not those of a constrain line" nil)))
+      (mv "the data are not those of a constrain statement" nil)))
    ((equal word "choose")
     (if (and (= (len data) 5)
              (symbolp (nth 0 data))
@@ -915,21 +637,21 @@
         (mv (rb-choose-msg (nth 0 data) (nth 1 data) (nth 2 data) (nth 3 data)
                            (nth 4 data) env wrld)
             (list (nth 0 data)))
-      (mv "the data are not those of a choose line" nil)))
+      (mv "the data are not those of a choose statement" nil)))
    ((member-equal word '("theorem" "axiom"))
     (if (and (= (len data) 2) (symbolp (car data)))
         (mv (rb-theorem-msg (car data) (cadr data)
                             (if (equal word "theorem") 'defthm 'defaxiom)
                             env wrld)
             (list (car data)))
-      (mv "the data are not those of a theorem or an axiom line" nil)))
+      (mv "the data are not those of a theorem or an axiom statement" nil)))
    ((equal word "reserve")
     (if (and (= (len data) 1) (symbolp (car data)))
         (mv (rb-reserve-msg (car data) env wrld) (list (car data)))
-      (mv "the data are not those of a reserve line" nil)))
+      (mv "the data are not those of a reserve statement" nil)))
    (t (mv "the word may not stand in the statements" nil))))
 
-;;; 5. The program text
+;;; 3. The program text
 
 (defun rb-all-program-p (fns wrld)
   (or (endp fns)
@@ -948,22 +670,23 @@
                            (eq (rb-kind env) :library)
                            env wrld)
               (rb-clique-msg fns wrld)))
-      "the data are not those of a define line"))
+      "the data are not those of a define form"))
    ((equal word "attach")
     (if (and (= (len data) 2) (symbolp (car data)) (symbolp (cadr data)))
         (if (equal (attachment-pair (car data) wrld)
                    (cons (car data) (cadr data)))
             nil
           (rb-msg (car data) "does not have this attachment"))
-      "the data are not those of an attach line"))
+      "the data are not those of an attach form"))
    (t "the word may not stand in program text")))
 
-;;; 6. The files
+;;; 4. The files
 
-; ITAB maps each name that a line of the statements introduces, the name
-; NAME of each package that a package line declares, and (:HIDDEN . NAME)
-; for each that a hidden-package line declares, to (TOTAL . CONFIRMED): the
-; number of lines that introduce it, and how many of those are confirmed.
+; ITAB maps each name that a statement introduces, the name NAME of each
+; package that a package statement declares, and (:HIDDEN . NAME) for each
+; that a hidden-package statement declares, to (TOTAL . CONFIRMED): the
+; number of statements that introduce it, and how many of those are
+; confirmed.
 
 (defun rb-note-intros (keys ok itab)
   (if (endp keys)
@@ -975,41 +698,37 @@
                                         (+ (if ok 1 0) (cdr old)))
                                   itab)))))
 
-; Checks the lines of S from position I on; LINENO is the number of the
-; line at I.  COUNT and OK count the lines and the confirmed lines, and BAD
-; holds (N . WHY) for the first 50 lines not confirmed, in reverse order.
+; Checks FORMS, the forms of a file as BM-ACL2-READ-TEXT gives them, from
+; form number N on.  COUNT and OK count the forms and the confirmed forms,
+; ATTACH the attach forms, and BAD holds (N . WHY) for the first 50 forms
+; not confirmed, in reverse order.
 
-(defun rb-lines (s i len lineno file env pkgs wrld count ok bad itab)
-  (if (<= len i)
-      (mv count ok (reverse bad) itab)
-    (mv-let (n printable)
-      (rb-line-end s i len t)
+(defun rb-forms (forms n file env wrld count ok attach bad itab)
+  (if (endp forms)
+      (mv count ok attach (reverse bad) itab)
+    (let ((form (car forms)))
       (mv-let (msg intros)
-        (cond ((= n len) (mv "the line does not end with a line feed" nil))
-              ((not printable)
-               (mv "the line has a character whose code is not from 32 to 126" nil))
-              (t (mv-let (err word data)
-                   (rb-read-line s i n pkgs)
-                   (cond (err (mv err nil))
-                         ((eq file :statements)
-                          (rb-check-statement word data env wrld))
-                         (t (mv (rb-check-program word data env wrld) nil))))))
-        (rb-lines s (+ n 1) len (+ lineno 1) file env pkgs wrld
+        (cond ((eq (car form) :error) (mv (caddr form) nil))
+              ((eq file :statements)
+               (rb-check-statement (car form) (cdr form) env wrld))
+              (t (mv (rb-check-program (car form) (cdr form) env wrld) nil)))
+        (rb-forms (cdr forms) (+ n 1) file env wrld
                   (+ count 1)
                   (if msg ok (+ ok 1))
-                  (if (and msg (< (len bad) 50)) (cons (cons lineno msg) bad) bad)
+                  (if (equal (car form) "attach") (+ attach 1) attach)
+                  (if (and msg (< (len bad) 50)) (cons (cons n msg) bad) bad)
                   (rb-note-intros intros (not msg) itab))))))
 
-; Returns (mv count ok bad itab) for the file NAME.  COUNT is NIL if the
-; file cannot be read.
+; Returns (mv count ok attach bad itab) for the file NAME.  COUNT is NIL if
+; the file cannot be read.
 
-(defun rb-check-file (name file env pkgs itab state)
-  (let ((s (read-file-into-string name)))
-    (if (null s)
-        (mv nil 0 (list (cons 0 (concatenate 'string "cannot read " name))) itab)
-      (rb-lines s 0 (length s) 1 file env pkgs (w state) 0 0 nil itab))))
+(defun rb-check-file (name file env itab state)
+  (let ((forms (bm-acl2-read-text name)))
+    (if (eq forms :missing)
+        (mv nil 0 0 (list (cons 0 (concatenate 'string "cannot read " name))) itab)
+      (rb-forms forms 1 file env (w state) 0 0 0 nil itab))))
 
-;;; 7. Completeness
+;;; 5. Completeness
 
 ; The names that the events of the range introduce, with the type of the
 ; event: each name in the NAMEX of an event tuple whose number is the
@@ -1031,7 +750,7 @@
 
 ; The state of each package that a DEFPKG event declares, as the event
 ; left it: (NAME HIDDEN IMPORTS).  A package that a book brings in hidden
-; may be declared openly by a later event, so a hidden-package line is
+; may be declared openly by a later event, so a hidden-package statement is
 ; compared with the list of known packages just after its event.  TAIL is
 ; the world as it stood just after that event.
 
@@ -1122,37 +841,37 @@
                                          (car (car states)))
                                        itab))))))
 
-;;; 8. Writing the results
+;;; 6. Writing the results
 
-; Each line of results is printed by BM-LINE, the printer of the formats
+; Each form of the results is printed by BM-FORM, the printer of the formats
 ; (checks/canon.lisp), which export/book.sh includes before this file.
 
-(defun rb-mismatch-lines (file bad)
+(defun rb-mismatch-forms (file bad)
   (if (endp bad)
       nil
-    (cons (bm-line "mismatch" (list file (car (car bad)) (cdr (car bad))))
-          (rb-mismatch-lines file (cdr bad)))))
+    (cons (bm-form "mismatch" (list file (car (car bad)) (cdr (car bad))))
+          (rb-mismatch-forms file (cdr bad)))))
 
-(defun rb-write-lines (lines chan state)
-  (if (endp lines)
+(defun rb-write-forms (forms chan state)
+  (if (endp forms)
       state
-    (pprogn (princ$ (car lines) chan state)
+    (pprogn (princ$ (car forms) chan state)
             (newline chan state)
-            (rb-write-lines (cdr lines) chan state))))
+            (rb-write-forms (cdr forms) chan state))))
 
-(defun rb-write-file (name lines state)
+(defun rb-write-file (name forms state)
   (mv-let (chan state)
     (open-output-channel name :character state)
     (if (null chan)
         (prog2$ (er hard? 'rb-readback "Cannot write ~x0." name) state)
-      (pprogn (rb-write-lines lines chan state)
+      (pprogn (rb-write-forms forms chan state)
               (close-output-channel chan state)))))
 
-;;; 9. The check
+;;; 7. The check
 
 ; For the library: of the functions to which an attachment is attached in
-; the world, those for which the program text has an attach line (each
-; such line is itself checked above).
+; the world, those for which the program text has an attach form (each
+; such form is itself checked above).
 
 (defun rb-attached (tail wrld seen acc)
   (cond ((endp tail) (prog2$ (fast-alist-free seen) acc))
@@ -1164,81 +883,55 @@
                         acc)))
         (t (rb-attached (cdr tail) wrld seen acc))))
 
-(defun rb-count-prefix (s prefix i n count)
-
-; The number of lines of S, from I, that begin with PREFIX.
-
-  (if (<= n i)
-      count
-    (let ((j (search (coerce (list #\Newline) 'string) s :start2 i)))
-      (rb-count-prefix s prefix (if j (+ j 1) n) n
-                       (if (and (<= (+ i (length prefix)) n)
-                                (equal (subseq s i (+ i (length prefix))) prefix))
-                           (+ count 1)
-                         count)))))
-
-; ACL2 reads a file into a string only once at one value of its file
-; clock, so the clock is moved on before the program text is read again.
-
-(defun rb-attach-complete (prefix state)
-  (let ((state (increment-file-clock state)))
-    (let ((s (read-file-into-string (concatenate 'string prefix ".program"))))
-      (mv (list (if (stringp s) (rb-count-prefix s "(attach " 0 (length s) 0) 0)
-                (len (rb-attached (w state) (w state) nil nil)))
-          state))))
-
-; The lines of a file that are not confirmed; a file that cannot be read
+; The forms of a file that are not confirmed; a file that cannot be read
 ; counts as one.
 
 (defun rb-missed (count ok)
   (if count (- count ok) 1))
 
 (defun rb-readback (prefix kind lo hi ground-fns state)
-  (let* ((wrld (w state))
-         (pkgs (rb-witnesses (global-val 'known-package-alist wrld))))
+  (let ((wrld (w state)))
     (mv-let (types packages)
       (rb-range-events wrld lo hi wrld nil nil)
       (let ((env (list kind lo hi ground-fns types packages)))
-        (mv-let (s-count s-ok s-bad itab)
+        (mv-let (s-count s-ok s-attach s-bad itab)
           (rb-check-file (concatenate 'string prefix ".statements")
-                         :statements env pkgs nil state)
-          (mv-let (p-count p-ok p-bad itab)
+                         :statements env nil state)
+          (declare (ignore s-attach))
+          (mv-let (p-count p-ok p-attach p-bad itab)
             (rb-check-file (concatenate 'string prefix ".program")
-                           :program env pkgs itab state)
+                           :program env itab state)
             (mv-let (fns thms names seen)
               (rb-complete types env itab wrld '(0 . 0) '(0 . 0) '(0 . 0) nil)
-              (mv-let (attached state)
-                (if (eq kind :library)
-                    (rb-attach-complete prefix state)
-                  (mv nil state))
               (let* ((pk (rb-complete-packages packages kind itab '(0 . 0)))
-                     (lines
+                     (forms
                       (append
-                       (list (bm-line "readback"
-                                           (list "statements" (or s-count 0) s-ok))
-                             (bm-line "readback"
-                                           (list "program" (or p-count 0) p-ok)))
-                       (rb-mismatch-lines "statements" s-bad)
-                       (rb-mismatch-lines "program" p-bad)
+                       (list (bm-form "readback"
+                                      (list "statements" (or s-count 0) s-ok))
+                             (bm-form "readback"
+                                      (list "program" (or p-count 0) p-ok)))
+                       (rb-mismatch-forms "statements" s-bad)
+                       (rb-mismatch-forms "program" p-bad)
                        (list
-                        (bm-line "complete" (list "functions in logic mode"
-                                                       (car fns) (cdr fns)))
-                        (bm-line "complete" (list "theorems and axioms"
-                                                       (car thms) (cdr thms)))
-                        (bm-line "complete" (list "package declarations"
-                                                       (car pk) (cdr pk)))
-                        (bm-line "complete" (list "reserved names"
-                                                       (car names) (cdr names))))
+                        (bm-form "complete" (list "functions in logic mode"
+                                                  (car fns) (cdr fns)))
+                        (bm-form "complete" (list "theorems and axioms"
+                                                  (car thms) (cdr thms)))
+                        (bm-form "complete" (list "package declarations"
+                                                  (car pk) (cdr pk)))
+                        (bm-form "complete" (list "reserved names"
+                                                  (car names) (cdr names))))
                        (if (eq kind :library)
-                           (list (bm-line "complete"
-                                               (cons "attachments in force"
-                                                     attached)))
+                           (list (bm-form "complete"
+                                          (list "attachments in force"
+                                                p-attach
+                                                (len (rb-attached wrld wrld nil nil)))))
                          nil))))
                 (prog2$
                  (progn$ (fast-alist-free types)
                          (fast-alist-free itab)
                          (fast-alist-free seen))
                  (pprogn
-                  (rb-write-file (concatenate 'string prefix ".readback") lines state)
+                  (rb-write-file (concatenate 'string prefix ".readback") forms state)
                   (value (list s-ok (+ (rb-missed s-count s-ok)
-                                       (rb-missed p-count p-ok)))))))))))))))
+                                       (rb-missed p-count p-ok))))))))))))))

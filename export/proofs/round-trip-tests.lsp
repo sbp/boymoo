@@ -39,8 +39,8 @@
 
 (assert-event
  (rt-test-guards-p
-  '(bm-hex2 bm-plain-charp bm-all-plain bm-escaped bm-part bm-nat bm-int
-    bm-rat bm-obj bm-tail bm-args bm-line)
+  '(bm-plain-charp bm-all-plain bm-escaped bm-part bm-nat bm-int
+    bm-rat bm-obj bm-tail bm-args bm-form)
   (w state)))
 (value-triple (cw "~%ROUND-TRIP-OK printer-guards~%"))
 
@@ -73,26 +73,25 @@
         (cons (coerce "hidden-package" 'list) :hidden-package)
         (cons (coerce "reserve" 'list) :reserve)))
 
-(defun rt-test-line (word args pkgs)
+(defun rt-test-form (word args pkgs)
   (and (rt-word-p word)
        (rt-word-admitted-p word *rt-test-words*)
        (true-listp args)
        (rt-format-datum-p args)
        (or (null args) (rt-declarations-cover-written-symbols-p args pkgs))
        (or (null args) (rt-written-symbols-pass-index-p args pkgs))
-       (let* ((text (append (coerce (bm-line word args) 'list) '(#\Newline)))
-              (read (boymoo::parse-line text *rt-test-words* pkgs))
+       (let* ((text (coerce (bm-form word args) 'list))
+              (read (boymoo::parse-form text *rt-test-words* pkgs nil))
               (read-args (cdr read)))
          (and (equal read (cons (cdr (boymoo::pair-of
                                        (coerce word 'list) *rt-test-words*))
                                (rt-datum-form args)))
-              (equal (rt-line-word text) word)
-              (equal (rt-reader-line-text word read-args) text)
+              (equal (rt-form-word text) word)
               (rt-reader-list-in-table-p read-args pkgs)
               (rt-native-names-p read-args)
               (equal (rt-native-datum read-args) args)))))
 
-; At startup, check every hypothesis on the native data of a line,
+; At startup, check every hypothesis on the native data of a form,
 ; and check equality and inequality of pairs in the datum domain.
 (assert-event
  (let* ((pkgs (rt-test-package-table (@ rt-startup-packages)))
@@ -106,9 +105,9 @@
         (other (cons 1 (cdr args))))
    (and (not (boymoo::pair-of nil *rt-test-words*))
         (rt-compatible-package-table-p pkgs)
-        (rt-test-line "theorem" nil pkgs)
-        (rt-test-line "theorem" args pkgs)
-        (rt-test-line "hidden-package" (list "EXAMPLE" (list 'len)) pkgs)
+        (rt-test-form "theorem" nil pkgs)
+        (rt-test-form "theorem" args pkgs)
+        (rt-test-form "hidden-package" (list "EXAMPLE" (list 'len)) pkgs)
         (rt-format-datum-p other)
         (equal (rt-datum-form args) (rt-datum-form (append args nil)))
         (not (equal (rt-datum-form args) (rt-datum-form other)))
@@ -119,43 +118,62 @@
         (not (rt-declared-symbol-p "" "NIL" pkgs)))))
 (value-triple (cw "~%ROUND-TRIP-OK startup-world~%"))
 
-; With no line feed even a valid word and an empty argument list are
-; refused. This is the interface between bm-line and the file writer.
+; The printer writes the text of one form, from its opening parenthesis
+; to its closing one; the file writer's line feed after it is whitespace
+; between forms, which the form does not hold.
 (assert-event
- (let ((cs (coerce (bm-line "theorem" nil) 'list)))
-   (and (equal (bm-line "theorem" nil) "(theorem)")
-        (not (boymoo::parse-line cs *rt-test-words* nil))
-        (equal (boymoo::parse-line (append cs '(#\Newline)) *rt-test-words* nil)
-               '(:theorem)))))
-(value-triple (cw "~%ROUND-TRIP-OK line-feed~%"))
+ (let ((cs (coerce (bm-form "theorem" nil) 'list)))
+   (and (equal (bm-form "theorem" nil) "(theorem)")
+        (equal (boymoo::parse-form cs *rt-test-words* nil nil) '(:theorem))
+        (not (boymoo::parse-form (append cs '(#\Newline)) *rt-test-words* nil nil)))))
+(value-triple (cw "~%ROUND-TRIP-OK whole-form~%"))
+
+; A form laid out with runs of whitespace and comments reads as the same
+; word and data as the printer's text of those data.
+(assert-event
+ (let* ((pkgs (rt-test-package-table (@ rt-startup-packages)))
+        (args (list (list 1 'car "a;b") (cons 2 3)))
+        (printed (coerce (bm-form "theorem" args) 'list))
+        (laid-out (coerce (concatenate 'string
+                                       "(theorem   (1" (string #\Newline)
+                                       "  COMMON-LISP::CAR ; a note" (string #\Newline)
+                                       " \"a;b\")" (string #\Newline)
+                                       "  (2  .  3))")
+                          'list)))
+   (and (equal (boymoo::parse-form laid-out *rt-test-words* pkgs nil)
+               (boymoo::parse-form printed *rt-test-words* pkgs nil))
+        (equal (boymoo::parse-form printed *rt-test-words* pkgs nil)
+               (cons :theorem (rt-datum-form args))))))
+(value-triple (cw "~%ROUND-TRIP-OK layout~%"))
 
 ; Empty keys can be supplied to the parser directly. Format words and
 ; package declarations have nonempty names.
 (assert-event
  (let* ((empty-words (list (cons nil :theorem)))
         (empty-pkgs (boymoo::trie-put nil (list nil nil nil nil) nil))
-        (empty-word '(#\( #\) #\Newline))
-        (empty-package (append (coerce "(theorem ||::X)" 'list) '(#\Newline))))
-   (and (not (rt-word-p (rt-line-word empty-word)))
-        (equal (boymoo::parse-line empty-word empty-words nil) '(:theorem))
-        (equal (boymoo::parse-line empty-package *rt-test-words* empty-pkgs)
+        (empty-word '(#\( #\)))
+        (empty-package (coerce "(theorem ||::X)" 'list)))
+   (and (not (rt-word-p (rt-form-word empty-word)))
+        (equal (boymoo::parse-form empty-word empty-words nil nil) '(:theorem))
+        (equal (boymoo::parse-form empty-package *rt-test-words* empty-pkgs nil)
                '(:theorem boymoo::|\|\|::X|))
         (not (rt-native-names-p '(boymoo::|\|\|::X|)))
         (not (rt-compatible-package-table-p empty-pkgs)))))
 (value-triple (cw "~%ROUND-TRIP-OK empty-table-keys~%"))
 
-(defun rt-test-refuses-lines-p (lines pkgs)
-  (if (consp lines)
-      (and (not (boymoo::parse-line (append (coerce (car lines) 'list) '(#\Newline))
-                                    *rt-test-words* pkgs))
-           (rt-test-refuses-lines-p (cdr lines) pkgs))
+(defun rt-test-refuses-forms-p (forms pkgs)
+  (if (consp forms)
+      (and (not (boymoo::parse-form (coerce (car forms) 'list) *rt-test-words* pkgs nil))
+           (rt-test-refuses-forms-p (cdr forms) pkgs))
     t))
 
 (assert-event
- (rt-test-refuses-lines-p
+ (rt-test-refuses-forms-p
   '("(theorem -0)" "(theorem 01)" "(theorem 2/4)" "(theorem #C(3 0))"
-    "(theorem \"\\41\")" "(theorem |ACL2|::LEN)" "(theorem ())"
-    "(theorem (1 . COMMON-LISP::NIL))" "(theorem (1 . (2)))" "(theorem  1)")
+    "(theorem \"\\41\")" "(theorem \"\\q\")" "(theorem #\\41)"
+    "(theorem |ACL2|::LEN)" "(theorem ())"
+    "(theorem (1 . COMMON-LISP::NIL))" "(theorem (1 . (2)))" "(theorem ( 1))"
+    "(theorem 1 )" "(theorem #C(1  2))" "(theorem LEN)" "(theorem .)")
   (rt-test-package-table (@ rt-startup-packages))))
 (value-triple (cw "~%ROUND-TRIP-OK noncanonical-text~%"))
 
@@ -169,16 +187,16 @@
                (list nil))
         (not (rt-declared-symbol-p "ACL2" "NIL" pkgs))
         (not (rt-symbol-passes-index-p "ACL2" "NIL" pkgs))
-        (rt-test-refuses-lines-p '("(theorem ACL2::NIL)" "(theorem ACL2::CAR)") pkgs)
-        (rt-test-line "theorem" (list :nil nil 'car) pkgs))))
+        (rt-test-refuses-forms-p '("(theorem ACL2::NIL)" "(theorem ACL2::CAR)") pkgs)
+        (rt-test-form "theorem" (list :nil nil 'car) pkgs))))
 (value-triple (cw "~%ROUND-TRIP-OK acl2-package-imports~%"))
 
 ; A declaration in the reader's table can differ from the ACL2 package
 ; of the same name. This declaration has an empty import index.
 (assert-event
  (let* ((pkgs (boymoo::trie-put (coerce "BOYMOO" 'list) (list nil nil nil nil) nil))
-        (text (append (coerce "(reserve BOYMOO::CAR)" 'list) '(#\Newline)))
-        (read (boymoo::parse-line text *rt-test-words* pkgs)))
+        (text (coerce "(reserve BOYMOO::CAR)" 'list))
+        (read (boymoo::parse-form text *rt-test-words* pkgs nil)))
    (and (rt-package-index-of-its-imports-p "BOYMOO" pkgs)
         (equal read '(:reserve boymoo::|BOYMOO::CAR|))
         (equal (rt-native-symbol "BOYMOO" "CAR") 'car)
@@ -199,19 +217,20 @@
    (and (not (find-package-entry "SET" (@ rt-startup-packages)))
         (not (find-package-entry "STR" (@ rt-startup-packages)))
         (rt-compatible-package-table-p pkgs)
-        (rt-test-line "theorem" args pkgs))))
+        (rt-test-form "theorem" args pkgs))))
 (value-triple (cw "~%ROUND-TRIP-OK world-with-books~%"))
 
-; A record declared by a hidden-package line permits a locally owned
+; A record declared by a hidden-package statement permits a locally owned
 ; name but excludes the names it imports.
 (assert-event
  (let* ((package (coerce "BM-HIDDEN" 'list))
         (imports (list 'boymoo::|COMMON-LISP::CAR|))
         (index (boymoo::trie-put (coerce "CAR" 'list) (list (car imports)) nil))
         (pkgs (boymoo::trie-put package (list imports index t nil) nil))
-        (ok (append (coerce "(theorem BM-HIDDEN::FOO)" 'list) '(#\Newline)))
-        (bad (append (coerce "(theorem BM-HIDDEN::CAR)" 'list) '(#\Newline))))
-   (and (equal (boymoo::parse-line ok *rt-test-words* pkgs) '(:theorem boymoo::|BM-HIDDEN::FOO|))
-        (not (boymoo::parse-line ok *rt-test-words* nil))
-        (not (boymoo::parse-line bad *rt-test-words* pkgs)))))
+        (ok (coerce "(theorem BM-HIDDEN::FOO)" 'list))
+        (bad (coerce "(theorem BM-HIDDEN::CAR)" 'list)))
+   (and (equal (boymoo::parse-form ok *rt-test-words* pkgs nil)
+               '(:theorem boymoo::|BM-HIDDEN::FOO|))
+        (not (boymoo::parse-form ok *rt-test-words* nil nil))
+        (not (boymoo::parse-form bad *rt-test-words* pkgs nil)))))
 (value-triple (cw "~%ROUND-TRIP-OK hidden-reader-package~%"))

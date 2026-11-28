@@ -13,47 +13,25 @@
 (defun t3-api-parse (raw)
   (if (not (stringp raw))
       '(:failure "failure" "")
-    (let ((parsed (reader-reader-line
+    (let ((parsed (reader-reader-form
                    (reader-reader (t3-api-trim-line-feeds raw (length raw))))))
       (if (failure-p parsed)
           parsed
         (list (caar parsed) (proof-freeze (cadar parsed)))))))
 
-(defun t3-api-text-lines-scan (source start index reversed)
-  (declare (xargs :measure (nfix (- (length source) (nfix index)))))
-  (let ((index (nfix index))
-        (size (length source)))
-    (if (<= size index)
-        (reverse (if (< start size)
-                     (cons (subseq source start size) reversed)
-                   reversed))
-      (let* ((code (char-code (char source index)))
-             (next (1+ index)))
-        (cond ((and (= code 13) (< next size) (eql (char source next) #\Newline))
-               (let ((end (1+ next)))
-                 (t3-api-text-lines-scan source end end
-                                         (cons (subseq source start end) reversed))))
-              ((or (and (<= 10 code) (<= code 13))
-                   (and (<= 28 code) (<= code 30)))
-               (t3-api-text-lines-scan source next next
-                                       (cons (subseq source start next) reversed)))
-              (t (t3-api-text-lines-scan source start next reversed)))))))
+(defun t3-api-forms (forms)
+  (if (true-listp forms) forms '(:failure "failure" "")))
 
-(defun t3-api-text-lines (lines)
-  (cond ((stringp lines) (t3-api-text-lines-scan lines 0 0 nil))
-        ((true-listp lines) lines)
-        (t '(:failure "failure" ""))))
-
-(defun t3-api-normalize-line (line)
-  (cond ((not (stringp line))
+(defun t3-api-normalize-form (form)
+  (cond ((not (stringp form))
          '(:failure "failure" ""))
-        ((text-ends-with line *t3-api-line-feed*) line)
-        (t (concatenate 'string line *t3-api-line-feed*))))
+        ((text-ends-with form *t3-api-line-feed*) form)
+        (t (concatenate 'string form *t3-api-line-feed*))))
 
-(defun t3-api-measures-lines (aids measures)
+(defun t3-api-measures-forms (aids measures)
   (if (endp aids)
       measures
-    (proof-with-checked-results ((raw (t3-api-normalize-line (car aids))))
+    (proof-with-checked-results ((raw (t3-api-normalize-form (car aids))))
       (if (text-starts-with raw "(measure ")
           (proof-with-checked-results
               ((parsed (t3-api-parse raw))
@@ -62,11 +40,11 @@
                    (measures (if (equal relation *proof-ordinal-less*)
                                  (table-put measures (car data) (cadr data))
                                measures)))
-              (t3-api-measures-lines (cdr aids) measures)))
-        (t3-api-measures-lines (cdr aids) measures)))))
+              (t3-api-measures-forms (cdr aids) measures)))
+        (t3-api-measures-forms (cdr aids) measures)))))
 
 (defun t3-api-measures (aids)
-  (t3-api-measures-lines aids nil))
+  (t3-api-measures-forms aids nil))
 
 (defun t3-api-own-names-replace (token names)
   (table-get names token token))
@@ -1225,21 +1203,21 @@
 (defun t3-api-library-helpers (lib)
   (t3-api-helpers lib (table-keys (proof-proof-definitions (t3-api-book-proof lib))) t))
 
-(defun t3-api-library-admit (lines lib seen)
-  (if (endp lines)
+(defun t3-api-library-admit (forms lib seen)
+  (if (endp forms)
       (proof-with-checked-results ((lib (t3-api-library-helpers lib)))
         (list lib (reverse seen)))
-    (proof-with-checked-results ((raw (t3-api-normalize-line (car lines))))
+    (proof-with-checked-results ((raw (t3-api-normalize-form (car forms))))
       (if (member-equal raw seen)
-          (t3-api-library-admit (cdr lines) lib seen)
+          (t3-api-library-admit (cdr forms) lib seen)
         (proof-with-checked-results
             ((parsed (t3-api-parse raw))
              (lib (t3-books-admit lib (car parsed) (cadr parsed))))
-          (t3-api-library-admit (cdr lines) lib (cons raw seen)))))))
+          (t3-api-library-admit (cdr forms) lib (cons raw seen)))))))
 
-(defun t3-api-library (lines)
+(defun t3-api-library (forms)
   (proof-with-checked-results ((ground (t3-api-ground)))
-    (t3-api-library-admit lines ground nil)))
+    (t3-api-library-admit forms ground nil)))
 
 (defun t3-api-make-scope (lib seen search earlier)
   (list :t3-api-scope lib seen search earlier))
@@ -1281,7 +1259,7 @@
                 (t3-book-theorems-theorems-index-fact search name formula)))))
       (t3-book-theorems-theorems-add search kind fields))))
 
-(defun t3-api-admit-prefix-line (lib search kind fields)
+(defun t3-api-admit-prefix-form (lib search kind fields)
   (proof-with-checked-results ((lib (t3-books-admit lib kind fields)))
     (if (equal kind "define")
         (proof-with-checked-results
@@ -1291,20 +1269,20 @@
           (t3-book-theorems-prepare-prefix-definitions search names))
       (t3-api-scope-index search lib kind fields))))
 
-(defun t3-api-scope-extend-lines (lines lib seen search earlier)
-  (if (endp lines)
+(defun t3-api-scope-extend-forms (forms lib seen search earlier)
+  (if (endp forms)
       (t3-api-make-scope lib (reverse seen) search earlier)
-    (proof-with-checked-results ((raw (t3-api-normalize-line (car lines))))
+    (proof-with-checked-results ((raw (t3-api-normalize-form (car forms))))
       (if (member-equal raw seen)
-          (t3-api-scope-extend-lines (cdr lines) lib seen search earlier)
+          (t3-api-scope-extend-forms (cdr forms) lib seen search earlier)
         (proof-with-checked-results
             ((parsed (t3-api-parse raw))
-             (search (t3-api-admit-prefix-line lib search (car parsed) (cadr parsed))))
-          (t3-api-scope-extend-lines (cdr lines) (t3-book-theorems-theorems-lib search)
+             (search (t3-api-admit-prefix-form lib search (car parsed) (cadr parsed))))
+          (t3-api-scope-extend-forms (cdr forms) (t3-book-theorems-theorems-lib search)
                                      (cons raw seen) search earlier))))))
 
 (defun t3-api-scope-extend (scope earlier)
-  (t3-api-scope-extend-lines (nthcdr (len (t3-api-scope-earlier scope)) earlier)
+  (t3-api-scope-extend-forms (nthcdr (len (t3-api-scope-earlier scope)) earlier)
                              (t3-api-scope-lib scope)
                              (reverse (t3-api-scope-seen scope))
                              (t3-api-scope-search scope)
@@ -1356,7 +1334,7 @@
 
 (defun t3-api-proof-request (statement)
   (proof-with-checked-results
-      ((raw (t3-api-normalize-line statement))
+      ((raw (t3-api-normalize-form statement))
        (parsed (t3-api-parse raw)))
     (t3-api-proof-request-from-parsed raw parsed)))
 
@@ -1369,9 +1347,9 @@
 
 (defun t3-api-prove-input (statement earlier library aids)
   (proof-with-checked-results
-      ((earlier (t3-api-text-lines earlier))
-       (library (t3-api-text-lines library))
-       (aids (t3-api-text-lines aids)))
+      ((earlier (t3-api-forms earlier))
+       (library (t3-api-forms library))
+       (aids (t3-api-forms aids)))
     (t3-api-prove-core statement earlier library aids)))
 
 (defun t3-api-prove (statement earlier library aids)

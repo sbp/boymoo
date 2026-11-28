@@ -26,33 +26,33 @@
 
 (local
  (defthm faithful-reserve-data-of-items
-   (implies (and (equal (car line) "reserve")
-                 (member-equal (cons :stmt line) (bx-reserve-items names wrld)))
-            (faithful-reserve-data-p (cadr line) wrld))
+   (implies (and (equal (car form) "reserve")
+                 (member-equal (cons :stmt form) (bx-reserve-items names wrld)))
+            (faithful-reserve-data-p (cadr form) wrld))
    :hints (("Goal" :in-theory (disable bx-reserve-kind-p)))))
 
 (local
  (defthm faithful-no-reserve-in-bx-define-items
-   (implies (equal (car line) "reserve")
-            (not (member-equal (cons :stmt line) (bx-define-items fns wrld))))
+   (implies (equal (car form) "reserve")
+            (not (member-equal (cons :stmt form) (bx-define-items fns wrld))))
    :hints (("Goal" :in-theory (disable bx-same-rulers bx-defs bx-rulers)))))
 
 (local
  (defthm faithful-no-reserve-in-bx-stobj-definitions
-   (implies (equal (car line) "reserve")
-            (not (member-equal (cons :stmt line)
+   (implies (equal (car form) "reserve")
+            (not (member-equal (cons :stmt form)
                                (bx-stobj-define-items fns wrld))))
    :hints (("Goal" :in-theory (disable bx-define-items)))))
 
 (local
  (defthm faithful-reserve-data-of-stobj-items
-   (implies (and (equal (car line) "reserve")
+   (implies (and (equal (car form) "reserve")
                  (not (stringp acc))
-                 (implies (member-equal (cons :stmt line) acc)
-                          (faithful-reserve-data-p (cadr line) wrld))
-                 (member-equal (cons :stmt line)
+                 (implies (member-equal (cons :stmt form) acc)
+                          (faithful-reserve-data-p (cadr form) wrld))
+                 (member-equal (cons :stmt form)
                                (bx-stobj-items names defined fns-acc wrld acc)))
-            (faithful-reserve-data-p (cadr line) wrld))
+            (faithful-reserve-data-p (cadr form) wrld))
    :hints (("Goal"
             :induct (bx-stobj-items names defined fns-acc wrld acc)
             :in-theory (disable bx-stobj-define-items bx-exec bx-local-order
@@ -64,11 +64,11 @@
 
 (local
  (defthm faithful-reserve-of-event
-   (implies (and (equal (car line) "reserve")
-                 (member-equal (cons :stmt line)
+   (implies (and (equal (car form) "reserve")
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
-            (faithful-reserve-data-p (cadr line) wrld))
+            (faithful-reserve-data-p (cadr form) wrld))
    :hints (("Goal"
             :use (faithful-statement-word-of-event
                   (:instance faithful-reserve-data-of-stobj-items
@@ -90,38 +90,38 @@
 
 (local
  (defthm faithful-reserve-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (equal (car line) "reserve")
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (equal (car form) "reserve")
                    origin)
-              (faithful-reserve-data-p (cadr line) wrld)))
+              (faithful-reserve-data-p (cadr form) wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   (:instance faithful-reserve-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items)
             :do-not-induct t))
    :rule-classes nil))
 
 (defthm faithful-reserve-statement
   (implies
-   (and (equal (car line) "reserve")
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+   (and (equal (car form) "reserve")
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-reserve-data-p (cadr line) wrld))
+   (faithful-reserve-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-reserve-of-origin (lo 0))
                  faithful-reserve-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines)
+           :in-theory (disable bx-library-forms bx-book-export-forms)
            :do-not-induct t))
   :rule-classes nil)

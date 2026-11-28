@@ -95,15 +95,15 @@
 
 ; Coverage notes and order notes are retained when selecting, formatting
 ; and adjoining the counts.  An order note can name the second use of a
-; symbol even if some unrelated line also fails.
+; symbol even if some unrelated statement also fails.
 
 (defthm structure-select-of-append
   (equal (bx-select key (append a b))
          (append (bx-select key a) (bx-select key b))))
 
-(defthm structure-note-lines-of-append
-  (equal (bx-note-lines (append a b))
-         (append (bx-note-lines a) (bx-note-lines b))))
+(defthm structure-note-forms-of-append
+  (equal (bx-note-forms (append a b))
+         (append (bx-note-forms a) (bx-note-forms b))))
 
 (defthm structure-coverage-notes-of-append
   (iff (structure-notes-report-p name (append a b))
@@ -111,23 +111,23 @@
            (structure-notes-report-p name b))))
 
 (defthm structure-book-notes-retain-coverage
-  (implies (structure-notes-report-p name (bx-note-lines (bx-select :note items)))
+  (implies (structure-notes-report-p name (bx-note-forms (bx-select :note items)))
            (structure-notes-report-p name
-                                     (bx-note-lines (bx-book-notes
+                                     (bx-note-forms (bx-book-notes
                                                      items check-notes boot-hi lo hi
                                                      books-dir cbd wrld))))
   :hints (("Goal" :in-theory (disable bx-attachment-pairs bx-world-at bx-book-ttags
                                       global-val bx-skipped bx-events bx-marked-books
-                                      bx-select bx-note-lines))))
+                                      bx-select bx-note-forms))))
 
 (defthm structure-book-notes-retain-conflicts
   (implies (structure-order-notes-report-conflict-p name
-                                                    (bx-note-lines (bx-select :note check-notes)))
+                                                    (bx-note-forms (bx-select :note check-notes)))
            (structure-order-notes-report-conflict-p
-            name (bx-note-lines (bx-book-notes items check-notes boot-hi lo hi books-dir cbd wrld))))
+            name (bx-note-forms (bx-book-notes items check-notes boot-hi lo hi books-dir cbd wrld))))
   :hints (("Goal" :in-theory (disable bx-attachment-pairs bx-world-at bx-book-ttags
                                       global-val bx-skipped bx-events bx-marked-books
-                                      bx-select bx-note-lines))))
+                                      bx-select bx-note-forms))))
 
 (defun structure-name-has-note-p (name notes)
   (or (structure-notes-report-p name notes)
@@ -138,15 +138,15 @@
 ; names without statements.
 
 (defthm structure-empty-input-supplies-no-name
-  (not (structure-lines-supply-p name nil)))
+  (not (structure-forms-supply-p name nil)))
 
-(local (in-theory (disable bx-library-lines bx-book-lines bx-range-items bx-items
+(local (in-theory (disable bx-library-forms bx-book-export-forms bx-range-items bx-items
                            bx-events bx-enclose bx-library-order bx-ground-tables
-                           bx-check-stmts bx-count-lines bx-select bx-note-lines
+                           bx-check-stmts bx-count-forms bx-select bx-note-forms
                            bx-book-notes bx-not-ground bx-runnable bx-library-program-order
-                           bx-attach-lines bx-attachment-pairs bx-ground-defines
-                           bx-event-aids bx-world-at reverse structure-lines-supply-p
-                           structure-event-lines-supply-p structure-range-pairs
+                           bx-attach-forms bx-attachment-pairs bx-ground-defines
+                           bx-event-aids bx-world-at reverse structure-forms-supply-p
+                           structure-event-forms-supply-p structure-range-pairs
                            structure-items-account-for-p structure-range-recordsp
                            structure-range-namep
                            structure-namex-shapep structure-no-statement-due-p
@@ -156,45 +156,45 @@
                            structure-introduction-count structure-order-scan
                            structure-order-scan-of-append structure-library-prefix-matches-p)))
 
-(defthm structure-library-lines-supply-or-note
+(defthm structure-library-forms-supply-or-note
   (implies
    (and (structure-range-recordsp wrld 0 hi)
         (structure-range-namep name record 0 hi wrld)
         (structure-namex-shapep record)
         (not (structure-no-statement-due-p name record wrld))
         (not (structure-library-ground-supplies-p name ground-fns)))
-   (let ((result (bx-library-lines ground-fns hi translations wrld)))
-     (or (structure-lines-supply-p name (car result))
+   (let ((result (bx-library-forms ground-fns hi translations wrld)))
+     (or (structure-forms-supply-p name (car result))
          (structure-notes-report-p name (mv-nth 2 result)))))
   :hints (("Goal"
-           :expand ((bx-library-lines ground-fns hi translations wrld))
+           :expand ((bx-library-forms ground-fns hi translations wrld))
            :use ((:instance structure-raw-range-accounts-for-name (lo 0))
                  (:instance structure-library-filter-keeps-name
-                            (lines (bx-select :stmt (bx-range-items 0 hi translations wrld)))))
+                            (forms (bx-select :stmt (bx-range-items 0 hi translations wrld)))))
            :in-theory (e/d (bx-range-items)
                            (structure-raw-range-accounts-for-name structure-library-filter-keeps-name)))))
 
-(defthm structure-book-lines-supply-or-note
+(defthm structure-book-forms-supply-or-note
   (implies
    (and (structure-range-recordsp wrld lo hi)
         (structure-range-namep name record lo hi wrld)
         (structure-namex-shapep record)
         (not (structure-no-statement-due-p name record wrld)))
-   (let ((result (bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld)))
-     (or (structure-lines-supply-p name (car result))
+   (let ((result (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld)))
+     (or (structure-forms-supply-p name (car result))
          (structure-notes-report-p name (mv-nth 2 result)))))
   :hints (("Goal"
-           :expand ((bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld))
+           :expand ((bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld))
            :use ((:instance structure-raw-range-accounts-for-name))
            :in-theory (disable structure-raw-range-accounts-for-name))))
 
 ; A distinct second statement for the same symbol is diagnosed.  An
-; identical line is tested only at its first occurrence.
+; identical statement is tested only at its first occurrence.
 
 (defthm structure-first-audit-reports-second-introduction
-  (implies (< 1 (structure-introduction-count name lines nil))
+  (implies (< 1 (structure-introduction-count name forms nil))
            (structure-order-items-report-conflict-p
-            name (car (bx-check-stmts lines signatures names packages nil nil))))
+            name (car (bx-check-stmts forms signatures names packages nil nil))))
   :hints (("Goal"
            :use ((:instance structure-audit-reports-repeat-of-name
                             (earlier nil) (notes nil))
@@ -202,29 +202,29 @@
            :in-theory (disable structure-audit-reports-repeat-of-name
                                (:linear structure-package-introduced-at-most-once)))))
 
-(defthm structure-library-lines-report-second-introduction
-  (let ((result (bx-library-lines ground-fns hi translations wrld)))
+(defthm structure-library-forms-report-second-introduction
+  (let ((result (bx-library-forms ground-fns hi translations wrld)))
     (implies (< 1 (structure-introduction-count name (car result) nil))
              (structure-order-notes-report-conflict-p name (mv-nth 2 result))))
-  :hints (("Goal" :expand ((bx-library-lines ground-fns hi translations wrld)))))
+  :hints (("Goal" :expand ((bx-library-forms ground-fns hi translations wrld)))))
 
 (defthm structure-library-prefix-duplicate-or-book-conflict
   (let ((checked (bx-check-stmts library signatures names packages nil nil)))
     (implies
      (and (<= (structure-introduction-count name library nil) 1)
-          (< 1 (structure-introduction-count name (append library lines) nil)))
+          (< 1 (structure-introduction-count name (append library forms) nil)))
      (structure-order-items-report-conflict-p
-      name (car (bx-check-stmts lines (mv-nth 1 checked) (mv-nth 2 checked)
+      name (car (bx-check-stmts forms (mv-nth 1 checked) (mv-nth 2 checked)
                                 (mv-nth 3 checked) (mv-nth 4 checked) nil)))))
   :hints (("Goal"
            :use ((:instance structure-check-statements-order
-                            (lines library) (earlier nil) (notes nil))
+                            (forms library) (earlier nil) (notes nil))
                  (:instance structure-introduction-count-of-append
                             (prefix library) (earlier nil))
                  (:instance structure-name-installed-after-introduction
-                            (lines library) (earlier nil))
+                            (forms library) (earlier nil))
                  (:instance structure-package-introduced-at-most-once
-                            (lines (append library lines)) (earlier nil))
+                            (forms (append library forms)) (earlier nil))
                  (:instance structure-audit-reports-repeat-of-name
                             (signatures (mv-nth 1 (structure-order-scan
                                                    library signatures names packages nil)))
@@ -242,15 +242,15 @@
 
 (defthm structure-combined-audit-reports-second-introduction
   (let* ((prefix (bx-check-stmts library signatures names packages nil nil))
-         (extension (bx-check-stmts lines (mv-nth 1 prefix) (mv-nth 2 prefix)
+         (extension (bx-check-stmts forms (mv-nth 1 prefix) (mv-nth 2 prefix)
                                    (mv-nth 3 prefix) (mv-nth 4 prefix) nil))
          (notes (append (bx-library-problems (append order-notes (car prefix))) (car extension))))
-    (implies (< 1 (structure-introduction-count name (append library lines) nil))
+    (implies (< 1 (structure-introduction-count name (append library forms) nil))
              (structure-order-notes-report-conflict-p
-              name (bx-note-lines (bx-select :note notes)))))
+              name (bx-note-forms (bx-select :note notes)))))
   :hints (("Goal"
            :cases ((< 1 (structure-introduction-count name library nil)))
-           :use ((:instance structure-first-audit-reports-second-introduction (lines library))
+           :use ((:instance structure-first-audit-reports-second-introduction (forms library))
                  (:instance structure-library-prefix-duplicate-or-book-conflict))
            :in-theory (disable bx-library-problems
                                structure-first-audit-reports-second-introduction
@@ -258,25 +258,25 @@
 
 (defthm structure-combined-audit-retains-conflicts-in-book
   (let* ((prefix (bx-check-stmts library signatures names packages nil nil))
-         (extension (bx-check-stmts lines (mv-nth 1 prefix) (mv-nth 2 prefix)
+         (extension (bx-check-stmts forms (mv-nth 1 prefix) (mv-nth 2 prefix)
                                    (mv-nth 3 prefix) (mv-nth 4 prefix) nil))
          (notes (append (bx-library-problems (append order-notes (car prefix))) (car extension))))
-    (implies (< 1 (structure-introduction-count name (append library lines) nil))
+    (implies (< 1 (structure-introduction-count name (append library forms) nil))
              (structure-order-notes-report-conflict-p
-              name (bx-note-lines (bx-book-notes items notes boot-hi lo hi books-dir cbd wrld)))))
+              name (bx-note-forms (bx-book-notes items notes boot-hi lo hi books-dir cbd wrld)))))
   :hints (("Goal" :use ((:instance structure-combined-audit-reports-second-introduction))
                   :in-theory (disable bx-library-problems
                                       structure-combined-audit-reports-second-introduction
-                                      structure-note-lines-of-append structure-select-of-append))))
+                                      structure-note-forms-of-append structure-select-of-append))))
 
-(defthm structure-book-lines-report-second-introduction
-  (let ((result (bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld)))
+(defthm structure-book-forms-report-second-introduction
+  (let ((result (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld)))
     (implies
      (and (structure-library-prefix-matches-p library ground-fns boot-hi wrld)
           (< 1 (structure-introduction-count name (append library (car result)) nil)))
      (structure-order-notes-report-conflict-p name (mv-nth 2 result))))
   :hints (("Goal"
-           :expand ((bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld))
+           :expand ((bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld))
            :use ((:instance structure-matching-library-statements))
            :in-theory (disable bx-library-problems))))
 
@@ -284,44 +284,44 @@
 ; in the library when the book repeats it.  An unresolved name or a
 ; conflicting introduction has a note that specifically names it.
 
-(defthm structure-library-lines-complete-or-note
+(defthm structure-library-forms-complete-or-note
   (implies (and (structure-range-recordsp wrld 0 hi)
                 (structure-range-namep name record 0 hi wrld)
                 (structure-namex-shapep record))
-           (let ((result (bx-library-lines ground-fns hi translations wrld)))
+           (let ((result (bx-library-forms ground-fns hi translations wrld)))
              (or (structure-no-statement-due-p name record wrld)
                  (structure-library-ground-supplies-p name ground-fns)
                  (equal (structure-introduction-count name (car result) nil) 1)
                  (structure-name-has-note-p name (mv-nth 2 result)))))
   :hints (("Goal"
-           :use ((:instance structure-library-lines-supply-or-note)
+           :use ((:instance structure-library-forms-supply-or-note)
                  (:instance structure-name-supplied-has-an-introduction
-                            (lines (car (bx-library-lines ground-fns hi translations wrld)))
+                            (forms (car (bx-library-forms ground-fns hi translations wrld)))
                             (earlier nil))
-                 (:instance structure-library-lines-report-second-introduction))
-           :in-theory (disable structure-library-lines-supply-or-note
+                 (:instance structure-library-forms-report-second-introduction))
+           :in-theory (disable structure-library-forms-supply-or-note
                                structure-name-supplied-has-an-introduction
-                               structure-library-lines-report-second-introduction))))
+                               structure-library-forms-report-second-introduction))))
 
-(defthm structure-book-lines-complete-or-note
+(defthm structure-book-forms-complete-or-note
   (implies (and (structure-range-recordsp wrld lo hi)
                 (structure-range-namep name record lo hi wrld)
                 (structure-namex-shapep record)
                 (structure-library-prefix-matches-p library ground-fns boot-hi wrld))
-           (let ((result (bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld)))
+           (let ((result (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld)))
              (or (structure-no-statement-due-p name record wrld)
                  (equal (structure-introduction-count name
                                                       (append library (car result)) nil)
                         1)
                  (structure-name-has-note-p name (mv-nth 2 result)))))
   :hints (("Goal"
-           :use ((:instance structure-book-lines-supply-or-note)
+           :use ((:instance structure-book-forms-supply-or-note)
                  (:instance structure-name-supplied-has-an-introduction
-                            (lines (append library
-                                           (car (bx-book-lines ground-fns boot-hi lo hi translations
-                                                               books-dir cbd wrld))))
+                            (forms (append library
+                                           (car (bx-book-export-forms ground-fns boot-hi lo hi translations
+                                                                      books-dir cbd wrld))))
                             (earlier nil))
-                 (:instance structure-book-lines-report-second-introduction))
-           :in-theory (disable structure-book-lines-supply-or-note
+                 (:instance structure-book-forms-report-second-introduction))
+           :in-theory (disable structure-book-forms-supply-or-note
                                structure-name-supplied-has-an-introduction
-                               structure-book-lines-report-second-introduction))))
+                               structure-book-forms-report-second-introduction))))

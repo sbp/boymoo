@@ -87,11 +87,19 @@ while IFS= read -r book; do
         stale=1
     fi
     case $book in
-        worklist)
+        forms)
             [ ! "$shared/reader.cert" -nt "$path.cert" ] || stale=1
-            if [ "$stale" -eq 1 ]; then
-                certify "$path" 2 "$load_package" \
-                    "(include-book \"$shared/reader\" :uncertified-okp nil)"
+            if [ "$stale" -eq 1 ]
+            then
+              certify "$path" 2 "$load_package" \
+                "(include-book \"$shared/reader\" :uncertified-okp nil)"
+            fi ;;
+        worklist)
+            [ ! "$books/forms.cert" -nt "$path.cert" ] || stale=1
+            if [ "$stale" -eq 1 ]
+            then
+              certify "$path" 2 "$load_package" \
+                "(include-book \"$books/forms\" :uncertified-okp nil)"
             fi ;;
         prove)
             [ ! "$books/worklist.cert" -nt "$path.cert" ] || stale=1

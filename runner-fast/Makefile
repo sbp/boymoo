@@ -19,7 +19,7 @@ LDFLAGS =
 LIBS = -lpthread
 OUT = build/runner-fast
 SRC = runner-fast/sys.c runner/heap.c runner-fast/num.c runner-fast/data.c \
-      runner-fast/eval.c runner-fast/gen.c runner-fast/jit.c runner-fast/native.c runner/prelude.c
+      runner-fast/eval.c runner-fast/gen.c runner-fast/jit.c runner/prelude.c
 HDR = runner/run.h runner/prelude.h runner-fast/fast.h runner-fast/fastrt.h
 
 all: $(OUT)/boymoo-run-fast

@@ -194,7 +194,7 @@
                            *proof-true*))
     (formals (list *library-x*))
     (definitions (list (list *b2-sort-order-descending* formals descending)))
-    (source (proof-line "define" (cons *termination-all* definitions)))
+    (source (proof-form "define" (cons *termination-all* definitions)))
     (entry (list "define" *b2-sort-order-descending* nil source))
     (lib (library-library-with-entries lib (append (library-library-entries lib) (list entry))))
     (calls (termination-recursive-calls *termination-all* definitions))

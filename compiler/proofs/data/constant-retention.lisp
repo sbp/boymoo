@@ -19,9 +19,9 @@
                      boymoo-compiler::table-get boymoo-compiler::table-put data-table-p
                      boymoo-compiler::data-text boymoo-compiler::data-fields
                      boymoo-compiler::data-list-cells boymoo-compiler::data-vector
-                     boymoo-compiler::data-number boymoo-compiler::read-lines
+                     boymoo-compiler::data-number boymoo-compiler::read-forms
                      boymoo-compiler::symbol-separator boymoo-compiler::decode-part
-                     boymoo-compiler::decode-symbol-part boymoo-compiler::hex-byte char length)))
+                     boymoo-compiler::decode-symbol-part char length)))
 
 (local
  (defthm bucket-insertion-keeps-the-index
@@ -86,7 +86,7 @@
   (and (stringp text)
        (or (not (equal (char text 0) #\())
            (data-datum-token-keys-p
-            :datum (car (boymoo-compiler::read-lines text 0 (length text) nil nil nil (length text)))))))
+            :datum (car (boymoo-compiler::read-forms text 0 (length text) nil nil nil (length text)))))))
 
 (defthm data-constant-retains-existing-entry
   (implies (and (data-table-p (cadr state-data) 12)
@@ -174,19 +174,19 @@
             query state-data (boymoo-compiler::data-definitions definitions packages state-data)))
   :hints (("Goal" :induct (boymoo-compiler::data-definitions definitions packages state-data))))
 
-(defun data-program-constant-keys-p (lines)
-  (if (atom lines)
+(defun data-program-constant-keys-p (forms)
+  (if (atom forms)
       t
-    (and (or (not (equal (caar lines) "define"))
-             (and (data-datum-token-keys-p :datum (cadar lines))
-                  (data-definition-constant-keys-p (cddar lines))))
-         (data-program-constant-keys-p (cdr lines)))))
+    (and (or (not (equal (caar forms) "define"))
+             (and (data-datum-token-keys-p :datum (cadar forms))
+                  (data-definition-constant-keys-p (cddar forms))))
+         (data-program-constant-keys-p (cdr forms)))))
 
 (defthm data-program-symbols-retain-constant-entry
-  (implies (and (data-table-p (cadr state-data) 12) (data-program-constant-keys-p lines))
+  (implies (and (data-table-p (cadr state-data) 12) (data-program-constant-keys-p forms))
            (data-constant-index-retains-p
-            query state-data (boymoo-compiler::data-program-symbols lines packages state-data)))
-  :hints (("Goal" :induct (boymoo-compiler::data-program-symbols lines packages state-data)
+            query state-data (boymoo-compiler::data-program-symbols forms packages state-data)))
+  :hints (("Goal" :induct (boymoo-compiler::data-program-symbols forms packages state-data)
                   :in-theory (disable boymoo-compiler::data-definitions data-definition-constant-keys-p))))
 
 (defthm data-imports-retain-constant-entry
@@ -208,15 +208,15 @@
            (data-constant-index-retains-p
             query state-data
             (mv-nth 1 (boymoo-compiler::data-package-declarations
-                       lines packages declared declarations state-data names))))
+                       forms packages declared declarations state-data names))))
   :hints (("Goal" :induct (boymoo-compiler::data-package-declarations
-                           lines packages declared declarations state-data names))))
+                           forms packages declared declarations state-data names))))
 
 (defthm data-packages-retain-constant-entry
   (implies (data-table-p (cadr state-data) 12)
            (data-constant-index-retains-p query state-data
                                          (mv-nth 1 (boymoo-compiler::data-packages
-                                                    lines number packages state-data reversed))))
+                                                    forms number packages state-data reversed))))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-package-declarations
                                       boymoo-compiler::data-package-vectors))))
 
@@ -225,10 +225,10 @@
    (data-table-p (cadr (mv-nth 2 (boymoo-compiler::data-initial package))) 12)))
 
 (defthmd data-build-retains-nil-and-t-index-entries
-  (implies (and (data-program-constant-keys-p lines)
+  (implies (and (data-program-constant-keys-p forms)
                 (boymoo-compiler::index-get
-                 "COMMON-LISP" (boymoo-compiler::data-package-numbers package-lines 0 nil)))
-           (let ((index (mv-nth 1 (boymoo-compiler::data-build lines package-lines))))
+                 "COMMON-LISP" (boymoo-compiler::data-package-numbers package-forms 0 nil)))
+           (let ((index (mv-nth 1 (boymoo-compiler::data-build forms package-forms))))
              (and (data-table-p index 12)
                   (equal (boymoo-compiler::index-get boymoo-compiler::*nil-name* index) *proof-nil*)
                   (equal (boymoo-compiler::index-get "COMMON-LISP::T" index) *proof-t*))))

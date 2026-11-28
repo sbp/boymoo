@@ -2,8 +2,8 @@
 
 `worklist-statement-info` uses the shared reader to read the first datum of
 a theorem, axiom, choice, reservation, or package declaration. It reads a
-definition group or constraint in full and removes one terminal line feed
-before parsing. It spells names with `reader-write` and keeps the decoded
+definition group or constraint in full and removes the line feed that ends
+the statement's canonical text before parsing. It spells names with `reader-write` and keeps the decoded
 package name as a field of the statement record.
 
 `worklist-recursive` searches the bodies for calls to any member of a

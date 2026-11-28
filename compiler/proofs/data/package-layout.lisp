@@ -93,14 +93,14 @@
                                          state-data))))
            :in-theory (disable data-intern-preserves-sized-state))))
 
-(defun data-package-lines-storage-input-p (lines)
-  (if (atom lines)
+(defun data-package-forms-storage-input-p (forms)
+  (if (atom forms)
       t
-    (let* ((text (cadar lines))
-           (imports (caddar lines)))
+    (let* ((text (cadar forms))
+           (imports (caddar forms)))
       (and (stringp (boymoo-compiler::decode-part text 0 (length text)))
            (data-formals-storage-input-p (boymoo-compiler::declaration-list imports))
-           (data-package-lines-storage-input-p (cdr lines))))))
+           (data-package-forms-storage-input-p (cdr forms))))))
 
 (local
  (defthm package-names-reverse-onto-strings
@@ -110,43 +110,43 @@
                    :in-theory (enable boymoo-compiler::reverse-onto)))))
 
 (defthm data-package-declarations-preserve-sized-state
-  (implies (and (data-package-lines-storage-input-p lines) (data-state-sized-p state-data start)
+  (implies (and (data-package-forms-storage-input-p forms) (data-state-sized-p state-data start)
                 (data-storable-table-p declarations 12 :declaration) (string-listp names))
            (mv-let (decls next rows)
-             (boymoo-compiler::data-package-declarations lines packages declared declarations state-data names)
+             (boymoo-compiler::data-package-declarations forms packages declared declarations state-data names)
              (and (data-storable-table-p decls 12 :declaration)
                   (data-state-sized-p next start) (string-listp rows))))
   :hints (("Goal" :induct (boymoo-compiler::data-package-declarations
-                            lines packages declared declarations state-data names)
+                            forms packages declared declarations state-data names)
                   :in-theory (disable data-formals-storage-input-p boymoo-compiler::decode-part))))
 
 (defthm data-packages-preserve-sized-state
-  (implies (and (data-package-lines-storage-input-p lines) (data-state-sized-p state-data start)
+  (implies (and (data-package-forms-storage-input-p forms) (data-state-sized-p state-data start)
                 (data-word-chunks-p reversed))
            (data-state-sized-p (mv-nth 1 (boymoo-compiler::data-packages
-                                           lines number packages state-data reversed)) start))
+                                           forms number packages state-data reversed)) start))
   :hints (("Goal" :use ((:instance data-package-declarations-preserve-sized-state
                                    (declared nil) (declarations nil) (names nil)))
                   :in-theory (disable boymoo-compiler::data-package-declarations
                                       boymoo-compiler::data-package-vectors
-                                      data-package-lines-storage-input-p))))
+                                      data-package-forms-storage-input-p))))
 
 (defthmd data-build-body-is-sized-for-storage-input
-  (implies (and (data-program-storage-input-p lines) (data-package-lines-storage-input-p package-lines)
-                (mv-nth 0 (data-before-buckets lines package-lines)))
-           (data-block-sized-p (boymoo-compiler::data-block (mv-nth 2 (data-before-buckets lines package-lines)))
+  (implies (and (data-program-storage-input-p forms) (data-package-forms-storage-input-p package-forms)
+                (mv-nth 0 (data-before-buckets forms package-forms)))
+           (data-block-sized-p (boymoo-compiler::data-block (mv-nth 2 (data-before-buckets forms package-forms)))
                                 80))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-initial boymoo-compiler::data-packages
                                       boymoo-compiler::data-program-symbols boymoo-compiler::data-package-numbers
-                                      data-program-storage-input-p data-package-lines-storage-input-p))))
+                                      data-program-storage-input-p data-package-forms-storage-input-p))))
 
 (defthmd data-build-image-has-exact-size-for-storage-input
-  (implies (and (data-program-storage-input-p lines) (data-package-lines-storage-input-p package-lines)
-                (mv-nth 0 (data-before-buckets lines package-lines)))
-           (proof-image-p (car (boymoo-compiler::data-build lines package-lines))))
+  (implies (and (data-program-storage-input-p forms) (data-package-forms-storage-input-p package-forms)
+                (mv-nth 0 (data-before-buckets forms package-forms)))
+           (proof-image-p (car (boymoo-compiler::data-build forms package-forms))))
   :hints (("Goal" :use (data-build-count-matches-image-for-sized-body data-build-body-is-sized-for-storage-input)
                   :in-theory (disable boymoo-compiler::data-build data-before-buckets proof-image-p
-                                      data-program-storage-input-p data-package-lines-storage-input-p))))
+                                      data-program-storage-input-p data-package-forms-storage-input-p))))
 
 (local
  (defthm quotient-of-eight-times-count
@@ -181,14 +181,14 @@
                    :in-theory (disable floor)))))
 
 (defthmd data-build-declared-size-is-word-aligned
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (header (mv-nth 0 (data-image-parts lines package-lines))))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (header (mv-nth 0 (data-image-parts forms package-forms))))
     (implies (and header (proof-image-p image)) (equal (mod (car image) 8) 0)))
   :hints (("Goal" :use (data-build-fragment-count-agreement
                        (:instance chunk-list-counts-whole-words
-                                  (reversed (mv-nth 1 (data-image-parts lines package-lines))))
+                                  (reversed (mv-nth 1 (data-image-parts forms package-forms))))
                        (:instance whole-word-count-is-aligned
-                                  (size (car (car (boymoo-compiler::data-build lines package-lines))))))
+                                  (size (car (car (boymoo-compiler::data-build forms package-forms))))))
                   :in-theory (disable boymoo-compiler::data-build data-image-parts
                                       proof-fragments-size proof-fragments-p data-chunks-size mod
                                       whole-word-count-is-aligned chunk-list-counts-whole-words))))

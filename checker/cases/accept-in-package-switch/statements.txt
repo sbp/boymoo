@@ -1,0 +1,5 @@
+(package "P" COMMON-LISP::NIL)
+(in-package "P")
+(reserve EQUAL)
+(in-package "ACL2")
+(define NIL (F NIL (QUOTE NIL)))

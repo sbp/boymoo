@@ -7,8 +7,8 @@ each result by the function whose guard is proved.
 | Guard verification event | Statement |
 | --- | --- |
 | `verify-guards bx-translation-requests` | With integer event limits and a property-list world whose event tuples and definition forms have the required shape, the translation-request walk only makes calls within their guards. |
-| `verify-guards bx-library-lines` | With an integer event limit, a symbol list of ground functions, well-shaped translations, and an export world with the required formals, the library exporter only makes calls within their guards. |
-| `verify-guards bx-book-lines` | With integer event limits, directory strings, a symbol list of ground functions, well-shaped translations, and an export world with the required formals, prover-aid declarations, and book records, the book exporter only makes calls within their guards. |
+| `verify-guards bx-library-forms` | With an integer event limit, a symbol list of ground functions, well-shaped translations, and an export world with the required formals, the library exporter only makes calls within their guards. |
+| `verify-guards bx-book-export-forms` | With integer event limits, directory strings, a symbol list of ground functions, well-shaped translations, and an export world with the required formals, prover-aid declarations, and book records, the book exporter only makes calls within their guards. |
 
 On these inputs ACL2 can run the core as compiled Common Lisp and obtain
 the values of its logical definitions.
@@ -29,7 +29,7 @@ applications, and lambda applications.
   by `bx-event-world-p`. The latter checks the fields read by the
   exporter, including the shapes of the names and compact definition
   forms.
-- Both line exporters use `bx-export-world-p`. This includes the
+- Both entries of the exporter use `bx-export-world-p`. This includes the
   event-record checks and checks the stored properties used for terms,
   formals, constraints, event numbers, justifications, and attachments.
   It requires the current known-package table and the formals
@@ -58,7 +58,7 @@ unrelated to export to have arbitrary values.
 Run `sh export/proofs/guards.sh` from the repository root. It certifies
 the guard books, checks the certificate annotations for skipped proofs,
 added axioms and trust tags, and checks the guard verification status
-of every function defined in the core and of `bm-line`.
+of every function defined in the core and of `bm-form`.
 
 The script evaluates all three declared guards on ACL2's startup
 world, then on the worlds obtained by successively including
@@ -73,29 +73,30 @@ The proofs start from the supplied world and translations. ACL2's
 construction of the world, the shell's translation and source reading,
 and the bytes written to files are outside the guard theorems. The
 other exporter proof books cover the interpretation and structure of
-the lines.
+the forms.
 
 ## Certification results
 
-On 2026-11-21, `sh export/proofs/guards.sh` under ACL2 8.7 printed
-`all guard checks passed` in 183 wall-clock seconds. All three entry
-guards held on all six worlds. ACL2 reported verified guards for the
+On 2026-11-28, `sh export/proofs/guards.sh` under ACL2 8.7, run by
+`sh export/prove.sh`, printed `all guard checks passed` in 197
+wall-clock seconds. All three entry guards held on all six worlds.
+ACL2 reported verified guards for the
 140 core functions and the 49 supporting predicates. The certificate
 checks found no skipped proofs, added axioms, or trust tags.
 
-Book sizes are from `wc -lc export/proofs/guards*.lisp` on 2026-11-21.
+Book sizes are from `wc -lc export/proofs/guards*.lisp` on 2026-11-28.
 Certification times are the individual times reported by ACL2.
 
 | Book | Lines | Bytes | Seconds |
 | --- | ---: | ---: | ---: |
-| `guards-events.lisp` | 113 | 3,543 | 0.30 |
-| `guards-data.lisp` | 294 | 12,513 | 0.62 |
-| `guards-terms.lisp` | 236 | 8,109 | 1.91 |
-| `guards-items.lisp` | 920 | 38,105 | 44.40 |
-| `guards-report.lisp` | 232 | 8,897 | 19.68 |
-| `guards-lines.lisp` | 332 | 13,181 | 46.43 |
-| `guards.lisp` | 39 | 1,903 | 0.11 |
-| Total | 2,166 | 86,251 | 113.45 |
+| `guards-events.lisp` | 113 | 3,543 | 0.29 |
+| `guards-data.lisp` | 294 | 12,513 | 0.61 |
+| `guards-terms.lisp` | 236 | 8,114 | 1.91 |
+| `guards-items.lisp` | 920 | 38,092 | 44.60 |
+| `guards-report.lisp` | 232 | 8,897 | 19.62 |
+| `guards-lines.lisp` | 332 | 13,153 | 46.41 |
+| `guards.lisp` | 39 | 1,913 | 0.11 |
+| Total | 2,166 | 86,225 | 113.55 |
 
 ## Export run
 

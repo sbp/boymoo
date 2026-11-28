@@ -2,7 +2,7 @@
 ; into ACL2 after the world to be exported is in place and after the books
 ; build/export/acl2/canon and build/export/acl2/guards, which
 ; export/certify.sh certifies, and calls
-; BX-EXPORT-LIBRARY or BX-EXPORT-BOOK.  The core decides every line that
+; BX-EXPORT-LIBRARY or BX-EXPORT-BOOK.  The core decides every form that
 ; is written; the shell does what needs the state of the session:
 ;
 ;   - it takes the world from the session;
@@ -12,7 +12,7 @@
 ;   - it reads the local events of each book from the book's source, for
 ;     the prover's aids, and hands the core the directory of ACL2's books
 ;     and the directory in which ACL2 runs, by which books are named;
-;   - it prints each line with BM-LINE of checks/canon.lisp and writes the
+;   - it prints each form with BM-FORM of checks/canon.lisp and writes the
 ;     files.
 ;
 ; The shell is in program mode. EC-CALL checks a core entry's guard
@@ -116,48 +116,49 @@
         (t (cons (list "local" (list name (car events)))
                  (bx-local-items name (cdr events))))))
 
-; The lines (local BOOK EVENT) of the books whose sources are FILES, and a
-; note for each book whose source cannot be read: (mv lines notes state).
+; The forms (local BOOK EVENT) of the books whose sources are FILES, and a
+; note for each book whose source cannot be read: (mv locals notes state).
 
-(defun bx-local-lines (files lines notes state)
-  (cond ((endp files) (mv (reverse lines) (reverse notes) state))
+(defun bx-local-forms (files locals notes state)
+  (cond ((endp files) (mv (reverse locals) (reverse notes) state))
         (t (mv-let (forms state)
              (bx-book-forms (car files) state)
              (let ((name (ec-call
                           (bx-book-name (car files) (system-books-dir state)
                                         (cbd)))))
                (if (eq forms :error)
-                   (bx-local-lines (cdr files) lines
+                   (bx-local-forms (cdr files) locals
                                    (cons (ec-call
                                           (bx-note "source of a book not read" name))
                                          notes)
                                    state)
-                 (bx-local-lines (cdr files)
+                 (bx-local-forms (cdr files)
                                  (revappend (bx-local-items name (bx-locals forms))
-                                            lines)
+                                            locals)
                                  notes state)))))))
 
 ;;; Writing
 
-(defun bx-text-lines (lines)
-  (cond ((endp lines) nil)
-        (t (cons (bm-line (car (car lines)) (cadr (car lines)))
-                 (bx-text-lines (cdr lines))))))
+(defun bx-text-forms (forms)
+  (cond ((endp forms) nil)
+        (t (cons (bm-form (car (car forms)) (cadr (car forms)))
+                 (bx-text-forms (cdr forms))))))
 
-(defun bx-write-lines (lines chan state)
-  (cond ((endp lines) state)
-        (t (pprogn (princ$ (car lines) chan state)
+(defun bx-write-forms (forms chan state)
+  (cond ((endp forms) state)
+        (t (pprogn (princ$ (car forms) chan state)
                    (newline chan state)
-                   (bx-write-lines (cdr lines) chan state)))))
+                   (bx-write-forms (cdr forms) chan state)))))
 
-; Writes LINES, each (WORD ARGS), to the file FILE, one text on each line.
+; Writes FORMS, each (WORD ARGS), to the file FILE: the text of each form,
+; followed by a line feed, which is canonical text.
 
-(defun bx-write-file (lines file state)
+(defun bx-write-file (forms file state)
   (mv-let (chan state)
     (open-output-channel file :character state)
     (cond ((null chan)
            (prog2$ (er hard 'bx-write-file "Cannot write ~x0" file) state))
-          (t (pprogn (bx-write-lines (bx-text-lines lines) chan state)
+          (t (pprogn (bx-write-forms (bx-text-forms forms) chan state)
                      (close-output-channel chan state))))))
 
 ;;; The two entries
@@ -170,7 +171,7 @@
          (translations (bx-translations (ec-call (bx-translation-requests 0 hi wrld))
                                         wrld)))
     (mv-let (stmts progs notes)
-      (ec-call (bx-library-lines ground-fns hi translations wrld))
+      (ec-call (bx-library-forms ground-fns hi translations wrld))
       (pprogn
        (bx-write-file stmts (concatenate 'string prefix ".statements") state)
        (bx-write-file progs (concatenate 'string prefix ".program") state)
@@ -187,12 +188,12 @@
          (translations (bx-translations (ec-call (bx-translation-requests lo hi wrld))
                                         wrld)))
     (mv-let (locals local-notes state)
-      (bx-local-lines (remove-duplicates-equal
+      (bx-local-forms (remove-duplicates-equal
                        (ec-call (bx-book-files (ec-call (bx-events wrld lo hi nil)))))
                       nil nil state)
       (mv-let (stmts progs notes aids)
-        (ec-call (bx-book-lines ground-fns boot-hi lo hi translations
-                                (system-books-dir state) (cbd) wrld))
+        (ec-call (bx-book-export-forms ground-fns boot-hi lo hi translations
+                                       (system-books-dir state) (cbd) wrld))
         (pprogn
          (bx-write-file (append locals aids)
                         (concatenate 'string prefix ".aids") state)
@@ -200,6 +201,6 @@
          (bx-write-file progs (concatenate 'string prefix ".program") state)
          (bx-write-file (append notes
                                 (ec-call
-                                 (bx-note-lines (ec-call (bx-select :note local-notes)))))
+                                 (bx-note-forms (ec-call (bx-select :note local-notes)))))
                         (concatenate 'string prefix ".notes") state)
          (value (list (len stmts) (len notes) (+ (len locals) (len aids)))))))))

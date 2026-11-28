@@ -24,19 +24,22 @@ The arguments not listed in the table can be arbitrary ACL2 objects.
 | `check` | Four strings holding the ground theory, library, statements and proofs. |
 | `check-four` | Five strings holding the ground theory, library, statements, proofs and library's proofs. |
 | `initial-world` | `t`. |
-| `lines-of`, `text-lines` | A string. |
-| `string-lines` | A string, natural positions `start` and `i` with `start` at most `i`, a natural count `k` with `i` plus `k` the length of the string, and a true list. |
-| `line-chars` | `t`. |
+| `text-forms` | A string. |
+| `string-forms` | A string, natural positions `start` and `i`, a natural count `k` with `i` plus `k` the length of the string, a natural depth, and a true list. |
+| `form-chars`, `in-package-form-p` | `t`. |
 | `string-chars` | A string, a natural position `j` at most its length, a natural count `k` at most `j`, and a list of characters. |
-| `lex-atom` | If there is a leading symbol part, its lookup in the package table is a true list. |
-| `parse-loop` | A reader stack and a trie of package records. |
-| `parse-line` | A trie of package records. |
-| `ground-line` | A line satisfying `guard-ground-line-p` and a world satisfying `guard-world-p`. |
-| `load-ground` | A world satisfying `guard-world-p`. |
-| `prepare-statement`, `admit` | A true list for the parsed line and a world satisfying `guard-world-p`. |
+| `chars-at-p` | A string, natural positions `i` and `end` with `end` at most its length, and a list of characters. |
+| `lex-atom` | If there is a leading symbol part, its lookup in the package table is a true list; the current package is `NIL`, or a cons whose cdr is a list of characters and whose name's lookup is a true list. |
+| `lex-bare` | A symbol part with a list of characters as its text, and a current package as for `lex-atom`. |
+| `parse-loop` | A reader stack, a trie of package records and a current package satisfying `guard-current-package-p`. |
+| `parse-form`, `next-form` | A trie of package records and a current package satisfying `guard-current-package-p`. |
+| `in-package-current`, `forms-remain-p` | A trie of package records. |
+| `ground-form` | A parsed form satisfying `guard-ground-form-p` and a world satisfying `guard-world-p`. |
+| `load-ground` | A current package satisfying `guard-current-package-p` and a world satisfying `guard-world-p`. |
+| `prepare-statement`, `admit` | A true list for the parsed form and a world satisfying `guard-world-p`. |
 | `give-statement` | A pending statement and a world satisfying `guard-world-p`. |
-| `check-library` | A natural line number and a world satisfying `guard-world-p`. |
-| `run` | Natural line numbers, a context satisfying `guard-proof-context-p` and a world satisfying `guard-world-p`. |
+| `check-library` | A natural form number and a world satisfying `guard-world-p`. |
+| `run` | Natural form numbers, two current packages satisfying `guard-current-package-p`, a context satisfying `guard-proof-context-p` and a world satisfying `guard-world-p`. |
 | `check-step` | A natural step count, a rational budget, a list satisfying `proof-clauses-p` and a world satisfying `guard-world-p`. |
 | `prim-value` | A true list of arguments and a world satisfying `guard-world-p`. The values of the arguments can be arbitrary ACL2 objects. |
 | `termination-obligations` | Definitions satisfying `defs-shape-p` and a true list of measures. |
@@ -53,20 +56,24 @@ The arguments not listed in the table can be arbitrary ACL2 objects.
   shape of a lookup and preservation by `trie-put`, including what
   lookup gives at the updated key and at other keys.
 - `guard-world-p` recognizes six fields. The package trie holds symbol
-  imports, an import trie, a Boolean hidden flag and declaration lines.
+  imports, an import trie, a Boolean hidden flag and declaring statements.
   The name trie holds optional natural arities, optional facts and
-  source lines. A stored fact has a true list of literals and a list of
+  source statements. A stored fact has a true list of literals and a list of
   natural sizes of equal length. The remaining fields are the
   string-named facts, the specials trie, four natural counts and the
   ACL2 import trie. `guards-invariants.lisp` and
   `guards-admission-invariants.lisp` establish the initial shape and its
-  preservation by ground-line processing, table updates, counting and
+  preservation by ground-form processing, table updates, counting and
   admission. `guards-run-invariants.lisp` extends this to successful
   library and proof runs.
 - `guard-reader-stack-p` recognizes a nonempty list of frames, each a
   true list of data. `guards-reader-stack.lisp` proves preservation
   when the reader opens a list, reads an element or closes a nested
   list, and proves that parsing yields a true list.
+- `guard-current-package-p` recognizes the reader's current package:
+  `NIL`, or a cons of two lists of characters, the package's name and its
+  text as a part of a symbol. `guards-reader-stack.lisp` proves that an
+  `in-package` form sets one and that `next-form` keeps one.
 - `guard-pending-p` recognizes pending theorems, definitions, constraints
   and lemmas. `guard-proof-context-p` recognizes the pending entries and
   their continuations. A proof in progress carries a proper goal list,
@@ -112,13 +119,13 @@ logical expressions under the guards. The equation theorems for the
 | `call-clause` | Treat an absent substituted measure size as zero when sizing the decrease literal. | `cg-call-clause-logical-equation` |
 | `walk` | Take total projections through lambda, conditional and `return-last` forms. Treat an absent test size as zero in the size of the negated test. | `cg-walk-logical-equation` |
 | `record` | Take total projections through lambda and `return-last` forms. | `cg-record-logical-equation` |
-| `load-ground` | Check the shape of each parsed line before adding its data to the world. Return `:bad` when the shape check fails. | `cg-load-ground-on-success` |
+| `load-ground` | Check the shape of each parsed form before adding its data to the world. Return `:bad` when the shape check fails. | `cg-load-ground-on-success` |
 
 The ground theory is fixed by [the specification](../../spec/logic.md#3-the-ground-theory).
 The script evaluates the guard-safe loader on `spec/ground.txt` and
 confirms that it produces a world of the required shape. The load
 success theorem says that a successful load returns exactly the world
-obtained by processing the parsed lines directly. With the other
+obtained by processing the parsed forms directly. With the other
 logical equation theorems, this preserves the verdict on every
 library, statement and proof string over the fixed ground theory.
 
@@ -138,7 +145,7 @@ runs the examples with guard checking enabled.
   by a line feed yields `the ground theory could not be read`. A
   numeric name cannot be coerced to a character list within ACL2's
   execution guard. The four-string entry handles this case by
-  checking the shape before loading the line.
+  checking the shape before loading the form.
 
 ## Running the checks
 
@@ -152,32 +159,29 @@ function in ACL2 and checks every call in the translated guards
 against the primitives, ground functions, the functions of the
 checker's library (`build/checker/library.statements`, which
 `checker/build.sh` writes) and checker functions. `checker/closed.py`
-checks the exported definition bodies, and those of the library. The script
+checks the exported definition bodies, and those of the library; it and
+the script read the exported texts by their forms, with
+`checks/reader.py`, whatever their layout. The script
 also checks the declared guards of the two entries directly in the ACL2
 world: four strings for `check` and five for `check-four`.
 
 ## Results
 
-On 2026-11-25 under ACL2 8.7, `sh checker/proofs/guards.sh --require-all`
-reported verified guards for all 224 checker functions. The certificate
+On 2026-11-28 under ACL2 8.7, `sh checker/proofs/guards.sh --require-all`
+reported verified guards for all 233 checker functions. The certificate
 annotation, ACL2 Core, entry guard and ground world checks passed. The
-15 proof books have 2,353 lines and 91,066 bytes by `wc -lc
-checker/proofs/guards*.lisp`. The audit took 23 seconds of elapsed time.
-The export from `sh checker/build.sh` had 245 lines and 280,100 bytes by
-`wc -lc build/checker/checker.statements`. `checker/skips.py` with the
-checker's library as the library found 104 statements with obligations.
+15 proof books have 2,390 lines and 93,251 bytes by `wc -lc
+checker/proofs/guards*.lisp`. The audit took 27 seconds of elapsed time.
+The export from `sh checker/build.sh` had 256 forms, which
+`checks/reader.py` read, in 295,480 bytes by `wc -c
+build/checker/checker.statements`. `checker/skips.py` with the checker's
+library as the library found 108 statements with obligations.
 
-On the same date, `sh checker/test.sh` passed the 382 cases and
-self-containment checks. ACL2 and the runner agreed on all 384 inputs.
-Including `build/checker/acl2/guards-entry`, loading `checker/acl2-run.lsp`
-and enabling guard checking also gave the runner's verdicts for all 384
-entries in `build/checker/test/list`. `sh export/proofs/round-trip.sh`
-passed with the round-trip books as written.
-
-On 2026-11-25, `sh checks/agree.sh` completed in 21 minutes. Both
-checkers accepted the example and gave the expected verdict on all
-772 cases. They gave the same verdict on all 460 books, and the skip
-generators produced identical proofs for each book.
+On the same date, `sh checker/test.sh`, with `RUNNER` naming a build of the
+reference runner from `runner/` of that date, passed the 415 cases and the
+self-containment checks. ACL2 and the runner agreed on all 417 inputs.
+`sh export/proofs/round-trip.sh` passed with the round-trip books as
+written.
 
 ## Timing the largest book
 

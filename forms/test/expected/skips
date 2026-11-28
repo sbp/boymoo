@@ -1,0 +1,4 @@
+(skip ACL2::T1)
+(skip ACL2::G)
+(skip ACL2::C2)
+(skip ACL2::E)

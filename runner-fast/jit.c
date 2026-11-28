@@ -6,7 +6,7 @@
    driver finds by building (reading and compiling to the machine's
    code) each definition in it.  A definition that cannot be built is
    left alone, so that the interpreter stops at its call as the
-   reference does.  The unit of compilation is a define line.  Each unit
+   reference does.  The unit of compilation is a define form.  Each unit
    is written as C (gen.c), named by a hash of that C, and compiled once
    into an object file in the cache; the units of a run are linked into
    one shared library, named by a hash of the names of its units, and
@@ -63,11 +63,6 @@ static void hash128(const char *s, size_t n, const char *salt, char hex[33])
     h1 ^= h1 >> 33; h1 *= 0xFF51AFD7ED558CCDULL; h1 ^= h1 >> 33;
     h2 ^= h2 >> 31; h2 *= 0xC4CEB9FE1A85EC53ULL; h2 ^= h2 >> 33;
     snprintf(hex, 33, "%016llx%016llx", h1, h2);
-}
-
-void hash128_text(const char *s, size_t n, char hex[33])
-{
-    hash128(s, n, "fingerprint", hex);
 }
 
 /* Function numbers by the text of their names. */
@@ -133,14 +128,22 @@ static void add(long k)
     work[nwork++] = k;
 }
 
-/* The words of standard input that may name functions. */
+/* The words of standard input that may name functions: each symbol
+   written with its package, as names_build writes the name of each
+   defined function.  Strings, characters and comments are passed over,
+   and a '\\' in a string or between bars takes the byte after it.  A function
+   named by a bare symbol is not found here, and the interpreter runs it,
+   as it runs a function that no word of the input names. */
 static void scan_input(const unsigned char *p, size_t n)
 {
     const unsigned char *e = p + n, *s;
     while (p < e) {
         unsigned c = *p;
-        if (c == '"') {
-            for (p++; p < e && *p != '"' && *p != '\n'; p++)
+        if (c == ';') {
+            while (p < e && *p != '\n')
+                p++;
+        } else if (c == '"') {
+            for (p++; p < e && *p != '"'; p++)
                 if (*p == '\\')
                     p++;
             p++;
@@ -150,9 +153,9 @@ static void scan_input(const unsigned char *p, size_t n)
             p++;
         } else {
             s = p;
-            while (p < e && *p != ' ' && *p != '(' && *p != ')' && *p != '\n') {
+            while (p < e && *p != ' ' && *p != '(' && *p != ')' && *p != '\n' && *p != ';') {
                 if (*p == '|') {
-                    for (p++; p < e && *p != '|' && *p != '\n'; p++)
+                    for (p++; p < e && *p != '|'; p++)
                         if (*p == '\\')
                             p++;
                 }
@@ -543,7 +546,6 @@ void jit_prepare(const unsigned char *in, size_t n, int vb)
     if (!places())
         return;
     names_build();
-    native_prepare(names_find);
     seen = calloc(nfns + 1, 1);
     scan_input(in, n);
     for (i = 0; i < nwork; i++) {
@@ -649,7 +651,6 @@ void jit_prepare(const unsigned char *in, size_t n, int vb)
             natv[i] = nat_interp;
         return;
     }
-    native_install(names_find, verbose);
     if (verbose)
         fprintf(stderr, "boymoo-run-fast: loaded %s, %.3f s in all\n", path,
                 (double)(clock() - t0) / CLOCKS_PER_SEC);

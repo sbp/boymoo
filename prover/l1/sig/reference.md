@@ -15,4 +15,4 @@ empty string datum.
 
 | Call | Arguments and result | Failure |
 |---|---|---|
-| `(l1-reference-suffix-length line-bytes previous)` | Length of the longest common suffix of the two strings. | None for byte strings. |
+| `(l1-reference-suffix-length form-bytes previous)` | Length of the longest common suffix of the two strings. | None for byte strings. |

@@ -21,9 +21,19 @@ for book in $books; do
     fi
 done
 
+# The functions that the define forms of the ground theory define, as
+# ACL2's own reader reads spec/ground.txt (export/ground-fns.sh).
+if [ "$failed" -eq 0 ]
+then
+  . export/ground-fns.sh
+  if ! ground_fns
+  then
+    echo 'ground functions failed (see build/export/ground-fns.lsp.log)'
+    failed=1
+  fi
+fi
+
 if [ "$failed" -eq 0 ]; then
-    names=$(sed -n 's/^(define [^ (][^ ]* (\([^ ]*\) .*/\1/p; s/^(define ([^()]*) (\([^ ]*\) .*/\1/p' spec/ground.txt |
-                tr '\n' ' ')
     functions=$(sed -n 's/^[[:space:]]*(defun \(bx-[a-z0-9-]*\) .*/\1/p' export/core.lisp |
                     tr '\n' ' ')
     {
@@ -82,9 +92,9 @@ if [ "$failed" -eq 0 ]; then
           (guards-test-definition 'guards-request-inputs-p
                                   'bx-translation-requests wrld)
           (guards-test-definition 'guards-library-inputs-p
-                                  'bx-library-lines wrld)
+                                  'bx-library-forms wrld)
           (guards-test-definition 'guards-book-inputs-p
-                                  'bx-book-lines wrld)))))
+                                  'bx-book-export-forms wrld)))))
 
 (defun guards-check-entries (label ground boot-hi hi library-translations wrld state)
   (declare (xargs :stobjs state))
@@ -104,11 +114,12 @@ LISP
             printf '  (guards-check-certificate "%s/%s.lisp" state)\n' "$dir" "$book"
         done
         echo '  (guards-test-result "certificates" t))'
-        printf '(let ((missing (guards-unverified-functions (quote (%s bm-line)) (w state))))\n' "$functions"
+        printf '(let ((missing (guards-unverified-functions (quote (%s bm-form)) (w state))))\n' "$functions"
         echo '  (if missing'
         echo '      (er soft (quote guards) "Unverified functions ~x0." missing)'
         echo '    (guards-test-result "core-guards" t)))'
-        printf "(assign guards-ground-fns '(%s))\n" "$names"
+        echo '(ld "build/export/ground-fns.lsp")'
+        echo '(assign guards-ground-fns (@ bx-ground-fns))'
         # Translation uses the live world. The predicates take each
         # saved world as data, including the world before any book.
         cat <<'LISP'

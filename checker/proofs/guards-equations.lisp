@@ -195,14 +195,14 @@
   :hints (("Goal" :expand ((induct-sizes phi m ss)))))
 
 (defthm cg-first-name-logical-equation
-  (equal (first-name line)
-         (let ((word (car line))
-               (data (cdr line)))
+  (equal (first-name form)
+         (let ((word (car form))
+               (data (cdr form)))
            (cond ((equal word :define) (car (car (cdr data))))
                  ((equal word :constrain) (car (car (car data))))
                  (t (car data)))))
   :rule-classes nil
-  :hints (("Goal" :expand ((first-name line)))))
+  :hints (("Goal" :expand ((first-name form)))))
 
 (defthm cg-call-clause-logical-equation
   (equal (call-clause x rl rs st ss ctx)
@@ -273,19 +273,35 @@
   :rule-classes nil
   :hints (("Goal" :expand ((record x rl rs st ss ctx acc)))))
 
-; On a successful read, every line has the shape required by ground-line.
-(defun cg-ground-lines-world (lines w)
-  (declare (xargs :guard t :verify-guards nil))
-  (if (consp lines)
-      (let ((line (parse-line (car lines) *ground-words* (w-pkgs w))))
-        (if line
-            (cg-ground-lines-world (cdr lines) (ground-line line w))
+(local
+ (defthm cg-next-form-shorter
+   (implies (consp forms)
+            (< (len (car (cdr (next-form forms words pkgs cur)))) (len forms)))
+   :rule-classes :linear
+   :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                       in-package-current)))))
+
+(local
+ (defthm cg-forms-remain-are-cons
+   (implies (forms-remain-p forms pkgs) (consp forms))
+   :rule-classes :forward-chaining))
+
+; On a successful read, every form has the shape required by ground-form.
+(defun cg-ground-forms-world (forms cur w)
+  (declare (xargs :guard t :verify-guards nil :measure (len forms)
+                  :hints (("Goal" :in-theory (disable next-form forms-remain-p)))))
+  (if (forms-remain-p forms (w-pkgs w))
+      (let* ((next (next-form forms *ground-words* (w-pkgs w) cur))
+             (form (car next)))
+        (if form
+            (cg-ground-forms-world (car (cdr next)) (cdr (cdr next)) (ground-form form w))
           :bad))
     w))
 
 (defthm cg-load-ground-on-success
-  (implies (not (equal (load-ground lines w) :bad))
-           (equal (load-ground lines w) (cg-ground-lines-world lines w)))
+  (implies (not (equal (load-ground forms cur w) :bad))
+           (equal (load-ground forms cur w) (cg-ground-forms-world forms cur w)))
   :rule-classes nil
-  :hints (("Goal" :induct (load-ground lines w)
-           :in-theory (disable parse-line guard-ground-line-p ground-line))))
+  :hints (("Goal" :induct (load-ground forms cur w)
+           :in-theory (disable next-form forms-remain-p guard-ground-form-p
+                               ground-form))))

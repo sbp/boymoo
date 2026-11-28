@@ -1,0 +1,1 @@
+(theorem ACL2::|a;b| (COMMON-LISP::EQUAL (COMMON-LISP::QUOTE "a;b") (COMMON-LISP::QUOTE #\;)))

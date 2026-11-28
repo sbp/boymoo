@@ -1,75 +1,77 @@
 (in-package "BOYMOO-PROOFS")
 
-(include-book "datum-spans")
+(include-book "token-spans")
 
 (logic)
 (set-verify-guards-eagerness 0)
 
-(defun data-quote-field-p (frames)
-  (and (eq (caar frames) :term)
-       (equal (cadar frames) boymoo-compiler::*quote-name*)
-       (not (cddar frames))))
-
+; After an element of a list come whitespace or the closing parenthesis
+; of the list; after a form, whitespace or the end of the text.
 (defun data-reader-separator-p (text position limit in-list)
-  (let ((byte (char text position)))
-    (if in-list
-        (member-equal byte '(#\Space #\)))
-      (or (<= limit position) (equal byte #\Newline)))))
+  (if (< position limit)
+      (let ((byte (char text position)))
+        (or (member-equal byte '(#\Space #\Newline #\;))
+            (and in-list (equal byte #\)))))
+    (not in-list)))
 
-; A witness specifies punctuation and the endpoints of atom and quote
-; spans. It determines the list structure without reading ahead.
-(defun data-reader-event (event text position limit frames lines terms)
+; A witness specifies punctuation and the endpoints of atom and
+; whitespace spans. It determines the list structure without reading
+; ahead. The reader's state for program text, TERMS, changes only when
+; an in-package statement closes, and that statement is not among the
+; forms that the reader returns.
+(defun data-reader-event (event text position limit frames forms terms)
   (let ((byte (char text position))
         (next (1+ position))
         (end (cadr event)))
     (case (car event)
       (:open
-       (mv (and (equal byte #\() (not (data-quote-field-p frames)))
-           next (cons (list (boymoo-compiler::read-list-role frames terms)) frames) lines))
+       (mv (equal byte #\()
+           next (cons (list (boymoo-compiler::read-list-role frames terms)) frames) forms terms))
       (:close
        (let* ((parent (cdr frames))
               (inside (consp parent))
-              (item (boymoo-compiler::reverse-onto (cdar frames) nil)))
+              (item (boymoo-compiler::read-item (car frames)))
+              (statement (and (not inside) (boymoo-compiler::read-in-package-p item terms))))
          (mv (and (equal byte #\)) (consp (cdar frames))
                   (data-reader-separator-p text next limit inside))
              next (if inside (boymoo-compiler::read-push item parent) nil)
-             (if inside lines (cons item lines)))))
-      (:space
-       (mv (and (equal byte #\Space) (consp (cdar frames))
-                (not (member-equal (char text next) '(#\Space #\Newline #\)))))
-           next frames lines))
-      (:line-feed
-       (mv (and (equal byte #\Newline) (not (consp frames)) (posp position)
-                (not (equal (char text (1- position)) #\Newline)))
-           next nil lines))
+             (if (or inside statement) forms (cons item forms))
+             (if statement (boymoo-compiler::read-in-package item forms) terms))))
+      (:whitespace
+       (mv (and (member-equal byte '(#\Space #\Newline #\;))
+                (natp end) (< position end) (<= end limit)
+                (data-whitespace-span-p text position (- end position) limit nil)
+                (or (not (consp frames))
+                    (and (consp (cdar frames)) (< end limit)
+                         (not (equal (char text end) #\))))))
+           end frames forms terms))
       (:atom
-       (mv (and (consp frames) (not (data-quote-field-p frames))
+       (mv (and (consp frames)
                 (not (boymoo-compiler::delimiter byte))
                 (data-token-span-p text position end limit)
                 (data-reader-separator-p text end limit t))
-           end (boymoo-compiler::read-push (subseq text position end) frames) lines))
-      (:quote
-       (mv (and (data-quote-field-p frames)
-                (not (member-equal byte '(#\Space #\Newline #\))))
-                (data-datum-segments-p (caddr event) text position limit 0 end)
-                (data-reader-separator-p text end limit t))
-           end (boymoo-compiler::read-push (subseq text position end) frames) lines))
-      (otherwise (mv nil position frames lines)))))
+           end
+           (boymoo-compiler::read-push (boymoo-compiler::read-token text position end frames terms)
+                                       frames)
+           forms terms))
+      (otherwise (mv nil position frames forms terms)))))
 
-(defun data-reader-events (events text position limit frames lines terms)
+(defun data-reader-events (events text position limit frames forms terms)
   (if (atom events)
-      (mv (and (null events) (equal position limit) (not (consp frames))) lines)
+      (mv (and (null events) (equal position limit) (not (consp frames))) forms)
     (if (<= limit position)
-        (mv nil lines)
-      (mv-let (ok next new-frames new-lines)
-        (data-reader-event (car events) text position limit frames lines terms)
-        (if ok (data-reader-events (cdr events) text next limit new-frames new-lines terms)
-          (mv nil lines))))))
+        (mv nil forms)
+      (mv-let (ok next new-frames new-forms new-terms)
+        (data-reader-event (car events) text position limit frames forms terms)
+        (if ok (data-reader-events (cdr events) text next limit new-frames new-forms new-terms)
+          (mv nil forms))))))
 
 (local
  (in-theory (disable char subseq boymoo-compiler::read-push boymoo-compiler::read-list-role
-                     boymoo-compiler::reverse-onto boymoo-compiler::token-end boymoo-compiler::datum-end
-                     data-token-span-p data-datum-segments-p)))
+                     boymoo-compiler::read-item boymoo-compiler::read-token
+                     boymoo-compiler::read-in-package boymoo-compiler::read-in-package-p
+                     boymoo-compiler::whitespace-end
+                     boymoo-compiler::token-end data-token-span-p data-whitespace-span-p)))
 
 (local
  (defthm token-span-advances-position
@@ -78,15 +80,16 @@
    :rule-classes ((:forward-chaining :trigger-terms ((data-token-span-p text position end limit))))
    :hints (("Goal" :in-theory (enable data-token-span-p)))))
 
+(defthmd data-reader-event-advances-position
+  (mv-let (ok next new-frames new-forms new-terms)
+    (data-reader-event event text position limit frames forms terms)
+    (declare (ignore new-frames new-forms new-terms))
+    (implies (and ok (natp position) (integerp limit) (< position limit))
+             (and (integerp next) (< position next) (<= next limit)))))
+
 (local
- (defthm reader-event-advances-position
-   (mv-let (ok next new-frames new-lines)
-     (data-reader-event event text position limit frames lines terms)
-     (declare (ignore new-frames new-lines))
-     (implies (and ok (natp position) (integerp limit) (< position limit))
-              (and (integerp next) (< position next) (<= next limit))))
-   :hints (("Goal" :use ((:instance data-datum-segments-are-bounded
-                                    (ends (caddr event)) (start position) (depth 0) (end (cadr event))))))))
+ (defthm cancel-a-position
+   (equal (+ position (- position) end) (fix end))))
 
 (local
  (defthm reader-after-a-separator
@@ -94,94 +97,103 @@
             (equal (boymoo-compiler::read-after text position limit in-list) position))))
 
 (local
- (defthm reader-follows-event
-   (mv-let (ok next new-frames new-lines)
-     (data-reader-event event text position limit frames lines terms)
-     (implies (and ok (natp position) (< position limit) (posp fuel))
-              (equal (boymoo-compiler::read-lines text position limit frames lines terms fuel)
-                     (boymoo-compiler::read-lines text next limit new-frames new-lines terms (1- fuel)))))
+ (defthm reader-follows-a-close
+   (implies (and (equal (char text position) #\)) (consp (cdar frames))
+                 (data-reader-separator-p text (1+ position) limit (consp (cdr frames)))
+                 (natp position) (< position limit) (posp fuel))
+            (equal (boymoo-compiler::read-forms text position limit frames forms terms fuel)
+                   (let* ((parent (cdr frames))
+                          (inside (consp parent))
+                          (item (boymoo-compiler::read-item (car frames)))
+                          (statement (and (not inside)
+                                          (boymoo-compiler::read-in-package-p item terms))))
+                     (boymoo-compiler::read-forms
+                      text (1+ position) limit
+                      (if inside (boymoo-compiler::read-push item parent) nil)
+                      (if (or inside statement) forms (cons item forms))
+                      (if statement (boymoo-compiler::read-in-package item forms) terms)
+                      (1- fuel)))))
    :rule-classes nil
-   :hints (("Goal" :use ((:instance data-token-end-at-span-boundary (start position) (end (cadr event)))
-                         (:instance data-datum-end-with-reader-fuel
-                                    (ends (caddr event)) (start position) (depth 0) (end (cadr event))))
-                   :in-theory (disable boymoo-compiler::read-lines boymoo-compiler::compiler-error)
-                   :expand ((boymoo-compiler::read-lines text position limit frames lines terms fuel))))))
+   :hints (("Goal" :in-theory (disable boymoo-compiler::read-forms boymoo-compiler::compiler-error)
+                   :expand ((boymoo-compiler::read-forms text position limit frames forms terms fuel))))))
+
+(local
+ (defthm reader-follows-event
+   (mv-let (ok next new-frames new-forms new-terms)
+     (data-reader-event event text position limit frames forms terms)
+     (implies (and ok (natp position) (integerp limit) (< position limit) (posp fuel))
+              (equal (boymoo-compiler::read-forms text position limit frames forms terms fuel)
+                     (boymoo-compiler::read-forms text next limit new-frames new-forms new-terms
+                                                  (1- fuel)))))
+   :rule-classes nil
+   :hints (("Goal" :cases ((equal (car event) :close)))
+           ("Subgoal 2" :use ((:instance data-token-end-at-span-boundary (start position) (end (cadr event)))
+                              (:instance data-whitespace-end-at-span-boundary
+                                         (start position) (count (- (cadr event) position)) (comment nil)))
+                        :in-theory (disable boymoo-compiler::read-forms boymoo-compiler::compiler-error)
+                        :expand ((boymoo-compiler::read-forms text position limit frames forms terms fuel)))
+           ("Subgoal 1" :use reader-follows-a-close
+                        :in-theory (disable boymoo-compiler::read-forms boymoo-compiler::compiler-error)))))
 
 (local
  (in-theory (disable data-reader-event)))
 
 (defthmd data-reader-events-fit-in-input
   (implies (and (natp position) (integerp limit)
-                (mv-nth 0 (data-reader-events events text position limit frames lines terms)))
+                (mv-nth 0 (data-reader-events events text position limit frames forms terms)))
            (<= (len events) (- limit position)))
-  :hints (("Goal" :induct (data-reader-events events text position limit frames lines terms)
+  :hints (("Goal" :induct (data-reader-events events text position limit frames forms terms)
                   :in-theory (disable mv-nth))
-          ("Subgoal *1/3" :use ((:instance reader-event-advances-position (event (car events))))
-                          :in-theory (disable reader-event-advances-position mv-nth))))
+          ("Subgoal *1/3" :use ((:instance data-reader-event-advances-position (event (car events))))
+                          :in-theory (disable mv-nth))))
 
 (local
  (defthm reader-events-with-additional-fuel
-   (mv-let (ok result) (data-reader-events events text position limit frames lines terms)
+   (mv-let (ok result) (data-reader-events events text position limit frames forms terms)
      (implies (and ok (natp position) (integerp limit) (natp extra))
-              (equal (boymoo-compiler::read-lines text position limit frames lines terms (+ (len events) extra))
+              (equal (boymoo-compiler::read-forms text position limit frames forms terms (+ (len events) extra))
                      result)))
    :rule-classes nil
-   :hints (("Goal" :induct (data-reader-events events text position limit frames lines terms)
-                   :in-theory (disable mv-nth boymoo-compiler::read-lines))
-           ("Subgoal *1/1" :in-theory (enable boymoo-compiler::read-lines))
+   :hints (("Goal" :induct (data-reader-events events text position limit frames forms terms)
+                   :in-theory (disable mv-nth boymoo-compiler::read-forms))
+           ("Subgoal *1/1" :in-theory (enable boymoo-compiler::read-forms))
            ("Subgoal *1/3" :use ((:instance reader-follows-event (event (car events))
                                             (fuel (+ (len events) extra)))
-                                 (:instance reader-event-advances-position (event (car events))))
-                           :in-theory (disable reader-event-advances-position mv-nth
-                                               boymoo-compiler::read-lines)))))
+                                 (:instance data-reader-event-advances-position (event (car events))))
+                           :in-theory (disable mv-nth
+                                               boymoo-compiler::read-forms)))))
 
-(defthmd data-read-lines-from-spans
-  (mv-let (ok result) (data-reader-events events text position limit frames lines terms)
+(defthmd data-read-forms-from-spans
+  (mv-let (ok result) (data-reader-events events text position limit frames forms terms)
     (implies (and ok (natp position) (integerp limit) (natp fuel) (<= (len events) fuel))
-             (equal (boymoo-compiler::read-lines text position limit frames lines terms fuel) result)))
+             (equal (boymoo-compiler::read-forms text position limit frames forms terms fuel) result)))
   :hints (("Goal" :use ((:instance reader-events-with-additional-fuel (extra (- fuel (len events)))))
-                  :in-theory (disable data-reader-events boymoo-compiler::read-lines mv-nth))))
+                  :in-theory (disable data-reader-events boymoo-compiler::read-forms mv-nth))))
 
-(defun data-ascii-program-bytes-p (text position count)
-  (declare (xargs :measure (nfix count)))
-  (if (zp count)
-      t
-    (let ((byte (char text position)))
-      (and (or (equal byte #\Newline) (and (<= 32 (char-code byte)) (<= (char-code byte) 126)))
-           (data-ascii-program-bytes-p text (1+ position) (1- count))))))
-
-(local
- (defthm ascii-program-bytes-pass-the-check
-   (implies (data-ascii-program-bytes-p text position count)
-            (boymoo-compiler::check-program-bytes text position count))
-   :hints (("Goal" :induct (data-ascii-program-bytes-p text position count)))))
-
-(defun data-program-spans-p (text events lines)
+(defun data-program-spans-p (text events forms)
   (let ((size (length text)))
-    (and (stringp text) (< 0 size) (equal (char text (1- size)) #\Newline)
-         (data-ascii-program-bytes-p text 0 size)
+    (and (stringp text)
          (mv-let (ok result) (data-reader-events events text 0 size nil nil t)
-           (and ok (equal result lines))))))
+           (and ok (equal result forms))))))
 
 (defthmd data-read-program-from-spans
-  (implies (data-program-spans-p text events lines)
-           (equal (boymoo-compiler::read-program text) lines))
+  (implies (data-program-spans-p text events forms)
+           (equal (boymoo-compiler::read-program text) forms))
   :hints (("Goal" :use ((:instance data-reader-events-fit-in-input
-                                   (position 0) (limit (length text)) (frames nil) (lines nil) (terms t))
-                        (:instance data-read-lines-from-spans
-                                   (position 0) (limit (length text)) (frames nil) (lines nil) (terms t)
+                                   (position 0) (limit (length text)) (frames nil) (forms nil) (terms t))
+                        (:instance data-read-forms-from-spans
+                                   (position 0) (limit (length text)) (frames nil) (forms nil) (terms t)
                                    (fuel (length text))))
-                  :in-theory (disable data-reader-events boymoo-compiler::read-lines
-                                      boymoo-compiler::check-program-bytes mv-nth length))))
+                  :in-theory (disable data-reader-events boymoo-compiler::read-forms mv-nth length))))
 
 (defthmd data-read-constant-from-spans
   (let ((size (length text)))
     (mv-let (ok result) (data-reader-events events text 0 size nil nil nil)
       (implies (and (stringp text) ok (equal result (list parsed)))
-               (equal (boymoo-compiler::read-lines text 0 size nil nil nil size) (list parsed)))))
+               (equal (boymoo-compiler::read-forms text 0 size nil nil nil size) (list parsed)))))
   :hints (("Goal" :use ((:instance data-reader-events-fit-in-input
-                                   (position 0) (limit (length text)) (frames nil) (lines nil) (terms nil))
-                        (:instance data-read-lines-from-spans
-                                   (position 0) (limit (length text)) (frames nil) (lines nil) (terms nil)
+                                   (position 0) (limit (length text)) (frames nil) (forms nil) (terms nil))
+                        (:instance data-read-forms-from-spans
+                                   (position 0) (limit (length text)) (frames nil) (forms nil) (terms nil)
                                    (fuel (length text))))
-                  :in-theory (disable data-reader-events boymoo-compiler::read-lines mv-nth length))))
+                  :in-theory (disable data-reader-events boymoo-compiler::read-forms mv-nth length))))

@@ -9,7 +9,7 @@ export SBCL_USER_ARGS
 exec sh compiler/proofs/certify-sets.sh --books data \
   arithmetic bits limbs serialization layout tables index attachments \
   attachment-budget attachment-graph packages reader strings token-spans \
-  datum-spans reader-spans datum-witness reader-witness static-values \
+  reader-spans token-witness reader-witness static-values \
   constants hash placement buckets sizing builder allocation \
   program-layout package-layout constant-retention quote-visits rows lists \
   words views image encoded-chunks chunk-retention boxed string-objects \

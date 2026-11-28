@@ -1,0 +1,1 @@
+(theorem ACL2::T2 (COMMON-LISP::EQUAL ACL2::X ACL2::X))

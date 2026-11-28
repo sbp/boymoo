@@ -56,11 +56,11 @@
       (rest (h4-book-hints-hint-list name (cdr hints))))
      (append uses rest))))
 
-(defun h4-book-hints-line-uses (raw)
+(defun h4-book-hints-form-uses (raw)
   (if (and (text-starts-with raw "(hints ")
            (<= 0 (text-find raw "KEYWORD::USE ")))
       (proof-with-checked-results
-       ((parsed (reader-reader-line
+       ((parsed (reader-reader-form
                  (reader-reader (text-strip-right raw (coerce '(#\Newline) 'string)))))
         (fields (proof-list-of-length (cadar parsed) 2)))
        (if (proof-compound (cadr fields))
@@ -68,12 +68,12 @@
          nil))
     nil))
 
-(defun h4-book-hints-hint-uses (lines)
-  (if (endp lines)
+(defun h4-book-hints-hint-uses (forms)
+  (if (endp forms)
       nil
     (proof-with-checked-results
-     ((first (h4-book-hints-line-uses (car lines)))
-      (rest (h4-book-hints-hint-uses (cdr lines))))
+     ((first (h4-book-hints-form-uses (car forms)))
+      (rest (h4-book-hints-hint-uses (cdr forms))))
      (append first rest))))
 
 (defun h4-book-hints-source-atom (term)

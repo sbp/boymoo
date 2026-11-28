@@ -1190,25 +1190,25 @@
            (h1-books-extend-available proof (list name))))
         (t proof)))
 
-(defund h1-books-parse-line (raw)
-  (proof-with-checked-results ((parsed (reader-reader-line (reader-reader-init raw))))
+(defund h1-books-parse-form (raw)
+  (proof-with-checked-results ((parsed (reader-reader-form (reader-reader-init raw))))
     (list (caar parsed) (proof-freeze (cadar parsed)))))
 
-(defun h1-books-parse-measure-lines (lines measures)
-  (declare (xargs :measure (len lines)))
-  (if (endp lines)
+(defun h1-books-parse-measure-forms (forms measures)
+  (declare (xargs :measure (len forms)))
+  (if (endp forms)
       measures
-    (let ((raw (car lines)))
+    (let ((raw (car forms)))
       (if (text-starts-with raw "(measure ")
           (proof-with-checked-results
-              ((parsed (h1-books-parse-line (text-strip-right raw *h1-books-newlines*)))
+              ((parsed (h1-books-parse-form (text-strip-right raw *h1-books-newlines*)))
                (fields (proof-list-of-length (cadr parsed) 4)))
-            (h1-books-parse-measure-lines
-             (cdr lines) (table-put measures (car fields) (list (cadr fields) (caddr fields)))))
-        (h1-books-parse-measure-lines (cdr lines) measures)))))
+            (h1-books-parse-measure-forms
+             (cdr forms) (table-put measures (car fields) (list (cadr fields) (caddr fields)))))
+        (h1-books-parse-measure-forms (cdr forms) measures)))))
 
-(defun h1-books-parse-measures (lines)
-  (h1-books-parse-measure-lines lines nil))
+(defun h1-books-parse-measures (forms)
+  (h1-books-parse-measure-forms forms nil))
 
 (defun h1-books-make-certificate (entries facts reason)
   (list :h1-certificate entries facts reason))
@@ -1243,7 +1243,7 @@
 (defund h1-books-entry-names (entry)
   (proof-with-checked-results ((entry (proof-list-of-length entry 4)))
     (if (equal (car entry) "define")
-        (proof-with-checked-results ((parsed (h1-books-parse-line (seq-slice (cadddr entry) 0 -1))))
+        (proof-with-checked-results ((parsed (h1-books-parse-form (seq-slice (cadddr entry) 0 -1))))
           (h1-books-definition-names (cdr (cadr parsed))))
       (list (cadr entry)))))
 
@@ -1330,30 +1330,22 @@
          (rest (h1-books-entry-list-names (cdr entries))))
       (append names rest))))
 
-(defun h1-books-entry-lines (chars reversed)
-  (cond ((endp chars) (and reversed (list (coerce (reverse reversed) 'string))))
-        ((and (eql (car chars) #\Return) (eql (cadr chars) #\Newline))
-         (cons (coerce (reverse reversed) 'string) (h1-books-entry-lines (cddr chars) nil)))
-        ((member-equal (car chars) '(#\Return #\Newline))
-         (cons (coerce (reverse reversed) 'string) (h1-books-entry-lines (cdr chars) nil)))
-        (t (h1-books-entry-lines (cdr chars) (cons (car chars) reversed)))))
-
-(defund h1-books-external-facts (lines local facts dependencies)
-  (declare (xargs :measure (len lines)))
-  (if (endp lines)
+(defund h1-books-external-facts (forms local facts dependencies)
+  (declare (xargs :measure (len forms)))
+  (if (endp forms)
       dependencies
-    (if (text-starts-with (car lines) "(fact ")
+    (if (text-starts-with (car forms) "(fact ")
         (proof-with-checked-results
-            ((parsed (h1-books-parse-line (car lines)))
+            ((parsed (h1-books-parse-form (car forms)))
              (name (proof-term-at (cadr parsed) 0)))
           (if (member-equal name local)
-              (h1-books-external-facts (cdr lines) local facts dependencies)
+              (h1-books-external-facts (cdr forms) local facts dependencies)
             (let ((fact (assoc-equal name facts)))
               (if fact
                   (h1-books-external-facts
-                   (cdr lines) local facts (table-put dependencies name (cdr fact)))
+                   (cdr forms) local facts (table-put dependencies name (cdr fact)))
                 '(:failure "failure" "")))))
-      (h1-books-external-facts (cdr lines) local facts dependencies))))
+      (h1-books-external-facts (cdr forms) local facts dependencies))))
 
 (defun h1-books-entry-dependencies (entries local facts dependencies)
   (declare (xargs :measure (len entries)))
@@ -1361,8 +1353,8 @@
       dependencies
     (proof-with-checked-results
         ((entry (proof-list-of-length (car entries) 4))
-         (lines (h1-books-entry-lines (coerce (cadddr entry) 'list) nil))
-         (dependencies (h1-books-external-facts lines local facts dependencies)))
+         (forms (text-split-forms (cadddr entry) nil))
+         (dependencies (h1-books-external-facts forms local facts dependencies)))
       (h1-books-entry-dependencies (cdr entries) local facts dependencies))))
 
 (defun h1-books-certificate (proof entry used-entries)
@@ -1378,7 +1370,7 @@
       (h1-books-make-certificate entries (table-items dependencies) ""))))
 
 (defun h1-books-skip (name)
-  (proof-with-checked-results ((source (proof-line "skip" (list name))))
+  (proof-with-checked-results ((source (proof-form "skip" (list name))))
     (h1-books-make-certificate
      (list (list "skip" name nil source)) nil *h1-books-skip-reason*)))
 
@@ -1574,7 +1566,7 @@
 
 (defund h1-books-generate-statement (raw book proof seen measures memo
                                           register-theorem used-entries report output reports)
-  (proof-with-checked-results ((parsed (h1-books-parse-line (seq-slice raw 0 -1))))
+  (proof-with-checked-results ((parsed (h1-books-parse-form (seq-slice raw 0 -1))))
     (if (member-equal raw seen)
         (list proof seen memo output reports)
       (let ((kind (car parsed))
@@ -1588,25 +1580,25 @@
           (list proof (cons raw seen) (caddr obligation) output
                 (if (cadddr obligation) (cons (cadddr obligation) reports) reports)))))))
 
-(defund h1-books-generate-statements (lines book proof seen measures memo
+(defund h1-books-generate-statements (forms book proof seen measures memo
                                           register-theorem used-entries report output reports)
-  (declare (xargs :measure (len lines)))
-  (if (endp lines)
+  (declare (xargs :measure (len forms)))
+  (if (endp forms)
       (list output memo reports)
     (proof-with-checked-results
-        ((next (h1-books-generate-statement (car lines) book proof seen measures memo
+        ((next (h1-books-generate-statement (car forms) book proof seen measures memo
                                            register-theorem used-entries report output reports)))
-      (h1-books-generate-statements (cdr lines) book (car next) (cadr next) measures (caddr next)
+      (h1-books-generate-statements (cdr forms) book (car next) (cadr next) measures (caddr next)
                                      register-theorem used-entries report (cadddr next) (nth 4 next)))))
 
-(defund h1-books-generate-book (row statement-lines aid-lines base seen memo
+(defund h1-books-generate-book (row statement-forms aid-forms base seen memo
                                     register-theorem used-entries report reports)
   (let ((book (car row))
         (expected (cadr row)))
     (proof-with-checked-results
-        ((measures (h1-books-aids-for book aid-lines))
+        ((measures (h1-books-aids-for book aid-forms))
          (generated (h1-books-generate-statements
-                     (table-get statement-lines book nil) book (h1-books-book-prover-fork base)
+                     (table-get statement-forms book nil) book (h1-books-book-prover-fork base)
                      seen measures memo register-theorem used-entries report (list nil nil nil 0) reports)))
       (let* ((output (car generated))
              (rows (reverse (car output)))

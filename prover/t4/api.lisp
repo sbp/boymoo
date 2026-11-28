@@ -29,7 +29,7 @@
 (defun t4-api-init-proof (instance)
   (proof-proof-with-kind (proof-proof-init) (proof-proof-kind instance)))
 
-(defun t4-api-line (value)
+(defun t4-api-form (value)
   (if (stringp value)
       (if (text-ends-with value *t4-api-newline*)
           value
@@ -38,7 +38,7 @@
 
 (defun t4-api-read (raw)
   (proof-with-checked-results
-      ((result (reader-reader-line (reader-reader (seq-slice raw 0 -1)))))
+      ((result (reader-reader-form (reader-reader (seq-slice raw 0 -1)))))
     (list (caar result) (proof-freeze (cadar result)))))
 
 (defun t4-api-obligation (kind data)
@@ -70,63 +70,45 @@
 (defun t4-api-enabled-functions (hints)
   (t4-bookrun-enabled-functions hints))
 
-(defun t4-api-aids-lines (lines stored hints)
-  (if (endp lines)
+(defun t4-api-aids-forms (aid-forms stored hints)
+  (if (endp aid-forms)
       (list stored hints)
-    (proof-with-checked-results ((parsed (t4-api-read (t4-api-line (car lines)))))
+    (proof-with-checked-results ((parsed (t4-api-read (t4-api-form (car aid-forms)))))
       (let ((kind (car parsed))
             (data (cadr parsed)))
         (cond
          ((equal kind "measure")
           (proof-with-checked-results ((name (proof-term-at data 0)))
-            (t4-api-aids-lines (cdr lines)
+            (t4-api-aids-forms (cdr aid-forms)
                               (table-put stored name (seq-slice data 1 3))
                               hints)))
          ((equal kind "hints")
           (proof-with-checked-results ((forms (proof-term-at data 1))
                                        (name (proof-term-at data 0)))
-            (t4-api-aids-lines (cdr lines) stored
+            (t4-api-aids-forms (cdr aid-forms) stored
                               (table-put hints name (t4-api-enabled-functions forms)))))
-         (t (t4-api-aids-lines (cdr lines) stored hints)))))))
+         (t (t4-api-aids-forms (cdr aid-forms) stored hints)))))))
 
-(defun t4-api-aids (lines)
-  (t4-api-aids-lines lines nil nil))
+(defun t4-api-aids (forms)
+  (t4-api-aids-forms forms nil nil))
 
 (defun t4-api-byte-space-p (c)
   (let ((code (char-code c)))
     (or (= code 32) (and (<= 9 code) (<= code 13)))))
 
-(defun t4-api-first-byte-line (chars reversed)
-  (cond
-   ((endp chars) (coerce (reverse reversed) 'string))
-   ((eql (car chars) #\Newline)
-    (coerce (revappend reversed (list #\Newline)) 'string))
-   ((eql (car chars) #\Return)
-    (coerce (revappend reversed (if (and (consp (cdr chars))
-                                         (eql (cadr chars) #\Newline))
-                                    (list #\Return #\Newline)
-                                  (list #\Return)))
-            'string))
-   (t (t4-api-first-byte-line (cdr chars) (cons (car chars) reversed)))))
-
 (defun t4-api-sections (source)
   (t4-bookrun-sections source))
 
-(defun t4-api-hex-digit-p (c)
-  (let ((code (char-code c)))
-    (or (and (<= 48 code) (<= code 57))
-        (and (<= 65 code) (<= code 70)))))
-
 ; A successful token scan pairs the reversed token with the unread characters.
+; Inside a string or a part between bars, a backslash stands before the
+; closing character or a backslash.
 (defun t4-api-quoted-token (chars close reversed)
   (cond
    ((endp chars) nil)
    ((eql (car chars) close) (cons (cons close reversed) (cdr chars)))
    ((eql (car chars) #\\)
-    (if (and (consp (cdr chars)) (consp (cddr chars))
-             (t4-api-hex-digit-p (cadr chars)) (t4-api-hex-digit-p (caddr chars)))
-        (t4-api-quoted-token (cdddr chars) close
-                             (list* (caddr chars) (cadr chars) #\\ reversed))
+    (if (and (consp (cdr chars)) (member (cadr chars) (list close #\\)))
+        (t4-api-quoted-token (cddr chars) close (list* (cadr chars) #\\ reversed))
       nil))
    (t (t4-api-quoted-token (cdr chars) close (cons (car chars) reversed)))))
 
@@ -150,6 +132,10 @@
   (cond
    ((zp n) '(:failure "fuel" "t4-api-rename-characters"))
    ((endp chars) (coerce (reverse reversed) 'string))
+   ((and (eql (car chars) #\#) (eql (cadr chars) #\\) (consp (cddr chars)))
+    ; A character, #\ and its byte, which may be a quote or a bar.
+    (t4-api-rename-characters (1- n) (cdddr chars) names
+                              (list* (caddr chars) #\\ #\# reversed)))
    (t
     (proof-with-checked-results
         ((token (if (eql (car chars) #\")
@@ -174,11 +160,13 @@
       nil
     (cons (text-join "" (car sections)) (t4-api-join-sections (cdr sections)))))
 
+; The first form of BLOCK with the line feed that ends it, or all of BLOCK
+; followed by a line feed when no line feed ends a form.
 (defun t4-api-block-head (block)
-  (let ((newline (text-find block *t4-api-newline*)))
-    (if (< newline 0)
-        (string-append block *t4-api-newline*)
-      (seq-slice block 0 (1+ newline)))))
+  (let ((end (text-form-end-index (coerce block 'list) :code 0 0)))
+    (if (< end (length block))
+        (subseq block 0 (1+ end))
+      (string-append block *t4-api-newline*))))
 
 (defun t4-api-entry-definition-names (definitions)
   (if (endp definitions)
@@ -190,7 +178,7 @@
 (defun t4-api-auxiliary-measure (blocks raw head declared)
   (if (and (consp (cddr blocks)) (text-starts-with (cadr blocks) "(measure "))
       (proof-with-checked-results
-          ((measure (t4-api-read (t4-api-first-byte-line (coerce (cadr blocks) 'list) nil)))
+          ((measure (t4-api-read (text-first-form (cadr blocks) t)))
            (measured (proof-term-at (cadr measure) 0))
            (first (proof-term-at declared 0)))
         (if (equal measured first)
@@ -428,45 +416,45 @@
   (proof-with-checked-results ((parsed (t4-api-statement raw)))
     (t4-api-admit-statement tactic choices parsed)))
 
-(defun t4-api-normalize-lines (lines)
-  (if (endp lines)
+(defun t4-api-normalize-forms (forms)
+  (if (endp forms)
       nil
-    (proof-with-checked-results ((raw (t4-api-line (car lines)))
-                                 (rest (t4-api-normalize-lines (cdr lines))))
+    (proof-with-checked-results ((raw (t4-api-form (car forms)))
+                                 (rest (t4-api-normalize-forms (cdr forms))))
       (cons raw rest))))
 
-(defun t4-api-given-proof-loop (lines proof seen choices keep-records records)
-  (declare (xargs :measure (acl2-count lines)))
+(defun t4-api-given-proof-loop (forms proof seen choices keep-records records)
+  (declare (xargs :measure (acl2-count forms)))
   (cond
-   ((endp lines)
+   ((endp forms)
     (if keep-records
         (list proof (reverse seen) choices (reverse records))
       (list proof (reverse seen) choices)))
-   ((member-equal (car lines) seen)
-    (t4-api-given-proof-loop (cdr lines) proof seen choices keep-records records))
+   ((member-equal (car forms) seen)
+    (t4-api-given-proof-loop (cdr forms) proof seen choices keep-records records))
    (t
     (proof-with-checked-results
-        ((parsed (t4-api-read (car lines)))
+        ((parsed (t4-api-read (car forms)))
          (added (t4-api-admitted-facts proof (car parsed) (cadr parsed) choices)))
-      (t4-api-given-proof-loop (cdr lines) (car added) (cons (car lines) seen) (cadr added)
+      (t4-api-given-proof-loop (cdr forms) (car added) (cons (car forms) seen) (cadr added)
                               keep-records (if keep-records (cons parsed records) records))))))
 
-(defun t4-api-given-proof (lines proof seen choices)
-  (t4-api-given-proof-loop lines proof seen choices nil nil))
+(defun t4-api-given-proof (forms proof seen choices)
+  (t4-api-given-proof-loop forms proof seen choices nil nil))
 
-(defun t4-api-register-line-sequence (tactic lines parsed-p)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (endp lines)
+(defun t4-api-register-form-sequence (tactic forms parsed-p)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (endp forms)
       tactic
     (proof-with-checked-results
         ((parsed (if parsed-p
-                     (t4-api-statement-from-read (car lines))
-                   (t4-api-statement (car lines))))
+                     (t4-api-statement-from-read (car forms))
+                   (t4-api-statement (car forms))))
          (tactic (t4-api-register tactic (car parsed) (cadr parsed) (caddr parsed))))
-      (t4-api-register-line-sequence tactic (cdr lines) parsed-p))))
+      (t4-api-register-form-sequence tactic (cdr forms) parsed-p))))
 
-(defun t4-api-register-lines (tactic lines)
-  (t4-api-register-line-sequence tactic lines nil))
+(defun t4-api-register-forms (tactic forms)
+  (t4-api-register-form-sequence tactic forms nil))
 
 (defun t4-api-sexp-string-chars (chars reversed)
   (if (endp chars)
@@ -478,14 +466,14 @@
            (list* c #\\ reversed)
          (cons c reversed))))))
 
-(defun t4-api-sexp-line-keys (lines)
-  (if (endp lines)
+(defun t4-api-sexp-form-keys (forms)
+  (if (endp forms)
       nil
-    (let ((key (t4-api-sexp-string-chars (coerce (car lines) 'list) (list #\"))))
-      (cons (cons key (car lines)) (t4-api-sexp-line-keys (cdr lines))))))
+    (let ((key (t4-api-sexp-string-chars (coerce (car forms) 'list) (list #\"))))
+      (cons (cons key (car forms)) (t4-api-sexp-form-keys (cdr forms))))))
 
-(defun t4-api-sorted-lines (lines)
-  (table-values (seq-sorted (t4-api-sexp-line-keys lines))))
+(defun t4-api-sorted-forms (forms)
+  (table-values (seq-sorted (t4-api-sexp-form-keys forms))))
 
 (defun t4-api-register-ground (tactic ground)
   (let ((tactic (t4-booklogic-booklogic-with-recursive
@@ -494,37 +482,37 @@
     (t4-booklogic-booklogic-with-packages
      tactic (t4-api-update-set (t4-booklogic-booklogic-packages tactic) (caddr ground)))))
 
-(defun t4-api-given (lines)
+(defun t4-api-given (forms)
   (let ((ground (t4-api-ground)))
     (proof-with-checked-results
-        ((lines (t4-api-normalize-lines lines))
-         (given (t4-api-given-proof lines (t4-api-init-proof nil) nil nil))
+        ((forms (t4-api-normalize-forms forms))
+         (given (t4-api-given-proof forms (t4-api-init-proof nil) nil nil))
          (tactic (t4-booklogic-booklogic-init (car given)))
-         (tactic (t4-api-register-lines (t4-api-register-ground tactic ground) (cadr given))))
-      (list tactic (t4-api-sorted-lines (cadr given)) (caddr given)))))
+         (tactic (t4-api-register-forms (t4-api-register-ground tactic ground) (cadr given))))
+      (list tactic (t4-api-sorted-forms (cadr given)) (caddr given)))))
 
-(defun t4-api-prepared-given (lines)
+(defun t4-api-prepared-given (forms)
   (let ((ground (t4-api-ground)))
     (proof-with-checked-results
-        ((lines (t4-api-normalize-lines lines))
-         (given (t4-api-given-proof-loop lines (car ground) nil nil t nil))
+        ((forms (t4-api-normalize-forms forms))
+         (given (t4-api-given-proof-loop forms (car ground) nil nil t nil))
          (tactic (t4-booklogic-booklogic-init-with-proof (car given)))
-         (tactic (t4-api-register-line-sequence (t4-api-register-ground tactic ground)
+         (tactic (t4-api-register-form-sequence (t4-api-register-ground tactic ground)
                                                (cadddr given) t)))
       (list tactic (cadr given) (caddr given)))))
 
 (defun t4-api-clone (base)
   base)
 
-(defun t4-api-earlier (lines tactic seen choices)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (endp lines)
+(defun t4-api-earlier (forms tactic seen choices)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (endp forms)
       (list tactic seen choices)
-    (proof-with-checked-results ((raw (t4-api-line (car lines))))
+    (proof-with-checked-results ((raw (t4-api-form (car forms))))
       (if (member-equal raw seen)
-          (t4-api-earlier (cdr lines) tactic seen choices)
+          (t4-api-earlier (cdr forms) tactic seen choices)
         (proof-with-checked-results ((admitted (t4-api-admit tactic choices raw)))
-          (t4-api-earlier (cdr lines) (car admitted) (cons raw seen) (cadr admitted)))))))
+          (t4-api-earlier (cdr forms) (car admitted) (cons raw seen) (cadr admitted)))))))
 
 (defun t4-api-prefix-proof (tactic)
   (let ((ground (t4-api-init-proof nil))
@@ -534,7 +522,7 @@
      (table-update (proof-proof-definitions ground) (proof-proof-definitions source))
      (proof-proof-primitives ground))))
 
-(defun t4-api-line-sequence (value)
+(defun t4-api-form-sequence (value)
   (cond ((true-listp value) value)
         ((equal value "") nil)
         (t '(:failure "failure" ""))))
@@ -549,21 +537,21 @@
         nil))))
 
 (defun t4-api-prove-core (statement earlier library aids)
-  (proof-with-checked-results ((raw (t4-api-line statement))
+  (proof-with-checked-results ((raw (t4-api-form statement))
                                (parsed (t4-api-read raw))
                                (name (t4-api-obligation (car parsed) (cadr parsed))))
     (if (not name)
         nil
       (proof-with-checked-results
-          ((library (t4-api-line-sequence library))
+          ((library (t4-api-form-sequence library))
            (given (t4-api-given library))
            (tactic (t4-api-clone (car given)))
-           (earlier (t4-api-line-sequence earlier))
+           (earlier (t4-api-form-sequence earlier))
            (extended (t4-api-earlier earlier tactic (cadr given) (caddr given))))
         (if (member-equal raw (cadr extended))
             nil
           (proof-with-checked-results
-              ((aids (t4-api-line-sequence aids))
+              ((aids (t4-api-form-sequence aids))
                (supplied (t4-api-aids aids)))
             (t4-api-proof-answer (t4-api-prefix-proof (car extended)) (car extended)
                                  (caddr extended) raw parsed name supplied)))))))

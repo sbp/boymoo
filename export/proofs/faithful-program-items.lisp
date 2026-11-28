@@ -17,14 +17,14 @@
                (faithful-program-definitions-p (cdr (caddr item)) translations wrld))
            (faithful-program-items-p (cdr items) translations wrld bodies-p)))))
 
-(defthm faithful-program-line-of-items
+(defthm faithful-program-form-of-items
   (implies (and (faithful-program-items-p items translations wrld bodies-p)
-                (member-equal (cons key line) items)
+                (member-equal (cons key form) items)
                 (or (eq key :prog)
-                    (and (eq key :stmt) (equal (car line) "define"))))
-           (and (equal (car line) "define")
+                    (and (eq key :stmt) (equal (car form) "define"))))
+           (and (equal (car form) "define")
                 (or (not bodies-p)
-                    (faithful-program-definitions-p (cdr (cadr line)) translations wrld))))
+                    (faithful-program-definitions-p (cdr (cadr form)) translations wrld))))
   :hints (("Goal" :induct (faithful-program-items-p items translations wrld bodies-p)
            :in-theory (disable faithful-program-definitions-p)))
   :rule-classes nil)

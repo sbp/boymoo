@@ -5,7 +5,8 @@
 #     sh compiler/bootstrap.sh
 #
 # compiler/build.sh certifies and exports the books into build/compiler;
-# the input build/compiler/compiler.input is the compiler's program text
+# the input build/compiler/compiler.input is the compiler's program text,
+# after the package statements of the ground theory and of its statements,
 # with the entry BOYMOO-COMPILER::COMPILE-TEXT. The reference runner,
 # through compiler/compile.sh with a limit of 1,024 megabytes, runs the
 # compiler on that input and writes build/compiler/compiler-1; compiler-1
@@ -15,13 +16,24 @@
 #
 # Each executable is written under a new name and then renamed, so that a
 # copy still running from an earlier bootstrap is not changed under it.
+# With RUNNER set in the environment, the script uses that runner in place
+# of build/runner/boymoo-run.
+#
+# It runs before any compiled canonicaliser or forms tool can exist, so it
+# sets TOOLS_ON_RUNNER, by which canonicaliser/canonicalise.sh and
+# forms/forms.sh, here and in compiler/build.sh, run on the reference
+# runner.
 set -eu
+TOOLS_ON_RUNNER=1
+export TOOLS_ON_RUNNER
 
 dir=build/compiler
-if [ ! -x build/runner/boymoo-run ]; then
-    echo 'compiler/bootstrap.sh requires build/runner/boymoo-run' >&2
-    exit 2
+runner=${RUNNER:-build/runner/boymoo-run}
+if [ ! -x "$runner" ]; then
+  echo "compiler/bootstrap.sh requires $runner" >&2
+  exit 2
 fi
+export RUNNER="$runner"
 
 # The books of the compiler in order, as compiler/build.sh lists them; a
 # book that is not yet written is left out.
@@ -36,11 +48,14 @@ done
 # shellcheck disable=SC2086
 sh compiler/build.sh -d "$dir" -x $books
 
+# The package statements of the ground theory and of the compiler's
+# statements, which the canonicaliser picks out by reading the forms.
 input=$dir/compiler.input
+sh canonicaliser/canonicalise.sh -w package -w hidden-package \
+  spec/ground.txt "$dir/compiler.statements" > "$dir/packages"
 {
-    awk '/^\((package|hidden-package) /' spec/ground.txt "$dir/compiler.statements"
-    cat "$dir/ground.program" "$dir/library.statements" "$dir/compiler.program"
-    printf '(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  cat "$dir/packages" "$dir/ground.program" "$dir/library.statements" "$dir/compiler.program"
+  printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
 } > "$input"
 
 # Writes the output of a step to $dir/NAME through a new name.

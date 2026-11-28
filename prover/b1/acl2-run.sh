@@ -1,4 +1,4 @@
-# Evaluate the canonical terms accepted by prover/b1/run.sh in ACL2.
+# Evaluate each term of standard input (spec/formats.md) in ACL2.
 # From the repository root, run sh prover/b1/acl2-run.sh [-v] [BOOK].
 # BOOK defaults to the last certificate. With -v print evaluation CPU time.
 

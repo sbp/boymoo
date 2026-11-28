@@ -38,10 +38,10 @@
 
 (local
  (defthm header-characters-have-length-eighty
-   (let ((header (car (data-image-parts lines package-lines))))
+   (let ((header (car (data-image-parts forms package-forms))))
      (implies header (equal (len (data-forward-chunk-characters header)) 80)))
    :hints (("Goal" :use ((:instance data-forward-chunk-characters-size
-                                    (chunks (car (data-image-parts lines package-lines)))))
+                                    (chunks (car (data-image-parts forms package-forms)))))
                    :in-theory (disable data-image-parts data-forward-chunk-characters)))))
 
 (local
@@ -50,12 +50,12 @@
    :hints (("Goal" :use data-forward-chunk-characters-are-characters))))
 
 (defthmd data-build-places-body-chunks
-  (let* ((parts (data-image-parts lines package-lines))
-         (image (car (boymoo-compiler::data-build lines package-lines))))
+  (let* ((parts (data-image-parts forms package-forms))
+         (image (car (boymoo-compiler::data-build forms package-forms))))
     (implies (and (car parts) (proof-image-at-p image base machine))
              (data-placed-characters-p (data-chunks-characters (mv-nth 1 parts)) (+ base 80) machine)))
   :hints (("Goal" :use ((:instance data-placed-fragments-agree-with-flattened-bytes
-                                   (fragments (cdr (car (boymoo-compiler::data-build lines package-lines))))
+                                   (fragments (cdr (car (boymoo-compiler::data-build forms package-forms))))
                                    (address base))
                        data-build-header-fragment)
                   :in-theory (disable boymoo-compiler::data-build data-image-parts

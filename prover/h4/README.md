@@ -15,8 +15,7 @@ describes the failure kinds used by the search.
 | `(h4-api-prove-open session statement earlier aids)` | `(cons answer session2)` with the proof answer and the resulting session. |
 | `(h4-api-prove-all library cases)` | Answers for the ordered `(statement earlier aids)` triples, using one session. |
 
-A statement is a source string. The other inputs are ordered lists of
-source lines. See `sig/api.md` for the interface and `notes/open.md` for
+A statement is a form. The other inputs are ordered lists of forms. See `sig/api.md` for the interface and `notes/open.md` for
 session preparation and reuse.
 
 ## Build and test
@@ -26,7 +25,8 @@ export support and library available.
 
 ```sh
 sh prover/h4/build.sh
-RUNNER=build/runner-fast/boymoo-run-fast sh prover/h4/run.sh -v
+sh compiler/build-prover.sh
+sh compiler/build-checker.sh
 sh prover/h4/test.sh
 ```
 
@@ -35,16 +35,18 @@ the build a book name to certify its prefix and export that book. H4
 certificates and exports are under `build/prover/h4/acl2/` and
 `build/prover/h4/export/`.
 
-The runner reads one canonical term per input line and writes one value
-per line. With `-v` it reports load and run seconds on standard error.
-Specify a runner executable with `RUNNER`. The fast runner keeps compiled
-functions under `build/prover/h4/cache/` by default.
+`sh prover/h4/acl2-run.sh` reads terms from standard input, in the format
+of `spec/formats.md`, and writes the value of each in canonical text,
+evaluated in ACL2 with the certified books, or `no value` for a term that
+has none. With `-v` it reports the evaluation CPU time on standard error.
 
-The test needs the driver, built with `sh prover/driver/build.sh` once
-every set is built. It runs
-`sh prover/driver/test.sh --sets H4 prover/h4/expected.tsv`: for each input
-of `prover/h4/expected.tsv` the driver, with H4's tactics alone, writes a
-proof file, and the checker in ACL2 Core and the second checker judge
-it. The two must give the same verdict, and the verdict and the number
-of obligations proved must be the table's. The table was recorded on
-2026-11-24 with `sh prover/driver/test.sh --sets H4 --record`.
+The test needs the compiled driver and checker:
+`sh compiler/build-prover.sh` builds the driver, once every set is built,
+and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
+It runs `sh prover/driver/test.sh --sets H4 prover/h4/expected.tsv`: for
+each input of `prover/h4/expected.tsv` the compiled driver, with H4's
+tactics alone, writes a proof file, and the compiled checker in ACL2 Core
+and the JavaScript checker judge it. The two must give the same verdict,
+and the verdict and the number of obligations proved must be the table's.
+The table was recorded on 2026-11-24 with
+`sh prover/driver/test.sh --sets H4 --record`.

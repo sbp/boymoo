@@ -4,12 +4,12 @@
 the supplied library declarations, and runs the base and declaration
 installers. The library world keeps the theorem and schema indexes,
 rules, available symbols, and evaluator equations. It records declared
-names and indexes distinct lines in a balanced search tree after removing
-their terminators.
+names and indexes distinct statements in a balanced search tree after
+removing their final carriage returns and newlines.
 
 The session keeps the library world, the most recent nonempty admitted
-prefix, and up to four parsed measure tables indexed by their aid-line
-lists. The most recently used measures come first.
+prefix, and up to four parsed measure tables indexed by their lists of
+aid forms. The most recently used measures come first.
 
 When the supplied prefix extends the remembered one, the session admits
 the new suffix in order. A different nonempty prefix is admitted from the

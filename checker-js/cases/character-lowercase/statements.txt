@@ -1,1 +1,0 @@
-(axiom ACL2::C-BAD (COMMON-LISP::QUOTE #\aF))

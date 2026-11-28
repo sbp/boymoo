@@ -1,4 +1,4 @@
-# Run the canonical terms accepted by prover/h1/run.sh inside ACL2.
+# Run each term of standard input (spec/formats.md) inside ACL2.
 # Use sh prover/h1/acl2-run.sh [-v] [BOOK]. With -v, report evaluation CPU seconds.
 # BOOK defaults to the last certified prefix. A failed term prints "no value".
 

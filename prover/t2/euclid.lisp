@@ -134,7 +134,7 @@
          (measure (proof-proof-entry "measure" *t2-euclid-gcd*
                                      (cons *t2-euclid-gcd* (table-values measures)) proofs))
          (new-proof (t2-euclid-add-definitions proof definitions))
-         (source (proof-line "define" (cons rulers definitions))))
+         (source (proof-form "define" (cons rulers definitions))))
       (library-make-library
        new-proof
        (append (library-library-entries lib)

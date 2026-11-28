@@ -1,10 +1,10 @@
 # Statement worlds and proof export
 
-A world holds the prover, the lines already admitted, and the names
-declared by those lines. Each proof attempt starts from the world for
-its supplied library and prefix. Input normalization accepts a list of
-lines or a string containing line breaks. A carriage return followed by
-a newline is one line terminator.
+A world holds the prover, the statements already admitted, and the names
+declared by those statements. Each proof attempt starts from the world for
+its supplied library and prefix. Each input other than the statement is a
+list of forms, and any other value is a failure. A form is compared and
+parsed without its final carriage returns and newlines.
 
 Export selects the entries needed by the conclusion in dependency order.
 A definition and its measure stay together. Export assigns the generated

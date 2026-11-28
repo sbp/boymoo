@@ -137,27 +137,27 @@
  (in-theory (disable boymoo-compiler::data-definitions data-definition-constant-keys-p
                      data-definition-quote-visits data-definition-quote-count boymoo-compiler::data-datum)))
 
-(defun data-program-quote-visits (lines query packages state-data)
-  (if (atom lines)
+(defun data-program-quote-visits (forms query packages state-data)
+  (if (atom forms)
       nil
-    (let* ((line (car lines))
-           (next (boymoo-compiler::data-program-symbols (list line) packages state-data))
-           (visits (and (equal (car line) "define")
-                        (mv-let (rulers named) (boymoo-compiler::data-datum (cadr line) packages state-data)
+    (let* ((form (car forms))
+           (next (boymoo-compiler::data-program-symbols (list form) packages state-data))
+           (visits (and (equal (car form) "define")
+                        (mv-let (rulers named) (boymoo-compiler::data-datum (cadr form) packages state-data)
                           (declare (ignore rulers))
-                          (data-definition-quote-visits (cddr line) query packages named)))))
-      (append visits (data-program-quote-visits (cdr lines) query packages next)))))
+                          (data-definition-quote-visits (cddr form) query packages named)))))
+      (append visits (data-program-quote-visits (cdr forms) query packages next)))))
 
-(defun data-program-quote-count (lines query)
-  (if (atom lines)
+(defun data-program-quote-count (forms query)
+  (if (atom forms)
       0
-    (+ (if (equal (caar lines) "define") (data-definition-quote-count (cddar lines) query) 0)
-       (data-program-quote-count (cdr lines) query))))
+    (+ (if (equal (caar forms) "define") (data-definition-quote-count (cddar forms) query) 0)
+       (data-program-quote-count (cdr forms) query))))
 
-(defthm data-program-symbols-cons-is-a-single-line-pass
-  (equal (boymoo-compiler::data-program-symbols (cons line rest) packages state-data)
+(defthm data-program-symbols-cons-is-a-single-form-pass
+  (equal (boymoo-compiler::data-program-symbols (cons form rest) packages state-data)
          (boymoo-compiler::data-program-symbols
-          rest packages (boymoo-compiler::data-program-symbols (list line) packages state-data)))
+          rest packages (boymoo-compiler::data-program-symbols (list form) packages state-data)))
   :rule-classes nil
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-formals))))
 
@@ -165,37 +165,37 @@
  (in-theory (disable boymoo-compiler::data-program-symbols)))
 
 (defthmd data-program-quote-visits-count-every-occurrence
-  (implies (and (data-program-constant-keys-p lines) (stringp query))
-           (equal (len (data-program-quote-visits lines query packages state-data))
-                  (data-program-quote-count lines query)))
-  :hints (("Goal" :induct (data-program-quote-visits lines query packages state-data)
+  (implies (and (data-program-constant-keys-p forms) (stringp query))
+           (equal (len (data-program-quote-visits forms query packages state-data))
+                  (data-program-quote-count forms query)))
+  :hints (("Goal" :induct (data-program-quote-visits forms query packages state-data)
                   :in-theory (enable data-definition-quote-visits-count-every-occurrence))))
 
 (defthmd data-program-retains-each-present-quote-visit
-  (implies (and (data-program-constant-keys-p lines) (stringp query)
+  (implies (and (data-program-constant-keys-p forms) (stringp query)
                 (data-table-p (cadr state-data) 12) entry
-                (member-equal entry (data-program-quote-visits lines query packages state-data)))
+                (member-equal entry (data-program-quote-visits forms query packages state-data)))
            (equal (boymoo-compiler::index-get
-                   query (cadr (boymoo-compiler::data-program-symbols lines packages state-data)))
+                   query (cadr (boymoo-compiler::data-program-symbols forms packages state-data)))
                   entry))
-  :hints (("Goal" :induct (data-program-quote-visits lines query packages state-data)
+  :hints (("Goal" :induct (data-program-quote-visits forms query packages state-data)
                   :in-theory (e/d (data-definitions-retain-each-present-quote-visit)
                                  (data-datum-token-keys-p)))
-          ("Subgoal *1/2" :use ((:instance data-program-symbols-cons-is-a-single-line-pass
-                                           (line (car lines)) (rest (cdr lines))))
-                          :expand ((data-program-constant-keys-p (list (car lines)))
-                                   (boymoo-compiler::data-program-symbols (list (car lines)) packages state-data)))))
+          ("Subgoal *1/2" :use ((:instance data-program-symbols-cons-is-a-single-form-pass
+                                           (form (car forms)) (rest (cdr forms))))
+                          :expand ((data-program-constant-keys-p (list (car forms)))
+                                   (boymoo-compiler::data-program-symbols (list (car forms)) packages state-data)))))
 
-(defun data-build-quote-visits (lines package-lines query)
-  (let* ((packages (boymoo-compiler::data-package-numbers package-lines 0 nil))
+(defun data-build-quote-visits (forms package-forms query)
+  (let* ((packages (boymoo-compiler::data-package-numbers package-forms 0 nil))
          (common-lisp (boymoo-compiler::index-get "COMMON-LISP" packages)))
     (if (not common-lisp)
         nil
       (mv-let (nil-name t-name initial) (boymoo-compiler::data-initial common-lisp)
         (declare (ignore nil-name t-name))
-        (mv-let (package-word after-packages) (boymoo-compiler::data-packages package-lines 0 packages initial nil)
+        (mv-let (package-word after-packages) (boymoo-compiler::data-packages package-forms 0 packages initial nil)
           (declare (ignore package-word))
-          (data-program-quote-visits lines query packages after-packages))))))
+          (data-program-quote-visits forms query packages after-packages))))))
 
 (local
  (in-theory (disable boymoo-compiler::data-packages boymoo-compiler::data-package-numbers
@@ -208,16 +208,16 @@
 (local (in-theory (disable boymoo-compiler::data-initial)))
 
 (defthmd data-build-quote-visits-count-every-occurrence
-  (implies (and (data-program-constant-keys-p lines) (stringp query)
+  (implies (and (data-program-constant-keys-p forms) (stringp query)
                 (boymoo-compiler::index-get "COMMON-LISP"
-                                            (boymoo-compiler::data-package-numbers package-lines 0 nil)))
-           (equal (len (data-build-quote-visits lines package-lines query)) (data-program-quote-count lines query)))
+                                            (boymoo-compiler::data-package-numbers package-forms 0 nil)))
+           (equal (len (data-build-quote-visits forms package-forms query)) (data-program-quote-count forms query)))
   :hints (("Goal" :in-theory (enable data-program-quote-visits-count-every-occurrence))))
 
 (defthmd data-build-retains-each-present-quote-visit
-  (implies (and (data-program-constant-keys-p lines) (stringp query) entry
-                (member-equal entry (data-build-quote-visits lines package-lines query)))
-           (equal (boymoo-compiler::index-get query (mv-nth 1 (boymoo-compiler::data-build lines package-lines)))
+  (implies (and (data-program-constant-keys-p forms) (stringp query) entry
+                (member-equal entry (data-build-quote-visits forms package-forms query)))
+           (equal (boymoo-compiler::index-get query (mv-nth 1 (boymoo-compiler::data-build forms package-forms)))
                   entry))
   :hints (("Goal" :use (data-build-image-and-index)
                   :in-theory (e/d (data-program-retains-each-present-quote-visit)

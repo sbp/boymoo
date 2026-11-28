@@ -12,7 +12,7 @@
 # runner's paths in machine words: 2^29, 10^9, 2^32, 10^18 and 2^63, with
 # 2^64 and 10^27 beyond them.  A fraction is written in lowest terms.
 #
-# natives: calls of the functions that the fast runner computes natively:
+# library: calls of functions of ACL2's library on strings and integers:
 # length, char, subseq, string-append, string< (alone, and through
 # string>, string<= and string>=), nonnegative-integer-quotient (alone,
 # and through floor, mod, truncate and rem), the four bitwise functions of
@@ -20,27 +20,25 @@
 # and ash.  The arguments are strings of many lengths, pairs of strings
 # that begin alike, integers whose quotient is at most 20,000 and shifts
 # of at most 70 bits, on which the definitions finish quickly, and, in
-# about a quarter of the calls, arguments on which the native forms must
-# give way to the definitions: indices below zero, past the end, out of
-# order or not integers, arguments that are not strings, divisors that are
-# zero or negative, fractions, and shifts whose result is past 127 bits.
+# about a quarter of the calls, arguments outside those that the
+# functions' guards allow: indices below zero, past the end, out of order
+# or not integers, arguments that are not strings, divisors that are zero
+# or negative, fractions, and shifts whose result is past 127 bits.
 #
 # large: calls of the quotient, of the bitwise functions and of ash on
 # integers of up to 200 bits, positive and negative, drawn below 2^32,
 # 2^59, 2^64, 2^127 and 2^200 or taken at 2^29, 10^18, 2^63, 2^64, 10^36,
 # 2^126 and 2^127.  The definitions do not finish on them in any
-# reasonable time or memory, or finish only because they divide by the
-# native quotient.
+# reasonable time or memory; only the calls of ash and binary-logxor,
+# which the prelude computes under -j, are run (runner/test.sh).
 #
-# loop: calls of three functions of ACL2's library that call a native
-# function again and again while they hold data of their own:
-# explode-nonnegative-integer, which divides an integer of 4,000 digits by
-# ten until nothing is left; logcount, which halves an integer of 4,000
-# bits; and string-append-lst, which joins a thousand strings.  They make
-# so many integers and strings that memory is collected many times inside
-# the native functions.
+# loop: calls of three functions of ACL2's library that call the quotient
+# or string-append again and again while they hold data of their own:
+# explode-nonnegative-integer, which divides an integer of six digits by
+# ten until nothing is left; logcount, which halves an integer of 20 bits;
+# and string-append-lst, which joins 200 strings.
 #
-# The values of the calls of large and loop are recorded
+# The values of the calls of large are recorded
 # (runner-fast/test/record.sh), so every awk must write the same file for
 # the same set, count and seed.  To that end the numbers drawn come from a
 # generator written here, not from rand; no number that awk computes
@@ -233,7 +231,7 @@ function arith(    a, b, f) {
     else print "(" ARITH[f] " " q(a) " " q(b) ")"
 }
 
-# The set natives.  letters(k): k characters drawn.
+# The set library.  letters(k): k characters drawn.
 
 function letters(k,    s) {
     s = ""
@@ -268,7 +266,7 @@ function part(s, i, j) {
     return (i > j ? "" : substr(s, i, j - i + 1))
 }
 
-function natives(    kind, s, t, size, text, a, b, c, i, j, k, pair) {
+function library(    kind, s, t, size, text, a, b, c, i, j, k, pair) {
     size = SIZE[1 + rnd(19)] + 0
     s = letters(size)
     text = 1
@@ -298,7 +296,7 @@ function natives(    kind, s, t, size, text, a, b, c, i, j, k, pair) {
     } else if (kind == 4) {
         # A dividend and a divisor whose quotient is at most 20,000; a
         # fifth of the time a large divisor with a quotient of at most
-        # 3,000; a quarter of the time a pair outside the native form.
+        # 3,000; a quarter of the time a pair outside the guards.
         k = 1 + rnd(9)
         if (k > 8) j = 1 + rnd(100000)
         else j = SMALL[k] + 0
@@ -413,14 +411,14 @@ function large(    i, j, k) {
 function loop(k,    i, s) {
     if (k % 3 == 0) {
         s = 1 + rnd(9)
-        s = s digits(3999)
+        s = s digits(5)
         print "(COMMON-LISP::COERCE (ACL2::EXPLODE-NONNEGATIVE-INTEGER " q(s) " " q(10) " " \
               q("COMMON-LISP::NIL") ") " q("COMMON-LISP::STRING") ")"
     } else if (k % 3 == 1) {
-        print "(COMMON-LISP::LOGCOUNT " q(big(1, 3999)) ")"
+        print "(COMMON-LISP::LOGCOUNT " q(big(1, 19)) ")"
     } else {
         s = ""
-        for (i = 0; i < 1000; i++) s = s (i > 0 ? " " : "") "\"" letters(rnd(61)) "\""
+        for (i = 0; i < 200; i++) s = s (i > 0 ? " " : "") "\"" letters(rnd(61)) "\""
         print "(ACL2::STRING-APPEND-LST " q("(" s ")") ")"
     }
 }
@@ -439,9 +437,9 @@ BEGIN {
     split("7 9 9 8 9 8 7 7", SPAN, " ")
     split("ACL2::BINARY-+ ACL2::BINARY-* COMMON-LISP::< ACL2::UNARY-- ACL2::UNARY-/", ARITH, " ")
 
-    # natives.
+    # library.
     split("0 0 1 2 3 4 5 7 8 9 15 16 17 31 33 64 100 257 1000", SIZE, " ")
-    split("COMMON-LISP::NIL,COMMON-LISP::T,-1,-7,1/2,-3/4,\"x\",ACL2::A,(1 2 3),(#\\61 #\\62),3000,#\\61," \
+    split("COMMON-LISP::NIL,COMMON-LISP::T,-1,-7,1/2,-3/4,\"x\",ACL2::A,(1 2 3),(#\\a #\\b),3000,#\\a," \
           "(ACL2::A . 5),0,1,5", OTHER, ",")
     split("1/2,ACL2::A,COMMON-LISP::NIL,\"x\",(1 2),-7/3", NOINT, ",")
     split("1 2 3 7 10 16 255 1000", SMALL, " ")
@@ -477,11 +475,11 @@ BEGIN {
 
     # The sets: the number of calls and the seed of each.
     if (set == "arith") { count = 20000; first = 20261122 }
-    else if (set == "natives") { count = 10000; first = 11 }
+    else if (set == "library") { count = 10000; first = 11 }
     else if (set == "large") { count = 4000; first = 5 }
     else if (set == "loop") { count = 12; first = 3 }
     else {
-        print "gen.awk: set must be arith, natives, large or loop" | "cat 1>&2"
+        print "gen.awk: set must be arith, library, large or loop" | "cat 1>&2"
         exit 2
     }
     if (n != "") count = n + 0
@@ -489,7 +487,7 @@ BEGIN {
     start(first)
     for (call = 0; call < count; call++) {
         if (set == "arith") arith()
-        else if (set == "natives") natives()
+        else if (set == "library") library()
         else if (set == "large") large()
         else loop(call)
     }

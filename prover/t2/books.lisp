@@ -39,34 +39,6 @@
       (list measures (table-put hints name hint))))
    (t (list measures hints))))
 
-(defun t2-books-line-break-p (code text-p)
-  (or (eql code 10)
-      (eql code 13)
-      (and text-p (or (eql code 11)
-                      (eql code 12)
-                      (and (<= 28 code) (<= code 30))
-                      (eql code 133)))))
-
-(defun t2-books-split-lines-chars (chars reversed keepends text-p)
-  (cond
-   ((endp chars)
-    (and (consp reversed) (list (coerce (reverse reversed) 'string))))
-   ((t2-books-line-break-p (char-code (car chars)) text-p)
-    (let* ((crlf (and (eql (char-code (car chars)) 13)
-                      (consp (cdr chars))
-                      (eql (char-code (cadr chars)) 10)))
-           (rest (if crlf (cddr chars) (cdr chars)))
-           (line (cond ((not keepends) reversed)
-                       (crlf (list* (cadr chars) (car chars) reversed))
-                       (t (cons (car chars) reversed)))))
-      (cons (coerce (reverse line) 'string)
-            (t2-books-split-lines-chars rest nil keepends text-p))))
-   (t (t2-books-split-lines-chars
-       (cdr chars) (cons (car chars) reversed) keepends text-p))))
-
-(defun t2-books-split-lines (source keepends text-p)
-  (t2-books-split-lines-chars (coerce source 'list) nil keepends text-p))
-
 (mutual-recursion
  (defun t2-books-sexp-text (value)
    (declare (xargs :measure (+ 1 (* 2 (acl2-count value)))))
@@ -333,4 +305,4 @@
   (let ((result (t2-books-statement-prover-generate-with-state prover target hints index)))
     (if (failure-p (car result)) (car result) result)))
 
-; Progress holds the prover, rule index, seen lines, reversed targets, and candidates.
+; Progress holds the prover, rule index, seen statements, reversed targets, and candidates.

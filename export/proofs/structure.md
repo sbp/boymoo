@@ -13,7 +13,7 @@ function, the constraint root. The `nested-constraint-name-reuse`
 test has one closing record whose signature starts with
 `STRUCTURE-NESTED-G` and another whose signature starts with
 `STRUCTURE-NESTED-F`. Both name an unnamed corollary
-`|STRUCTURE-NESTED-F constraint 2|` on distinct lines. The model
+`|STRUCTURE-NESTED-F constraint 2|` in distinct statements. The model
 counts two eligible records and both exports report the conflict by
 name. [Executable counterexample](structure-generated-tests.lsp)
 
@@ -34,13 +34,14 @@ A package has a string identifier, introduced by its first declaration.
 Opening a hidden package with the same imports introduces the symbol
 for its rule. The package identifier is already available.
 
-The count skips byte-for-byte repeats across the library and book.
-Sections 1, 2 and 7 of the format specify a unique canonical text for
-each line datum, so the model uses equality of line data. One statement
-counts once for a name even if the name occurs more than once in the
+The count skips repeated statements across the library and book: a
+statement with the same word and equal data as an earlier one, which is
+to say the same canonical text (sections 1, 2 and 7 of the format), so
+the model uses equality of the statements' data. One statement counts
+once for a name even if the name occurs more than once in the
 statement. The order model checks for such repeats within a statement
 and for collisions between distinct statements. A repeat of a library
-line in a book contributes zero new introductions.
+statement in a book contributes zero new introductions.
 
 The following names are outside the obligation to write a statement.
 
@@ -65,16 +66,16 @@ The range and record hypotheses are
 strictly decreasing order in the world and selected depths must be
 integers. The record and name must be in the selected range, and
 the shape of `namex` must match the event kind where the proof
-interprets its fields. A matching library has the same line data as
+interprets its fields. A matching library has the same statement data as
 the library reconstructed from the startup range in the book world.
 
-- **`structure-library-lines-complete-or-note`.** Under the range
-  and record hypotheses, every name due from `bx-library-lines` beyond
+- **`structure-library-forms-complete-or-note`.** Under the range
+  and record hypotheses, every name due from `bx-library-forms` beyond
   those supplied by the ground theory has exactly one effective
   introduction or a note naming it.
-- **`structure-book-lines-complete-or-note`.** Under the range and
+- **`structure-book-forms-complete-or-note`.** Under the range and
   record hypotheses and with a matching library, every name due from
-  `bx-book-lines` has exactly one effective introduction across the
+  `bx-book-export-forms` has exactly one effective introduction across the
   library and book or a book note naming it.
 
 The alternatives can overlap. A second, distinct statement that takes
@@ -84,14 +85,14 @@ with the original diagnostic data. The count describes the supplied
 statement sequence, including when a checker would stop at a prior
 failure.
 
-`structure-library-lines-supply-or-note` and
-`structure-book-lines-supply-or-note` give the existence claim directly
+`structure-library-forms-supply-or-note` and
+`structure-book-forms-supply-or-note` give the existence claim directly
 for the respective entries. Both assume an in-range name of the
 required shape that is due a statement. The library also assumes
 that the ground theory does not supply that name. Each returns a
 supplying statement or a conversion note for the name. The separate
-`structure-library-lines-report-second-introduction` and
-`structure-book-lines-report-second-introduction` theorems give the
+`structure-library-forms-report-second-introduction` and
+`structure-book-forms-report-second-introduction` theorems give the
 named conflict for more than one effective introduction. The book
 version assumes a matching library and counts across both files.
 
@@ -107,7 +108,7 @@ and the note names the theorem and both functions.
 `structure-walk-library-fuel-suffices` proves that the fuel supplied
 to the library walk suffices for every candidate list. The accounting
 charges the remaining roots, unused dependencies and outstanding stack
-frames. `structure-library-order-keeps-line` then retains each
+frames. `structure-library-order-keeps-form` then retains each
 candidate statement of a recognized kind through the walk, including
 when a cycle causes a diagnostic. The library completeness theorem
 uses this bound without a fuel hypothesis.
@@ -137,7 +138,7 @@ and it can generate a formula name whose stem belongs to its root
 or a sibling. The bound counts distinct records sharing a root
 separately.
 
-- **`structure-library-lines-generated-name-bound`.** When the
+- **`structure-library-forms-generated-name-bound`.** When the
   range has the required numbers, depths and record shapes, a
   non-nil unregistered symbol has at most as many effective
   introductions in the library as records that could supply it.
@@ -145,7 +146,7 @@ separately.
   corresponding conditions on the book's range, a non-nil
   unregistered symbol has the same bound on its introductions in
   the book's statements alone.
-- **`structure-book-lines-generated-name-bound`.** Under the
+- **`structure-book-forms-generated-name-bound`.** Under the
   same conditions on both ranges and with a matching library,
   a non-nil unregistered symbol has at most as many effective
   introductions across the two files as the sum of the two record
@@ -153,8 +154,8 @@ separately.
 
 Thus a generated formula name with at most one eligible record
 has at most one effective introduction. The bound counts distinct
-lines that supply the name. Releasing an already created line from
-an encapsulate bundle cannot add a distinct line to the count.
+statements that supply the name. Releasing an already created statement from
+an encapsulate bundle cannot add a distinct statement to the count.
 
 ## Order theorems
 
@@ -166,17 +167,17 @@ and their contents contribute no calls. A `define` or `constrain` has
 its own signatures in scope for checking its terms. A `choose` body
 uses the preceding signatures. Every symbol requires a preceding
 declaration of its package and a spelling that the package does not
-import. Each new symbol must be fresh in the prefix and distinct on its
-line. An open package can follow a hidden declaration of that package
+import. Each new symbol must be fresh in the prefix and distinct in its
+statement. An open package can follow a hidden declaration of that package
 with exactly the same imports. The ground theory supplies initial
-declarations without adding earlier input lines for the repeat rule.
+declarations without adding earlier input statements for the repeat rule.
 [Order definition](structure-spec.lisp)
 
-- **`structure-library-lines-order-or-note`.** Given the ground
-  inventories, `bx-library-lines` returns statements in order or
+- **`structure-library-forms-order-or-note`.** Given the ground
+  inventories, `bx-library-forms` returns statements in order or
   returns an order note.
-- **`structure-book-lines-order-or-note`.** Given the ground
-  inventories and a matching library, `bx-book-lines` returns statements
+- **`structure-book-forms-order-or-note`.** Given the ground
+  inventories and a matching library, `bx-book-export-forms` returns statements
   whose combined library and book sequence is in order or returns an
   order note covering the library or the book.
 
@@ -193,7 +194,7 @@ failures by the returned order-note count under the same hypotheses as
 the respective order theorems. The book count includes the failures
 carried inside the library note.
 
-The exporter returns the lines along with any diagnostic. Its scan can
+The exporter returns the forms along with any diagnostic. Its scan can
 install declarations from a failing statement and continue. A checker
 stops at the first failure. Dependent items within an encapsulate can
 follow its constraint, including chains of items that call one another
@@ -238,31 +239,31 @@ aids data, and file I/O are separate properties.
 
 ## Verification
 
-On 2026-11-21, `sh export/proofs/structure.sh` under ACL2 8.7 printed
-`all structure checks passed`. The strict certificate reload, the
-startup and library checks, the five specimens separately and together,
-and all focused tests passed. The run, including certification of the
-core and printer, took 44.86 seconds elapsed.
+On 2026-11-28, `sh export/proofs/structure.sh` under ACL2 8.7, run by
+`sh export/prove.sh`, printed `all structure checks passed`. The strict
+certificate reload, the startup and library checks, the five specimens
+separately and together, and all focused tests passed. The run took 42
+seconds elapsed, by the clock of `export/prove.sh`.
 
-The proof books occupy 231,948 bytes, measured on the same date with
+The proof books occupy 232,154 bytes, measured on the same date with
 `wc -l -c export/proofs/structure-*.lisp`. The table shows the
 certification times that ACL2 reported for those books.
 
 | Proof book | Lines | Seconds |
 |---|---:|---:|
-| `structure-spec.lisp` | 274 | 0.07 |
-| `structure-events.lisp` | 205 | 0.90 |
-| `structure-enclosure.lisp` | 126 | 0.73 |
-| `structure-walk.lisp` | 182 | 0.47 |
-| `structure-items.lisp` | 275 | 0.66 |
-| `structure-held-items.lisp` | 345 | 0.29 |
-| `structure-order.lisp` | 339 | 0.67 |
-| `structure-counts.lisp` | 266 | 0.97 |
-| `structure-coverage.lisp` | 489 | 0.45 |
-| `structure-ground-filter.lisp` | 100 | 4.69 |
-| `structure-entry-order.lisp` | 300 | 0.33 |
-| `structure-entry-coverage.lisp` | 327 | 0.81 |
-| `structure-name-spelling.lisp` | 290 | 1.21 |
-| `structure-name-routing.lisp` | 547 | 1.42 |
-| `structure-generated-names.lisp` | 532 | 7.89 |
-| **Total** | **4,597** | **21.56** |
+| `structure-spec.lisp` | 274 | 0.06 |
+| `structure-events.lisp` | 205 | 0.77 |
+| `structure-enclosure.lisp` | 126 | 0.63 |
+| `structure-walk.lisp` | 182 | 0.44 |
+| `structure-items.lisp` | 275 | 0.63 |
+| `structure-held-items.lisp` | 345 | 0.27 |
+| `structure-order.lisp` | 339 | 0.63 |
+| `structure-counts.lisp` | 266 | 0.93 |
+| `structure-coverage.lisp` | 489 | 0.40 |
+| `structure-ground-filter.lisp` | 100 | 4.55 |
+| `structure-entry-order.lisp` | 300 | 0.31 |
+| `structure-entry-coverage.lisp` | 327 | 0.77 |
+| `structure-name-spelling.lisp` | 290 | 1.15 |
+| `structure-name-routing.lisp` | 547 | 1.37 |
+| `structure-generated-names.lisp` | 532 | 7.67 |
+| **Total** | **4,597** | **20.58** |

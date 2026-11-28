@@ -6,32 +6,6 @@
 (defconst *h4-api-newline* (coerce (list #\Newline) 'string))
 (defconst *h4-api-fact-opening* (coerce "(fact " 'list))
 
-(defun h4-api-lines-chars (chars reversed output)
-  (if (endp chars)
-      (reverse
-       (if (consp reversed)
-           (cons (coerce (reverse reversed) 'string) output)
-         output))
-    (let ((code (char-code (car chars)))
-          (current (cons (car chars) reversed)))
-      (cond ((and (eql code 13)
-                  (consp (cdr chars))
-                  (eql (char-code (cadr chars)) 10))
-             (h4-api-lines-chars
-              (cddr chars) nil
-              (cons (coerce (reverse (cons (cadr chars) current)) 'string)
-                    output)))
-            ((member-equal code '(10 11 12 13 28 29 30))
-             (h4-api-lines-chars (cdr chars) nil
-                                 (cons (coerce (reverse current) 'string)
-                                       output)))
-            (t (h4-api-lines-chars (cdr chars) current output))))))
-
-(defun h4-api-lines (source)
-  (if (stringp source)
-      (h4-api-lines-chars (coerce source 'list) nil nil)
-    source))
-
 (defun h4-api-as-bytes (source)
   (if (text-ends-with source *h4-api-newline*)
       source
@@ -57,7 +31,7 @@
       measures
     (if (text-starts-with (car source) "(measure ")
         (proof-with-checked-results
-            ((parsed (reader-reader-line
+            ((parsed (reader-reader-form
                       (reader-reader
                        (seq-slice (h4-api-as-bytes (car source)) 0 -1))))
              (parts (proof-list-of-length
@@ -140,25 +114,25 @@
 (defun h4-api-ground-world ()
   (h4-api-make-world (library-library-init (proof-proof-init)) nil nil nil))
 
-(defun h4-api-admit-lines (world source excluded)
+(defun h4-api-admit-forms (world source excluded)
   (if (endp source)
       world
     (if (member-equal (car source) excluded)
-        (h4-api-admit-lines world (cdr source) excluded)
+        (h4-api-admit-forms world (cdr source) excluded)
       (proof-with-checked-results
           ((statement (h4-api-parsed (car source)))
            (world (h4-api-admit world statement)))
-        (h4-api-admit-lines world (cdr source) excluded)))))
+        (h4-api-admit-forms world (cdr source) excluded)))))
 
 (defun h4-api-library-context-init (source)
   (let ((source (proof-unique source)))
     (proof-with-checked-results
         ((world (h4-api-ground-world))
-         (world (h4-api-admit-lines (h4-api-copy-world world) source nil)))
+         (world (h4-api-admit-forms (h4-api-copy-world world) source nil)))
       (list :h4-api-library-context source world))))
 
 (defun h4-api-library-context-prefix (context earlier)
-  (h4-api-admit-lines (h4-api-copy-world (caddr context))
+  (h4-api-admit-forms (h4-api-copy-world (caddr context))
                      (proof-unique earlier) (cadr context)))
 
 (defun h4-api-library-context (source)
@@ -765,9 +739,9 @@
       (if (not name)
           nil
         (proof-with-checked-results
-            ((context (h4-api-library-context (h4-api-lines library)))
-             (aid-info (h4-api-aid-info (h4-api-lines aids)))
-             (previous (h4-api-lines earlier))
+            ((context (h4-api-library-context library))
+             (aid-info (h4-api-aid-info aids))
+             (previous earlier)
              (relevant (if (equal (h4-book-run-statement-kind target) "define")
                            (h4-api-relevant-measures
                             (cdr (h4-book-run-statement-fields target)) (car aid-info) nil)

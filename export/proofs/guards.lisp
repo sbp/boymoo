@@ -3,7 +3,7 @@
 (include-book "guards-lines")
 
 ; The entry guards supply the world, event data, and inputs required by
-; the item and line walks.
+; the walks over items and forms.
 
 (local
  (in-theory (disable bx-export-world-p bx-world-properties-p
@@ -13,9 +13,9 @@
                      bx-items bx-range-items bx-select bx-not-ground
                      bx-library-order bx-check-stmts bx-library-problems
                      bx-ground-tables bx-ground-defines bx-library-program-order
-                     bx-definition-lines-p bx-line-list-p bx-item-list-p
-                     bx-line-p bx-runnable bx-attach-lines bx-attachment-pairs
-                     bx-world-at bx-book-notes bx-note-lines bx-count-lines
+                     bx-define-forms-p bx-form-list-p bx-item-list-p
+                     bx-form-p bx-runnable bx-attach-forms bx-attachment-pairs
+                     bx-world-at bx-book-notes bx-note-forms bx-count-forms
                      bx-translations-p bx-functions-present-p
                      fgetprop plist-worldp known-package-alistp reverse)))
 
@@ -32,8 +32,8 @@
                                     (x (bx-items pairs pending defined translations wrld acc))))
             :in-theory (disable bx-item-listp-implies-true-listp)))))
 
-(verify-guards bx-library-lines
+(verify-guards bx-library-forms
   :hints (("Goal" :do-not-induct t)))
 
-(verify-guards bx-book-lines
+(verify-guards bx-book-export-forms
   :hints (("Goal" :do-not-induct t)))

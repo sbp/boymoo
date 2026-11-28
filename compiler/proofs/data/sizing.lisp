@@ -54,18 +54,18 @@
                                        data-block-sized-p)))))
 
 (defthmd data-build-count-matches-image-under-body-invariant
-  (mv-let (common-lisp package-word state-data) (data-before-buckets lines package-lines)
+  (mv-let (common-lisp package-word state-data) (data-before-buckets forms package-forms)
     (declare (ignore package-word))
-    (let ((image (car (boymoo-compiler::data-build lines package-lines))))
+    (let ((image (car (boymoo-compiler::data-build forms package-forms))))
       (implies (and common-lisp (data-static-bucket-tree-p (caddr state-data) 12)
                     (data-block-sized-p (boymoo-compiler::data-block state-data) 80))
                (and (proof-image-p image) (<= 80 (car image))))))
   :hints (("Goal" :use (data-build-fragment-count-agreement
                        (:instance final-bucket-append-has-integer-start
-                                  (state-data (mv-nth 2 (data-before-buckets lines package-lines))))
+                                  (state-data (mv-nth 2 (data-before-buckets forms package-forms))))
                        (:instance data-block-sized-p-of-heap-limit-block
-                                  (limit (boymoo-compiler::data-heap-limit lines nil))
-                                  (block (let ((state-data (mv-nth 2 (data-before-buckets lines package-lines))))
+                                  (limit (boymoo-compiler::data-heap-limit forms nil))
+                                  (block (let ((state-data (mv-nth 2 (data-before-buckets forms package-forms))))
                                            (boymoo-compiler::data-bucket-vector
                                             (caddr state-data) 12
                                             (boymoo-compiler::data-word

@@ -6,8 +6,8 @@
 (defun t2-api-names-parsed (raw)
   (proof-with-checked-results
    ((text (text-strip-right raw (coerce (list #\Newline) 'string)))
-    (line (reader-reader-line (reader-reader text))))
-   (list (caar line) (proof-freeze (cadar line)))))
+    (form (reader-reader-form (reader-reader text))))
+   (list (caar form) (proof-freeze (cadar form)))))
 
 (mutual-recursion
  (defun t2-api-names-term-with-names (term names)
@@ -128,11 +128,11 @@
      (list result)))
    (t data)))
 
-(defun t2-api-names-rewrite-line (raw names private)
+(defun t2-api-names-rewrite-form (raw names private)
   (proof-with-checked-results
-   ((line (t2-api-names-parsed raw))
-    (changed (t2-api-names-rewrite-fields (car line) (cadr line) names private)))
-   (if (equal changed (cadr line)) raw (proof-line (car line) changed))))
+   ((form (t2-api-names-parsed raw))
+    (changed (t2-api-names-rewrite-fields (car form) (cadr form) names private)))
+   (if (equal changed (cadr form)) raw (proof-form (car form) changed))))
 
 (defun t2-api-names-token-separator-p (ch)
   (member-equal ch *t2-api-names-token*))
@@ -145,19 +145,6 @@
           (cdr characters) nil
           (if reversed (cons (coerce (reverse reversed) 'string) tokens) tokens)))
         (t (t2-api-names-scan-tokens (cdr characters) (cons (car characters) reversed) tokens))))
-
-(defun t2-api-names-split-lines (characters line lines)
-  (cond ((endp characters)
-         (reverse (if line (cons (coerce (reverse line) 'string) lines) lines)))
-        ((and (eql (car characters) #\Return) (eql (cadr characters) #\Newline))
-         (t2-api-names-split-lines
-          (cddr characters) nil
-          (cons (coerce (revappend line (list #\Return #\Newline)) 'string) lines)))
-        ((or (eql (car characters) #\Newline) (eql (car characters) #\Return))
-         (t2-api-names-split-lines
-          (cdr characters) nil
-          (cons (coerce (reverse (cons (car characters) line)) 'string) lines)))
-        (t (t2-api-names-split-lines (cdr characters) (cons (car characters) line) lines))))
 
 (defun t2-api-names-binding-map (bindings names)
   (if (endp bindings)
@@ -182,16 +169,16 @@
   (and (consp tokens)
        (or (member-equal (car tokens) found) (t2-api-names-intersection-p (cdr tokens) found))))
 
-(defun t2-api-names-rename-lines (lines names tokens private reversed)
-  (if (endp lines)
+(defun t2-api-names-rename-forms (forms names tokens private reversed)
+  (if (endp forms)
       (text-join "" (reverse reversed))
-    (let* ((raw (car lines))
+    (let* ((raw (car forms))
            (matches (t2-api-names-scan-tokens (coerce raw 'list) nil nil)))
       (proof-with-checked-results
        ((changed (if (t2-api-names-intersection-p matches tokens)
-                     (t2-api-names-rewrite-line raw names private)
+                     (t2-api-names-rewrite-form raw names private)
                    raw)))
-       (t2-api-names-rename-lines (cdr lines) names tokens private (cons changed reversed))))))
+       (t2-api-names-rename-forms (cdr forms) names tokens private (cons changed reversed))))))
 
 (defun t2-api-names-rename (source bindings private)
   (if (endp bindings)
@@ -199,8 +186,7 @@
     (proof-with-checked-results
      ((names (t2-api-names-binding-map bindings nil))
       (tokens (t2-api-names-written-keys names)))
-     (t2-api-names-rename-lines
-      (t2-api-names-split-lines (coerce source 'list) nil nil) names tokens private nil))))
+     (t2-api-names-rename-forms (text-split-forms source t) names tokens private nil))))
 
 (defun t2-api-names-qualified-tokens (tokens seen)
   (cond ((endp tokens) (reverse seen))
@@ -285,9 +271,8 @@
   (cond ((equal kind "lemma") (list name))
         ((equal kind "define")
          (proof-with-checked-results
-          ((newline (text-find source (coerce (list #\Newline) 'string)))
-           (line (t2-api-names-parsed (if (< newline 0) source (seq-slice source 0 newline)))))
-          (t2-api-names-declared-functions (cdr (cadr line)))))
+          ((form (t2-api-names-parsed (text-first-form source nil))))
+          (t2-api-names-declared-functions (cdr (cadr form)))))
         (t '(:failure "failure" ""))))
 
 (defun t2-api-names-occupied-p (own used)

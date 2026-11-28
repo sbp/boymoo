@@ -10,10 +10,10 @@ remembered. `hits` counts successful replays.
 
 | Function | Arguments and result | Failure |
 |---|---|---|
-| `(b2-reuse-parse raw)` | One proof line as a byte string. Returns `(word data)` with frozen data. | Reading or freezing the line. |
-| `(b2-reuse-head entry)` | Entry. Returns its source through the first newline, excluding the newline. | — |
+| `(b2-reuse-parse raw)` | One proof step as a byte string. Returns `(word data)` with frozen data. | Reading or freezing the step. |
+| `(b2-reuse-head entry)` | Entry. Returns the first form of its source, the head of its proof block, without the line feed that ends that form (`text-first-form` of `prover/basics.lisp`). | — |
 | `(b2-reuse-declares entry)` | Entry. Returns the declared names in source order. | Parsing the definition header. |
 
-`*b2-reuse-fact*` is the pattern for a fact line in proof text. It gives
+`*b2-reuse-fact*` is the pattern for a `fact` step in proof text. It gives
 the literal prefix, minimum body length, and literal suffix. The pattern
-matches a complete line between newline separators.
+matches a complete step without the line feed that ends it.

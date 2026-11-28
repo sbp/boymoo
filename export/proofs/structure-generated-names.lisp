@@ -27,7 +27,7 @@
                            structure-primary-items structure-defer-items-p
                            structure-name-items structure-name-opportunity-p
                            structure-pending-names-owned-p structure-unregistered-symbol-p
-                           structure-namex-shapep structure-line-supplies-p
+                           structure-namex-shapep structure-form-supplies-p
                            structure-constraint-record-p revappend reverse)))
 
 (defthm structure-log-step
@@ -146,21 +146,21 @@
                             structure-constraint-root constraint-info)))))
 
 (defthm structure-name-projection-membership
-  (iff (member-equal line (structure-name-items name items))
-       (and (structure-line-supplies-p name line)
-            (member-equal (cons :stmt line) items)))
+  (iff (member-equal form (structure-name-items name items))
+       (and (structure-form-supplies-p name form)
+            (member-equal (cons :stmt form) items)))
   :hints (("Goal" :induct (structure-name-items name items)
                   :in-theory (enable structure-name-items))))
 
 (defthm structure-event-statement-was-created-or-held
-  (implies (member-equal line
+  (implies (member-equal form
                          (structure-name-items name
                                               (car (bx-event-items record enclosing pending
                                                                    defined translations wrld))))
-           (or (member-equal line (structure-name-items
+           (or (member-equal form (structure-name-items
                                    name (structure-primary-items record enclosing pending defined
                                                                  translations wrld)))
-               (structure-item-in-bundles-p (cons :stmt line) pending)))
+               (structure-item-in-bundles-p (cons :stmt form) pending)))
   :hints (("Goal"
            :use ((:instance structure-event-name-items-breakdown)
                  (:instance structure-name-projection-membership
@@ -168,7 +168,7 @@
                                     (cdr (assoc-eq (structure-constraint-root record wrld)
                                                    pending)))))
                  (:instance structure-item-in-a-bundle-at-a-key
-                            (item (cons :stmt line))
+                            (item (cons :stmt form))
                             (root (structure-constraint-root record wrld))))
            :in-theory (disable structure-item-in-bundles-p bx-later-items
                                structure-constraint-root structure-name-projection-membership))))
@@ -182,11 +182,11 @@
          (held (structure-defer-items-p items enclosing pending1 wrld))
          (after (if held (bx-add-candidates enclosing (list (list nil :after items)) pending1)
                   pending1))
-         (item (cons :stmt line)))
-    (implies (and (structure-line-supplies-p name line)
+         (item (cons :stmt form)))
+    (implies (and (structure-form-supplies-p name form)
                   (or (member-equal item (if held acc (revappend items acc)))
                       (structure-item-in-bundles-p item after)))
-             (or (member-equal line (structure-name-items
+             (or (member-equal form (structure-name-items
                                      name (structure-primary-items record enclosing pending defined
                                                                    translations wrld)))
                  (member-equal item acc)
@@ -197,13 +197,13 @@
                                       structure-event-statement-was-created-or-held))))
 
 (defthm structure-output-statement-was-created-or-carried
-  (implies (and (structure-line-supplies-p name line)
-                (member-equal (cons :stmt line)
+  (implies (and (structure-form-supplies-p name form)
+                (member-equal (cons :stmt form)
                               (bx-items pairs pending defined translations wrld acc)))
-           (or (member-equal line (structure-creation-log name pairs pending defined
+           (or (member-equal form (structure-creation-log name pairs pending defined
                                                          translations wrld))
-               (member-equal (cons :stmt line) acc)
-               (structure-item-in-bundles-p (cons :stmt line) pending)))
+               (member-equal (cons :stmt form) acc)
+               (structure-item-in-bundles-p (cons :stmt form) pending)))
   :hints (("Goal"
            :induct (structure-delivery-induction pairs pending defined translations wrld acc)
            :in-theory (disable structure-item-in-bundles-p
@@ -218,121 +218,121 @@
 
 (defthm structure-member-in-output-select
   (implies key
-           (iff (member-equal line (bx-select key items))
-                (member-equal (cons key line) items))))
+           (iff (member-equal form (bx-select key items))
+                (member-equal (cons key form) items))))
 
-(defthm structure-ground-filter-only-removes-lines
-  (implies (member-equal line (bx-not-ground lines ground))
-           (member-equal line lines))
-  :hints (("Goal" :induct (bx-not-ground lines ground)
+(defthm structure-ground-filter-only-removes-forms
+  (implies (member-equal form (bx-not-ground forms ground))
+           (member-equal form forms))
+  :hints (("Goal" :induct (bx-not-ground forms ground)
                   :in-theory (disable bx-introduced subsetp-equal))))
 
-(defthm structure-word-filter-only-removes-lines
-  (implies (member-equal line (bx-words words lines))
-           (member-equal line lines)))
+(defthm structure-word-filter-only-removes-forms
+  (implies (member-equal form (bx-words words forms))
+           (member-equal form forms)))
 
 (local (in-theory (disable hons-get hons-acons)))
 
 (defthm structure-library-index-lookup-is-from-values
-  (implies (equal (cdr (hons-get name index)) line)
-           (or (not line) (member-equal line (strip-cdrs index))))
+  (implies (equal (cdr (hons-get name index)) form)
+           (or (not form) (member-equal form (strip-cdrs index))))
   :hints (("Goal" :induct (hons-assoc-equal name index)
                   :in-theory (enable hons-get))))
 
-(defthm structure-index-fns-uses-only-its-line
-  (iff (member-equal line (strip-cdrs (bx-index-fns fns statement acc)))
-       (or (and (consp fns) (equal line statement))
-           (member-equal line (strip-cdrs acc))))
+(defthm structure-index-fns-uses-only-its-form
+  (iff (member-equal form (strip-cdrs (bx-index-fns fns statement acc)))
+       (or (and (consp fns) (equal form statement))
+           (member-equal form (strip-cdrs acc))))
   :hints (("Goal" :in-theory (enable hons-acons))))
 
-(defthm structure-library-index-only-references-its-lines
-  (implies (and (not (member-equal line statements))
-                (not (member-equal line (strip-cdrs acc))))
-           (not (member-equal line (strip-cdrs (bx-index statements acc)))))
+(defthm structure-library-index-only-references-its-forms
+  (implies (and (not (member-equal form statements))
+                (not (member-equal form (strip-cdrs acc))))
+           (not (member-equal form (strip-cdrs (bx-index statements acc)))))
   :hints (("Goal" :induct (bx-index statements acc)
                   :in-theory (disable bx-index-fns bx-introduced))))
 
-(defthm structure-walk-only-outputs-its-lines
-  (implies (and (not (member-equal line todo))
-                (not (member-equal line (strip-cars stack)))
-                (not (member-equal line (strip-cdrs index)))
-                (not (member-equal line acc)))
-           (not (member-equal line (car (bx-walk stack todo index done acc notes fuel)))))
+(defthm structure-walk-only-outputs-its-forms
+  (implies (and (not (member-equal form todo))
+                (not (member-equal form (strip-cars stack)))
+                (not (member-equal form (strip-cdrs index)))
+                (not (member-equal form acc)))
+           (not (member-equal form (car (bx-walk stack todo index done acc notes fuel)))))
   :hints (("Goal" :induct (bx-walk stack todo index done acc notes fuel)
                   :in-theory (disable bx-used bx-introduced))))
 
-(defthm structure-library-order-only-outputs-input-lines
-  (implies (member-equal line (car (bx-library-order lines)))
-           (member-equal line lines))
+(defthm structure-library-order-only-outputs-input-forms
+  (implies (member-equal form (car (bx-library-order forms)))
+           (member-equal form forms))
   :hints (("Goal"
-           :use ((:instance structure-walk-only-outputs-its-lines
-                            (stack nil) (todo (bx-words '("define" "constrain" "choose") lines))
-                            (index (bx-index (bx-words '("define" "constrain" "choose") lines)
+           :use ((:instance structure-walk-only-outputs-its-forms
+                            (stack nil) (todo (bx-words '("define" "constrain" "choose") forms))
+                            (index (bx-index (bx-words '("define" "constrain" "choose") forms)
                                              nil))
                             (done nil) (acc nil) (notes nil)
-                            (fuel (bx-steps (bx-words '("define" "constrain" "choose") lines)))))
+                            (fuel (bx-steps (bx-words '("define" "constrain" "choose") forms)))))
            :in-theory (disable bx-walk bx-steps bx-index bx-words
-                               structure-walk-only-outputs-its-lines))))
+                               structure-walk-only-outputs-its-forms))))
 
-; A first occurrence that introduces a name consumes a distinct line
+; A first occurrence that introduces a name consumes a distinct statement
 ; from any list covering the supplying statements.
 
-(defthm structure-empty-line-supplies-no-name
-  (not (structure-line-supplies-p name nil))
-  :hints (("Goal" :in-theory (enable structure-line-supplies-p))))
+(defthm structure-empty-form-supplies-no-name
+  (not (structure-form-supplies-p name nil))
+  :hints (("Goal" :in-theory (enable structure-form-supplies-p))))
 
-(defun structure-untraced-supplying-line (name lines sources)
-  (cond ((endp lines) nil)
-        ((and (structure-line-supplies-p name (car lines))
-              (not (member-equal (car lines) sources)))
-         (car lines))
-        (t (structure-untraced-supplying-line name (cdr lines) sources))))
+(defun structure-untraced-supplying-form (name forms sources)
+  (cond ((endp forms) nil)
+        ((and (structure-form-supplies-p name (car forms))
+              (not (member-equal (car forms) sources)))
+         (car forms))
+        (t (structure-untraced-supplying-form name (cdr forms) sources))))
 
-(defthm structure-untraced-line-is-a-witness
-  (let ((line (structure-untraced-supplying-line name lines sources)))
-    (implies line
-             (and (structure-line-supplies-p name line)
-                  (member-equal line lines)
-                  (not (member-equal line sources)))))
-  :hints (("Goal" :induct (structure-untraced-supplying-line name lines sources))))
+(defthm structure-untraced-form-is-a-witness
+  (let ((form (structure-untraced-supplying-form name forms sources)))
+    (implies form
+             (and (structure-form-supplies-p name form)
+                  (member-equal form forms)
+                  (not (member-equal form sources)))))
+  :hints (("Goal" :induct (structure-untraced-supplying-form name forms sources))))
 
-(defthm structure-untraced-line-of-append
-  (equal (structure-untraced-supplying-line name (append a b) sources)
-         (or (structure-untraced-supplying-line name a sources)
-             (structure-untraced-supplying-line name b sources))))
+(defthm structure-untraced-form-of-append
+  (equal (structure-untraced-supplying-form name (append a b) sources)
+         (or (structure-untraced-supplying-form name a sources)
+             (structure-untraced-supplying-form name b sources))))
 
-(defthm structure-untraced-line-exists
-  (implies (and (structure-line-supplies-p name line)
-                (member-equal line lines)
-                (not (member-equal line sources)))
-           (structure-untraced-supplying-line name lines sources))
-  :hints (("Goal" :induct (member-equal line lines)))
+(defthm structure-untraced-form-exists
+  (implies (and (structure-form-supplies-p name form)
+                (member-equal form forms)
+                (not (member-equal form sources)))
+           (structure-untraced-supplying-form name forms sources))
+  :hints (("Goal" :induct (member-equal form forms)))
   :rule-classes nil)
 
-(defthm structure-traced-line-stays-covered-in-append
-  (implies (and (not (structure-untraced-supplying-line name a sources-a))
-                (not (structure-untraced-supplying-line name b sources-b)))
-           (not (structure-untraced-supplying-line name (append a b)
+(defthm structure-traced-form-stays-covered-in-append
+  (implies (and (not (structure-untraced-supplying-form name a sources-a))
+                (not (structure-untraced-supplying-form name b sources-b)))
+           (not (structure-untraced-supplying-form name (append a b)
                                                   (append sources-a sources-b))))
   :hints (("Goal"
-           :use ((:instance structure-untraced-line-is-a-witness
-                            (lines (append a b)) (sources (append sources-a sources-b)))
-                 (:instance structure-untraced-line-exists
-                            (lines a) (sources sources-a)
-                            (line (structure-untraced-supplying-line name (append a b)
+           :use ((:instance structure-untraced-form-is-a-witness
+                            (forms (append a b)) (sources (append sources-a sources-b)))
+                 (:instance structure-untraced-form-exists
+                            (forms a) (sources sources-a)
+                            (form (structure-untraced-supplying-form name (append a b)
                                                                      (append sources-a sources-b))))
-                 (:instance structure-untraced-line-exists
-                            (lines b) (sources sources-b)
-                            (line (structure-untraced-supplying-line name (append a b)
+                 (:instance structure-untraced-form-exists
+                            (forms b) (sources sources-b)
+                            (form (structure-untraced-supplying-form name (append a b)
                                                                      (append sources-a sources-b)))))
-           :in-theory (disable structure-untraced-supplying-line
-                               structure-untraced-line-is-a-witness
-                               structure-untraced-line-of-append)))
+           :in-theory (disable structure-untraced-supplying-form
+                               structure-untraced-form-is-a-witness
+                               structure-untraced-form-of-append)))
   :rule-classes nil)
 
 (defthm structure-set-difference-with-additional-name
-  (equal (set-difference-equal sources (cons line earlier))
-         (remove-equal line (set-difference-equal sources earlier)))
+  (equal (set-difference-equal sources (cons form earlier))
+         (remove-equal form (set-difference-equal sources earlier)))
   :hints (("Goal" :induct (set-difference-equal sources earlier))))
 
 (defthm structure-removing-an-item-does-not-increase-length
@@ -344,15 +344,15 @@
            (< (len (remove-equal item items)) (len items)))
   :rule-classes :linear)
 
-(defthm structure-count-by-available-source-lines
-  (implies (not (structure-untraced-supplying-line name lines sources))
-           (<= (structure-introduction-count name lines earlier)
+(defthm structure-count-by-available-source-forms
+  (implies (not (structure-untraced-supplying-form name forms sources))
+           (<= (structure-introduction-count name forms earlier)
                (len (set-difference-equal sources earlier))))
-  :hints (("Goal" :induct (structure-introduction-count name lines earlier)
-                  :in-theory (disable structure-line-supplies-p set-difference-equal
+  :hints (("Goal" :induct (structure-introduction-count name forms earlier)
+                  :in-theory (disable structure-form-supplies-p set-difference-equal
                                       remove-equal))))
 
-(defthm structure-no-earlier-lines-block-source
+(defthm structure-no-earlier-forms-block-source
   (equal (len (set-difference-equal sources nil)) (len sources)))
 
 ; The range hypotheses identify the event sequence and its record
@@ -378,9 +378,9 @@
 
 (defthm structure-statement-supplied-by-range-log
   (implies (and (structure-range-recordsp wrld lo hi)
-                (structure-line-supplies-p name line)
-                (member-equal line (bx-select :stmt (bx-range-items lo hi translations wrld))))
-           (member-equal line (structure-range-name-log name wrld lo hi translations)))
+                (structure-form-supplies-p name form)
+                (member-equal form (bx-select :stmt (bx-range-items lo hi translations wrld))))
+           (member-equal form (structure-range-name-log name wrld lo hi translations)))
   :hints (("Goal"
            :use ((:instance structure-output-statement-was-created-or-carried
                             (pairs (structure-range-pairs wrld lo hi))
@@ -392,96 +392,96 @@
   :rule-classes nil)
 
 (local (in-theory (disable structure-range-name-log structure-range-pairs structure-range-events
-                           structure-range-recordsp structure-untraced-supplying-line
+                           structure-range-recordsp structure-untraced-supplying-form
                            structure-name-opportunities structure-introduction-count
-                           structure-untraced-line-of-append
-                           bx-library-lines bx-book-lines bx-range-items bx-check-stmts
-                           bx-count-lines bx-note-lines bx-not-ground bx-library-order
+                           structure-untraced-form-of-append
+                           bx-library-forms bx-book-export-forms bx-range-items bx-check-stmts
+                           bx-count-forms bx-note-forms bx-not-ground bx-library-order
                            bx-enclose bx-events bx-attachment-pairs bx-world-at bx-book-notes
                            bx-library-program-order bx-ground-tables bx-ground-defines bx-runnable
-                           bx-attach-lines bx-event-aids structure-library-prefix-matches-p
+                           bx-attach-forms bx-event-aids structure-library-prefix-matches-p
                            bx-select)))
 
 (defthm structure-range-statements-traced-to-log
   (implies (structure-range-recordsp wrld lo hi)
-           (not (structure-untraced-supplying-line
+           (not (structure-untraced-supplying-form
                  name (bx-select :stmt (bx-range-items lo hi translations wrld))
                  (structure-range-name-log name wrld lo hi translations))))
   :hints (("Goal"
            :use ((:instance structure-statement-supplied-by-range-log
-                            (line (structure-untraced-supplying-line
+                            (form (structure-untraced-supplying-form
                                    name (bx-select :stmt (bx-range-items lo hi translations wrld))
                                    (structure-range-name-log name wrld lo hi translations))))
-                 (:instance structure-untraced-line-is-a-witness
-                            (lines (bx-select :stmt (bx-range-items lo hi translations wrld)))
+                 (:instance structure-untraced-form-is-a-witness
+                            (forms (bx-select :stmt (bx-range-items lo hi translations wrld)))
                             (sources (structure-range-name-log name wrld lo hi translations)))))))
 
-(defthm structure-library-line-was-in-range
-  (implies (member-equal line (car (bx-library-lines ground-fns hi translations wrld)))
-           (member-equal line (bx-select :stmt (bx-range-items 0 hi translations wrld))))
+(defthm structure-library-form-was-in-range
+  (implies (member-equal form (car (bx-library-forms ground-fns hi translations wrld)))
+           (member-equal form (bx-select :stmt (bx-range-items 0 hi translations wrld))))
   :hints (("Goal"
-           :expand ((bx-library-lines ground-fns hi translations wrld))
-           :use ((:instance structure-library-order-only-outputs-input-lines
-                            (lines (bx-not-ground
+           :expand ((bx-library-forms ground-fns hi translations wrld))
+           :use ((:instance structure-library-order-only-outputs-input-forms
+                            (forms (bx-not-ground
                                     (bx-select :stmt (bx-range-items 0 hi translations wrld))
                                     ground-fns)))
-                 (:instance structure-ground-filter-only-removes-lines
-                            (lines (bx-select :stmt (bx-range-items 0 hi translations wrld)))
+                 (:instance structure-ground-filter-only-removes-forms
+                            (forms (bx-select :stmt (bx-range-items 0 hi translations wrld)))
                             (ground ground-fns)))
            :in-theory (e/d (bx-range-items)
                            (structure-member-in-output-select
-                            structure-library-order-only-outputs-input-lines
-                            structure-ground-filter-only-removes-lines))))
+                            structure-library-order-only-outputs-input-forms
+                            structure-ground-filter-only-removes-forms))))
   :rule-classes nil)
 
 (defthm structure-library-statements-traced-to-log
   (implies (structure-range-recordsp wrld 0 hi)
-           (not (structure-untraced-supplying-line
-                 name (car (bx-library-lines ground-fns hi translations wrld))
+           (not (structure-untraced-supplying-form
+                 name (car (bx-library-forms ground-fns hi translations wrld))
                  (structure-range-name-log name wrld 0 hi translations))))
   :hints (("Goal"
            :use ((:instance structure-statement-supplied-by-range-log
                             (lo 0)
-                            (line (structure-untraced-supplying-line
-                                   name (car (bx-library-lines ground-fns hi translations wrld))
+                            (form (structure-untraced-supplying-form
+                                   name (car (bx-library-forms ground-fns hi translations wrld))
                                    (structure-range-name-log name wrld 0 hi translations))))
-                 (:instance structure-library-line-was-in-range
-                            (line (structure-untraced-supplying-line
-                                   name (car (bx-library-lines ground-fns hi translations wrld))
+                 (:instance structure-library-form-was-in-range
+                            (form (structure-untraced-supplying-form
+                                   name (car (bx-library-forms ground-fns hi translations wrld))
                                    (structure-range-name-log name wrld 0 hi translations))))
-                 (:instance structure-untraced-line-is-a-witness
-                            (lines (car (bx-library-lines ground-fns hi translations wrld)))
+                 (:instance structure-untraced-form-is-a-witness
+                            (forms (car (bx-library-forms ground-fns hi translations wrld)))
                             (sources (structure-range-name-log name wrld 0 hi translations))))
            :in-theory (disable structure-member-in-output-select))))
 
 (defthm structure-book-statements-traced-to-log
   (implies (structure-range-recordsp wrld lo hi)
-           (not (structure-untraced-supplying-line
-                 name (car (bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld))
+           (not (structure-untraced-supplying-form
+                 name (car (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld))
                  (structure-range-name-log name wrld lo hi translations))))
   :hints (("Goal"
-           :expand ((bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld))
+           :expand ((bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld))
            :use ((:instance structure-range-statements-traced-to-log))
            :in-theory (e/d (bx-range-items) (structure-range-statements-traced-to-log)))))
 
-(defthm structure-library-lines-generated-name-bound
+(defthm structure-library-forms-generated-name-bound
   (implies (and (structure-range-recordsp wrld 0 hi)
                 (structure-unregistered-symbol-p name wrld)
                 (structure-naming-recordsp (structure-range-events wrld 0 hi nil)))
            (<= (structure-introduction-count
-                name (car (bx-library-lines ground-fns hi translations wrld)) nil)
+                name (car (bx-library-forms ground-fns hi translations wrld)) nil)
                (structure-name-opportunities name (structure-range-events wrld 0 hi nil) wrld)))
   :hints (("Goal"
            :use ((:instance structure-range-log-bounded-by-opportunities (lo 0))
-                 (:instance structure-count-by-available-source-lines
-                            (lines (car (bx-library-lines ground-fns hi translations wrld)))
+                 (:instance structure-count-by-available-source-forms
+                            (forms (car (bx-library-forms ground-fns hi translations wrld)))
                             (sources (structure-range-name-log name wrld 0 hi translations))
                             (earlier nil))))))
 
 (defthm structure-matching-library-traced-to-log
   (implies (and (structure-range-recordsp wrld 0 boot-hi)
                 (structure-library-prefix-matches-p library ground-fns boot-hi wrld))
-           (not (structure-untraced-supplying-line
+           (not (structure-untraced-supplying-form
                  name library (structure-range-name-log name wrld 0 boot-hi nil))))
   :hints (("Goal" :in-theory (enable structure-library-prefix-matches-p))))
 
@@ -490,19 +490,19 @@
                 (structure-unregistered-symbol-p name wrld)
                 (structure-naming-recordsp (structure-range-events wrld lo hi nil)))
            (<= (structure-introduction-count
-                name (car (bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld))
+                name (car (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld))
                 nil)
                (structure-name-opportunities name (structure-range-events wrld lo hi nil) wrld)))
   :hints (("Goal"
            :use ((:instance structure-range-log-bounded-by-opportunities)
-                 (:instance structure-count-by-available-source-lines
-                            (lines (car (bx-book-lines ground-fns boot-hi lo hi translations
-                                                               books-dir cbd wrld)))
+                 (:instance structure-count-by-available-source-forms
+                            (forms (car (bx-book-export-forms ground-fns boot-hi lo hi translations
+                                                                      books-dir cbd wrld)))
                             (sources (structure-range-name-log name wrld lo hi translations))
                             (earlier nil))))))
 
-(defthm structure-book-lines-generated-name-bound
-  (let ((book (car (bx-book-lines ground-fns boot-hi lo hi translations books-dir cbd wrld)))
+(defthm structure-book-forms-generated-name-bound
+  (let ((book (car (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir cbd wrld)))
         (library-events (structure-range-events wrld 0 boot-hi nil))
         (book-events (structure-range-events wrld lo hi nil)))
     (implies (and (structure-range-recordsp wrld 0 boot-hi)
@@ -518,15 +518,15 @@
            :use ((:instance structure-range-log-bounded-by-opportunities)
                  (:instance structure-range-log-bounded-by-opportunities
                             (lo 0) (hi boot-hi) (translations nil))
-                 (:instance structure-traced-line-stays-covered-in-append
+                 (:instance structure-traced-form-stays-covered-in-append
                             (a library) (sources-a (structure-range-name-log name wrld 0 boot-hi nil))
-                            (b (car (bx-book-lines ground-fns boot-hi lo hi translations books-dir
-                                                   cbd wrld)))
+                            (b (car (bx-book-export-forms ground-fns boot-hi lo hi translations books-dir
+                                                          cbd wrld)))
                             (sources-b (structure-range-name-log name wrld lo hi translations)))
-                 (:instance structure-count-by-available-source-lines
-                            (lines (append library
-                                           (car (bx-book-lines ground-fns boot-hi lo hi translations
-                                                               books-dir cbd wrld))))
+                 (:instance structure-count-by-available-source-forms
+                            (forms (append library
+                                           (car (bx-book-export-forms ground-fns boot-hi lo hi translations
+                                                                      books-dir cbd wrld))))
                             (sources (append (structure-range-name-log name wrld 0 boot-hi nil)
                                              (structure-range-name-log name wrld lo hi translations)))
                             (earlier nil))))))

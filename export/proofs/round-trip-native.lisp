@@ -1,4 +1,5 @@
-; Recover native ACL2 data from an accepted line.
+; Recover native ACL2 data from an accepted form, and read back the
+; printer's text of those data as the same form.
 
 (in-package "ACL2")
 
@@ -110,29 +111,47 @@
    (implies (true-listp xs)
             (true-listp (rt-native-datum xs)))))
 
+; The word of an accepted form is in the word table.
+(local
+ (defthm rt-accepted-form-word-is-admitted
+   (implies (boymoo::parse-form cs words pkgs cur)
+            (rt-word-admitted-p (rt-form-word cs) words))
+   :hints (("Goal" :use ((:instance rt-word-scan-keeps-text (cs (cdr cs)) (acc nil)))
+            :in-theory (disable boymoo::lex-word boymoo::parse-loop
+                                rt-word-scan-keeps-text)))))
+
 ; Every accepted argument has a native datum if its names are
-; available. The printer can be applied to this recovered list.
-(defthm rt-accepted-line-with-native-names-is-printer-text
-  (let* ((read (boymoo::parse-line cs words pkgs))
+; available, and the printer's text of the form with those data reads
+; back as the same word and data, whatever the layout of the form that
+; was read.
+(defthm rt-accepted-form-with-native-names-reads-back
+  (let* ((read (boymoo::parse-form cs words pkgs nil))
          (args (rt-native-datum (cdr read)))
-         (word (rt-line-word cs)))
+         (word (rt-form-word cs)))
     (implies (and read (rt-word-p word)
                   (rt-native-names-p (cdr read)))
              (and (true-listp args)
                   (rt-format-datum-p args)
                   (equal (rt-datum-form args) (cdr read))
-                  (equal cs (append (coerce (bm-line word args) 'list)
-                                    '(#\Newline))))))
+                  (equal (boymoo::parse-form (coerce (bm-form word args) 'list)
+                                             words pkgs cur)
+                         (cons (cdr (boymoo::pair-of (coerce word 'list) words))
+                               (cdr read))))))
   :rule-classes nil
   :hints (("Goal"
            :use (rt-accepted-arguments-are-in-table
+                 (:instance rt-accepted-form-word-is-admitted (cur nil))
                  (:instance rt-native-datum-has-its-reader-form
-                            (x (cdr (boymoo::parse-line cs words pkgs))))
-                 (:instance rt-accepted-line-is-printer-text
-                            (args (rt-native-datum (cdr (boymoo::parse-line cs words pkgs))))))
-           :in-theory (disable boymoo::parse-line boymoo::pair-of rt-word-p
-                               bm-line rt-line-word rt-native-datum
-                               rt-native-names-p rt-datum-form rt-format-datum-p))))
+                            (x (cdr (boymoo::parse-form cs words pkgs nil))))
+                 (:instance rt-parse-printed-form-with-package-index
+                            (word (rt-form-word cs))
+                            (args (rt-native-datum
+                                   (cdr (boymoo::parse-form cs words pkgs nil))))))
+           :in-theory (disable boymoo::parse-form boymoo::pair-of rt-word-p
+                               rt-word-admitted-p
+                               bm-form rt-form-word rt-native-datum
+                               rt-native-names-p rt-datum-form rt-format-datum-p
+                               rt-accepted-form-word-is-admitted))))
 
 ; A compatible declaration indexes its own imports and excludes every
 ; name that ACL2 imports into the package. Extra declared imports do
@@ -284,10 +303,10 @@
             :in-theory (disable rt-compatible-package-table-p
                                 rt-declared-symbol-p rt-package-index-of-its-imports-p)))))
 
-(defthm rt-accepted-line-with-compatible-packages-is-printer-text
-  (let* ((read (boymoo::parse-line cs words pkgs))
+(defthm rt-accepted-form-with-compatible-packages-reads-back
+  (let* ((read (boymoo::parse-form cs words pkgs nil))
          (args (rt-native-datum (cdr read)))
-         (word (rt-line-word cs)))
+         (word (rt-form-word cs)))
     (implies (and read (not (boymoo::pair-of nil words))
                   (rt-compatible-package-table-p pkgs))
              (and (rt-word-p word)
@@ -295,19 +314,21 @@
                   (rt-format-datum-p args)
                   (or (null args) (rt-declarations-cover-written-symbols-p args pkgs))
                   (equal (rt-datum-form args) (cdr read))
-                  (equal cs (append (coerce (bm-line word args) 'list)
-                                    '(#\Newline))))))
+                  (equal (boymoo::parse-form (coerce (bm-form word args) 'list)
+                                             words pkgs cur)
+                         (cons (cdr (boymoo::pair-of (coerce word 'list) words))
+                               (cdr read))))))
   :rule-classes nil
   :hints (("Goal"
-           :use (rt-accepted-line-has-format-word
+           :use ((:instance rt-accepted-form-has-format-word (cur nil))
                  rt-accepted-arguments-are-in-table
-                 rt-accepted-line-with-native-names-is-printer-text
+                 rt-accepted-form-with-native-names-reads-back
                  (:instance rt-compatible-table-supplies-native-names
-                            (x (cdr (boymoo::parse-line cs words pkgs))))
+                            (x (cdr (boymoo::parse-form cs words pkgs nil))))
                  (:instance rt-native-datum-has-its-reader-form
-                            (x (cdr (boymoo::parse-line cs words pkgs)))))
-           :in-theory (disable boymoo::parse-line boymoo::pair-of rt-word-p
-                               bm-line rt-line-word rt-native-datum rt-native-names-p
+                            (x (cdr (boymoo::parse-form cs words pkgs nil)))))
+           :in-theory (disable boymoo::parse-form boymoo::pair-of rt-word-p
+                               bm-form rt-form-word rt-native-datum rt-native-names-p
                                rt-datum-form rt-format-datum-p
                                rt-declarations-cover-written-symbols-p
                                rt-compatible-package-table-p
@@ -318,10 +339,10 @@
 (defthm rt-conflicting-native-import-is-read
   (let* ((pkgs (boymoo::trie-put (coerce "BOYMOO" 'list) (list nil nil nil nil) nil))
          (words (list (cons (coerce "reserve" 'list) :reserve)))
-         (line (append (coerce "(reserve BOYMOO::CAR)" 'list) '(#\Newline))))
+         (form (coerce "(reserve BOYMOO::CAR)" 'list)))
     (and (rt-package-index-of-its-imports-p "BOYMOO" pkgs)
          (rt-declared-symbol-p "BOYMOO" "CAR" pkgs)
-         (equal (boymoo::parse-line line words pkgs) '(:reserve boymoo::|BOYMOO::CAR|))
+         (equal (boymoo::parse-form form words pkgs nil) '(:reserve boymoo::|BOYMOO::CAR|))
          (not (rt-native-names-p '(boymoo::|BOYMOO::CAR|)))))
   :rule-classes nil)
 

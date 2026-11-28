@@ -19,23 +19,23 @@
 
 (assign structure-imported-labels-hi (max-absolute-event-number (w state)))
 
-(defun structure-test-imported-labels-in-lines (lines)
-  (and (equal (structure-introduction-count 'structure-label-a::|F constraint 1 1| lines nil) 1)
-       (equal (structure-introduction-count 'structure-label-b::|F constraint 1 1| lines nil) 1)
-       (equal (structure-introduction-count 'acl2::|F constraint 1| lines nil) 0)))
+(defun structure-test-imported-labels-in-forms (forms)
+  (and (equal (structure-introduction-count 'structure-label-a::|F constraint 1 1| forms nil) 1)
+       (equal (structure-introduction-count 'structure-label-b::|F constraint 1 1| forms nil) 1)
+       (equal (structure-introduction-count 'acl2::|F constraint 1| forms nil) 0)))
 
 (structure-test-result
  "shared-import-formula-names"
  (let ((ground (structure-test-ground-definitions (@ structure-ground-spec))))
    (mv-let (library lib-program lib-notes)
-     (bx-library-lines ground (@ structure-imported-labels-hi) nil (w state))
+     (bx-library-forms ground (@ structure-imported-labels-hi) nil (w state))
      (declare (ignore lib-program lib-notes))
      (mv-let (book program notes aids)
-       (bx-book-lines ground (@ structure-boot-hi) (@ structure-imported-labels-lo)
-                      (@ structure-imported-labels-hi) nil "" "" (w state))
+       (bx-book-export-forms ground (@ structure-boot-hi) (@ structure-imported-labels-lo)
+                             (@ structure-imported-labels-hi) nil "" "" (w state))
        (declare (ignore program aids))
-       (not (and (structure-test-imported-labels-in-lines library)
-                 (structure-test-imported-labels-in-lines book)
+       (not (and (structure-test-imported-labels-in-forms library)
+                 (structure-test-imported-labels-in-forms book)
                  (equal (structure-order-note-count notes) 0)))))))
 
 ; Both closing records resolve to F's constraint.  The corollary stays
@@ -57,18 +57,18 @@
 
 (assign structure-nested-labels-hi (max-absolute-event-number (w state)))
 
-(defun structure-test-nested-reuse-in-lines (name lines notes)
-  (and (equal (structure-introduction-count name lines nil) 2)
+(defun structure-test-nested-reuse-in-forms (name forms notes)
+  (and (equal (structure-introduction-count name forms nil) 2)
        (structure-order-notes-report-conflict-p name notes)))
 
 (defun structure-test-nested-labels (ground boot-hi lo hi wrld)
   (let* ((name '|STRUCTURE-NESTED-F constraint 2|)
          (records (structure-range-events wrld lo hi nil)))
     (mv-let (library lib-program lib-notes)
-      (bx-library-lines ground hi nil wrld)
+      (bx-library-forms ground hi nil wrld)
       (declare (ignore lib-program))
       (mv-let (book program notes aids)
-        (bx-book-lines ground boot-hi lo hi nil "" "" wrld)
+        (bx-book-export-forms ground boot-hi lo hi nil "" "" wrld)
         (declare (ignore program aids))
         (and (structure-unregistered-symbol-p name wrld)
              (equal (structure-name-source name)
@@ -76,8 +76,8 @@
              (structure-range-recordsp wrld lo hi)
              (structure-naming-recordsp records)
              (equal (structure-name-opportunities name records wrld) 2)
-             (structure-test-nested-reuse-in-lines name library lib-notes)
-             (structure-test-nested-reuse-in-lines name book notes))))))
+             (structure-test-nested-reuse-in-forms name library lib-notes)
+             (structure-test-nested-reuse-in-forms name book notes))))))
 
 (structure-test-result
  "nested-constraint-name-reuse"

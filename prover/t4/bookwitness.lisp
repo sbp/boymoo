@@ -121,13 +121,13 @@
     (t4-bookwitness-replacements (cdr functions) (cdr available)
                                  (table-put names (caar functions) (car available)))))
 
-(defun t4-bookwitness-definition-lines (definitions)
+(defun t4-bookwitness-definition-forms (definitions)
   (if (endp definitions)
       nil
     (proof-with-checked-results
-        ((line (proof-line "define" (list *proof-nil* (car definitions))))
-         (rest (t4-bookwitness-definition-lines (cdr definitions))))
-      (cons line rest))))
+        ((form (proof-form "define" (list *proof-nil* (car definitions))))
+         (rest (t4-bookwitness-definition-forms (cdr definitions))))
+      (cons form rest))))
 
 (defun t4-bookwitness-finish (lib name available definitions steps replies)
   (let ((target (proof-proof-entry "witness" name (cons name available) (reverse steps))))
@@ -139,8 +139,8 @@
       (let ((value (proof-with-checked-results
                        ((prelude (car replies))
                         (prelude (proof-list-of-length prelude 2))
-                        (lines (t4-bookwitness-definition-lines definitions)))
-                     (list (car prelude) (text-join "" (append lines (cdr prelude)))))))
+                        (forms (t4-bookwitness-definition-forms definitions)))
+                     (list (car prelude) (text-join "" (append forms (cdr prelude)))))))
         (list value lib (cdr replies)))))))
 
 (defun t4-bookwitness-formula-goal (formula replacements)

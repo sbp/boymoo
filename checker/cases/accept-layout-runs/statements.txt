@@ -1,0 +1,11 @@
+(reserve    ACL2::X)
+(package  "P"
+
+   (COMMON-LISP::CAR     COMMON-LISP::CDR
+      COMMON-LISP::CONS))
+(define COMMON-LISP::NIL
+  (ACL2::F   COMMON-LISP::NIL
+    (COMMON-LISP::QUOTE   (1
+       .
+
+       2))))

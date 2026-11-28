@@ -74,7 +74,8 @@
 (defund faithful-beta-normal-form (term)
   (faithful-beta-reduce term nil nil))
 
-; Section 6 of spec/logic.md gives the basic axiom for a nullary line.
+; Section 6 of spec/logic.md gives the basic axiom for a choose statement
+; whose function takes no arguments.
 ; ACL2 can record the strengthened axiom with both calls equal to (FN);
 ; its additional conjunct is then true by reflexivity.
 
@@ -174,9 +175,9 @@
 (local
  (defthm faithful-choice-data-of-items
    (implies (and (plist-worldp-with-formals wrld)
-                 (equal (car line) "choose")
-                 (member-equal (cons :stmt line) (bx-choose-items fn wrld)))
-            (faithful-choice-data-p (cadr line) wrld))
+                 (equal (car form) "choose")
+                 (member-equal (cons :stmt form) (bx-choose-items fn wrld)))
+            (faithful-choice-data-p (cadr form) wrld))
    :hints (("Goal"
             :in-theory (e/d (faithful-choice-data-p)
                             (bx-choose-parts formals fgetprop bx-choose-axiom
@@ -189,12 +190,12 @@
 
 (local
  (defthm faithful-choice-of-event
-   (implies (and (equal (car line) "choose")
+   (implies (and (equal (car form) "choose")
                  (plist-worldp-with-formals wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                           translations wrld))))
-            (faithful-choice-data-p (cadr line) wrld))
+            (faithful-choice-data-p (cadr form) wrld))
    :hints (("Goal"
             :use (faithful-statement-word-of-event
                   (:instance faithful-choice-data-of-items
@@ -215,40 +216,40 @@
 
 (local
  (defthm faithful-choice-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (equal (car line) "choose")
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (equal (car form) "choose")
                    (plist-worldp-with-formals wrld)
                    origin)
-              (faithful-choice-data-p (cadr line) wrld)))
+              (faithful-choice-data-p (cadr form) wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   (:instance faithful-choice-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (disable bx-event-items plist-worldp-with-formals)
             :do-not-induct t))
    :rule-classes nil))
 
 (defthm faithful-choose-statement
   (implies
-   (and (equal (car line) "choose")
+   (and (equal (car form) "choose")
         (plist-worldp-with-formals wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-choice-data-p (cadr line) wrld))
+   (faithful-choice-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-choice-of-origin (lo 0))
                  faithful-choice-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines plist-worldp-with-formals)
+           :in-theory (disable bx-library-forms bx-book-export-forms plist-worldp-with-formals)
            :do-not-induct t))
   :rule-classes nil)

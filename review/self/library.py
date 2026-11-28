@@ -505,7 +505,7 @@ class Library(Proof):
                        left_guard, right_guard)
 
     def compare_chain(self, left, right):
-        """Compose integer comparisons when at least one is strict."""
+        """Compose integer comparisons, strictly when at least one is strict."""
         p, q = left.first, right.first
         left_strict, right_strict = p[0] == LESS, q[0] == LESS
         a, b = p[1:] if left_strict else p[1][1:][::-1]
@@ -515,6 +515,7 @@ class Library(Proof):
             (True, True): "LESS-TRANSITIVE",
             (True, False): "LESS-THEN-WEAK",
             (False, True): "WEAK-THEN-LESS",
+            (False, False): "WEAK-TRANSITIVE",
         }[left_strict, right_strict]
         return self.cite(name, (a, b, c), *(self.type_of(t) for t in (a, b, c)), left, right)
 

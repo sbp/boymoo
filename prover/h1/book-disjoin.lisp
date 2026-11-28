@@ -290,7 +290,7 @@
         ((calls (termination-recursive-calls *termination-all* definitions))
          (measure (h1-book-termination-termination-entry proof definitions calls nil))
          (proof (h1-tactics-prover-add-definition proof *h1-book-disjoin-any* formals body))
-         (source (proof-line "define" (list *termination-all* definition))))
+         (source (proof-form "define" (list *termination-all* definition))))
       (let* ((lib (h1-tactics-prover-library proof))
              (entry (list "define" *h1-book-disjoin-any* nil source))
              (entries (append (library-library-entries lib) (list entry measure))))

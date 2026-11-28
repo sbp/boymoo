@@ -7,21 +7,21 @@
 (include-book "read")
 
 ; ---------------------------------------------------------------------------
-; The world: what the checker holds at a line.
+; The world: what the checker holds at a form.
 ;
 ;   PKGS      the table of packages (read.lisp);
 ;   NAMES     a trie from the text of each name in use to its entry;
 ;   SFACTS    an association list from the string names of the facts of the
 ;             ground theory to the facts;
-;   SPECIALS  a trie from the text of each symbol of the specials line of
+;   SPECIALS  a trie from the text of each symbol of the specials form of
 ;             the ground theory to T;
 ;   COUNTS    the four counts of a provisional verdict, (S A D F);
 ;   ACL2      the trie of the imports of the package ACL2, by name.
 ;
-; The entry of a name is (ARITY FACT LINE): ARITY is the number of
+; The entry of a name is (ARITY FACT STATEMENT): ARITY is the number of
 ; arguments if the name is a function in use, and NIL otherwise; FACT is
-; the fact of that name, or NIL; LINE is the line of the library or of the
-; statements that introduced the name, or NIL.  A fact, like the conclusion
+; the fact of that name, or NIL; STATEMENT is the statement of the library or of
+; the statements that introduced the name, as its word and data, or NIL.  A fact, like the conclusion
 ; of a step, is a clause with the sizes of its literals: (LITS . SIZES).
 
 (defmacro w-pkgs (w) `(car ,w))
@@ -70,7 +70,7 @@
 
 (defmacro entry-arity (e) `(car ,e))
 (defmacro entry-fact (e) `(car (cdr ,e)))
-(defmacro entry-line (e) `(car (cdr (cdr ,e))))
+(defmacro entry-statement (e) `(car (cdr (cdr ,e))))
 
 (defun name-entry (s w)
   (declare (xargs :guard (and (symbolp s) (true-listp w))))
@@ -94,8 +94,8 @@
   (set-counts (bump i (w-counts w)) w))
 
 ; The number of arguments of the function F, if it is in use: EXTRA, an
-; association list, gives the functions of a line that count as in use
-; while the line is tested.
+; association list, gives the functions of a statement or entry that count
+; as in use while it is tested.
 (defun fn-arity (f extra w)
   (declare (xargs :guard (and (symbolp f)
                              (true-listp w)
@@ -140,30 +140,15 @@
   (declare (xargs :guard (symbolp s)))
   (prefix-p *cl-prefix* (sym-text s)))
 
-(defun hex-char (d)
-  (declare (xargs :guard (and (natp d) (< d 16))))
-  (code-char (if (< d 10) (+ 48 d) (+ 55 d))))
-
-; The number of sixteens in N, which is below 256.
-(defun sixteens (n h)
-  (declare (xargs :guard t
-                  :measure (nfix (- 15 (nfix h)))))
-  (if (and (natp h) (< h 15) (integerp n) (not (< n 16)))
-      (sixteens (- n 16) (+ 1 h))
-    h))
-
-; The characters CS written as between bars, reversed onto ACC.
+; The characters CS written as between bars, reversed onto ACC: the bar
+; and the backslash after a backslash, and every other character as
+; itself.
 (defun escape-part (cs acc)
-  (declare (xargs :guard (character-listp cs)
-                  :verify-guards nil))
+  (declare (xargs :guard t))
   (if (consp cs)
-      (let ((n (char-code (car cs))))
-        (if (and (< 31 n) (< n 127) (not (equal n 124)) (not (equal n 92)))
-            (escape-part (cdr cs) (cons (car cs) acc))
-          (let ((h (sixteens n 0)))
-            (escape-part (cdr cs)
-                         (cons (hex-char (- n (* 16 h)))
-                               (cons (hex-char h) (cons #\\ acc)))))))
+      (if (or (equal (car cs) #\|) (equal (car cs) #\\))
+          (escape-part (cdr cs) (cons (car cs) (cons #\\ acc)))
+        (escape-part (cdr cs) (cons (car cs) acc)))
     acc))
 
 ; The text of a part of a symbol (spec/formats.md, section 2).

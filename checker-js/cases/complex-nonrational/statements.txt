@@ -1,1 +1,1 @@
-(axiom ACL2::C-BAD (COMMON-LISP::QUOTE #C(1 #\41)))
+(axiom ACL2::C-BAD (COMMON-LISP::QUOTE #C(1 #\A)))

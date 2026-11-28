@@ -8,7 +8,7 @@
 # It needs make and c99 (or the compiler given to make), and, to compare
 # with ACL2, acl2 (ACL2 8.7) and python3.  It compares the runner's
 # values with ACL2's on: the calls of checks/expected/facts.txt and the
-# calls of checks/expected/edge.txt (value and no-value lines); the
+# calls of checks/expected/edge.txt (its value and no-value forms); the
 # calls of runner/test/book.lisp, a book of stops; calls of functions of
 # ACL2's library, run from its exported program text; and calls of the
 # arithmetic primitives.  runner/test/gen.py writes the last three sets
@@ -19,7 +19,12 @@
 # cases that concern the runner alone: deep recursion, deep nesting,
 # large numbers, exhaustion of memory, text that is not in the
 # format, and the prelude with and without definitions of its
-# functions.  Last, it has the runner read and compile every definition of
+# functions; and cases of the text of ACL2 Core: forms laid out over
+# lines, comments, the bytes that may stand in a text, strings, names
+# between bars and characters, bare symbols and in-package, runs of plain
+# characters that look like numbers, and forms that end early, run
+# together or are unfinished.  Last, it has the runner read
+# and compile every definition of
 # the library's program text and of each book that export/run.sh has
 # exported.  It writes into build/runner/test/, prints one line for each
 # set, and ends with "all runner tests passed" or "some runner tests
@@ -40,13 +45,9 @@ report() {
 
 # The program text and statements of ACL2's library, which the exporter
 # writes (README.md).
-if [ ! -f build/export/library.program ] || [ ! -f build/export/library.statements ] ||
-   [ ! -f build/export/ground-fns.lsp ]; then
-    mkdir -p build/export
-    names=$(sed -n 's/^(define [^ (][^ ]* (\([^ ]*\) .*/\1/p; s/^(define ([^()]*) (\([^ ]*\) .*/\1/p' spec/ground.txt |
-                tr '\n' ' ')
-    echo "(assign bx-ground-fns '($names))" > build/export/ground-fns.lsp
-    sh export/book.sh :library || exit $?
+if [ ! -f build/export/library.program ] || [ ! -f build/export/library.statements ]
+then
+  sh export/book.sh :library || exit $?
 fi
 LIB="-p spec/ground.txt -p build/export/library.statements"
 PROG=build/export/library.program
@@ -69,28 +70,20 @@ check() {
     report $ok "$name: $(grep -c . < $T/$name.terms) values and $stops stops agree with ACL2"
 }
 
-# Splits ACL2's terms and values into the inputs of check.
-expected() {
-    : > $T/$1.none
-    : > $T/$1.terms2
-    : > $T/$1.expected
-    paste $T/$1.terms $T/$1.values |
-        awk -F '	' -v t=$T/$1 '$2 == "no value" { print $1 > (t ".none") }
-                                $2 != "no value" { print $1 > (t ".terms2"); print $2 > (t ".expected") }'
-    mv $T/$1.terms2 $T/$1.terms
-}
-
 # 1. The calls of checks/expected/facts.txt and edge.txt.
 for t in facts edge; do
     python3 runner/test/split.py checks/expected/$t.txt $T/$t || exit 1
 done
-grep '^(package ' checks/expected/facts.txt > $T/facts.packages
 check facts $LIB -p $T/facts.packages $PROG
 check edge $LIB $PROG
 
 # 2. ACL2 certifies and exports runner/test/book.lisp, and computes the
 #    values of the generated calls.
-rm -f $T/book.* $T/*.calls $T/*.values
+rm -f $T/book.* $T/*.calls
+for s in lib arith prelude
+do
+  rm -f $T/$s.terms $T/$s.expected $T/$s.none
+done
 cp runner/test/book.lisp $T/book.lisp
 {
     echo '(ld "checks/version.lsp")'
@@ -174,25 +167,38 @@ awk 'BEGIN {
     done
     echo '(good-bye)'
 } | acl2 > $T/expect.log 2>&1
-for s in book lib arith prelude; do
-    if [ -f $T/$s.values ]; then expected $s; else : > $T/$s.terms; : > $T/$s.none; fi
+for s in book lib arith prelude
+do
+  if [ ! -f $T/$s.expected ]
+  then
+    : > $T/$s.terms
+    : > $T/$s.expected
+    : > $T/$s.none
+  fi
 done
 check book $LIB -p $B.statements $PROG $B.program
 check lib $LIB $PROG
 check arith $LIB $PROG
 
 # The prelude.  With -j the runner computes the five functions of the
-# prelude itself, and a define line for one of them is read and not used;
+# prelude itself, and a define form for one of them is read and not used;
 # so the prelude is given the library's program text, which defines all
 # five.  It is given the calls above, and then the calls of
 # runner-fast/test/gen.awk on integers of up to 200 bits that are of ash
 # and binary-logxor, with the values that ACL2 gave for them.
-[ $(grep -c -e '^(define COMMON-LISP::NIL (COMMON-LISP::ASH ' \
-         -e '^(define COMMON-LISP::NIL (ACL2::BINARY-LOGXOR ' \
-         -e '^(define COMMON-LISP::NIL (COMMON-LISP::LENGTH ' \
-         -e '^(define COMMON-LISP::NIL (COMMON-LISP::CHAR ' \
-         -e '^(define COMMON-LISP::NIL (COMMON-LISP::SUBSEQ ' $PROG) -eq 5 ]
-report $? "the library's program text has one define line for each function of the prelude"
+# Without -j a function of the prelude has a value only by its
+# definition in the program text.
+{
+  echo '(COMMON-LISP::ASH (COMMON-LISP::QUOTE 1) (COMMON-LISP::QUOTE 3))'
+  echo '(ACL2::BINARY-LOGXOR (COMMON-LISP::QUOTE 1) (COMMON-LISP::QUOTE 3))'
+  echo '(COMMON-LISP::LENGTH (COMMON-LISP::QUOTE "ab"))'
+  echo '(COMMON-LISP::CHAR (COMMON-LISP::QUOTE "ab") (COMMON-LISP::QUOTE 1))'
+  echo '(COMMON-LISP::SUBSEQ (COMMON-LISP::QUOTE "abc") (COMMON-LISP::QUOTE 1) (COMMON-LISP::QUOTE COMMON-LISP::NIL))'
+} > $T/defined.in
+printf '8\n2\n2\n#\\b\n"bc"\n' > $T/defined.want
+"$R" $LIB $PROG < $T/defined.in > $T/defined.out 2> $T/defined.err \
+  && cmp -s $T/defined.out $T/defined.want
+report $? "the library's program text defines each function of the prelude"
 check prelude -j $LIB $PROG
 : > $T/large.none
 awk -v set=large -f runner-fast/test/gen.awk | paste - runner-fast/test/expected/large.txt |
@@ -261,26 +267,23 @@ case_ok "a list that exhausts memory stops" "$(run $T/case.in -m 64 $LIB $PROG)"
 bad=0
 for text in '(' '(ACL2::LEN' '#\4' '-0' '01' '2/4' '1/1' '#C(1 0)' '#c(1 2)' 'ACL2::CAR' \
             '|ACL2|::X' '"\41"' 'ACL2::|X|' '()' '(1 . (2))' '(1 . COMMON-LISP::NIL)' \
-            '(1  2)' 'acl2::x' 'NO-SUCH-PACKAGE::X' 'ACL2::X' "($Q)" "($Q 1 2)" \
+            'acl2::x' 'NO-SUCH-PACKAGE::X' 'ACL2::X' "($Q)" "($Q 1 2)" \
             "(COMMON-LISP::CAR ($Q 1) ($Q 2))" "((COMMON-LISP::LAMBDA (ACL2::X) ACL2::Y) ($Q 1))" \
             "((COMMON-LISP::LAMBDA (ACL2::X ACL2::X) ACL2::X) ($Q 1) ($Q 2))" "(7 ($Q 1))"; do
     printf '%s\n' "$text" > $T/case.in
     s=$(run $T/case.in $LIB $PROG)
     if [ "$s" -ne 2 ]; then bad=1; echo "   not refused: $text (status $s)"; fi
 done
-printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::X))' > $T/case.program
-echo "($Q 1)" > $T/case.in
-s1=$(run $T/case.in $LIB $T/case.program)
 printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::Y))\n' > $T/case.program
 echo "(ACL2::F ($Q 1))" > $T/case.in
 s2=$(run $T/case.in $LIB $T/case.program)
 printf '(define COMMON-LISP::NIL (COMMON-LISP::CAR (ACL2::X) ACL2::X))\n' > $T/case.program
 s3=$(run $T/case.in $LIB $T/case.program)
-[ $bad -eq 0 ] && [ "$s1" -eq 2 ] && [ "$s2" -eq 2 ] && [ "$s3" -eq 2 ]
+[ $bad -eq 0 ] && [ "$s2" -eq 2 ] && [ "$s3" -eq 2 ]
 report $? "text that is not in the format, and terms that are not terms, stop with status 2"
 # Without -j the functions of the prelude have no definition.  With it
 # they are called from a term and from a definition, in the last position
-# and not; a define line for one of them is read and not used; and a call
+# and not; a define form for one of them is read and not used; and a call
 # with one argument is not a term.
 printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) (ACL2::BINARY-+ (COMMON-LISP::ASH ACL2::X (%s 2)) (ACL2::BINARY-LOGXOR ACL2::X (%s 1)))))\n' $Q $Q > $T/case.program
 printf '(define COMMON-LISP::NIL (ACL2::G (ACL2::S) (COMMON-LISP::CONS (COMMON-LISP::CHAR ACL2::S (%s 1)) (COMMON-LISP::CONS (COMMON-LISP::LENGTH ACL2::S) (COMMON-LISP::SUBSEQ ACL2::S (%s 1) (%s COMMON-LISP::NIL))))))\n' $Q $Q $Q >> $T/case.program
@@ -290,7 +293,7 @@ printf '(define COMMON-LISP::NIL (ACL2::G (ACL2::S) (COMMON-LISP::CONS (COMMON-L
     echo "(ACL2::G ($Q \"abc\"))"
 } > $T/case.in
 case_ok "without -j the functions of the prelude have no definition" "$(run $T/case.in $LIB $T/case.program)" 1
-printf '8\n24\n(#\\62 3 . "bc")\n' > $T/case.want
+printf '8\n24\n(#\\b 3 . "bc")\n' > $T/case.want
 case_ok "with -j they are called from a term and from a definition" "$(run $T/case.in -j $LIB $T/case.program)" 0 $T/case.want
 # By its definition (ash 0 c) is 0 for every c.  The Lisp under ACL2 does
 # not shift by a count this large, and ACL2 aborts on the call.
@@ -299,12 +302,141 @@ echo 0 > $T/case.want
 case_ok "with -j, ash of 0 by a count that ACL2 does not compute is 0" "$(run $T/case0.in -j $LIB $T/case.program)" 0 $T/case.want
 printf '(define COMMON-LISP::NIL (COMMON-LISP::ASH (ACL2::I ACL2::C) (%s 77)))\n' $Q >> $T/case.program
 printf '(define COMMON-LISP::NIL (COMMON-LISP::CHAR (ACL2::S ACL2::N) (%s 77)))\n' $Q >> $T/case.program
-printf '8\n24\n(#\\62 3 . "bc")\n' > $T/case.want
-case_ok "with -j a define line for a function of the prelude is read and not used" "$(run $T/case.in -j $LIB $T/case.program)" 0 $T/case.want
+printf '8\n24\n(#\\b 3 . "bc")\n' > $T/case.want
+case_ok "with -j a define form for a function of the prelude is read and not used" "$(run $T/case.in -j $LIB $T/case.program)" 0 $T/case.want
 echo "(ACL2::BINARY-LOGXOR ($Q 1))" > $T/case.in
 case_ok "a call of a function of the prelude with one argument stops" "$(run $T/case.in -j $LIB $T/case.program)" 2
 
-# 4. Every definition of the library's program text, and of the program
+# 4. The text of ACL2 Core (spec/formats.md): layout, comments, the bytes
+#    that may stand in a text, bare symbols, and where each form ends.
+#    text_case NAME STATUS PROGRAM INPUT [OUTPUT]: the runner reads the
+#    ground theory, the library's statements and the program text
+#    PROGRAM, then the standard input INPUT, each written by printf '%b';
+#    it must end with STATUS and, if OUTPUT is given, print OUTPUT.  Each
+#    case is kept as $T/text-N.program, .in and .status, for
+#    runner-fast/test.sh.
+rm -f $T/text-*
+ntext=0
+text_case() {
+  ntext=$((ntext + 1))
+  printf '%b' "$3" > $T/text-$ntext.program
+  printf '%b' "$4" > $T/text-$ntext.in
+  echo "$2" > $T/text-$ntext.status
+  s=$(run $T/text-$ntext.in $LIB $T/text-$ntext.program)
+  if [ $# -gt 4 ]
+  then
+    printf '%b' "$5" > $T/case.want
+    case_ok "$1" "$s" "$2" $T/case.want
+  else
+    case_ok "$1" "$s" "$2"
+  fi
+}
+F1="(define COMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::X))"
+text_case "program text and standard input laid out over lines, with comments and no final line feed" 0 \
+  "; Program text.\n\n(define COMMON-LISP::NIL\n  ; F conses X onto a pair.\n  (ACL2::F (ACL2::X)\n    (COMMON-LISP::CONS ACL2::X\n      ($Q (1 .\n        2)))))   (attach ACL2::G ACL2::F) ; G runs F\n\n(define COMMON-LISP::NIL (ACL2::H COMMON-LISP::NIL\n  ($Q (\"a;b\"   ACL2::|c;d|))))" \
+  "; Terms.\n\n(ACL2::F ($Q 5)) (ACL2::G\n  ; a comment between data\n  ($Q 6))\n\n\n(ACL2::H) ; the last term, with no line feed after it" \
+  "(5 1 . 2)\n(6 1 . 2)\n(\"a;b\" ACL2::|c;d|)\n"
+text_case "empty program text, and standard input of whitespace and comments, have no forms" 0 \
+  "" "\n   \n; no term\n\n" ""
+text_case "the word of a form followed by a comment" 0 \
+  "(define;c\nCOMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::X))\n(attach;c\n ACL2::G ACL2::F)\n" "(ACL2::G ($Q 7))\n" "7\n"
+text_case "two terms with no whitespace between them stop at the second" 2 "" "($Q 1)($Q 2)\n" "1\n"
+text_case "a term that the input ends before it is finished stops" 2 "" "($Q 1)\n($Q 2" "1\n"
+text_case "a ')' after a term stops" 2 "" "($Q 1))\n" "1\n"
+text_case "a tab between data stops" 2 "" "($Q\t1)\n"
+text_case "a tab in a comment between terms stops at the second" 2 "" "($Q 1) ; a\tb\n($Q 2)\n" "1\n"
+text_case "a tab in a comment after the last term stops" 2 "" "($Q 1)\n; a\tb\n" "1\n"
+text_case "a carriage return after a term stops" 2 "" "($Q 1)\r\n" "1\n"
+text_case "a byte above 126 in a comment stops" 2 "" "($Q 1)\n; \0310\n" "1\n"
+text_case "whitespace after '(' stops" 2 "" "( $Q 1)\n"
+text_case "whitespace before ')' stops" 2 "" "($Q 1 )\n"
+text_case "a comment before ')' stops" 2 "" "($Q (1 ; c\n))\n"
+text_case "whitespace other than one space in a complex rational stops" 2 "" "($Q #C(1\n2))\n"
+text_case "a symbol in lower case stops" 2 "" "($Q car)\n"
+text_case "a bare symbol, where no package is current, stops" 2 "" "($Q CAR)\n"
+text_case "a bare symbol between bars, where no package is current, stops" 2 "" "($Q |a b|)\n"
+text_case "a bare symbol as a function, where no package is current, stops" 2 "" "(CAR ($Q (1)))\n"
+text_case "a bare symbol between bars that need none stops" 2 "" "($Q |CAR|)\n"
+for x in 007 -0 2/4 +5 1. 1.5 1E2 1A _1 ^1 1+ . ..
+do
+  text_case "the run $x, which looks like a number or is made only of dots, stops" 2 "" "($Q $x)\n"
+done
+text_case "a run of dots in a list stops" 2 "" "($Q (ACL2::A .. ACL2::B))\n"
+text_case "a '.' at the end of a list stops" 2 "" "($Q (ACL2::A .))\n"
+text_case "a '.' at the start of a list stops" 2 "" "($Q (. ACL2::A))\n"
+text_case "'#|' stops" 2 "" "($Q #|ACL2::A|#)\n"
+text_case "two forms of program text with no whitespace between them stop" 2 \
+  "$F1(attach ACL2::G ACL2::F)\n" "($Q 1)\n"
+text_case "a form of program text that the text ends before it is finished stops" 2 \
+  "$F1\n(attach ACL2::G ACL2::F" "($Q 1)\n"
+text_case "a tab in a comment of program text stops" 2 "; a\tb\n$F1\n" "($Q 1)\n"
+text_case "a tab in a comment at the end of program text stops" 2 "$F1\n; a\tb" "($Q 1)\n"
+text_case "a carriage return in program text stops" 2 "$F1\r\n" "($Q 1)\n"
+text_case "an atom between forms of program text stops" 2 "$F1\nACL2::X\n" "($Q 1)\n"
+text_case "whitespace before the ')' of a form of program text stops" 2 \
+  "(attach ACL2::G ACL2::F )\n" "($Q 1)\n"
+text_case "a bare symbol that a define form defines stops when the text is read" 2 \
+  "(define COMMON-LISP::NIL (F (ACL2::X) ACL2::X))\n" "($Q 1)\n"
+text_case "a bare symbol in a body stops when the function is first called" 2 \
+  "(define COMMON-LISP::NIL (ACL2::F (ACL2::X) (CAR ACL2::X)))\n" "($Q 1)\n(ACL2::F ($Q (1)))\n" "1\n"
+s=$(run $T/text-$ntext.in -l $LIB $T/text-$ntext.program)
+case_ok "with -l, a bare symbol in a body stops when the text is read" "$s" 2
+# Strings, names between bars and characters: every byte stands for
+# itself, but the escapes \" and \\ in a string and \| and \\ between
+# bars; a character is #\ and its byte.
+text_case "strings with escapes and with ';', '|' and '(' as themselves" 0 "" \
+  '('"$Q"' "a\\"b\\\\c;d|e(")\n' '"a\\"b\\\\c;d|e("\n'
+text_case "a string holding a line feed, a tab, a return, a zero and the byte 200" 0 "" \
+  '('"$Q"' "a\nb\tc\rd\0e\0310")\n' '"a\nb\tc\rd\0e\0310"\n'
+text_case "characters, each #\\ and its byte" 0 "" \
+  '('"$Q"' (#\\  #\\( #\\) #\; #\\" #\\| #\\\\ #\\\n #\\\t #\\\0 #\\\0377))\n' \
+  '(#\\  #\\( #\\) #\; #\\" #\\| #\\\\ #\\\n #\\\t #\\\0 #\\\0377)\n'
+text_case "a name between bars with escapes and a space" 0 "" \
+  '('"$Q"' ACL2::|a\\|b\\\\c d|)\n' 'ACL2::|a\\|b\\\\c d|\n'
+text_case "a needless escape in a string stops" 2 "" '('"$Q"' "a\\qb")\n'
+text_case "a backslash before a digit in a string stops" 2 "" '('"$Q"' "\\22")\n'
+text_case "a needless escape between bars stops" 2 "" '('"$Q"' ACL2::|a\\qb|)\n'
+text_case "a character followed by another byte stops" 2 "" '('"$Q"' #\\41)\n'
+text_case "a character by its name stops" 2 "" '('"$Q"' #\\Space)\n'
+# The statement (in-package NAME) sets the current package for the
+# forms after it in its text; each text begins with none.
+text_case "in-package on standard input, and bare symbols after it" 0 "" \
+  '(in-package "ACL2")\n(QUOTE (X CAR . 5)) (BINARY-+ (QUOTE 1) (QUOTE 2))\n(in-package "COMMON-LISP") (QUOTE (X CAR))\n(in-package "ACL2")' \
+  '(ACL2::X COMMON-LISP::CAR . 5)\n3\n(COMMON-LISP::X COMMON-LISP::CAR)\n'
+text_case "a define form read when first called is read in the package in force where it stands" 0 \
+  '(in-package "ACL2")\n(define NIL (F (X) (CONS X (QUOTE Y))))\n(in-package "COMMON-LISP")\n(define NIL (G (X) (ACL2::F X)) (H (X) (CONS (QUOTE Y) X)))\n' \
+  '(COMMON-LISP::G ('"$Q"' 5))\n(COMMON-LISP::H ('"$Q"' 6))\n' '(5 . ACL2::Y)\n(COMMON-LISP::Y . 6)\n'
+s=$(run $T/text-$ntext.in -l $LIB $T/text-$ntext.program)
+case_ok "with -l, the same" "$s" 0 $T/case.want
+text_case "standard input does not take the current package of program text" 2 \
+  '(in-package "ACL2")\n' '('"$Q"' X)\n'
+text_case "in-package of a package that is not declared stops" 2 "" '(in-package "NO-SUCH-PACKAGE")\n('"$Q"' 1)\n'
+text_case "in-package of a datum that is not a string stops" 2 "" '(in-package ACL2::X)\n'
+text_case "in-package with two data stops" 2 "" '(in-package "ACL2" "ACL2")\n'
+text_case "in-package of a package that is not declared, after a term, stops" 2 "" \
+  '('"$Q"' 1) (in-package "NO-SUCH-PACKAGE")\n' '1\n'
+text_case "in-package of a package that is not declared, in program text, stops" 2 \
+  '(in-package "NO-SUCH-PACKAGE")\n' '('"$Q"' 1)\n'
+# A stop names the line on which the form in error begins.
+text_case "an error in a form of program text" 2 \
+  "$F1\n\n; G\n(define COMMON-LISP::NIL\n  (ACL2::G (ACL2::X)\n    (ACL2::BINARY-+ ACL2::X ACL2::y)))\n" "(ACL2::G ($Q 1))\n"
+grep -q "text-$ntext.program, line 4: " $T/case.err
+report $? "the stop names line 4, where the form in error begins"
+text_case "an error in a term of standard input" 2 "" "($Q 1)\n\n(ACL2::BINARY-+\n  ($Q 1)\n  ($Q x))\n" "1\n"
+grep -q "standard input, line 3: " $T/case.err
+report $? "the stop names line 3, where the term in error begins"
+# The ground theory and statements (-p) are read with the same rules.
+printf '%b' '; Packages.\n(in-package "ACL2")\n(package "P"\n  (CAR ; imported\n   CDR))\n(hidden-package "H" NIL)\n(theorem X\n  (QUOTE 1))' > $T/text.packages
+echo "(ACL2::PKG-IMPORTS ($Q \"P\"))" > $T/case.in
+echo '(COMMON-LISP::CAR COMMON-LISP::CDR)' > $T/case.want
+s=$(run $T/case.in $LIB -p $T/text.packages $T/text-1.program)
+case_ok "statements laid out over lines, with comments, in-package and no final line feed" "$s" 0 $T/case.want
+echo '(in-package "H")' > $T/case.program
+echo "($Q 1)" > $T/case.in
+s=$(run $T/case.in $LIB -p $T/text.packages $T/case.program)
+case_ok "in-package of a hidden package stops" "$s" 2
+
+# 5. Every definition of the library's program text, and of the program
 #    text of each book that export/run.sh has exported, is read and
 #    compiled (the option -l).
 echo "($Q 1)" > $T/case.in

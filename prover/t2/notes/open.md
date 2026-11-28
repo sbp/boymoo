@@ -16,7 +16,7 @@ its name changes which rules are available from that fact.
 
 ## Preceding statements
 
-A session keeps the source lines and parsed events for the current
+A session keeps the source forms and parsed events for the current
 prefix. It stores admission snapshots for both the plain and enriched
 contexts. When the prefix extends, each snapshot resumes admission at
 its saved event count. The last target's parsed event can be reused

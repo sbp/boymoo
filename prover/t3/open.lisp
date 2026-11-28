@@ -3,7 +3,7 @@
 
 (defconst *t3-open-ground* (t3-api-ground))
 
-; A persistent AVL tree maps normalized lines to parsed lines.
+; A persistent AVL tree maps normalized forms to their parses.
 (defun t3-open-seen-height (tree)
   (nfix (cadddr tree)))
 
@@ -50,11 +50,11 @@
         (t (t3-open-seen-balance
             (car tree) (cadr tree) (t3-open-seen-insert entry (caddr tree))))))
 
-(defun t3-open-seen-entry (line tree)
+(defun t3-open-seen-entry (form tree)
   (and (consp tree)
-       (cond ((equal line (caar tree)) (car tree))
-             ((string< line (caar tree)) (t3-open-seen-entry line (cadr tree)))
-             (t (t3-open-seen-entry line (caddr tree))))))
+       (cond ((equal form (caar tree)) (car tree))
+             ((string< form (caar tree)) (t3-open-seen-entry form (cadr tree)))
+             (t (t3-open-seen-entry form (caddr tree))))))
 
 (defun t3-open-parsed-entry (raw seen recent)
   (or (t3-open-seen-entry raw seen)
@@ -62,27 +62,27 @@
       (proof-with-checked-results ((parsed (t3-api-parse raw)))
         (cons raw parsed))))
 
-; Each scope pairs the search object with the index of admitted lines.
-(defun t3-open-admit-library (lines lib seen)
-  (if (endp lines)
+; Each scope pairs the search object with the index of admitted statements.
+(defun t3-open-admit-library (forms lib seen)
+  (if (endp forms)
       (proof-with-checked-results
           ((lib (t3-api-library-helpers lib))
            (search (t3-book-theorems-theorems-init lib)))
         (cons (t3-book-theorems-prepare-definitions search) seen))
-    (proof-with-checked-results ((raw (t3-api-normalize-line (car lines))))
+    (proof-with-checked-results ((raw (t3-api-normalize-form (car forms))))
       (if (t3-open-seen-entry raw seen)
-          (t3-open-admit-library (cdr lines) lib seen)
+          (t3-open-admit-library (cdr forms) lib seen)
         (proof-with-checked-results
             ((parsed (t3-api-parse raw))
              (lib (t3-books-admit lib (car parsed) (cadr parsed))))
-          (t3-open-admit-library (cdr lines) lib
+          (t3-open-admit-library (cdr forms) lib
                                  (t3-open-seen-insert (cons raw parsed) seen)))))))
 
 (defun t3-open-base-scope (library)
   (proof-with-checked-results
-      ((lines (t3-api-text-lines library))
+      ((forms (t3-api-forms library))
        (ground *t3-open-ground*))
-    (t3-open-admit-library lines ground nil)))
+    (t3-open-admit-library forms ground nil)))
 
 (defun t3-open-make-session (base scope earlier measures recent)
   (list :t3-api-session base scope earlier measures recent))
@@ -112,21 +112,21 @@
          (t3-open-prefix-suffix (cdr prefix) (cdr earlier)))
         (t :different)))
 
-(defun t3-open-scope-extend (lines scope previous-seen recent)
-  (if (endp lines)
+(defun t3-open-scope-extend (forms scope previous-seen recent)
+  (if (endp forms)
       scope
-    (proof-with-checked-results ((raw (t3-api-normalize-line (car lines))))
+    (proof-with-checked-results ((raw (t3-api-normalize-form (car forms))))
       (let ((search (car scope))
             (seen (cdr scope)))
         (if (t3-open-seen-entry raw seen)
-            (t3-open-scope-extend (cdr lines) scope previous-seen recent)
+            (t3-open-scope-extend (cdr forms) scope previous-seen recent)
           (proof-with-checked-results
               ((entry (t3-open-parsed-entry raw previous-seen recent))
-               (search (t3-api-admit-prefix-line
+               (search (t3-api-admit-prefix-form
                         (t3-book-theorems-theorems-lib search) search
                         (cadr entry) (caddr entry))))
             (t3-open-scope-extend
-             (cdr lines) (cons search (t3-open-seen-insert entry seen))
+             (cdr forms) (cons search (t3-open-seen-insert entry seen))
              previous-seen recent)))))))
 
 (defun t3-open-case-scope (session earlier recent)
@@ -137,7 +137,7 @@
       (t3-open-scope-extend suffix scope nil recent))))
 
 (defun t3-open-statement-entry (session statement)
-  (proof-with-checked-results ((raw (t3-api-normalize-line statement)))
+  (proof-with-checked-results ((raw (t3-api-normalize-form statement)))
     (t3-open-parsed-entry raw (cdr (t3-open-session-scope session))
                           (t3-open-session-recent session))))
 
@@ -180,8 +180,8 @@
                                       (t3-open-session-earlier session) measures recent)))))
 
 (defun t3-api-prove-open (session statement earlier aids)
-  (let ((earlier (t3-api-text-lines earlier))
-        (aids (t3-api-text-lines aids))
+  (let ((earlier (t3-api-forms earlier))
+        (aids (t3-api-forms aids))
         (base (t3-open-session-base session)))
     (if (or (failure-p earlier) (failure-p aids) (failure-p base))
         (cons nil session)

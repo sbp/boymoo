@@ -20,8 +20,7 @@ the caller can use the resulting library.
 
 | Shared call | Result |
 |---|---|
-| `(run-parse-line raw)` | A string without its line terminator becomes `(kind fields)`, or a reader failure. |
-| `(run-split-byte-lines source)` | The lines of the string split at CR and LF line boundaries. |
+| `(run-parse-form raw)` | A form without the line feed that ends it becomes `(kind fields)`, or a reader failure. |
 | `(run-definition-names definitions)` | First field of each definition in order, or a failure on a missing field. |
 | `(run-statement-fact-names kind data)` | Names of facts a parsed statement makes available, in statement order, or a failure on a missing field. |
 | `(run-index-names index names)` | Index after adding the supplied fact names in sequence, or a failure. The index already holds their library. |

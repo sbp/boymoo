@@ -9,7 +9,7 @@
 
 (local
  (in-theory (disable char boymoo-compiler::index-get boymoo-compiler::index-set
-                     boymoo-compiler::hex-byte data-table-p length)))
+                     data-table-p length)))
 
 (local
  (defthm no-outside-character-in-decimal-digits
@@ -58,8 +58,8 @@
 
 (local
  (in-theory (disable boymoo-compiler::data-number boymoo-compiler::data-symbol
-                     boymoo-compiler::symbol-separator boymoo-compiler::read-lines
-                     boymoo-compiler::data-datum data-hex-digit-character floor mod)))
+                     boymoo-compiler::symbol-separator boymoo-compiler::read-forms
+                     boymoo-compiler::data-datum floor mod)))
 
 (defthmd data-constant-records-canonical-integer
   (let ((old (boymoo-compiler::index-get text (cadr state-data)))

@@ -1,6 +1,6 @@
 # Reader and writer
 
-`prover/reader.lisp` reads the lines of statements and proofs into data, and writes data back as text. The text is the one of `spec/formats.md`: each datum has exactly one text, and the reader refuses any text that is not the one text of its datum. A source is an ACL2 string, and a code is the code of one of its characters.
+`prover/reader.lisp` reads forms of statements and proofs, each in its canonical text, into data, and writes data back as canonical text (`spec/formats.md`, section 2): each datum has exactly one canonical text, and the reader refuses any text that is not the canonical text of its datum. The driver gives every set the forms of its inputs in canonical text (`prover/driver/forms.lisp`). A source is an ACL2 string, and a code is the code of one of its characters.
 
 ## Data
 
@@ -9,7 +9,7 @@
 | Integer | `-12` | The integer. |
 | Ratio | `3/4` | `("ratio" numerator denominator)`, in lowest terms with a denominator of 2 or more. |
 | Complex rational | `#C(1 3/4)` | `("complex" real imaginary)`. Each part is an integer or a ratio, and the imaginary part is not 0. |
-| Character | `#\41` | `("char" code)`. |
+| Character | `#\A` | `("char" code)`. |
 | String | `"abc"` | `("str" text)`. |
 | Symbol | `ACL2::X` | `("sym" package name)`. |
 | List | `(a b c)` | The list of the data of its members. It has at least one member. |
@@ -28,16 +28,16 @@ A Reader is `(:reader source index)`: the source and the position of the next ch
 | `(reader-reader-i r)` | The position of the Reader. | None. |
 | `(reader-reader-take r text)` | The Reader moved past the string `text`. | `"value"` when `text` does not stand at the position. |
 | `(reader-reader-datum r)` | The pair of the datum at the position and the Reader moved past it. | `"value"`, or `"fuel"`. |
-| `(reader-reader-line r)` | The pair of `(word arguments)` and the Reader moved to the end. The source from the position is one line, `(word argument ...)`: `word` is a string of lower-case letters and hyphens, each argument is a datum after one space, and the closing parenthesis is the last character of the source. | `"value"`, or `"fuel"`. |
+| `(reader-reader-form r)` | The pair of `(word arguments)` and the Reader moved to the end. The source from the position is one form in canonical text, `(word argument ...)`, without the line feed after it: `word` is a string of lower-case letters and hyphens, each argument is a datum after one space, and the closing parenthesis is the last character of the source. A string, a part between bars or a character in it may hold a line feed. | `"value"`, or `"fuel"`. |
 
-`"fuel"` comes from three counters that begin at 1,000,000 (`prover/FAILURES.md`): `reader-reader-datum` takes one from its counter at each level of nesting and at each member of a list, `reader-reader-line` at each argument of the line, and the greatest common divisor at each of its steps.
+`"fuel"` comes from three counters that begin at 1,000,000 (`prover/FAILURES.md`): `reader-reader-datum` takes one from its counter at each level of nesting and at each member of a list, `reader-reader-form` at each argument of the form, and the greatest common divisor at each of its steps.
 
 ## The writer
 
 | Function | Arguments and value | Failure |
 |---|---|---|
 | `(reader-write x)` | The text of the datum `x`. | `"index"` when `x` is, or holds, the empty list `nil`. |
-| `(reader-escape text close)` | The string `text` with the character of code `close`, `\`, and every character outside the codes 32 to 126 written as `\` and two hexadecimal digits in upper case. | None. |
+| `(reader-escape text close)` | The string `text` with the character of code `close` and `\` each written with `\` before it, and every other character written as itself. | None. |
 | `(reader-part p)` | The string `p` as a part of a symbol: itself when it is not empty and has only plain characters, and otherwise between two bars, escaped with the bar as the closing character. | None. |
 | `(reader-rat x)` | The text of an integer, or of a ratio in its form above. | None. |
 
@@ -46,8 +46,7 @@ A Reader is `(:reader source index)`: the source and the position of the next ch
 | Constant | Value |
 |---|---|
 | `*reader-plain*` | The list of the codes of the plain characters: the letters `A` to `Z`, the digits, and `-+*/<=>!?$%&_^~.@`. |
-| `*reader-word-chars*` | The list of the codes of the characters of a line's word: the letters `a` to `z` and the hyphen. |
-| `*reader-hex*` | The string of the sixteen hexadecimal digits, in upper case. |
+| `*reader-word-chars*` | The list of the codes of the characters of a form's word: the letters `a` to `z` and the hyphen. |
 | `*reader-decimal-limit*` | 4,300, the most digits that an integer, a numerator or a denominator may have. The sign is not counted. |
 | `*reader-value-error*` | The failure `(:failure "value" "")` that the reader returns. |
 
@@ -69,6 +68,5 @@ Inside one call the reader works on a cursor, `(position . characters)`: a posit
 | `(reader-scan chars index alphabet reversed)` | `(text index . chars)` after the longest run of characters of `chars` whose codes are in the list `alphabet`: the run as a string, after the characters of `reversed` in reverse, then the position after the run when `index` is the position of the first character, and the characters left. | None. |
 | `(reader-plain-code-p code)` | Whether the integer `code` is in `*reader-plain*`, found by comparing it with the ends of the runs of codes in that list. | None. |
 | `(reader-scan-plain chars index reversed)` | What `(reader-scan chars index *reader-plain* reversed)` gives. | None. |
-| `(reader-hex-byte chars)` | The number that the first two characters of the list write as hexadecimal digits in upper case, or `-1` when they do not. | None. |
 | `(reader-all-digits-p chars)` | Whether every character of the list is a decimal digit. | None. |
 | `(reader-decimal-value digits)` | The number that a list of decimal digits writes. | `"value"` for more than 4,300 digits. |

@@ -3,7 +3,6 @@
 from fractions import Fraction
 from pathlib import Path
 import random
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -31,22 +30,146 @@ def number(value):
     return str(real).encode("ascii")
 
 
+PLAIN = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+*/<=>!?$%&_^~.@")
+
+
+def decode(written):
+    """The characters of a part or a string, without delimiters and escapes."""
+    if written[:1] not in (b'"', b"|"):
+        return written
+    out, i = bytearray(), 1
+    while i < len(written) - 1:
+        i += written[i] == 92
+        out.append(written[i])
+        i += 1
+    return bytes(out)
+
+
+def part_text(part):
+    if part and all(c in PLAIN for c in part):
+        return part
+    return b"|" + part.replace(b"\\", b"\\\\").replace(b"|", b"\\|") + b"|"
+
+
+def symbol_name(symbol):
+    """The name of a symbol written with its package."""
+    k = 0
+    if symbol[:1] == b"|":
+        k = 1
+        while symbol[k] != 124:
+            k += 2 if symbol[k] == 92 else 1
+    return decode(symbol[symbol.index(b"::", k) + 2:])
+
+
+def forms(text, packages):
+    """Read a text of ACL2 Core into its forms, each a word and its data.
+
+    Whitespace is a run of spaces, line feeds and comments, which run from
+    a semicolon to the next line feed.  A list is a Python list and an atom
+    is its text, so that write gives back the canonical text of a datum.
+    An in-package statement sets the current package and is dropped, and a
+    symbol written without its package is written with it.  PACKAGES maps
+    each package declared so far to whether it is hidden and to its imports
+    by name; the package statements of the text are added to it.  A run of
+    plain characters like a number is an error, as it is for a checker.  The
+    atoms are otherwise taken as written: the checker reads them.
+    """
+    result, stack, i, n, current = [], [], 0, len(text), None
+    while True:
+        while i < n and text[i] in b" \n;":
+            i = text.find(b"\n", i) if text[i] == 59 else i + 1
+            i = n if i < 0 else i
+        if i == n:
+            if stack:
+                raise ValueError("a form is unfinished at the end of the text")
+            return result
+        c = text[i]
+        if c == 40:
+            i += 1
+            j = i
+            if not stack:
+                while i < n and text[i] in b"abcdefghijklmnopqrstuvwxyz-":
+                    i += 1
+                stack.append([text[j:i]])
+            else:
+                stack.append([])
+        elif c == 41:
+            i += 1
+            item = stack.pop()
+            if stack:
+                stack[-1].append(item)
+            elif item[0] == b"in-package":
+                current = decode(item[1])
+                if current not in packages or packages[current][0]:
+                    raise ValueError("in-package names a package that does not exist or is hidden")
+            else:
+                result.append((item[0], item[1:]))
+                if item[0] in (b"package", b"hidden-package"):
+                    imports = {}
+                    for symbol in item[2] if isinstance(item[2], list) else []:
+                        imports[symbol_name(symbol)] = symbol
+                    packages[decode(item[1])] = (item[0] == b"hidden-package", imports)
+        elif not stack:
+            raise ValueError("expected a form at byte %d" % i)
+        else:
+            j, qualified = i, False
+            if c in b'"|':
+                pass
+            elif text.startswith(b"#C(", i):
+                i = text.index(b")", i) + 1
+            elif c == 35:
+                i += 3
+                stack[-1].append(text[j:i])
+                continue
+            while i < n and text[i] not in b" \n();":
+                if text[i] in b'"|':
+                    close, i = text[i], i + 1
+                    while text[i] != close:
+                        i += 2 if text[i] == 92 else 1
+                elif text.startswith(b"::", i):
+                    qualified, i = True, i + 1
+                i += 1
+            atom = text[j:i]
+            if not (qualified or atom[:1] in (b'"', b"#") or
+                    (len(stack) > 1 and atom == b".") or is_number(atom)):
+                if atom[:1] != b"|" and (atom.strip(b".") == b"" or (
+                        any(48 <= d <= 57 for d in atom) and atom[:1] in b"0123456789+-.^_")):
+                    raise ValueError("a run of plain characters like a number: %r" % atom)
+                if current is None:
+                    raise ValueError("a symbol without its package, and no current package: %r" % atom)
+                name = decode(atom)
+                atom = packages[current][1].get(name, part_text(current) + b"::" + part_text(name))
+            stack[-1].append(atom)
+
+
+def is_number(atom):
+    try:
+        whole, _, below = atom.partition(b"/")
+        value = Fraction(int(whole), int(below) if below else 1)
+    except (ValueError, ZeroDivisionError):
+        return False
+    return str(value).encode("ascii") == atom
+
+
+def write(datum):
+    if isinstance(datum, list):
+        return b"(" + b" ".join(write(item) for item in datum) + b")"
+    return datum
+
+
 def acl2_values():
-    reader = runpy.run_path("checks/reader.py")
-    parse = reader["Reader"]
-    write = reader["write"]
+    declared = {}
     primitives = {
-        parse(line).line()[1][0]
-        for line in Path("spec/ground.txt").read_bytes().splitlines()
-        if line.startswith(b"(primitive ")
+        data[0]
+        for word, data in forms(Path("spec/ground.txt").read_bytes(), declared)
+        if word == b"primitive"
     }
     values, refusals, found = [], [], set()
     packages = b""
-    for line in Path("checks/expected/facts.txt").read_bytes().splitlines():
-        if line.startswith(b'(package "BM-P4" '):
-            packages += line + b"\n"
-        if line.startswith((b"(value ", b"(no-value ")):
-            word, data = parse(line).line()
+    for word, data in forms(Path("checks/expected/facts.txt").read_bytes(), declared):
+        if word == b"package" and data[0] == b'"BM-P4"':
+            packages += write([word] + data) + b"\n"
+        if word in (b"value", b"no-value"):
             call = data[0]
             if isinstance(call, list) and call[0] in primitives:
                 found.add(call[0])

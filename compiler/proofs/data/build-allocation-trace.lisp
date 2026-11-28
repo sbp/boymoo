@@ -41,19 +41,19 @@
                      boymoo-compiler::data-program-symbols data-program-allocation-trace
                      data-ascending-bucket-words boymoo-compiler::data-bucket-vector)))
 
-(defun data-build-body-allocation-trace (lines package-lines)
-  (let* ((packages (boymoo-compiler::data-package-numbers package-lines 0 nil))
+(defun data-build-body-allocation-trace (forms package-forms)
+  (let* ((packages (boymoo-compiler::data-package-numbers package-forms 0 nil))
          (common-lisp (boymoo-compiler::index-get "COMMON-LISP" packages)))
     (if (not common-lisp)
         nil
       (mv-let (nil-name t-name initial) (boymoo-compiler::data-initial common-lisp)
         (declare (ignore nil-name t-name))
-        (mv-let (package-word named) (boymoo-compiler::data-packages package-lines 0 packages initial nil)
+        (mv-let (package-word named) (boymoo-compiler::data-packages package-forms 0 packages initial nil)
           (declare (ignore package-word))
-          (let ((program (boymoo-compiler::data-program-symbols lines packages named)))
+          (let ((program (boymoo-compiler::data-program-symbols forms packages named)))
             (append (data-initial-allocation-trace common-lisp)
-                    (data-packages-allocation-trace package-lines packages initial nil)
-                    (data-program-allocation-trace lines packages named)
+                    (data-packages-allocation-trace package-forms packages initial nil)
+                    (data-program-allocation-trace forms packages named)
                     (list (list* :header 6 (data-ascending-bucket-words (caddr program) 12))))))))))
 
 (local
@@ -94,14 +94,14 @@
 (local
  (in-theory (disable data-allocation-trace-block data-state-sized-p data-block-sized-p
                      boymoo-compiler::data-block boymoo-compiler::data-vector boymoo-compiler::data-word
-                     data-program-storage-input-p data-package-lines-storage-input-p data-static-bucket-tree-p)))
+                     data-program-storage-input-p data-package-forms-storage-input-p data-static-bucket-tree-p)))
 
 (defthmd data-build-body-trace-agrees-with-image-parts
-  (let ((body (data-allocation-trace-block (data-build-body-allocation-trace lines package-lines) '(80))))
-    (implies (and (mv-nth 0 (data-before-buckets lines package-lines))
-                  (data-program-storage-input-p lines) (data-package-lines-storage-input-p package-lines))
-             (and (equal (mv-nth 1 (data-image-parts lines package-lines)) (cdr body))
-                  (equal (car (mv-nth 0 (data-image-parts lines package-lines))) (car body)))))
+  (let ((body (data-allocation-trace-block (data-build-body-allocation-trace forms package-forms) '(80))))
+    (implies (and (mv-nth 0 (data-before-buckets forms package-forms))
+                  (data-program-storage-input-p forms) (data-package-forms-storage-input-p package-forms))
+             (and (equal (mv-nth 1 (data-image-parts forms package-forms)) (cdr body))
+                  (equal (car (mv-nth 0 (data-image-parts forms package-forms))) (car body)))))
   :hints (("Goal" :use (data-build-body-has-bucket-tree data-build-body-is-sized-for-storage-input)
                   :in-theory (e/d (data-initial-allocation-trace-is-the-initial-block
                                   data-packages-allocation-trace-is-the-package-block
@@ -110,14 +110,14 @@
                                  (data-build-body-has-bucket-tree)))))
 
 ; The first four header words precede the two fixed symbol objects.
-(defun data-build-allocation-trace (lines package-lines)
-  (mv-let (common-lisp package-word state-data) (data-before-buckets lines package-lines)
+(defun data-build-allocation-trace (forms package-forms)
+  (mv-let (common-lisp package-word state-data) (data-before-buckets forms package-forms)
     (declare (ignore package-word state-data))
     (if (not common-lisp)
         nil
       (let ((package (+ 1 (* 2 common-lisp))))
         (list* (list :header 2 82 package) (list :header 2 98 package)
-               (data-build-body-allocation-trace lines package-lines))))))
+               (data-build-body-allocation-trace forms package-forms))))))
 
 (local
  (in-theory (disable data-build-body-allocation-trace boymoo-compiler::data-build
@@ -152,15 +152,15 @@
 
 (local
  (defthm first-four-header-words-occupy-32-bytes
-   (implies (car (data-image-parts lines package-lines))
-            (equal (len (data-forward-chunk-characters (take 4 (car (data-image-parts lines package-lines)))))
+   (implies (car (data-image-parts forms package-forms))
+            (equal (len (data-forward-chunk-characters (take 4 (car (data-image-parts forms package-forms)))))
                    32))
    :hints (("Goal" :use data-image-header-has-ten-words
                    :in-theory (disable data-image-header-has-ten-words data-image-parts take)))))
 
 (local
  (defthm emitted-image-characters-are-header-and-body
-   (let* ((parts (data-image-parts lines package-lines)) (image (car (boymoo-compiler::data-build lines package-lines))))
+   (let* ((parts (data-image-parts forms package-forms)) (image (car (boymoo-compiler::data-build forms package-forms))))
      (implies (car parts)
               (equal (data-fragment-characters (cdr image))
                      (append (data-forward-chunk-characters (car parts)) (data-chunks-characters (mv-nth 1 parts))))))
@@ -169,10 +169,10 @@
 
 (local
  (defthm trace-body-chunks-come-after-the-fixed-symbols
-   (let* ((header (car (data-image-parts lines package-lines)))
-          (body (data-allocation-trace-chunks (data-build-body-allocation-trace lines package-lines)))
-          (trace (data-build-allocation-trace lines package-lines)))
-     (implies (mv-nth 0 (data-before-buckets lines package-lines))
+   (let* ((header (car (data-image-parts forms package-forms)))
+          (body (data-allocation-trace-chunks (data-build-body-allocation-trace forms package-forms)))
+          (trace (data-build-allocation-trace forms package-forms)))
+     (implies (mv-nth 0 (data-before-buckets forms package-forms))
               (equal (append header body) (append (take 4 header) (data-allocation-trace-chunks trace)))))
    :rule-classes nil
    :hints (("Goal" :in-theory (disable data-before-buckets
@@ -184,10 +184,10 @@
 
 (local
  (defthm trace-body-bytes-come-after-the-fixed-symbols
-   (let* ((header (car (data-image-parts lines package-lines)))
-          (body (data-allocation-trace-chunks (data-build-body-allocation-trace lines package-lines)))
-          (trace (data-build-allocation-trace lines package-lines)))
-     (implies (mv-nth 0 (data-before-buckets lines package-lines))
+   (let* ((header (car (data-image-parts forms package-forms)))
+          (body (data-allocation-trace-chunks (data-build-body-allocation-trace forms package-forms)))
+          (trace (data-build-allocation-trace forms package-forms)))
+     (implies (mv-nth 0 (data-before-buckets forms package-forms))
               (equal (append (data-forward-chunk-characters header) (data-forward-chunk-characters body))
                      (append (data-forward-chunk-characters (take 4 header))
                              (data-forward-chunk-characters (data-allocation-trace-chunks trace))))))
@@ -196,19 +196,19 @@
                          (:instance (:theorem (implies (equal first rest)
                                                         (equal (data-forward-chunk-characters first)
                                                                (data-forward-chunk-characters rest))))
-                                    (first (append (car (data-image-parts lines package-lines))
+                                    (first (append (car (data-image-parts forms package-forms))
                                                    (data-allocation-trace-chunks
-                                                    (data-build-body-allocation-trace lines package-lines))))
-                                    (rest (append (take 4 (car (data-image-parts lines package-lines)))
+                                                    (data-build-body-allocation-trace forms package-forms))))
+                                    (rest (append (take 4 (car (data-image-parts forms package-forms)))
                                                   (data-allocation-trace-chunks
-                                                   (data-build-allocation-trace lines package-lines))))))))))
+                                                   (data-build-allocation-trace forms package-forms))))))))))
 
 (defthmd data-build-fragments-serialize-allocation-trace
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (prefix (take 4 (car (data-image-parts lines package-lines))))
-         (trace (data-build-allocation-trace lines package-lines)))
-    (implies (and (data-program-storage-input-p lines) (data-package-lines-storage-input-p package-lines)
-                  (mv-nth 0 (data-before-buckets lines package-lines)))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (prefix (take 4 (car (data-image-parts forms package-forms))))
+         (trace (data-build-allocation-trace forms package-forms)))
+    (implies (and (data-program-storage-input-p forms) (data-package-forms-storage-input-p package-forms)
+                  (mv-nth 0 (data-before-buckets forms package-forms)))
              (equal (data-fragment-characters (cdr image))
                     (append (data-forward-chunk-characters prefix)
                             (data-forward-chunk-characters (data-allocation-trace-chunks trace))))))
@@ -221,19 +221,19 @@
    (equal (len (append first rest)) (+ (len first) (len rest)))))
 
 (defthmd data-build-places-allocation-trace-at-offset-32
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (trace (data-build-allocation-trace lines package-lines))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (trace (data-build-allocation-trace forms package-forms))
          (chunks (data-allocation-trace-chunks trace)))
-    (implies (and (data-program-storage-input-p lines) (data-package-lines-storage-input-p package-lines)
-                  (mv-nth 0 (data-before-buckets lines package-lines))
+    (implies (and (data-program-storage-input-p forms) (data-package-forms-storage-input-p package-forms)
+                  (mv-nth 0 (data-before-buckets forms package-forms))
                   (proof-image-at-p image base machine))
              (and (equal (car image) (+ 32 (data-chunks-size chunks)))
                   (data-placed-characters-p (data-forward-chunk-characters chunks) (+ base 32) machine))))
   :hints (("Goal" :use (data-image-produced-by-data-build-has-header
                         (:instance data-fragment-characters-size
-                                   (fragments (cdr (car (boymoo-compiler::data-build lines package-lines)))))
+                                   (fragments (cdr (car (boymoo-compiler::data-build forms package-forms)))))
                         (:instance data-placed-fragments-agree-with-flattened-bytes
-                                   (fragments (cdr (car (boymoo-compiler::data-build lines package-lines))))
+                                   (fragments (cdr (car (boymoo-compiler::data-build forms package-forms))))
                                    (address base)))
                   :in-theory (e/d (data-build-fragments-serialize-allocation-trace)
                                  (proof-fragments-size proof-fragments-p proof-fragments-at-p

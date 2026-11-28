@@ -1,0 +1,3 @@
+(package "a b" COMMON-LISP::NIL)
+(in-package "a b")
+(reserve X)

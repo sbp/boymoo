@@ -23,8 +23,8 @@
 (defconst *l1-api-badge-absence-prefix*
   (string-append "ACL2::" *l1-primitive-absence-prefix*))
 
-(defun l1-api-parse (line)
-  (proof-with-checked-results ((parsed (reader-reader-line (reader-reader line))))
+(defun l1-api-parse (form)
+  (proof-with-checked-results ((parsed (reader-reader-form (reader-reader form))))
     (list (caar parsed) (proof-freeze (cadar parsed)))))
 
 (defun l1-api-ascii-characters-p (chars)
@@ -37,10 +37,12 @@
       text
     '(:failure "failure" "")))
 
-(defun l1-api-raw (line)
-  (if (not (stringp line))
+; A form in canonical text may hold any byte in a string, a part between bars
+; or a character.
+(defun l1-api-raw (form)
+  (if (not (stringp form))
       '(:failure "failure" "")
-    (l1-api-ascii-text (text-strip-right line *l1-api-newline*))))
+    (text-strip-right form *l1-api-newline*)))
 
 ; A set is presented in the order of its printed ACL2 string literals.
 (defun l1-api-string-key (chars reversed)
@@ -86,14 +88,13 @@
                 (l1-api-byte-prefixes-p prefixes chars))
            (l1-api-prefix-present-p (cdr chars) prefixes))))
 
-; An escape covers the next byte unless it is LF.
+; An escape covers the next byte.
 (defun l1-api-atom-literal-length (chars delimiter escaped size)
   (if (endp chars)
       nil
     (let ((ch (car chars)))
       (cond (escaped
-             (and (not (eql ch #\Newline))
-                  (l1-api-atom-literal-length (cdr chars) delimiter nil (1+ size))))
+             (l1-api-atom-literal-length (cdr chars) delimiter nil (1+ size)))
             ((eql ch delimiter) (1+ size))
             (t (l1-api-atom-literal-length (cdr chars) delimiter (eql ch #\\) (1+ size)))))))
 
@@ -127,6 +128,9 @@
     (let ((ch (car chars)))
       (cond ((posp skip)
              (l1-api-atom-matches (cdr chars) ch (1+ index) (1- skip) reversed))
+            ; A character, #\ and its byte, which may be a quote or a bar.
+            ((and (eql ch #\#) (eql (cadr chars) #\\))
+             (l1-api-atom-matches (cdr chars) ch (1+ index) 2 reversed))
             ((or (eql ch #\") (eql ch #\|))
              (l1-api-atom-matches (cdr chars) ch (1+ index)
                                   (l1-api-atom-literal-length (cdr chars) ch nil 0) reversed))
@@ -176,48 +180,46 @@
         (t (l1-api-namespace-copy (cdr chars) (1+ index) 0 matches names
                                   (cons (car chars) reversed)))))
 
-(defun l1-api-namespace-line (line names reversed)
-  (let ((chars (reverse line)))
+; The characters of FORM, a form of a proof with the line feed that ends it,
+; renamed and added in reverse to REVERSED.
+(defun l1-api-namespace-form (form names reversed)
+  (let ((chars (coerce form 'list)))
     (if (l1-api-prefix-present-p chars *l1-api-original-prefixes*)
         (l1-api-namespace-copy chars 0 0 (l1-api-atom-matches chars nil 0 0 nil) names reversed)
-      (append line reversed))))
+      (revappend chars reversed))))
 
-; Byte strings split at LF, CR, and CRLF, with the terminators kept.
-(defun l1-api-namespace-lines (chars names line reversed)
-  (declare (xargs :measure (acl2-count chars)))
-  (cond ((endp chars) (l1-api-namespace-line line names reversed))
-        ((and (eql (car chars) #\Return) (consp (cdr chars)) (eql (cadr chars) #\Newline))
-         (l1-api-namespace-lines
-          (cddr chars) names nil (l1-api-namespace-line (list* #\Newline #\Return line) names reversed)))
-        ((member-equal (car chars) '(#\Newline #\Return))
-         (l1-api-namespace-lines
-          (cdr chars) names nil (l1-api-namespace-line (cons (car chars) line) names reversed)))
-        (t (l1-api-namespace-lines (cdr chars) names (cons (car chars) line) reversed))))
+(defun l1-api-namespace-forms (forms names reversed)
+  (if (endp forms)
+      reversed
+    (l1-api-namespace-forms (cdr forms) names
+                            (l1-api-namespace-form (car forms) names reversed))))
 
 (defun l1-api-namespace-replace (text names)
   (if (endp names)
       text
-    (coerce (reverse (l1-api-namespace-lines (coerce text 'list) names nil nil)) 'string)))
+    (coerce (reverse (l1-api-namespace-forms (text-split-forms text t) names nil)) 'string)))
 
-; An entry begins at the saved offset and shares the unread character tail.
-(defun l1-api-namespace-heads (chars index line-start reversed)
+; An entry is a form that begins where the text begins or after the line feed
+; that ends a form, with MODE and DEPTH as in TEXT-FORM-STEP of
+; prover/basics.lisp. It begins at the saved offset and shares the unread
+; character tail.
+(defun l1-api-namespace-heads (chars index start mode depth reversed)
   (declare (xargs :measure (acl2-count chars)))
   (if (endp chars)
       (reverse reversed)
-    (l1-api-namespace-heads
-     (cdr chars) (1+ index) (eql (car chars) #\Newline)
-     (if (and line-start (eql (car chars) #\()
-              (l1-api-byte-prefixes-p *l1-api-heads* chars))
-         (cons (cons index chars) reversed)
-       reversed))))
+    (let ((end (text-form-end-p (car chars) mode depth)))
+      (l1-api-namespace-heads
+       (cdr chars) (1+ index) end
+       (if end :code (text-form-step (car chars) mode))
+       (if end 0 (text-form-depth (car chars) mode depth))
+       (if (and start (eql (car chars) #\()
+                (l1-api-byte-prefixes-p *l1-api-heads* chars))
+           (cons (cons index chars) reversed)
+         reversed)))))
 
-(defun l1-api-lf-index (chars index)
-  (if (or (endp chars) (eql (car chars) #\Newline))
-      index
-    (l1-api-lf-index (cdr chars) (1+ index))))
-
-(defun l1-api-first-line (chars)
-  (coerce (take (l1-api-lf-index chars 0) chars) 'string))
+; The first form of the characters CHARS, without the line feed that ends it.
+(defun l1-api-first-form (chars)
+  (coerce (take (text-form-end-index chars :code 0 0) chars) 'string))
 
 (defun l1-api-definition-names (definitions)
   (if (endp definitions)
@@ -283,7 +285,7 @@
             (cons lemma aliases)))))))
 
 (defun l1-api-namespace-entry (chars aliases)
-  (let* ((cut (l1-api-lf-index chars 0))
+  (let* ((cut (text-form-end-index chars :code 0 0))
          (head (coerce (take cut chars) 'string)))
     (proof-with-checked-results ((parsed (l1-api-parse head)))
       (let ((kind (car parsed)))
@@ -307,13 +309,13 @@
 
 (defun l1-api-namespace-read-helper (source start joined next occupied aliases)
   (let* ((chars (cdr start))
-         (head (l1-api-first-line chars))
+         (head (l1-api-first-form chars))
          (choice (and joined (l1-api-byte-prefix-p *l1-api-choice-head* (cdr joined)))))
     (proof-with-checked-results
         ((names (l1-api-helper-names head))
          (names (if choice
                     (proof-with-checked-results
-                        ((chosen (l1-api-helper-names (l1-api-first-line (cdr joined)))))
+                        ((chosen (l1-api-helper-names (l1-api-first-form (cdr joined)))))
                       (append names chosen))
                   names)))
       (if (and joined (not choice)
@@ -352,7 +354,7 @@
 
 ; A fragment ends between entries. Keep only the current fragment's characters.
 (defun l1-api-namespace-fragment (source final occupied aliases helpers)
-  (let ((entries (l1-api-namespace-heads (coerce source 'list) 0 t nil)))
+  (let ((entries (l1-api-namespace-heads (coerce source 'list) 0 t :code 0 nil)))
     (if (or (endp entries) (not (eql (caar entries) 0)))
         '(:failure "failure" "")
       (l1-api-namespace-entries entries source final occupied aliases helpers nil))))
@@ -413,11 +415,11 @@
           t
         (l1-api-common-lisp-definition-p (cdr definitions))))))
 
-(defun l1-api-aid-measure (line stored)
-  (cond ((not (stringp line)) '(:failure "failure" ""))
-        ((text-starts-with line "(measure ")
+(defun l1-api-aid-measure (form stored)
+  (cond ((not (stringp form)) '(:failure "failure" ""))
+        ((text-starts-with form "(measure ")
          (proof-with-checked-results
-             ((raw (l1-api-raw line))
+             ((raw (l1-api-raw form))
               (parsed (l1-api-parse raw))
               (name (proof-term-at (cadr parsed) 0)))
            (table-put stored name (seq-slice (cadr parsed) 1 3))))

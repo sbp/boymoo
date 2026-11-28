@@ -23,7 +23,7 @@
  (in-theory (disable char length boymoo-compiler::decode-part boymoo-compiler::index-get
                      boymoo-compiler::index-set boymoo-compiler::data-text data-delimited-text-p
                      boymoo-compiler::data-symbol boymoo-compiler::data-number
-                     boymoo-compiler::read-lines boymoo-compiler::data-datum)))
+                     boymoo-compiler::read-forms boymoo-compiler::data-datum)))
 
 (defun data-quoted-string-text-p (text characters)
   (and (equal (char text 0) #\") (data-delimited-text-p text 0 (length text) characters)))

@@ -1,0 +1,3 @@
+(package "P" (COMMON-LISP::CAR))
+(reserve (COMMON-LISP::CAR P::CDR))
+(reserve (COMMON-LISP::CAR COMMON-LISP::CDR))

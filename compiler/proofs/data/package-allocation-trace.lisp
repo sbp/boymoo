@@ -124,15 +124,15 @@
 (local
  (in-theory (disable boymoo-compiler::data-imports data-imports-allocation-trace)))
 
-(defun data-package-declarations-allocation-trace (lines packages declared declarations state-data)
-  (if (atom lines)
+(defun data-package-declarations-allocation-trace (forms packages declared declarations state-data)
+  (if (atom forms)
       nil
-    (let* ((line (car lines)) (name (boymoo-compiler::decode-part (cadr line) 0 (length (cadr line))))
-           (imports (caddr line)) (visible (equal (car line) "package"))
+    (let* ((form (car forms)) (name (boymoo-compiler::decode-part (cadr form) 0 (length (cadr form))))
+           (imports (caddr form)) (visible (equal (car form) "package"))
            (old (boymoo-compiler::index-get name declarations)))
       (cond ((and old (not (equal imports (car old)))) nil)
             (old (data-package-declarations-allocation-trace
-                  (cdr lines) packages declared
+                  (cdr forms) packages declared
                   (if visible (boymoo-compiler::index-set name (list imports (cadr old) t) declarations) declarations)
                   state-data))
             (t (let* ((number (boymoo-compiler::index-get name packages))
@@ -141,23 +141,23 @@
                  (mv-let (imports-word next) (boymoo-compiler::data-imports items number declared common-lisp state-data nil)
                    (append (data-imports-allocation-trace items number declared common-lisp state-data nil)
                            (data-package-declarations-allocation-trace
-                            (cdr lines) packages (boymoo-compiler::index-set name number declared)
+                            (cdr forms) packages (boymoo-compiler::index-set name number declared)
                             (boymoo-compiler::index-set name (list imports imports-word visible) declarations) next)))))))))
 
 (defthmd data-package-declarations-allocation-trace-is-the-declarations-block
-  (implies (and (data-state-sized-p state-data 80) (data-package-lines-storage-input-p lines))
+  (implies (and (data-state-sized-p state-data 80) (data-package-forms-storage-input-p forms))
            (equal (boymoo-compiler::data-block (mv-nth 1 (boymoo-compiler::data-package-declarations
-                                                         lines packages declared declarations state-data names)))
+                                                         forms packages declared declarations state-data names)))
                   (data-allocation-trace-block (data-package-declarations-allocation-trace
-                                               lines packages declared declarations state-data)
+                                               forms packages declared declarations state-data)
                                                (boymoo-compiler::data-block state-data))))
-  :hints (("Goal" :induct (boymoo-compiler::data-package-declarations lines packages declared declarations state-data names)
+  :hints (("Goal" :induct (boymoo-compiler::data-package-declarations forms packages declared declarations state-data names)
                   :in-theory (enable data-imports-allocation-trace-is-the-imports-block
                                      data-following-allocation-traces-appends-their-objects))))
 
 (local
  (in-theory (disable boymoo-compiler::data-package-declarations data-package-declarations-allocation-trace
-                     data-package-lines-storage-input-p boymoo-compiler::reverse-onto)))
+                     data-package-forms-storage-input-p boymoo-compiler::reverse-onto)))
 
 (defun data-package-vectors-allocation-trace (names packages declarations state-data reversed)
   (if (atom names)
@@ -256,16 +256,16 @@
 (local
  (in-theory (disable boymoo-compiler::data-package-vectors data-package-vectors-allocation-trace)))
 
-(defun data-packages-allocation-trace (lines packages state-data reversed)
-  (mv-let (decls next names) (boymoo-compiler::data-package-declarations lines packages nil nil state-data nil)
-    (append (data-package-declarations-allocation-trace lines packages nil nil state-data)
+(defun data-packages-allocation-trace (forms packages state-data reversed)
+  (mv-let (decls next names) (boymoo-compiler::data-package-declarations forms packages nil nil state-data nil)
+    (append (data-package-declarations-allocation-trace forms packages nil nil state-data)
             (data-package-vectors-allocation-trace names packages decls next reversed))))
 
 (defthmd data-packages-allocation-trace-is-the-package-block
-  (implies (and (data-state-sized-p state-data 80) (data-package-lines-storage-input-p lines) (data-word-chunks-p reversed))
+  (implies (and (data-state-sized-p state-data 80) (data-package-forms-storage-input-p forms) (data-word-chunks-p reversed))
            (equal (boymoo-compiler::data-block (mv-nth 1 (boymoo-compiler::data-packages
-                                                         lines number packages state-data reversed)))
-                  (data-allocation-trace-block (data-packages-allocation-trace lines packages state-data reversed)
+                                                         forms number packages state-data reversed)))
+                  (data-allocation-trace-block (data-packages-allocation-trace forms packages state-data reversed)
                                                (boymoo-compiler::data-block state-data))))
   :hints (("Goal" :use ((:instance data-package-declarations-preserve-sized-state
                                    (declared nil) (declarations nil) (names nil) (start 80)))

@@ -105,8 +105,8 @@
                 (character-listp name)
                 (symbol-listp imports)
                 (booleanp hidden)
-                (true-listp lines))
-           (guard-world-p (declare-package name imports hidden lines w)))
+                (true-listp forms))
+           (guard-world-p (declare-package name imports hidden forms w)))
   :hints (("Goal" :in-theory (disable import-trie))))
 
 (defthm cg-specials-trie-keeps-trie
@@ -137,9 +137,9 @@
            :expand ((guard-trie-value-p (trie-get key node) :import))
            :in-theory (disable cg-trie-get-keeps-value))))
 
-(defthm cg-ground-line-keeps-world
-  (implies (and (guard-world-p w) (guard-ground-line-p line))
-           (guard-world-p (ground-line line w)))
+(defthm cg-ground-form-keeps-world
+  (implies (and (guard-world-p w) (guard-ground-form-p form))
+           (guard-world-p (ground-form form w)))
   :hints (("Goal" :in-theory (disable declare-package put-entry count-one
                                      package-rule-name unit-fact guard-sized-clause-p
                                      specials-trie import-trie set-specials set-acl2

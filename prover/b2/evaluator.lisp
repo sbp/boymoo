@@ -222,9 +222,9 @@
                               *proof-false*))
          (definitions (list (list ev (list x a) ev-body) (list evl (list x a) evl-body))))
     (proof-with-checked-results
-        ((line (proof-line "define" (cons *termination-all* definitions)))
+        ((form (proof-form "define" (cons *termination-all* definitions)))
          (lib (library-library-with-entries
-               lib (append (library-library-entries lib) (list (list "define" ev nil line)))))
+               lib (append (library-library-entries lib) (list (list "define" ev nil form)))))
          (measure (list *library-count* x))
          (measures (table-put (list (cons ev measure)) evl measure))
          (calls (termination-recursive-calls *termination-all* definitions))

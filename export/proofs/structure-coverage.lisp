@@ -143,8 +143,8 @@
 
 (defthm structure-introduced-member-is-covered
   (implies (and (not (stringp name))
-                (member-equal name (bx-introduced line)))
-           (structure-event-line-supplies-p name line))
+                (member-equal name (bx-introduced form)))
+           (structure-event-form-supplies-p name form))
   :hints (("Goal" :in-theory (enable bx-introduced))))
 
 (defthm structure-added-definition-is-covered
@@ -154,7 +154,7 @@
                (structure-items-account-for-p name items)))
   :hints (("Goal" :induct (bx-add-defined items defined)
                   :in-theory (disable bx-add-names bx-introduced hons-get
-                                      structure-line-supplies-p
+                                      structure-form-supplies-p
                                       structure-coverage-is-statement-or-note))))
 
 (defun structure-accounting-item (name items)

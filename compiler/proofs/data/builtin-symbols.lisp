@@ -23,9 +23,9 @@
 
 (local
  (defthm common-lisp-number-is-the-package-lookup
-   (equal (mv-nth 0 (data-before-buckets lines package-lines))
+   (equal (mv-nth 0 (data-before-buckets forms package-forms))
           (boymoo-compiler::index-get
-           "COMMON-LISP" (boymoo-compiler::data-package-numbers package-lines 0 nil)))
+           "COMMON-LISP" (boymoo-compiler::data-package-numbers package-forms 0 nil)))
    :rule-classes nil
    :hints (("Goal" :in-theory (e/d (data-before-buckets)
                                   (boymoo-compiler::index-get boymoo-compiler::data-package-numbers
@@ -49,10 +49,10 @@
 
 (defthmd data-build-loads-builtin-name-fields
   (let ((name (data-builtin-name truth)) (address (+ base (if truth 96 80))))
-    (implies (and (proof-image-at-p (car (boymoo-compiler::data-build lines package-lines)) base machine)
-                  (data-program-storage-input-p lines)
+    (implies (and (proof-image-at-p (car (boymoo-compiler::data-build forms package-forms)) base machine)
+                  (data-program-storage-input-p forms)
                   (boymoo-compiler::index-get
-                   "COMMON-LISP" (boymoo-compiler::data-package-numbers package-lines 0 nil))
+                   "COMMON-LISP" (boymoo-compiler::data-package-numbers package-forms 0 nil))
                   (integerp base))
              (and (equal (proof-load-word address machine) (+ 1 (* 256 (length name))))
                   (equal (proof-load-string (length name) (+ 8 address) machine) name))))
@@ -68,8 +68,8 @@
 
 (local
  (defthm initial-symbol-header-chunks
-   (let* ((header (car (data-image-parts lines package-lines)))
-          (number (mv-nth 0 (data-before-buckets lines package-lines)))
+   (let* ((header (car (data-image-parts forms package-forms)))
+          (number (mv-nth 0 (data-before-buckets forms package-forms)))
           (index (if truth 7 4)))
      (implies number
               (and (equal (nth index header) 4098)
@@ -79,9 +79,9 @@
                                   (boymoo-compiler::data-bucket-vector))))))
 
 (defthmd data-build-loads-builtin-symbol-fields
-  (let* ((number (mv-nth 0 (data-before-buckets lines package-lines)))
+  (let* ((number (mv-nth 0 (data-before-buckets forms package-forms)))
          (address (+ base (if truth 56 32))))
-    (implies (and (proof-image-at-p (car (boymoo-compiler::data-build lines package-lines)) base machine)
+    (implies (and (proof-image-at-p (car (boymoo-compiler::data-build forms package-forms)) base machine)
                   (natp number) (proof-immediate-integer-p number) (integerp base))
              (and (equal (proof-load-word address machine) 4098)
                   (equal (proof-load-word (+ 8 address) machine) (data-builtin-name-word truth))
@@ -91,7 +91,7 @@
                         (:instance data-build-loads-header-field (field (if truth 9 6)))
                         (:instance initial-symbol-header-chunks)
                         (:instance data-immediate-integer-twos-complement
-                                   (integer (mv-nth 0 (data-before-buckets lines package-lines)))))
+                                   (integer (mv-nth 0 (data-before-buckets forms package-forms)))))
                   :in-theory (disable initial-symbol-header-chunks proof-integer-word))))
 
 (defun data-builtin-symbol-records-p (truth base objects)
@@ -136,9 +136,9 @@
 (local
  (defthm builtin-name-is-the-earlier-child
    (let ((word (data-builtin-name-word truth)) (name (data-builtin-name truth)))
-     (implies (and (proof-image-at-p (car (boymoo-compiler::data-build lines package-lines)) base machine)
-                   (proof-span-p base 112) (data-program-storage-input-p lines)
-                   (natp (mv-nth 0 (data-before-buckets lines package-lines)))
+     (implies (and (proof-image-at-p (car (boymoo-compiler::data-build forms package-forms)) base machine)
+                   (proof-span-p base 112) (data-program-storage-input-p forms)
+                   (natp (mv-nth 0 (data-before-buckets forms package-forms)))
                    (data-builtin-symbol-records-p truth base objects))
               (data-child-value-p word name (if truth 13 11) base objects packages machine)))
    :rule-classes nil
@@ -170,12 +170,12 @@
                    :in-theory (disable common-lisp-witness-resolves-nil-and-t proof-immediate-integer-p)))))
 
 (defthmd data-build-view-of-builtin-symbol
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (number (mv-nth 0 (data-before-buckets lines package-lines)))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (number (mv-nth 0 (data-before-buckets forms package-forms)))
          (package (nth number packages))
          (witness (proof-package-witness package)))
     (implies (and (proof-image-at-p image base machine) (proof-span-p base 112)
-                  (data-program-storage-input-p lines) (natp number) (proof-immediate-integer-p number)
+                  (data-program-storage-input-p forms) (natp number) (proof-immediate-integer-p number)
                   (< number (len packages)) (equal (proof-package-name package) "COMMON-LISP")
                   (symbolp witness) (equal (symbol-package-name witness) "COMMON-LISP")
                   (data-builtin-symbol-records-p truth base objects))
@@ -183,14 +183,14 @@
   :hints (("Goal" :use (builtin-name-is-the-earlier-child data-build-loads-builtin-symbol-fields
                         initial-symbol-word-points-at-header
                         (:instance visible-immediate-number-is-a-child-value
-                                   (number (mv-nth 0 (data-before-buckets lines package-lines)))
+                                   (number (mv-nth 0 (data-before-buckets forms package-forms)))
                                    (rank (if truth 13 11)))
                         (:instance builtin-two-fields-denote-the-source-symbol
-                                   (number (mv-nth 0 (data-before-buckets lines package-lines))))
+                                   (number (mv-nth 0 (data-before-buckets forms package-forms))))
                         (:instance data-view-of-static-two-field-header
                                    (type 2) (word (data-builtin-symbol-word truth))
                                    (first (data-builtin-name truth))
-                                   (second (mv-nth 0 (data-before-buckets lines package-lines)))))
+                                   (second (mv-nth 0 (data-before-buckets forms package-forms)))))
                   :in-theory (e/d (proof-value-p)
                                  (data-program-storage-input-p proof-immediate-integer-p proof-integer-word
                                   data-child-value-p data-two-field-view visible-immediate-number-is-a-child-value

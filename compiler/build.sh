@@ -16,7 +16,14 @@
 # in order.
 #
 # Several builds can run at once when each has its own DIR.
+#
+# It runs before any compiled canonicaliser or forms tool can exist, so it
+# sets TOOLS_ON_RUNNER, by which canonicaliser/canonicalise.sh and
+# forms/forms.sh, and checker/library.sh through it, run on the reference
+# runner.
 set -eu
+TOOLS_ON_RUNNER=1
+export TOOLS_ON_RUNNER
 
 dir=build/compiler
 export_it=0
@@ -72,24 +79,37 @@ done
 
 [ "$export_it" -eq 1 ] || exit 0
 
+# An export is written again when the book or the exporter's printer,
+# build/export/acl2/canon, is newer than it.
 out=build/export/books/$acl/$top
-if [ "$stale" -eq 1 ] || [ ! -s "$out.program" ] || [ "$acl/$top.cert" -nt "$out.program" ]; then
-    sh export/book.sh "$acl/$top"
+if [ "$stale" -eq 1 ] || [ ! -s "$out.program" ] || [ "$acl/$top.cert" -nt "$out.program" ] ||
+  [ build/export/acl2/canon.cert -nt "$out.program" ]
+then
+  sh export/book.sh "$acl/$top"
 fi
-if [ ! -s "$out.program" ] || [ ! -s "$out.readback" ] ||
-   ! awk '{ m = $NF; sub(/\)$/, "", m); if ($(NF - 1) != m) bad = 1 }
-          END { exit bad }' "$out.readback"; then
+. compiler/readback.sh
+if [ ! -s "$out.program" ] || ! readback_agrees "$out.readback"
+then
     echo "compiler/build.sh: the export failed; see $out.log" >&2
     exit 1
 fi
 cp "$out.statements" "$dir/compiler.statements"
 cp "$out.program" "$dir/compiler.program"
-grep '^(define ' spec/ground.txt > "$dir/ground.program"
+# The canonicaliser and checker/library.sh read the forms of each text,
+# whatever their layout.
+sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program"
+
+# With no definition, a call of hard-error or throw-nonexec-error stops,
+# as in ACL2. The statements given to checker/library.sh define the two
+# functions before the compiler's statements, so that the library it
+# writes leaves out their definitions.
 lib=$dir/library.statements
-awk -f checker/library.awk spec/ground.txt "$out.statements" \
-    build/export/library.statements > "$lib.all"
-# With no definition, a call of hard-error
-# or throw-nonexec-error stops, as in ACL2.
-awk '! /^\(define COMMON-LISP::NIL \(ACL2::(HARD-ERROR|THROW-NONEXEC-ERROR) /' "$lib.all" > "$lib.tmp"
-rm -f "$lib.all"
+{
+  printf '%s\n' \
+    '(define COMMON-LISP::NIL (ACL2::HARD-ERROR (ACL2::CTX ACL2::STR ACL2::ALIST) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))' \
+    '(define COMMON-LISP::NIL (ACL2::THROW-NONEXEC-ERROR (ACL2::FN ACL2::ACTUALS) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))'
+  cat "$out.statements"
+} > "$dir/library-needs.statements"
+sh checker/library.sh spec/ground.txt "$dir/library-needs.statements" \
+  build/export/library.statements "$lib.tmp"
 mv "$lib.tmp" "$lib"

@@ -124,68 +124,6 @@
    :hints (("Goal" :induct (boymoo::lex-plain cs acc)
             :in-theory (e/d (boymoo::lex-plain) (rt-plain-char-p))))))
 
-; Hexadecimal digits determine a unique byte, and reading that byte
-; as two digits recovers the same pair.
-(local
- (defthm rt-hex-value-bounds
-   (implies (boymoo::hex-value c)
-            (and (characterp c) (integerp (boymoo::hex-value c))
-                 (<= 0 (boymoo::hex-value c)) (< (boymoo::hex-value c) 16)))
-   :rule-classes ((:forward-chaining :trigger-terms ((boymoo::hex-value c))))
-   :hints (("Goal" :in-theory (enable boymoo::hex-value)))))
-
-(local
- (defthm rt-hex-value-injective
-   (implies (and (boymoo::hex-value a) (boymoo::hex-value b))
-            (equal (equal (boymoo::hex-value a) (boymoo::hex-value b))
-                   (equal a b)))
-   :rule-classes nil
-   :hints (("Goal" :use ((:instance rt-equal-char-codes (x a) (y b)))
-            :in-theory (e/d (boymoo::hex-value) (rt-equal-char-codes))))))
-
-(local
- (defthm rt-base-16-components-are-unique
-   (implies (and (integerp h1) (integerp h2)
-                 (natp l1) (< l1 16) (natp l2) (< l2 16)
-                 (equal (+ (* 16 h1) l1) (+ (* 16 h2) l2)))
-            (and (equal h1 h2) (equal l1 l2)))
-   :rule-classes nil
-   :hints (("Goal" :cases ((< h1 h2) (< h2 h1))))))
-
-(local
- (defthm rt-hex-digit-values-from-byte
-   (implies (and (boymoo::hex-value hi) (boymoo::hex-value lo))
-            (let* ((code (+ (* 16 (boymoo::hex-value hi)) (boymoo::hex-value lo)))
-                   (read-hi (boymoo::hex-value (rt-hex-high code)))
-                   (read-lo (boymoo::hex-value (rt-hex-low code))))
-              (and (equal read-hi (boymoo::hex-value hi))
-                   (equal read-lo (boymoo::hex-value lo)))))
-   :hints (("Goal" :use ((:instance rt-read-hex
-                            (n (+ (* 16 (boymoo::hex-value hi)) (boymoo::hex-value lo))))
-                        (:instance rt-base-16-components-are-unique
-                         (h1 (boymoo::hex-value hi)) (l1 (boymoo::hex-value lo))
-                         (h2 (boymoo::hex-value (rt-hex-high
-                               (+ (* 16 (boymoo::hex-value hi)) (boymoo::hex-value lo)))))
-                         (l2 (boymoo::hex-value (rt-hex-low
-                               (+ (* 16 (boymoo::hex-value hi)) (boymoo::hex-value lo)))))))
-            :in-theory (disable rt-read-hex)))))
-
-(local
- (defthm rt-hex-digits-from-byte
-   (implies (and (boymoo::hex-value hi) (boymoo::hex-value lo))
-            (let ((code (+ (boymoo::hex-value lo) (* 16 (boymoo::hex-value hi)))))
-              (and (equal (rt-hex-high code) hi)
-                   (equal (rt-hex-low code) lo))))
-   :hints (("Goal" :use
-            ((:instance rt-hex-digit-values-from-byte)
-             (:instance rt-hex-value-injective
-              (a (rt-hex-high (+ (* 16 (boymoo::hex-value hi)) (boymoo::hex-value lo))))
-              (b hi))
-             (:instance rt-hex-value-injective
-              (a (rt-hex-low (+ (* 16 (boymoo::hex-value hi)) (boymoo::hex-value lo))))
-              (b lo)))
-            :in-theory (disable rt-hex-digit-values-from-byte)))))
-
 ; A quoted scan preserves the relation between the characters it has
 ; decoded and the characters of their escaped spelling.
 (local
@@ -203,35 +141,6 @@
    :hints (("Goal" :use ((:instance rt-escaped-text-of-append
                                      (x (revappend dec nil)) (y (list c))))
             :in-theory (disable rt-escaped-text-of-append rt-escaped-char)))))
-
-(local
- (defthm rt-backslash-code
-   (implies (characterp c)
-            (equal (equal (char-code c) 92) (equal c #\\)))
-   :hints (("Goal" :use ((:instance rt-equal-char-codes (x c) (y #\\)))
-            :in-theory (disable rt-equal-char-codes)))))
-
-(local
- (defthm rt-read-escape-is-required
-   (implies (and (boymoo::hex-value hi) (boymoo::hex-value lo) (characterp close))
-            (let ((code (+ (boymoo::hex-value lo) (* 16 (boymoo::hex-value hi)))))
-              (implies (or (< code 32) (< 126 code) (equal code 92)
-                           (equal code (char-code close)))
-                       (equal (rt-escaped-char (code-char code) close)
-                              (list #\\ hi lo)))))
-   :hints (("Goal"
-            :use (rt-hex-digits-from-byte
-                  (:instance rt-equal-char-codes
-                             (x (code-char (+ (* 16 (boymoo::hex-value hi))
-                                              (boymoo::hex-value lo))))
-                             (y close)))
-            :in-theory (disable rt-equal-char-codes rt-hex-digits-from-byte)))))
-
-(local
- (defthm rt-read-literal-is-allowed
-   (implies (and (characterp c) (< 31 (char-code c)) (< (char-code c) 127)
-                 (not (equal (char-code c) 92)) (not (equal c close)))
-            (equal (rt-escaped-char c close) (list c)))))
 
 (local
  (defthm rt-character-listp-of-reverse
@@ -252,12 +161,8 @@
                    (equal (revappend raw cs)
                           (revappend (cadr r) (cons close (cddr r)))))))
    :hints (("Goal" :induct (boymoo::lex-quoted cs close dec raw)
-            :in-theory (e/d (boymoo::lex-quoted) (rt-escaped-text rt-escaped-char))
-            :do-not '(generalize fertilize) :do-not-induct t)
-           ("Subgoal *1/2" :use ((:instance rt-read-escape-is-required
-                                            (hi (cadr cs)) (lo (caddr cs))))
-            :in-theory (e/d (boymoo::lex-quoted)
-                             (rt-escaped-text rt-escaped-char rt-read-escape-is-required))))))
+            :in-theory (e/d (boymoo::lex-quoted) (rt-escaped-text))
+            :do-not '(generalize fertilize) :do-not-induct t))))
 
 (local
  (defthm rt-read-quoted-text
@@ -356,8 +261,8 @@
                   (:instance rt-lex-plain-keeps-text (acc nil)))
             :in-theory (disable rt-lex-plain-keeps-text)))))
 
-; The sharp scan writes the two digits of a character, or the text
-; of each rational part with the punctuation of a complex rational.
+; The sharp scan writes a character after #\, or the text of each
+; rational part with the punctuation of a complex rational.
 (defthm rt-cons-of-front-and-tail
   (implies (and (consp x) (equal c (car x)))
            (equal (cons c (cdr x)) x)))
@@ -397,14 +302,16 @@
             (rt-reader-atom-in-table-p x pkgs))
    :hints (("Goal" :in-theory (enable rt-reader-atom-in-table-p)))))
 
+; With no current package no bare symbol is read, and every atom read is
+; the canonical text of its value.
 (defthm rt-read-atom-is-canonical
-  (let ((r (boymoo::lex-atom cs pkgs)))
+  (let ((r (boymoo::lex-atom cs pkgs nil)))
     (implies r
              (and (not (consp (car r)))
                   (rt-reader-atom-in-table-p (car r) pkgs)
                   (equal (append (rt-reader-atom-text (car r)) (cdr r)) cs))))
   :rule-classes nil
-  :hints (("Goal" :in-theory (e/d (boymoo::lex-atom)
+  :hints (("Goal" :in-theory (e/d (boymoo::lex-atom boymoo::lex-bare)
                                    (boymoo::lex-symbol-rest rt-plain-char-p
                                     rt-read-plain-number rt-lex-plain-keeps-text))
            :use ((:instance rt-read-plain-number)

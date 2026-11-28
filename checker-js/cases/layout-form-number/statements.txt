@@ -1,0 +1,7 @@
+(reserve
+  ACL2::X)
+; A comment.
+(reserve
+  ACL2::Y)
+(reserve ACL2::Z
+  ACL2::W)

@@ -3,11 +3,11 @@
 
 (defconst *b2-api-prefix* "B2")
 
-(defun b2-api-raw-line (line)
-  (let ((size (length line)))
-    (if (and (< 0 size) (eql (char line (1- size)) #\Newline))
-        (subseq line 0 (1- size))
-      line)))
+(defun b2-api-raw-form (form)
+  (let ((size (length form)))
+    (if (and (< 0 size) (eql (char form (1- size)) #\Newline))
+        (subseq form 0 (1- size))
+      form)))
 
 (defun b2-api-parse (raw)
   (b2-reuse-parse raw))
@@ -63,17 +63,17 @@
            (library-library-with-proof lib (proof-proof-with-facts proof next))))))
      (t lib))))
 
-(defun b2-api-fill (lib lines seen)
-  (declare (xargs :measure (acl2-count lines)))
-  (if (endp lines)
+(defun b2-api-fill (lib forms seen)
+  (declare (xargs :measure (acl2-count forms)))
+  (if (endp forms)
       (list lib seen)
-    (let ((raw (b2-api-raw-line (car lines))))
+    (let ((raw (b2-api-raw-form (car forms))))
       (if (member-equal raw seen)
-          (b2-api-fill lib (cdr lines) seen)
+          (b2-api-fill lib (cdr forms) seen)
         (proof-with-checked-results
          ((parsed (b2-api-parse raw))
           (next (b2-run-admit lib (car parsed) (cadr parsed))))
-         (b2-api-fill next (cdr lines) (cons raw seen)))))))
+         (b2-api-fill next (cdr forms) (cons raw seen)))))))
 
 (defun b2-api-ground ()
   (library-library-init (proof-proof-init)))
@@ -85,8 +85,8 @@
                        (proof-proof-definitions proof)
                        (proof-proof-primitives proof)))))
 
-(defun b2-api-library (lines)
-  (b2-api-fill (b2-api-new-context (b2-api-ground)) lines nil))
+(defun b2-api-library (forms)
+  (b2-api-fill (b2-api-new-context (b2-api-ground)) forms nil))
 
 (defun b2-api-prelude ()
   (proof-with-checked-results
@@ -94,25 +94,25 @@
     (groups (b2-api-entries-groups (library-library-entries lib))))
    (list lib groups)))
 
-(defun b2-api-measure-lines (aids measures)
+(defun b2-api-measure-forms (aids measures)
   (if (endp aids)
       measures
     (let ((raw (car aids)))
       (if (text-starts-with raw "(measure ")
           (proof-with-checked-results
-           ((parsed (b2-api-parse (b2-api-raw-line raw))))
+           ((parsed (b2-api-parse (b2-api-raw-form raw))))
            (let ((data (cadr parsed)))
              (cond
               ((endp (cddr data))
                '(:failure "failure" ""))
               ((equal (caddr data) *proof-ordinal-less*)
-               (b2-api-measure-lines
+               (b2-api-measure-forms
                 (cdr aids) (table-put measures (car data) (cadr data))))
-              (t (b2-api-measure-lines (cdr aids) measures)))))
-        (b2-api-measure-lines (cdr aids) measures)))))
+              (t (b2-api-measure-forms (cdr aids) measures)))))
+        (b2-api-measure-forms (cdr aids) measures)))))
 
 (defun b2-api-measures (aids)
-  (b2-api-measure-lines aids nil))
+  (b2-api-measure-forms aids nil))
 
 (defun b2-api-claim-fact (facts formula)
   (cond ((endp facts) nil)
@@ -213,7 +213,7 @@
               (proof-proof-definitions proof))))))
 
 (defun b2-api-prove-internal (statement earlier library aids)
-  (let ((raw (b2-api-raw-line statement)))
+  (let ((raw (b2-api-raw-form statement)))
     (proof-with-checked-results ((parsed (b2-api-parse raw)))
       (let ((kind (car parsed))
             (data (cadr parsed)))

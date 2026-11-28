@@ -11,22 +11,7 @@
    (implies (plain-char-p c) (characterp c))
    :rule-classes ((:forward-chaining) (:rewrite))))
 
-(local
- (defthm cg-hex-value-is-character
-   (implies (hex-value c) (characterp c))
-   :hints (("Goal" :in-theory (enable hex-value)))
-   :rule-classes ((:forward-chaining) (:rewrite))))
-
-(local
- (defthm cg-hex-value-range
-   (implies (hex-value c)
-            (and (natp (hex-value c)) (<= (hex-value c) 15)))
-   :rule-classes
-   ((:rewrite)
-    (:linear :corollary (implies (hex-value c) (<= (hex-value c) 15)))
-    (:linear :corollary (implies (hex-value c) (<= 0 (hex-value c)))))))
-
-(local (in-theory (disable hex-value plain-char-p)))
+(local (in-theory (disable plain-char-p)))
 
 (local
  (defthm cg-lex-quoted-shape
@@ -37,7 +22,7 @@
 
 (local
  (defthm cg-lex-quoted-characters
-   (implies (and (character-listp dec) (character-listp raw))
+   (implies (and (character-listp dec) (character-listp raw) (characterp close))
             (and (character-listp (car (lex-quoted cs close dec raw)))
                  (character-listp (car (cdr (lex-quoted cs close dec raw))))))
    :hints (("Goal" :induct (lex-quoted cs close dec raw)))))
@@ -85,6 +70,9 @@
 
 (verify-guards lex-symbol-rest
   :hints (("Goal" :in-theory (disable lex-part trie-get app text-symbol))))
+
+(verify-guards lex-bare
+  :hints (("Goal" :in-theory (disable trie-get app text-symbol))))
 
 (local
  (defthm cg-digits-value-integer-or-nil
@@ -134,5 +122,6 @@
 
 (verify-guards lex-atom
   :hints (("Goal" :in-theory (disable lex-part lex-plain lex-sharp lex-quoted
-                                     lex-symbol-rest number-value trie-get rev))))
+                                     lex-symbol-rest lex-bare number-value
+                                     trie-get rev))))
 

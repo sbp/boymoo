@@ -4,7 +4,7 @@
 ; (check-four GROUND LIBRARY STATEMENTS PROOFS LIBRARY-PROOFS) takes the
 ; bytes of spec/ground.txt and the four inputs as strings. It returns a
 ; list of the verdict without its line feed (spec/formats.md, section 9)
-; and an explanation that is empty if every line was admitted.
+; and an explanation that is empty if every form was admitted.
 ; (check GROUND LIBRARY STATEMENTS PROOFS) uses empty library proofs.
 
 (in-package "BOYMOO")
@@ -50,7 +50,237 @@
   '(:fact :instantiate :subsume :cut :substitute :beta :compute :induct))
 
 (defconst *unreadable*
-  "not a line of the format, a word that may not stand here, or a symbol that does not exist")
+  "not a form of the format, a word that may not stand here, or a symbol that does not exist")
+
+; ---------------------------------------------------------------------------
+; The forms of an input, read from its string (spec/formats.md, section 1).
+
+; The K characters of the string S before the position J, followed by ACC.
+(defun string-chars (s j k acc)
+  (declare (xargs :guard (and (stringp s) (natp j) (natp k) (<= k j)
+                              (<= j (length s)) (character-listp acc))
+                  :verify-guards nil
+                  :measure (acl2-count k)))
+  (if (zp k)
+      acc
+    (string-chars s (+ -1 j) (+ -1 k) (cons (char s (+ -1 j)) acc))))
+
+; The forms of the string S from the position I on, each written
+; (S START . END), for the characters of S from START up to END: from the
+; opening parenthesis of the form to its closing one.  K is the number of
+; characters of S from I on, DEPTH the number of lists open at I, START
+; where the form that holds I began, and ACC the forms before it, the last
+; first.  MODE says what holds I:
+;
+;   :SPACE    whitespace between forms, or the start of the text;
+;   :AFTER    the end of a form, after which whitespace must stand;
+;   :COMMENT  a comment, between forms or inside one;
+;   :FORM     a form, outside its strings, bars, characters and comments;
+;   :SHARP    a form, just after a #;
+;   :CHAR     a form, just after #\, where any character stands for itself;
+;   :STRING   a string, after its opening double quote;
+;   :BARS     a part of a symbol, after its opening bar;
+;   :STRING-ESCAPE, :BARS-ESCAPE
+;             a string or a part between bars, just after a backslash,
+;             where the character stands for itself.
+;
+; A form ends where its outermost parenthesis closes; a parenthesis inside
+; a string, between bars, as a character or in a comment does not count,
+; nor does a double quote, a bar, a semicolon or a line feed there.  If the
+; text from some point on is not whitespace and forms, the last element is
+; NIL, which stands for one more form, and one that fails: a form
+; unfinished at the end of the text, a form after another with no
+; whitespace between them, anything else that is not an opening
+; parenthesis where a form must begin, or a byte between forms that is
+; neither whitespace nor in a comment from 32 to 126.  The bytes inside a
+; form are tested when the form is read (PARSE-FORM).  Only CHAR reads S,
+; and every form shares it, so that an input is held once, as its string,
+; and RUN makes a form a list of characters only when it reads that form
+; (FORM-CHARS).
+(defun string-forms (s start i k depth mode acc)
+  (declare (xargs :guard (and (stringp s) (natp start) (natp i) (natp k)
+                              (natp depth) (equal (+ i k) (length s))
+                              (true-listp acc))
+                  :verify-guards nil
+                  :measure (acl2-count k)))
+  (if (zp k)
+      (rev (if (equal depth 0) acc (cons nil acc)))
+    (let ((c (char s i)))
+      (cond ((equal mode :string)
+             (string-forms s start (+ 1 i) (+ -1 k) depth
+                           (if (equal c #\") :form
+                             (if (equal c #\\) :string-escape :string))
+                           acc))
+            ((equal mode :bars)
+             (string-forms s start (+ 1 i) (+ -1 k) depth
+                           (if (equal c #\|) :form
+                             (if (equal c #\\) :bars-escape :bars))
+                           acc))
+            ((equal mode :string-escape)
+             (string-forms s start (+ 1 i) (+ -1 k) depth :string acc))
+            ((equal mode :bars-escape)
+             (string-forms s start (+ 1 i) (+ -1 k) depth :bars acc))
+            ((equal mode :char)
+             (string-forms s start (+ 1 i) (+ -1 k) depth :form acc))
+            ((equal mode :comment)
+             (if (equal c #\Newline)
+                 (string-forms s start (+ 1 i) (+ -1 k) depth
+                               (if (equal depth 0) :space :form) acc)
+               (if (or (text-char-p c) (not (equal depth 0)))
+                   (string-forms s start (+ 1 i) (+ -1 k) depth :comment acc)
+                 (rev (cons nil acc)))))
+            ((equal depth 0)
+             (cond ((or (equal c #\Space) (equal c #\Newline))
+                    (string-forms s start (+ 1 i) (+ -1 k) 0 :space acc))
+                   ((equal c #\;)
+                    (string-forms s start (+ 1 i) (+ -1 k) 0 :comment acc))
+                   ((and (equal c #\() (equal mode :space))
+                    (string-forms s i (+ 1 i) (+ -1 k) 1 :form acc))
+                   (t (rev (cons nil acc)))))
+            ((and (equal mode :sharp) (equal c #\\))
+             (string-forms s start (+ 1 i) (+ -1 k) depth :char acc))
+            ((equal c #\()
+             (string-forms s start (+ 1 i) (+ -1 k) (+ 1 depth) :form acc))
+            ((equal c #\))
+             (if (equal depth 1)
+                 (string-forms s start (+ 1 i) (+ -1 k) 0 :after
+                               (cons (cons s (cons start (+ 1 i))) acc))
+               (string-forms s start (+ 1 i) (+ -1 k) (+ -1 depth) :form acc)))
+            ((equal c #\")
+             (string-forms s start (+ 1 i) (+ -1 k) depth :string acc))
+            ((equal c #\|)
+             (string-forms s start (+ 1 i) (+ -1 k) depth :bars acc))
+            ((equal c #\;)
+             (string-forms s start (+ 1 i) (+ -1 k) depth :comment acc))
+            ((equal c #\#)
+             (string-forms s start (+ 1 i) (+ -1 k) depth :sharp acc))
+            (t (string-forms s start (+ 1 i) (+ -1 k) depth :form acc))))))
+
+; The characters of a form: of a form (S START . END) of STRING-FORMS,
+; those of S from START up to END; and anything else, NIL among them, is
+; taken as the list of its characters already.
+(defun form-chars (x)
+  (declare (xargs :guard t :verify-guards nil))
+  (if (and (consp x) (stringp (car x)) (consp (cdr x))
+           (natp (car (cdr x))) (natp (cdr (cdr x)))
+           (<= (car (cdr x)) (cdr (cdr x)))
+           (<= (cdr (cdr x)) (length (car x))))
+      (string-chars (car x) (cdr (cdr x)) (- (cdr (cdr x)) (car (cdr x))) nil)
+    x))
+
+; The forms of the string TEXT, as STRING-FORMS gives them.
+(defun text-forms (text)
+  (declare (xargs :guard (stringp text) :verify-guards nil))
+  (string-forms text 0 0 (length text) 0 :space nil))
+
+; ---------------------------------------------------------------------------
+; The current package (spec/formats.md, section 2)
+;
+; A form (in-package "NAME") sets the current package, with which bare
+; symbols are read, for the forms after it in the same text; each text
+; begins with none.  NAME must name a package that exists there and is not
+; hidden.  Such a form is not counted among the forms of its text: it
+; belongs to the form after it, as whitespace does, and if it fails, that
+; form fails, or one more form after the last if none follows.
+
+(defconst *in-package-words* (word-table '("in-package") '(:in-package)))
+
+(defconst *in-package-chars* (coerce "in-package" 'list))
+
+; The characters of the string S from the position I on, before END, begin
+; with the characters CS.
+(defun chars-at-p (s i cs end)
+  (declare (xargs :guard (and (stringp s) (natp i) (natp end)
+                              (<= end (length s)) (character-listp cs))
+                  :verify-guards nil
+                  :measure (len cs)))
+  (if (consp cs)
+      (and (< i end)
+           (equal (char s i) (car cs))
+           (chars-at-p s (+ 1 i) (cdr cs) end))
+    t))
+
+; The form X of STRING-FORMS has the word in-package: after its opening
+; parenthesis stand the ten characters of that word and then a character
+; that is neither a letter from a to z nor a hyphen.
+(defun in-package-form-p (x)
+  (declare (xargs :guard t :verify-guards nil))
+  (if (and (consp x) (stringp (car x)) (consp (cdr x))
+           (natp (car (cdr x))) (natp (cdr (cdr x)))
+           (<= (cdr (cdr x)) (length (car x))))
+      (let ((s (car x))
+            (i (+ 1 (car (cdr x))))
+            (end (cdr (cdr x))))
+        (and (chars-at-p s i *in-package-chars* end)
+             (< (+ 10 i) end)
+             (let ((n (char-code (char s (+ 10 i)))))
+               (not (if (equal n 45) t (and (< 96 n) (< n 123)))))))
+    nil))
+
+; The current package that the in-package form FORM, as PARSE-FORM gives
+; it, sets: the characters of the name and its text as a part of a symbol;
+; or NIL if FORM is not one string that names a package of PKGS that is
+; not hidden.
+(defun in-package-current (form pkgs)
+  (declare (xargs :guard (guard-trie-p pkgs :package)
+                  :verify-guards nil))
+  (if (and (consp form) (equal (car form) :in-package)
+           (consp (cdr form)) (stringp (car (cdr form)))
+           (equal (cdr (cdr form)) nil))
+      (let* ((name (coerce (car (cdr form)) 'list))
+             (rec (trie-get name pkgs)))
+        (if (and (consp name) rec (not (prec-hidden rec)))
+            (cons name (part-text name))
+          nil))
+    nil))
+
+; Some form of FORMS remains that is not an in-package form that may stand
+; with the packages PKGS.
+(defun forms-remain-p (forms pkgs)
+  (declare (xargs :guard (guard-trie-p pkgs :package)
+                  :verify-guards nil))
+  (if (consp forms)
+      (if (and (in-package-form-p (car forms))
+               (in-package-current
+                (parse-form (form-chars (car forms)) *in-package-words* pkgs nil)
+                pkgs))
+          (forms-remain-p (cdr forms) pkgs)
+        t)
+    nil))
+
+; The next form of FORMS that is not an in-package form, read with the
+; words WORDS, the packages PKGS and the current package CUR as the
+; in-package forms before it set it: (FORM REST . CUR), with REST the forms
+; after it and CUR the current package after it.  FORM is NIL if the form
+; fails, or an in-package form before it.
+(defun next-form (forms words pkgs cur)
+  (declare (xargs :guard (and (guard-trie-p pkgs :package)
+                              (guard-current-package-p cur))
+                  :verify-guards nil))
+  (if (consp forms)
+      (if (in-package-form-p (car forms))
+          (let ((new (in-package-current
+                      (parse-form (form-chars (car forms)) *in-package-words* pkgs cur)
+                      pkgs)))
+            (if new
+                (next-form (cdr forms) words pkgs new)
+              (cons nil (cons (cdr forms) cur))))
+        (cons (parse-form (form-chars (car forms)) words pkgs cur)
+              (cons (cdr forms) cur)))
+    (cons nil (cons nil cur))))
+
+(local
+ (defthm next-form-shorter
+   (implies (consp forms)
+            (< (len (car (cdr (next-form forms words pkgs cur)))) (len forms)))
+   :rule-classes :linear
+   :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
+                                       in-package-current)))))
+
+(local
+ (defthm forms-remain-are-cons
+   (implies (forms-remain-p forms pkgs) (consp forms))
+   :rule-classes :forward-chaining))
 
 ; ---------------------------------------------------------------------------
 ; The ground theory (spec/logic.md, section 3)
@@ -73,7 +303,7 @@
       (specials-trie (cdr l) (trie-put (sym-text (car l)) t node))
     node))
 
-; Before the ground theory, the package COMMON-LISP, which its first line
+; Before the ground theory, the package COMMON-LISP, which its first form
 ; names, and the names T and NIL.
 (defun initial-world ()
   (declare (xargs :guard t
@@ -84,11 +314,11 @@
                                          (make-world nil nil nil nil
                                                      (list 0 0 0 0) nil)))))
 
-(defun guard-ground-line-p (line)
+(defun guard-ground-form-p (form)
   (declare (xargs :guard t))
-  (and (true-listp line)
-       (let ((data (cdr line)))
-         (case (car line)
+  (and (true-listp form)
+       (let ((data (cdr form)))
+         (case (car form)
            (:package (and (stringp (car data)) (symbol-listp (cadr data))))
            (:specials (symbol-listp (car data)))
            (:primitive (and (symbolp (car data)) (natp (cadr data))))
@@ -99,13 +329,13 @@
 ; The ground theory is part of the specification and is taken as it
 ; stands.  Its packages bring the names of their rules into use, all but
 ; COMMON-LISP, for which ACL2 has no axiom (spec/logic.md, section 4).
-(defun ground-line (line w)
+(defun ground-form (form w)
   (declare (xargs :guard
-                  (and (guard-ground-line-p line)
+                  (and (guard-ground-form-p form)
                        (guard-world-p w))
                   :verify-guards nil))
-  (let ((word (car line))
-        (data (cdr line)))
+  (let ((word (car form))
+        (data (cdr form)))
     (cond
      ((equal word :package)
       (let* ((string (car data))
@@ -139,13 +369,19 @@
           (put-entry name (list nil fact nil) w))))
      (t w))))
 
-(defun load-ground (lines w)
-  (declare (xargs :guard (guard-world-p w)
-                  :verify-guards nil))
-  (if (consp lines)
-      (let ((line (parse-line (car lines) *ground-words* (w-pkgs w))))
-        (if (and line (guard-ground-line-p line))
-            (load-ground (cdr lines) (ground-line line w))
+; The forms of the ground theory, from TEXT-FORMS, with the current package
+; CUR, which is NIL at the start of the text.
+(defun load-ground (forms cur w)
+  (declare (xargs :guard (and (guard-current-package-p cur)
+                              (guard-world-p w))
+                  :verify-guards nil
+                  :measure (len forms)
+                  :hints (("Goal" :in-theory (disable next-form forms-remain-p)))))
+  (if (forms-remain-p forms (w-pkgs w))
+      (let* ((next (next-form forms *ground-words* (w-pkgs w) cur))
+             (form (car next)))
+        (if (and form (guard-ground-form-p form))
+            (load-ground (car (cdr next)) (cdr (cdr next)) (ground-form form w))
           :bad))
     w))
 
@@ -164,14 +400,14 @@
 ; The proofs
 ;
 ; While a statement with obligations waits for its entry, the checker reads
-; the proofs one line at a time, in a context:
+; the proofs one form at a time, in a context:
 ;
 ;   (:ENTRY P)             a define, lemma or choose entry comes next, or
 ;                          the entry of the pending statement P;
 ;   (:DEFINE-ENTRY D P)    the measure or the skip of the define entry D,
 ;                          and then P again;
 ;   (:PROOF GOALS FIN BACK STEPS COUNT TOTAL)
-;                          a step or a qed line of the proof of the first
+;                          a step or the (qed) of the proof of the first
 ;                          clause of GOALS.  When all are proved, FIN, a
 ;                          pending statement or entry, is finished and the
 ;                          context is BACK, NIL if FIN is the statement.
@@ -181,7 +417,7 @@
 ;
 ; A pending statement or entry is (:THEOREM NAME TERM), (:DEFINE RULERS
 ; DEFS), (:CONSTRAIN FNS FORMULAS) or (:LEMMA NAME FACT).  Each function
-; below gives (CONTEXT . W), or a string if the line fails.
+; below gives (CONTEXT . W), or a string if the form fails.
 
 (defun guard-pending-p (p)
   (declare (xargs :guard t))
@@ -251,11 +487,11 @@
                   :verify-guards nil))
   (count-one (if (equal (car p) :theorem) 3 2) (finish p w)))
 
-; Admit a single line, taking library obligations as given.
-(defun admit (line input w)
-  (declare (xargs :guard (and (true-listp line) (guard-world-p w))
+; Admit one statement, taking library obligations as given.
+(defun admit (form input w)
+  (declare (xargs :guard (and (true-listp form) (guard-world-p w))
                   :verify-guards nil))
-  (let ((r (prepare-statement line input w)))
+  (let ((r (prepare-statement form input w)))
     (if (and (equal input :library) (consp r) (cdr r))
         (cons (give-statement (cdr r) (car r)) nil)
       r)))
@@ -298,13 +534,13 @@
 
 ; The entry of the pending statement or define entry P. GIVE-ON-SKIP
 ; holds for a statement of the library.
-(defun pending-entry (line p back give-on-skip w)
-  (declare (xargs :guard (and (true-listp line)
+(defun pending-entry (form p back give-on-skip w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-pending-p p)
                               (guard-world-p w))
                   :verify-guards nil))
-  (let ((word (car line))
-        (data (cdr line))
+  (let ((word (car form))
+        (data (cdr form))
         (kind (car p)))
     (cond ((equal word :skip)
            (if (and (consp data) (equal (cdr data) nil)
@@ -322,7 +558,7 @@
            (measure-entry data p back w))
           ((and (equal word :witness) (equal kind :constrain))
            (witness-entry data p back w))
-          (t "a line that is not the entry of the statement"))))
+          (t "a form that is not the entry of the statement"))))
 
 ; (lemma NAME L1 ... Ln), while P is pending.
 (defun lemma-head (data p w)
@@ -338,31 +574,31 @@
                       (put-entry (car data) (list nil nil nil) w)))
     "a lemma that may not be admitted"))
 
-(defun entry-head (line p library w)
-  (declare (xargs :guard (and (true-listp line)
+(defun entry-head (form p library w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-pending-p p)
                               (guard-world-p w))
                   :verify-guards nil))
-  (let ((word (car line)))
+  (let ((word (car form)))
     (cond ((or (equal word :define) (equal word :choose))
-           (let ((r (prepare-statement line :proofs w)))
+           (let ((r (prepare-statement form :proofs w)))
              (if (stringp r)
                  r
                (cons (if (cdr r)
                          (list :define-entry (cdr r) p)
                        (list :entry p))
                      (car r)))))
-          ((equal word :lemma) (lemma-head (cdr line) p w))
-          (t (pending-entry line p nil library w)))))
+          ((equal word :lemma) (lemma-head (cdr form) p w))
+          (t (pending-entry form p nil library w)))))
 
-(defun proof-step (line ctx w)
-  (declare (xargs :guard (and (true-listp line)
+(defun proof-step (form ctx w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-proof-context-p ctx)
                               (equal (car ctx) :proof)
                               (guard-world-p w))
                   :verify-guards nil))
-  (let ((word (car line))
-        (data (cdr line))
+  (let ((word (car form))
+        (data (cdr form))
         (goals (car (cdr ctx)))
         (p (car (cdr (cdr ctx))))
         (back (car (cdr (cdr (cdr ctx)))))
@@ -376,7 +612,7 @@
             (if (consp (cdr goals))
                 (start-proofs (cdr goals) p back w)
               (cons back (finish p w)))
-          "a qed line that does not end a proof of its clause")
+          "a (qed) that does not end a proof of its clause")
       (if (member-p word *step-words*)
           (let ((c (check-step word data steps count (- *budget* total) w)))
             (if c
@@ -384,121 +620,76 @@
                             (+ total (sum (cdr c))))
                       w)
               "a step that does not follow, or passes the budget"))
-        "a head line inside a proof"))))
+        "a head inside a proof"))))
 
-(defun proof-line (line ctx library w)
-  (declare (xargs :guard (and (true-listp line)
+(defun proof-form (form ctx library w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-proof-context-p ctx)
                               (consp ctx)
                               (guard-world-p w))
                   :verify-guards nil))
   (let ((kind (car ctx)))
-    (cond ((equal kind :entry) (entry-head line (car (cdr ctx)) library w))
+    (cond ((equal kind :entry) (entry-head form (car (cdr ctx)) library w))
           ((equal kind :define-entry)
-           (if (or (equal (car line) :measure) (equal (car line) :skip))
-               (pending-entry line (car (cdr ctx))
+           (if (or (equal (car form) :measure) (equal (car form) :skip))
+               (pending-entry form (car (cdr ctx))
                               (list :entry (car (cdr (cdr ctx)))) nil w)
-             "a line that is not the measure or the skip of the define entry"))
-          (t (proof-step line ctx w)))))
-
-; ---------------------------------------------------------------------------
-; The lines of an input, read from its string.
-
-; The K characters of the string S before the position J, followed by ACC.
-(defun string-chars (s j k acc)
-  (declare (xargs :guard (and (stringp s) (natp j) (natp k) (<= k j)
-                              (<= j (length s)) (character-listp acc))
-                  :verify-guards nil
-                  :measure (acl2-count k)))
-  (if (zp k)
-      acc
-    (string-chars s (+ -1 j) (+ -1 k) (cons (char s (+ -1 j)) acc))))
-
-; The lines of the string S from the position I on, as LINES-OF gives
-; them, but each written (S START . END), for the characters of S from
-; START up to END: each line with its line feed, and last, if S does not
-; end with a line feed, what follows the last line feed.  START is where
-; the line that holds I begins, K is the number of characters of S from I
-; on, and ACC holds the lines before START, the last first.  Only CHAR
-; reads S, and every line shares it, so that an input is held once, as its
-; string, and RUN makes a line a list of characters only when it reads
-; that line (LINE-CHARS).
-(defun string-lines (s start i k acc)
-  (declare (xargs :guard (and (stringp s) (natp start) (natp i) (natp k)
-                              (<= start i) (equal (+ i k) (length s))
-                              (true-listp acc))
-                  :verify-guards nil
-                  :measure (acl2-count k)))
-  (if (zp k)
-      (rev (if (< start i) (cons (cons s (cons start i)) acc) acc))
-    (if (equal (char s i) #\Newline)
-        (string-lines s (+ 1 i) (+ 1 i) (+ -1 k)
-                      (cons (cons s (cons start (+ 1 i))) acc))
-      (string-lines s start (+ 1 i) (+ -1 k) acc))))
-
-; The characters of a line: of a line (S START . END) of STRING-LINES,
-; those of S from START up to END; and anything else is taken as the list
-; of its characters already.
-(defun line-chars (x)
-  (declare (xargs :guard t :verify-guards nil))
-  (if (and (consp x) (stringp (car x)) (consp (cdr x))
-           (natp (car (cdr x))) (natp (cdr (cdr x)))
-           (<= (car (cdr x)) (cdr (cdr x)))
-           (<= (cdr (cdr x)) (length (car x))))
-      (string-chars (car x) (cdr (cdr x)) (- (cdr (cdr x)) (car (cdr x))) nil)
-    x))
-
-(defun text-lines (text)
-  (declare (xargs :guard (stringp text) :verify-guards nil))
-  (string-lines text 0 0 (length text) nil))
+             "a form that is not the measure or the skip of the define entry"))
+          (t (proof-step form ctx w)))))
 
 ; ---------------------------------------------------------------------------
 ; One pair of statements and proofs (spec/formats.md, section 7).
-; SN and PN count the lines read from each input so far.
+; SN and PN count the forms read from each input so far, in-package forms
+; not counted.  SCUR and PCUR are the current packages of the two inputs,
+; NIL at the start of each.
 
-(defun run (slines sn plines pn ctx input w)
+(defun run (sforms sn scur pforms pn pcur ctx input w)
   (declare (xargs :guard (and (natp sn)
                               (natp pn)
+                              (guard-current-package-p scur)
+                              (guard-current-package-p pcur)
                               (guard-proof-context-p ctx)
                               (guard-world-p w))
                   :verify-guards nil
-                  :measure (+ (len slines) (len plines))
-                  :hints (("Goal" :in-theory (disable admit parse-line
-                                                    prepare-statement proof-line)))))
+                  :measure (+ (len sforms) (len pforms))
+                  :hints (("Goal" :in-theory (disable admit next-form forms-remain-p
+                                                    prepare-statement proof-form)))))
   (let* ((library (equal input :library))
          (sname (if library "library" "statements"))
-         (pname (if library "library-proofs" "proofs")))
+         (pname (if library "library-proofs" "proofs"))
+         (pkgs (w-pkgs w)))
     (if (equal ctx nil)
-        (if (consp slines)
-            (let* ((text (car slines))
-                   (line (parse-line (line-chars text) *statement-words* (w-pkgs w))))
-              (if line
-                  (let ((r (if (and library (not (consp plines)))
-                               (admit line input w)
-                             (prepare-statement line input w))))
+        (if (forms-remain-p sforms pkgs)
+            (let* ((next (next-form sforms *statement-words* pkgs scur))
+                   (form (car next)))
+              (if form
+                  (let ((r (if (and library (not (forms-remain-p pforms pkgs)))
+                               (admit form input w)
+                             (prepare-statement form input w))))
                     (if (stringp r)
                         (rejection sname (+ 1 sn) r)
-                      (run (cdr slines) (+ 1 sn) plines pn
+                      (run (car (cdr next)) (+ 1 sn) (cdr (cdr next)) pforms pn pcur
                            (if (cdr r) (list :entry (cdr r)) nil) input (car r))))
                 (rejection sname (+ 1 sn) *unreadable*)))
-          (if (consp plines)
-              (rejection pname (+ 1 pn) "a line of the proofs after the statements are done")
+          (if (forms-remain-p pforms pkgs)
+              (rejection pname (+ 1 pn) "a form of the proofs after the statements are done")
             w))
-      (if (consp plines)
-          (let* ((text (car plines))
-                 (line (parse-line (line-chars text) *proof-words* (w-pkgs w))))
-            (if line
-                (let ((r (proof-line line ctx library w)))
+      (if (forms-remain-p pforms pkgs)
+          (let* ((next (next-form pforms *proof-words* pkgs pcur))
+                 (form (car next)))
+            (if form
+                (let ((r (proof-form form ctx library w)))
                   (if (stringp r)
                       (rejection pname (+ 1 pn) r)
-                    (run slines sn (cdr plines) (+ 1 pn) (car r) input (cdr r))))
+                    (run sforms sn scur (car (cdr next)) (+ 1 pn) (cdr (cdr next))
+                         (car r) input (cdr r))))
               (rejection pname (+ 1 pn) *unreadable*)))
         (rejection sname sn "the proofs end before those of the statement")))))
 
-(defun check-library (lines n w)
+(defun check-library (forms n w)
   (declare (xargs :guard (and (natp n) (guard-world-p w))
                   :verify-guards nil))
-  (run lines n nil 0 nil :library w))
+  (run forms n nil nil 0 nil nil :library w))
 
 ; ---------------------------------------------------------------------------
 ; The verdict (spec/formats.md, section 9)
@@ -532,22 +723,20 @@
                 'string)
         (car (cdr (cdr (cdr r))))))
 
-(defun lines-of (string)
-  (declare (xargs :guard (stringp string)))
-  (split-lines (coerce string 'list) nil nil))
-
 (defun check-four (ground library statements proofs library-proofs)
   (declare (xargs :guard (and (stringp ground) (stringp library)
                              (stringp statements) (stringp proofs)
                              (stringp library-proofs))
                   :verify-guards nil))
-  (let ((g (load-ground (lines-of ground) (initial-world))))
+  (let ((g (load-ground (text-forms ground) nil (initial-world))))
     (if (equal g :bad)
         (list "the ground theory could not be read" "")
-      (let ((w (run (text-lines library) 0 (text-lines library-proofs) 0 nil :library g)))
+      (let ((w (run (text-forms library) 0 nil (text-forms library-proofs) 0 nil
+                    nil :library g)))
         (if (rejected-p w)
             (rejection-verdict w)
-          (let ((w (run (text-lines statements) 0 (text-lines proofs) 0 nil :statements w)))
+          (let ((w (run (text-forms statements) 0 nil (text-forms proofs) 0 nil
+                        nil :statements w)))
             (if (rejected-p w)
                 (rejection-verdict w)
               (list (verdict w) ""))))))))

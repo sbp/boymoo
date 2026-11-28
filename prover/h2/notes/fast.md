@@ -13,7 +13,7 @@ stored order, and split selection visits the same ordered tests.
 | Representatives | The representative of an oriented equality | A balanced tree provides membership of the full term. |
 | Learned literals | A literal in the current learning call | A balanced tree provides membership for Search and the BookProof hook. |
 | Facts used to instantiate rules | The fact name | A balanced tree indexes the active Proof's clauses. Rule construction and iteration read the ordered Proof fields. |
-| Written names | The escaped certificate name | The direct and session interfaces use a balanced tree for an admission of at least 32 lines. Traversal by key gives the BookProof's order when admission completes. |
+| Written names | The escaped certificate name | The direct and session interfaces use a balanced tree for an admission of at least 32 statements. Traversal by key gives the BookProof's order when admission completes. |
 
 The trees use `equal` for identity, ACL2's lexicographic order for terms,
 and `string<` for strings. Adding a literal clears both query tables.

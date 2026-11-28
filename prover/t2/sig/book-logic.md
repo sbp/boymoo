@@ -95,6 +95,6 @@ object or failure as `t2-book-logic-rules-init` on the supplied Library. It
 reuses the prepared index for an extension and keeps the fact order of
 the supplied Library.
 
-`(t2-book-logic-prefix-suffix prefix lines)` returns `(cons t suffix)`
-when `prefix` is a prefix of `lines`, or `nil` otherwise. It does not
+`(t2-book-logic-prefix-suffix prefix forms)` returns `(cons t suffix)`
+when `prefix` is a prefix of `forms`, or `nil` otherwise. It does not
 failure.

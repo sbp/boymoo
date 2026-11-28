@@ -5,7 +5,7 @@ Terms, Steps, Libraries, and proof entries have the forms in
 in `prover/t2/sig/tactics.md`. An event is a two-element list `(kind data)`,
 where `kind` is the entry word as a string and `data` is its list of fields.
 A source event is a three-element list `(raw kind data)`, where `raw` is the
-original line including its terminator when present.
+original form including the line feed that ends it when present.
 
 An Obligation is `(raw name kind data)` and a Candidate is
 `(entries prerequisites)`. These are the list forms of their named
@@ -39,11 +39,11 @@ They are `:field`, `:order`, `:power`, `:power-products`, `:ratios`,
 `:floor-thresholds` and `:completed-operations`.
 
 A BookProver is `(:t2-books-book-prover generator library library-measures
-theory library-lines proofs skips)`. The first field is a Generator.
+theory library-forms proofs skips)`. The first field is a Generator.
 `library` is the original library source, `library-measures` is its
-measure dictionary, and `theory` is the enriched Library. `library-lines`
-is a list of distinct lines in first-occurrence order. `proofs` and `skips`
-map statement source lines to Candidates and skip reasons, respectively.
+measure dictionary, and `theory` is the enriched Library. `library-forms`
+is a list of distinct forms in first-occurrence order. `proofs` and `skips`
+map statement forms to Candidates and skip reasons, respectively.
 
 | Call | Arguments and result | Failure |
 |---|---|---|
@@ -54,11 +54,6 @@ are outside the books.
 `(t2-books-parse-aid kind data measures hints)` processes a single event
 with the supplied measure and hint dictionaries. It returns the resulting
 `(measures hints)` or a failure from reading its fields.
-
-`(t2-books-split-lines source keepends text-p)` splits a string into lines.
-It retains each terminator if `keepends` is true. With `text-p` true it
-recognizes the extended set of line terminators. The basic set
-contains LF, CR, and CRLF.
 
 `(t2-books-failure-kind-p value kinds)` tests whether `value` is a
 failure whose kind is listed in `kinds`.

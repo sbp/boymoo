@@ -1,4 +1,4 @@
-; A single atom, with the rest of the line left for the caller.
+; A single atom, with the rest of the form left for the caller.
 
 (in-package "ACL2")
 
@@ -14,8 +14,7 @@
                         (cons #\Space (append (rt-rational-text (imagpart x))
                                                '(#\)))))))
         ((characterp x)
-         (let ((n (char-code x)))
-           (list #\# #\\ (rt-hex-high n) (rt-hex-low n))))
+         (list #\# #\\ x))
         ((stringp x)
          (cons #\" (append (rt-escaped-text (coerce x 'list) #\") '(#\"))))
         (t (rt-symbol-text (symbol-package-name x) (symbol-name x)))))
@@ -28,20 +27,19 @@
 
 (defthm rt-atom-text-characters
   (character-listp (rt-atom-text x))
-  :hints (("Goal" :in-theory (e/d (rt-atom-text rt-hex-high rt-hex-low)
-                                   (rt-escaped-text)))))
+  :hints (("Goal" :in-theory (e/d (rt-atom-text) (rt-escaped-text)))))
 
-; A rational run ends at the first character that is neither plain
-; nor a colon. The two runs in a complex rational end at its space
-; and its closing parenthesis.
+; In canonical text an atom is followed by a space or by the closing
+; parenthesis of a list or a form. Either ends a run of plain characters,
+; and either may follow a character.
 (defund rt-atom-boundary-p (rest)
-  (and (not (rt-plain-char-p (car rest)))
-       (not (equal (car rest) #\:))))
+  (and (consp rest)
+       (or (equal (car rest) #\Space) (equal (car rest) #\)))))
 
 (local
  (defthm rt-lex-atom-of-rational-text
    (implies (and (rationalp x) (rt-atom-boundary-p rest))
-            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs)
+            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs cur)
                    (cons x rest)))
    :hints (("Goal"
             :use ((:instance rt-rational-text-first-plain (r x)))
@@ -51,7 +49,7 @@
 (local
  (defthm rt-lex-atom-of-complex-text
    (implies (complex-rationalp x)
-            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs)
+            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs cur)
                    (cons x rest)))
    :hints (("Goal" :in-theory (e/d (rt-atom-text)
                                     (rt-plain-char-p))))))
@@ -59,15 +57,15 @@
 ; The opening character fixes the scan for quoted strings and characters.
 (local
  (defthm rt-lex-atom-of-character-text
-   (implies (characterp x)
-            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs)
+   (implies (and (characterp x) (rt-atom-boundary-p rest))
+            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs cur)
                    (cons x rest)))
-   :hints (("Goal" :in-theory (enable rt-atom-text)))))
+   :hints (("Goal" :in-theory (enable rt-atom-text rt-atom-boundary-p)))))
 
 (local
  (defthm rt-lex-atom-of-string-text
    (implies (stringp x)
-            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs)
+            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs cur)
                    (cons x rest)))
    :hints (("Goal" :in-theory (e/d (rt-atom-text) (rt-escaped-text))))))
 
@@ -77,7 +75,7 @@
  (defthm rt-lex-atom-of-native-symbol-text
    (implies (and (symbolp x) (rt-atom-boundary-p rest)
                  (rt-written-symbols-pass-index-p x pkgs))
-            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs)
+            (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs cur)
                    (cons (rt-reader-symbol (symbol-package-name x) (symbol-name x))
                          rest)))
    :hints (("Goal" :in-theory (e/d (rt-atom-text rt-atom-boundary-p)
@@ -87,23 +85,28 @@
   (implies (and (rt-format-datum-p x) (not (consp x))
                 (rt-written-symbols-pass-index-p x pkgs)
                 (rt-atom-boundary-p rest))
-           (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs)
+           (equal (boymoo::lex-atom (append (rt-atom-text x) rest) pkgs cur)
                   (cons (rt-datum-form x) rest)))
   :hints (("Goal" :in-theory (disable rt-written-symbols-pass-index-p)
            :expand ((rt-datum-form x) (rt-format-datum-p x)))))
 
-; A dot followed by a space cannot begin any atom. It is the punctuation
-; for the final cdr of a list.
-(defthm rt-dotted-tail-marker-is-not-an-atom
-  (implies (and (equal (car cs) #\.) (equal (cadr cs) #\Space))
-           (equal (boymoo::lex-atom cs pkgs) nil))
-  :hints (("Goal" :in-theory (enable boymoo::lex-atom boymoo::lex-plain
-                                     boymoo::number-value boymoo::split-slash
-                                     rt-plain-char-p))))
+; A dot alone cannot begin any atom: it is a run made only of dots. It is
+; the punctuation for the final cdr of a list.
+(defthm rt-lone-dot-is-not-an-atom
+  (implies (boymoo::lone-dot-p cs)
+           (equal (boymoo::lex-atom cs pkgs cur) nil))
+  :hints (("Goal" :expand ((boymoo::lex-atom cs pkgs cur)
+                            (boymoo::lex-plain cs nil)
+                            (boymoo::lex-plain (cdr cs) '(#\.)))
+           :in-theory (e/d (boymoo::lone-dot-p)
+                           (boymoo::lex-plain boymoo::lex-symbol-rest
+                            boymoo::lex-bare boymoo::lex-part boymoo::lex-sharp
+                            boymoo::lex-quoted rt-plain-char-p))
+           :do-not-induct t)))
 
 (defthm rt-lex-atom-refuses-open-parenthesis
   (implies (or (not (consp cs)) (equal (car cs) #\())
-           (equal (boymoo::lex-atom cs pkgs) nil))
+           (equal (boymoo::lex-atom cs pkgs cur) nil))
   :hints (("Goal" :in-theory (enable boymoo::lex-atom rt-plain-char-p))))
 
 (in-theory (disable boymoo::lex-atom boymoo::lex-sharp))

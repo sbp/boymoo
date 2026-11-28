@@ -10,25 +10,22 @@
 (defconst *h2-api-private-tail*
   (coerce "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+*/<=>!?$%&_^~.@-" 'list))
 
-(defun h2-api-decode-ascii (source)
-  (if (h2-computation-ascii-chars-p (coerce source 'list))
-      source
-    '(:failure "failure" "")))
-
+; A form in canonical text may hold any byte in a string, a part between bars
+; or a character.
 (defun h2-api-parse (raw)
-  (if (and (stringp raw) (h2-computation-ascii-chars-p (coerce raw 'list)))
+  (if (stringp raw)
       (let ((source (text-strip-right raw *h2-api-line-endings*)))
-        (proof-with-checked-results ((parsed (reader-reader-line (reader-reader source))))
+        (proof-with-checked-results ((parsed (reader-reader-form (reader-reader source))))
           (list (concatenate 'string source *h2-api-newline*)
                 (caar parsed)
                 (proof-freeze (cadar parsed)))))
     '(:failure "failure" "")))
 
-(defun h2-api-parse-lines (lines reversed)
-  (if (endp lines)
+(defun h2-api-parse-forms (forms reversed)
+  (if (endp forms)
       (reverse reversed)
-    (proof-with-checked-results ((parsed (h2-api-parse (car lines))))
-      (h2-api-parse-lines (cdr lines) (cons parsed reversed)))))
+    (proof-with-checked-results ((parsed (h2-api-parse (car forms))))
+      (h2-api-parse-forms (cdr forms) (cons parsed reversed)))))
 
 (defun h2-api-prefix-chars-p (prefix chars)
   (or (endp prefix)
@@ -100,11 +97,11 @@
   (h2-api-string-set-values
    (acl2::merge-sort-lexorder (h2-api-string-set-keys strings)) nil))
 
-(defun h2-api-private-names (lines names)
-  (if (endp lines)
+(defun h2-api-private-names (forms names)
+  (if (endp forms)
       (h2-api-string-set names)
-    (h2-api-private-names (cdr lines)
-                          (revappend (h2-api-private-findall (car lines)) names))))
+    (h2-api-private-names (cdr forms)
+                          (revappend (h2-api-private-findall (car forms)) names))))
 
 (defun h2-api-string-tree-find (key tree)
   (cond ((endp tree) nil)
@@ -120,7 +117,7 @@
         ((endp (cdr entries))
          (proof-with-checked-results
              ((source (proof-term-at (car entries) 3))
-              (entry (h2-api-decode-ascii (h2-api-private-sub source names))))
+              (entry (h2-api-private-sub source names)))
            (list (reverse reversed-lemmas) entry)))
         (t
          (proof-with-checked-results ((record (proof-list-of-length (car entries) 4))
@@ -142,7 +139,7 @@
                       (new (concatenate 'string (cadr name) "::PROVER-H2-" stem "-" digest))
                       (names (table-put names old new)))
                  (proof-with-checked-results
-                     ((lemma (h2-api-decode-ascii (h2-api-private-sub source names))))
+                     ((lemma (h2-api-private-sub source names)))
                    (h2-api-namespaced-tree-entries (cdr entries) private tree names
                                                   (cons lemma reversed-lemmas))))))))))
 
@@ -160,31 +157,31 @@
       nil
     (cons (caar parsed) (h2-api-library-raw (cdr parsed)))))
 
-(defun h2-api-library (lines)
-  (proof-with-checked-results ((parsed (h2-api-parse-lines lines nil))
+(defun h2-api-library (forms)
+  (proof-with-checked-results ((parsed (h2-api-parse-forms forms nil))
                                (base (h2-books-book-proof-init parsed)))
     (let ((raw (h2-api-string-set (h2-api-library-raw parsed))))
       (list base raw (h2-api-private-names raw nil)))))
 
-(defun h2-api-aids-lines (lines measures hints)
-  (if (endp lines)
+(defun h2-api-aids-forms (forms measures hints)
+  (if (endp forms)
       (list measures hints)
-    (let ((line (car lines)))
+    (let ((form (car forms)))
       (cond
-       ((not (stringp line)) '(:failure "failure" ""))
-       ((text-starts-with line '("(measure " "(hints " "(instructions "))
-        (proof-with-checked-results ((parsed (h2-api-parse line))
+       ((not (stringp form)) '(:failure "failure" ""))
+       ((text-starts-with form '("(measure " "(hints " "(instructions "))
+        (proof-with-checked-results ((parsed (h2-api-parse form))
                                      (name (proof-term-at (caddr parsed) 0)))
           (let ((data (caddr parsed)))
             (if (equal (cadr parsed) "measure")
-                (h2-api-aids-lines (cdr lines) (table-put measures name (cdr data)) hints)
+                (h2-api-aids-forms (cdr forms) (table-put measures name (cdr data)) hints)
               (proof-with-checked-results ((value (proof-term-at data 1)))
-                (h2-api-aids-lines (cdr lines) measures
+                (h2-api-aids-forms (cdr forms) measures
                                   (table-put hints name (proof-unique (h2-books-symbols value)))))))))
-       (t (h2-api-aids-lines (cdr lines) measures hints))))))
+       (t (h2-api-aids-forms (cdr forms) measures hints))))))
 
-(defun h2-api-aids (lines)
-  (h2-api-aids-lines lines nil nil))
+(defun h2-api-aids (forms)
+  (h2-api-aids-forms forms nil nil))
 
 (defun h2-api-make-world (library proof not-nil seen private earlier)
   (list :h2-world library proof not-nil seen private earlier))
@@ -214,21 +211,21 @@
            (not-nil (library-library-proof (h2-books-book-proof-library base))))
       (h2-api-make-world library proof not-nil (cadr loaded) (caddr loaded) nil))))
 
-(defun h2-api-world-advance-lines (lines proof seen private)
-  (if (endp lines)
+(defun h2-api-world-advance-forms (forms proof seen private)
+  (if (endp forms)
       (list proof (h2-api-string-set seen) (h2-api-string-set private))
-    (proof-with-checked-results ((parsed (h2-api-parse (car lines))))
+    (proof-with-checked-results ((parsed (h2-api-parse (car forms))))
       (let ((raw (car parsed)))
         (if (member-equal raw seen)
-            (h2-api-world-advance-lines (cdr lines) proof seen private)
+            (h2-api-world-advance-forms (cdr forms) proof seen private)
           (proof-with-checked-results
               ((proof (h2-books-book-proof-add-statement proof (cadr parsed) (caddr parsed))))
-            (h2-api-world-advance-lines (cdr lines) proof (cons raw seen)
+            (h2-api-world-advance-forms (cdr forms) proof (cons raw seen)
                                        (revappend (h2-api-private-findall raw) private))))))))
 
 (defun h2-api-world-advance (world earlier)
   (proof-with-checked-results
-      ((advanced (h2-api-world-advance-lines (nthcdr (len (h2-api-world-earlier world)) earlier)
+      ((advanced (h2-api-world-advance-forms (nthcdr (len (h2-api-world-earlier world)) earlier)
                                            (h2-api-world-proof world)
                                            (h2-api-world-seen world)
                                            (h2-api-world-private world))))
@@ -316,16 +313,8 @@
                       (if entries (h2-api-namespaced entries private) nil)))))))
         nil))))
 
-(defun h2-api-character-lines (chars)
-  (if (endp chars)
-      nil
-    (cons (coerce (list (car chars)) 'string)
-          (h2-api-character-lines (cdr chars)))))
-
 (defun h2-api-input-sequence (value)
-  (cond ((true-listp value) value)
-        ((stringp value) (h2-api-character-lines (coerce value 'list)))
-        (t '(:failure "failure" ""))))
+  (if (true-listp value) value '(:failure "failure" "")))
 
 (defun h2-api-prove (statement earlier library aids)
   (let ((result

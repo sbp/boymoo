@@ -14,22 +14,22 @@
        (not (keyword-sym-p s))
        (not (name-entry s w))))
 
-; BOOK is true for a line of the statements or an entry of either proofs
-; input, where a function may not be named by a symbol of COMMON-LISP.
+; BOOK is true for a statement of the second input or an entry of either
+; proofs input, where a function may not be named by a symbol of COMMON-LISP.
 (defun new-fn-name-p (s book w)
   (declare (xargs :guard (true-listp w)))
   (and (new-name-p s w)
        (not (equal s '|COMMON-LISP::QUOTE|))
        (not (and book (cl-sym-p s)))))
 
-; Puts an entry for each of the names NAMES, with ARITIES, and with LINE
+; Puts an entry for each of the names NAMES, with ARITIES, and with FORM
 ; on the first.
-(defun put-entries (names arities facts line w)
+(defun put-entries (names arities facts form w)
   (declare (xargs :guard (and (symbol-listp names) (true-listp arities) (true-listp facts) (true-listp w))))
   (if (consp names)
       (put-entries (cdr names) (cdr arities) (cdr facts) nil
                    (put-entry (car names)
-                              (list (car arities) (car facts) line)
+                              (list (car arities) (car facts) form)
                               w))
     w))
 
@@ -60,7 +60,7 @@
       (enable-fns (cdr fns)
                   (let ((e (name-entry (car (car fns)) w)))
                     (put-entry (car (car fns))
-                               (list (cdr (car fns)) (entry-fact e) (entry-line e))
+                               (list (cdr (car fns)) (entry-fact e) (entry-statement e))
                                w)))
     w))
 
@@ -75,7 +75,7 @@
       (add-facts (cdr names) (cdr facts)
                  (let ((e (name-entry (car names) w)))
                    (put-entry (car names)
-                              (list (entry-arity e) (car facts) (entry-line e))
+                              (list (entry-arity e) (car facts) (entry-statement e))
                               w)))
     w))
 
@@ -145,14 +145,14 @@
        (not (equal name (coerce "LISP" 'list)))
        (not (prefix-p (coerce "ACL2_*1*_" 'list) name))))
 
-(defun declare-package (name imports hidden lines w)
+(defun declare-package (name imports hidden forms w)
   (declare (xargs :guard (and (symbol-listp imports) (true-listp w))
                   :verify-guards nil))
   (set-pkgs (trie-put name
                       (list imports
                             (import-trie imports (symbol-names imports) nil)
                             hidden
-                            lines)
+                            forms)
                       (w-pkgs w))
             w))
 
@@ -169,7 +169,7 @@
                    (list '|ACL2::PKG-IMPORTS| (list '|COMMON-LISP::QUOTE| string))
                    (list '|COMMON-LISP::QUOTE| imports))))
 
-(defun admit-package (data line w)
+(defun admit-package (data form w)
   (declare (xargs :guard (guard-world-p w)
                   :verify-guards nil))
   (if (and (consp data) (consp (cdr data)) (equal (cdr (cdr data)) nil)
@@ -185,14 +185,14 @@
               (if (new-name-p rule w)
                   (cons (put-entry rule (list nil (package-fact string imports) nil)
                                    (declare-package name imports nil
-                                                    (cons line (prec-lines rec))
+                                                    (cons form (prec-statements rec))
                                                     w))
                         nil)
                 "the name of the package's rule is in use"))
           "a package that may not be declared"))
-    "a package line needs a name and imports"))
+    "a package statement needs a name and imports"))
 
-(defun admit-hidden-package (data line w)
+(defun admit-hidden-package (data form w)
   (declare (xargs :guard (guard-world-p w)
                   :verify-guards nil))
   (if (and (consp data) (consp (cdr data)) (equal (cdr (cdr data)) nil)
@@ -201,9 +201,9 @@
             (imports (car (cdr data))))
         (if (and (package-conditions name imports)
                  (not (trie-get name (w-pkgs w))))
-            (cons (declare-package name imports t (list line) w) nil)
+            (cons (declare-package name imports t (list form) w) nil)
           "a hidden package that may not be declared"))
-    "a hidden-package line needs a name and imports"))
+    "a hidden-package statement needs a name and imports"))
 
 ; ---------------------------------------------------------------------------
 ; Definitions
@@ -297,11 +297,11 @@
   (add-facts (def-names defs) (equations defs)
              (enable-fns (def-arities defs) w)))
 
-; The result of admitting a line is (W . PENDING), where PENDING is NIL or
-; says what the line's entry in the proofs must show; or a string that says
-; why the line fails.
-(defun admit-define (data line book w)
-  (declare (xargs :guard (and (true-listp line)
+; The result of admitting a statement or entry is (W . PENDING), where
+; PENDING is NIL or says what its entry in the proofs must show; or a
+; string that says why it fails.
+(defun admit-define (data form book w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
   (if (consp data)
@@ -315,13 +315,13 @@
               (if (and (fn-names-p names book w)
                        (distinct-p names)
                        (defs-terms-p defs extra w))
-                  (let ((w (put-entries names nil nil line w)))
+                  (let ((w (put-entries names nil nil form w)))
                     (if (calls-list-p (def-bodies defs) names)
                         (cons w (list :define rulers defs))
                       (cons (add-definitions defs w) nil)))
                 "a definition that may not be admitted"))
-          "a define line needs ruler-extenders and definitions"))
-    "a define line needs ruler-extenders and definitions"))
+          "a define form needs ruler-extenders and definitions"))
+    "a define form needs ruler-extenders and definitions"))
 
 ; ---------------------------------------------------------------------------
 ; Constraints
@@ -377,8 +377,8 @@
   (add-facts (formula-names formulas) (unit-facts (formula-terms formulas))
              (enable-fns fns w)))
 
-(defun admit-constrain (data line book w)
-  (declare (xargs :guard (and (true-listp line)
+(defun admit-constrain (data form book w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
   (if (and (consp data) (consp (cdr data)) (equal (cdr (cdr data)) nil)
@@ -394,12 +394,12 @@
                  (distinct-p (app fnames names))
                  (terms-p (formula-terms formulas) :any fns w))
             (let ((w (put-entries names nil nil nil
-                                  (put-entries fnames nil nil line w))))
+                                  (put-entries fnames nil nil form w))))
               (if (consp formulas)
                   (cons w (list :constrain fns formulas))
                 (cons (add-constraint fns formulas w) nil)))
           "a constraint that may not be admitted"))
-    "a constrain line needs functions and formulas"))
+    "a constrain statement needs functions and formulas"))
 
 ; ---------------------------------------------------------------------------
 ; Choice (spec/logic.md, section 6)
@@ -442,8 +442,8 @@
               (list '|COMMON-LISP::IF| d1 d1 (list '|COMMON-LISP::IF| d2 d2 d3))
               *nil-term*)))))
 
-(defun admit-choose (data line book w)
-  (declare (xargs :guard (and (true-listp line)
+(defun admit-choose (data form book w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
   (if (and (consp data) (consp (cdr data)) (consp (cdr (cdr data)))
@@ -467,30 +467,30 @@
                           (disjoint-p free2 (app bound free)))))
             (cons (put-entry f (list (len free)
                                      (unit-fact (choice-axiom f bound free body free2))
-                                     line)
+                                     form)
                              w)
                   nil)
           "a choice that may not be admitted"))
-    "a choose line needs five data"))
+    "a choose form needs five data"))
 
 ; ---------------------------------------------------------------------------
 ; Theorems, axioms and reserved names
 
-(defun admit-theorem (data line w)
-  (declare (xargs :guard (and (true-listp line)
+(defun admit-theorem (data form w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
   (if (and (consp data) (consp (cdr data)) (equal (cdr (cdr data)) nil))
       (let ((name (car data))
             (term (car (cdr data))))
         (if (and (new-name-p name w) (term-p term :any nil w))
-            (cons (put-entry name (list nil nil line) w)
+            (cons (put-entry name (list nil nil form) w)
                   (list :theorem name term))
           "a theorem that may not be admitted"))
-    "a theorem line needs a name and a term"))
+    "a theorem statement needs a name and a term"))
 
-(defun admit-axiom (data line library w)
-  (declare (xargs :guard (and (true-listp line)
+(defun admit-axiom (data form library w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
   (if (and (consp data) (consp (cdr data)) (equal (cdr (cdr data)) nil))
@@ -498,67 +498,70 @@
             (term (car (cdr data))))
         (if (and (new-name-p name w) (term-p term :any nil w))
             (cons (count-one (if library 3 1)
-                             (put-entry name (list nil (unit-fact term) line) w))
+                             (put-entry name (list nil (unit-fact term) form) w))
                   nil)
           "an axiom that may not be admitted"))
-    "an axiom line needs a name and a term"))
+    "an axiom statement needs a name and a term"))
 
-(defun admit-reserve (data line w)
+(defun admit-reserve (data form w)
   (declare (xargs :guard (true-listp w)))
   (if (and (consp data) (equal (cdr data) nil))
       (if (new-name-p (car data) w)
-          (cons (put-entry (car data) (list nil nil line) w) nil)
+          (cons (put-entry (car data) (list nil nil form) w) nil)
         "a reserved name that is in use or no name")
-    "a reserve line needs one name"))
+    "a reserve statement needs one name"))
 
 ; ---------------------------------------------------------------------------
-; A line that repeats an earlier one
+; A statement that repeats an earlier one
 ;
-; A line repeats an earlier line of the library or of the statements
-; exactly when it repeats the line that introduced its first name, or, for
-; a package, one of the lines that declared it: an admitted line's first
-; name was new when it was read.  Two lines in the format are the same
-; bytes exactly when their words and data are the same.
+; A statement repeats an earlier statement of the library or of the
+; statements when it has the same word and equal data, which is to say the
+; same canonical text; how either is laid out, and whether it writes its
+; symbols bare or with their packages, does not matter, since the reader
+; gives the data.  A statement repeats an earlier one exactly when it
+; repeats the statement that introduced its first name, or, for a package,
+; one of the statements that declared it: an admitted statement's first
+; name was new when it was read.
 
-(defun first-name (line)
-  (declare (xargs :guard (true-listp line)
+(defun first-name (form)
+  (declare (xargs :guard (true-listp form)
                   :verify-guards nil))
-  (let ((word (car line))
-        (data (cdr line)))
+  (let ((word (car form))
+        (data (cdr form)))
     (cond ((equal word :define) (total-car (car (cdr data))))
           ((equal word :constrain) (total-car (total-car (car data))))
           (t (car data)))))
 
-(defun repeat-p (line w)
+(defun repeat-p (form w)
   (declare (xargs :guard
-                  (and (true-listp line)
+                  (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
-  (let ((word (car line)))
+  (let ((word (car form)))
     (if (or (equal word :package) (equal word :hidden-package))
-        (and (stringp (car (cdr line)))
-             (member-p line
-                       (prec-lines (trie-get (coerce (car (cdr line)) 'list)
-                                             (w-pkgs w)))))
-      (let ((name (first-name line)))
+        (and (stringp (car (cdr form)))
+             (member-p form
+                       (prec-statements (trie-get (coerce (car (cdr form)) 'list)
+                                                  (w-pkgs w)))))
+      (let ((name (first-name form)))
         (and (symbolp name)
-             (equal (entry-line (name-entry name w)) line))))))
+             (equal (entry-statement (name-entry name w)) form))))))
 
 ; ---------------------------------------------------------------------------
-; Check a library line (:LIBRARY), a book statement (:STATEMENTS) or a
-; define or choose entry of either proofs input (:PROOFS). Reserve the
-; names of a statement with obligations. Store only statement lines for
-; the rule of repeated statements.
+; Check a statement of the library (:LIBRARY), a book statement
+; (:STATEMENTS) or a define or choose entry of either proofs input
+; (:PROOFS). Reserve the names of a statement with obligations. Store only
+; statements for the rule of repeated statements.
 
-(defun prepare-statement (line input w)
-  (declare (xargs :guard (and (true-listp line)
+(defun prepare-statement (form input w)
+  (declare (xargs :guard (and (true-listp form)
                               (guard-world-p w))
                   :verify-guards nil))
-  (let ((word (car line))
-        (data (cdr line))
+  (let ((word (car form))
+        (data (cdr form))
         (library (equal input :library))
-        (stored (if (equal input :proofs) nil line)))
-    (if (and stored (repeat-p line w))
+        (stored (if (equal input :proofs) nil form)))
+    (if (and stored (repeat-p form w))
         (cons w nil)
       (cond ((equal word :package) (admit-package data stored w))
             ((equal word :hidden-package) (admit-hidden-package data stored w))

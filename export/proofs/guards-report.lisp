@@ -8,8 +8,8 @@
                      bx-event-tuple-p bx-event-fields-p bx-ev-form
                      bx-ev-depth bx-ev-number bx-names bx-defun-form-p
                      bx-event-names-p bx-defun-forms bx-justification-p
-                     bx-line-p bx-item-list-p bx-attachment-property-p
-                     bx-known-package-alist-is-alist bx-line-listp-implies-alistp
+                     bx-form-p bx-item-list-p bx-attachment-property-p
+                     bx-known-package-alist-is-alist bx-form-listp-implies-alistp
                      bx-item-listp-implies-alistp bx-alistp-when-definition-forms-p
                      bx-definition-list-structure bx-arities-list-structure
                      bx-named-formula-list-structure
@@ -72,7 +72,7 @@
 (verify-guards bx-attachment-pairs
   :hints (("Goal" :in-theory (disable bx-attachment-props bx-pairs-of
                                      merge-sort-lexorder))))
-(verify-guards bx-attach-lines)
+(verify-guards bx-attach-forms)
 
 (local
  (defthm bx-alistp-of-revappend
@@ -205,9 +205,9 @@
 (verify-guards bx-marked-books
   :hints (("Goal" :in-theory (disable bx-book-name assoc-equal))))
 (verify-guards bx-count-word)
-(verify-guards bx-count-lines)
+(verify-guards bx-count-forms)
 (verify-guards bx-book-ttags)
-(verify-guards bx-note-lines)
+(verify-guards bx-note-forms)
 (verify-guards bx-book-globals-p)
 
 (local (in-theory (enable bx-item-listp-implies-alistp)))

@@ -1,8 +1,10 @@
 #!/bin/sh
-# Records ACL2's values for two sets of the fast runner's tests, of which
-# the reference runner cannot be the judge, because the definitions do
-# not finish on them: the sets large and loop of
-# runner-fast/test/gen.awk.  Run from the root of the repository:
+# Records ACL2's values for the set large of runner-fast/test/gen.awk, of
+# which the reference runner cannot be the judge, because the definitions
+# of most of its functions do not finish on it; runner/test.sh gives both
+# runners its calls of ash and binary-logxor, which the prelude computes
+# under -j, and compares them with these values.  Run from the root of
+# the repository:
 #
 #     sh runner-fast/test/record.sh
 #
@@ -17,29 +19,30 @@
 # every call must have a value.  It writes into build/runner-fast/record/
 # and then records, in runner-fast/test/expected/:
 #
-#   - large.txt and loop.txt: the value of each call of the set, one a
-#     line, in the order of the calls, which is what a runner prints for
-#     the calls;
-#   - cksum.txt: for each set a line with its name and what cksum prints
-#     for its calls, the checksum and the number of bytes, by which
-#     runner-fast/test.sh knows that the awk it runs under writes the
-#     calls whose values are recorded.
+#   - large.txt: the value of each call of the set, one a line, in the
+#     order of the calls, which is what a runner prints for the calls;
+#   - cksum.txt: a line with the name of the set and what cksum prints
+#     for its calls, the checksum and the number of bytes, by which a test
+#     can know that the awk it runs under writes the calls whose values
+#     are recorded.
 #
-# sh runner-fast/test.sh reads the three files and needs no ACL2.
+# sh runner/test.sh reads large.txt and needs no other ACL2 for it.
 
 T=build/runner-fast/record
 E=runner-fast/test/expected
 mkdir -p $T $E || exit 1
 rm -f $T/*.terms $T/*.read $T/*.values $T/cksum.txt
-for s in large loop; do
-    awk -v set=$s -f runner-fast/test/gen.awk > $T/$s.terms || exit 1
+for s in large
+do
+  awk -v set=$s -f runner-fast/test/gen.awk > $T/$s.terms || exit 1
 done
 {
     echo '(in-package "ACL2")'
     echo '(ld "checks/version.lsp")'
     echo '(ld "checks/canon.lsp")'
     echo '(ld "runner-fast/test/record.lsp")'
-    for s in large loop; do
+    for s in large
+    do
         echo '(set-guard-checking :none)'
         echo "(rf-record \"$T/$s.terms\" \"$T/$s\" state)"
     done
@@ -51,7 +54,8 @@ if [ $? -eq 3 ]; then
 fi
 
 status=0
-for s in large loop; do
+for s in large
+do
     n=$(grep -c . < $T/$s.terms)
     if cmp -s $T/$s.terms $T/$s.read && [ "$(grep -c . < $T/$s.values)" -eq "$n" ] &&
        ! grep -q '^no value$' $T/$s.values; then
@@ -63,8 +67,8 @@ for s in large loop; do
     fi
 done
 if [ $status -eq 0 ]; then
-    cp $T/large.values $E/large.txt && cp $T/loop.values $E/loop.txt && cp $T/cksum.txt $E/cksum.txt || exit 1
-    echo "recorded $E/large.txt, $E/loop.txt and $E/cksum.txt"
+    cp $T/large.values $E/large.txt && cp $T/cksum.txt $E/cksum.txt || exit 1
+    echo "recorded $E/large.txt and $E/cksum.txt"
 else
     echo "nothing recorded"
 fi

@@ -6,10 +6,12 @@ models, and the proof books in `build/compiler/proofs`. Its logs and
 certificates stay there. Proof book certification uses
 `:skip-proofs-okp nil`, `:defaxioms-okp nil` and `:ttags nil`.
 
-On 2026-11-27, `sh compiler/proofs/certify.sh` succeeded with ACL2 8.7 and an
-empty `build/compiler/proofs` directory. The 24 proof books cover P0 through P9
-and contain 194 theorem events, including local lemmas, and 39 executable
-assertions.
+On 2026-11-28, `sh compiler/proofs/certify.sh` succeeded with ACL2 8.7 and an
+empty `build/compiler/proofs` directory, in 78 seconds. The 24 proof books
+cover P0 through P9 and contain 195 theorem events, including local lemmas,
+and 39 executable assertions (`grep -c '(defthmd\? '` and `grep -c
+assert-event` over the 24 books that `compiler/proofs/certify.sh` names, the
+same day).
 
 ## The reader, the data builder, the assembler and the executables
 
@@ -22,7 +24,7 @@ the books above, by `certify-sets.sh`.
 |---|---|---|
 | [`foundations/`](foundations/) | 6 | What the other three share: spans and the decoding and stepping of the A64 model (`machine.lisp`); memory regions, the world of a process and the Linux system calls (`kernel.lisp`); the loader of Linux ELF files (`loading.lisp`); the words and object records that stand for ACL2 values (`values.lisp`); the layout of the heap and of the static image, and the maps of objects and constants to ACL2 values (`heap.lisp`); and linked images, runs and Core programs, with the books of the compiler that they concern (`interfaces.lisp`). |
 | [`assembly/`](assembly/README.md) | 48 | The assembler of `a64.lisp`: the layout of items, and the decoding and execution of each instruction it encodes; the reader and the indexer against checked versions of them; the writing of static data; and the ELF and Mach-O files, their loading, and the Mach-O code signature. |
-| [`data/`](data/README.md) | 63 | The data builder of `data.lisp`: the image it writes, the objects in it and the ACL2 values that the machine reads from them; and the reader's spans, the index and the resolution of attachments. |
+| [`data/`](data/README.md) | 62 | The data builder of `data.lisp`: the image it writes, the objects in it and the ACL2 values that the machine reads from them; and the reader's spans, the index and the resolution of attachments. |
 | [`linux/`](linux/README.md) | 5 | The ELF file of `linux.lisp`, the world that the loader builds from it, and the system call wrappers up to their SVC. |
 
 From the root of the repository, with ACL2 8.7 found as `acl2` on the
@@ -44,8 +46,8 @@ one set, once the foundations are certified. Like `certify.sh`, it uses
 `:skip-proofs-okp nil`, `:defaxioms-okp nil` and `:ttags nil`.
 
 On 2026-11-28, `sh compiler/proofs/certify-sets.sh` printed `Proof
-foundations certified.` and a `Certified` line for each of the 133
-books, and took 157 seconds. The three sets are 116 books of 24,336
+foundations certified.` and a `Certified` line for each of the 132
+books, and took 230 seconds. The three sets are 115 books of 24,319
 lines, and the foundations 1,685 lines (`cat
 compiler/proofs/{assembly,data,linux}/*.lisp | wc -l` and `cat
 compiler/proofs/foundations/*.lisp | wc -l`, the same day).
@@ -175,7 +177,7 @@ functions.
 
 | Pass | Theorems and scope |
 |---|---|
-| P0, reader, index and data | `p0-read-lines-keeps-accumulator` proves that extending the reader's accumulator appends the extension to a nonempty result. `p0-resolve-chain-uses-cache` gives the resolved target and original cache for a completed cache hit. `p0-cached-list-constant` gives the original data state for a cached list constant. `p0-write-immediate-integer` gives the immediate descriptor and preserves the data block in the signed 63-bit range. |
+| P0, reader, index and data | `p0-read-forms-keeps-accumulator` proves that extending the reader's accumulator with forms of which none is a `package` statement appends the extension to a nonempty result; such forms cannot change the package that an `in-package` statement finds. `p0-resolve-chain-uses-cache` gives the resolved target and original cache for a completed cache hit. `p0-cached-list-constant` gives the original data state for a cached list constant. `p0-write-immediate-integer` gives the immediate descriptor and preserves the data block in the signed 63-bit range. |
 | P1, resolution | `p1-formal-number-count` and `p1-formal-number-at-index` give the length and consecutive numbers of the formals. `p1-immediate-constant-word`, `p1-resolved-variable` and `p1-resolved-quote` give the tagged word and the resolved variable and quote forms. `p1-resolved-variable-agrees-with-core` and `p1-resolved-quote-agrees-with-core` give Core results under the corresponding environment or constant-table agreement. `p1-resolved-mbe-selects-logical-term` identifies the term selected in logic mode. `p1-resolved-if` gives the resolved conditional and fresh number, and `p1-resolved-if-agrees-with-core` composes the three subterm agreements. `p1-conditional-fragment-keeps-numbering` and `p1-conditional-fragment-preserves-evaluation` prove numbering and evaluation for trees of variables, quotes and conditionals under the binding and literal correspondence premises. The local `p1-zero-fuel-outcomes` supplies the zero-fuel case. |
 | P2, simplification | `p2-simplify-nil-test` gives the chosen simplification and fresh number for a literal NIL test. `p2-simplify-nil-test-preserves-literal-result` covers the case of a literal false arm. `p2-fold-reflexive-equality-preserves-result` folds equality of two occurrences of a represented constant. `p2-unused-constant-binding-preserves-literal-result` covers an unused constant binding with a literal body. These evaluation results assume sufficient fuel and a represented value for each eliminated argument. |
 | P3, lowering | `p3-lower-constant-definition` gives the instruction-free entry and return jump of a constant definition. `p3-parameter-count` gives the number of generated parameters. `p3-lower-constant-branch` gives the result of lowering the selected branch of a literal test. The local `p3-low-bits-of-a-word` applies the normalization identity to canonical test words. `p3-constant-definition-preserves-value` equates the result of a call to a constant definition and its lowering. `p3-nullary-constant-function-is-qir-a` establishes well-formedness for a nullary constant function. |

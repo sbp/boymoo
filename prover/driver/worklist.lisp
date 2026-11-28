@@ -72,22 +72,22 @@
       (let ((bodies (worklist-definition-bodies definitions)))
         (if (failure-p bodies) bodies (worklist-recursive-terms bodies names))))))
 
-(defun worklist-statement-word (line)
-  (let ((space (text-find line " ")))
-    (seq-slice line 1 (if (< space 0) :none space))))
+(defun worklist-statement-word (form)
+  (let ((space (text-find form " ")))
+    (seq-slice form 1 (if (< space 0) :none space))))
 
-(defun worklist-statement-leading-datum (kind line)
-  (let ((reader (reader-reader-take (reader-reader line)
+(defun worklist-statement-leading-datum (kind form)
+  (let ((reader (reader-reader-take (reader-reader form)
                                    (text-join "" (list "(" kind " ")))))
     (if (failure-p reader)
         reader
       (let ((parsed (reader-reader-datum reader)))
         (if (failure-p parsed) parsed (car parsed))))))
 
-(defun worklist-statement-arguments (line)
+(defun worklist-statement-arguments (form)
   (let* ((newline (string (code-char 10)))
-         (text (if (text-ends-with line newline) (seq-slice line 0 -1) line))
-         (parsed (reader-reader-line (reader-reader text))))
+         (text (if (text-ends-with form newline) (seq-slice form 0 -1) form))
+         (parsed (reader-reader-form (reader-reader text))))
     (if (failure-p parsed) parsed (cadar parsed))))
 
 (defun worklist-declared-names (rows)
@@ -124,11 +124,11 @@
                      facts
                    (worklist-statement kind (car names) (append names facts) nil))))))))
 
-(defun worklist-statement-info (line)
-  (let ((kind (worklist-statement-word line)))
+(defun worklist-statement-info (form)
+  (let ((kind (worklist-statement-word form)))
     (cond
      ((member-equal kind '("theorem" "axiom" "choose" "reserve"))
-      (let ((datum (worklist-statement-leading-datum kind line)))
+      (let ((datum (worklist-statement-leading-datum kind form)))
         (if (failure-p datum)
             datum
           (let ((name (worklist-name-text datum)))
@@ -137,12 +137,12 @@
               (worklist-statement kind (and (equal kind "theorem") name)
                                   (list name) nil))))))
      ((member-equal kind '("package" "hidden-package"))
-      (let ((datum (worklist-statement-leading-datum kind line)))
+      (let ((datum (worklist-statement-leading-datum kind form)))
         (cond ((failure-p datum) datum)
               ((not (consp (cdr datum))) '(:failure "failure" ""))
               (t (worklist-statement kind nil nil (cadr datum))))))
      ((or (equal kind "define") (equal kind "constrain"))
-      (let ((args (worklist-statement-arguments line)))
+      (let ((args (worklist-statement-arguments form)))
         (cond ((failure-p args) args)
               ((equal kind "define") (worklist-defined-statement kind (cdr args)))
               (t (worklist-constrained-statement kind args)))))

@@ -3479,7 +3479,9 @@
 
      ; In: Destination cursor in x0, limit in x20 with room for two
      ; extra bytes, string datum in x5, and delimiter in x3.
-     ; Out: Writes the spelling and returns the advanced cursor in x0.
+     ; Out: Writes the spelling and returns the advanced cursor in x0:
+     ; between delimiters, the delimiter and the backslash are written
+     ; after a backslash, and every other byte as itself.
      ; A zero delimiter selects plain or bar-delimited symbol spelling.
      ; Changes: x1 through x8 and NZCV. Stack: None locally.
      ; Allocates: No.
@@ -3529,15 +3531,11 @@
      (:b-cond :hs "rt:print-return")
      (:strb 3 0 0)
      (:add 0 0 1)
-     (:adr 8 "rt:hex-digits")
      (:label "rt:print-quoted-char")
      (:cmp-reg 0 20)
      (:b-cond :hs "rt:print-return")
      (:cbz 2 "rt:print-close-quote")
      (:ldrb 5 1 0)
-     (:sub 6 5 32)
-     (:cmp 6 94)
-     (:b-cond :hi "rt:print-escape")
      (:cmp-reg 5 3)
      (:b-cond :eq "rt:print-escape")
      (:cmp 5 92)
@@ -3548,13 +3546,8 @@
      (:label "rt:print-escape")
      (:movz 6 92 0)
      (:strb 6 0 0)
-     (:lsr 6 5 4)
-     (:ldrb-reg 6 8 6)
-     (:strb 6 0 1)
-     (:and-mask 6 5 4)
-     (:ldrb-reg 6 8 6)
-     (:strb 6 0 2)
-     (:add 0 0 3)
+     (:strb 5 0 1)
+     (:add 0 0 2)
      (:label "rt:print-quoted-next")
      (:add 1 1 1)
      (:sub 2 2 1)
@@ -3566,9 +3559,7 @@
      (:ret)
      (:label "rt:plain-punctuation")
      (:bytes "-+*/<=>!?$%&_^~.@")
-     (:quad 0)
-     (:label "rt:hex-digits")
-     (:bytes "0123456789ABCDEF"))))
+     (:quad 0))))
 
 (defun runtime-code ()
   (append (runtime-memory-code)

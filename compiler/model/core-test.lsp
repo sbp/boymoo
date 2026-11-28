@@ -46,7 +46,7 @@
         (attach
          (core-test-program (cdr forms) definitions
                             (cons (cdr form) attachments)))
-        (otherwise (er hard 'core-test-program "Unknown line ~x0." form))))))
+        (otherwise (er hard 'core-test-program "Unknown form ~x0." form))))))
 
 (defun core-test-results (terms program)
   (if (endp terms)

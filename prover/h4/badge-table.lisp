@@ -364,9 +364,9 @@
     (if (assoc-equal name facts)
         '(:failure "failure" "")
       (proof-with-checked-results
-          ((steps (h4-book-encoding-proof-lines step))
-           (header (proof-line "lemma" (cons name clause)))
-           (qed (proof-line "qed" nil)))
+          ((steps (h4-book-encoding-proof-steps step))
+           (header (proof-form "lemma" (cons name clause)))
+           (qed (proof-form "qed" nil)))
         (let ((entry (list "lemma" name (list (len steps)) (text-join "" (cons header (append steps (list qed)))))))
           (library-make-library
            (proof-proof-with-facts proof (table-put facts name clause))

@@ -16,7 +16,7 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
-runner=build/runner/boymoo-run
+runner=${RUNNER:-build/runner/boymoo-run}
 if [ ! -x "$runner" ]; then
     echo "compiler/test-checker.sh requires $runner" >&2
     exit 2
@@ -31,92 +31,13 @@ sh compiler/build-checker.sh
 
 . checker/quote.sh
 . compiler/frame.sh
+. compiler/decode.sh
 
-# Exported statements use the canonical text in spec/formats.md.
-# A definition needs a skip when one of its bodies calls a function in
-# the group outside a quotation or the executable half of an mbe.
+# Writes the proofs that skip every obligation of the statements $2 after
+# the library $1. The forms tool reads the forms of both, whatever their
+# layout, and finds a repeated statement by its canonical text.
 write_skips() {
-    awk '
-    function tokenize(line,    count, depth, open, first, end, i, c, delimiter) {
-        end = length(line)
-        for (i = 1; i <= end; i++) {
-            c = substr(line, i, 1)
-            if (c == " ") continue
-            if (c == "(") {
-                token[++count] = c
-                open[++depth] = count
-            } else if (c == ")") {
-                token[++count] = c
-                after[open[depth--]] = count + 1
-                after[count] = count + 1
-            } else {
-                first = i
-                delimiter = ""
-                if (substr(line, i, 3) == "#C(") {
-                    delimiter = ")"
-                    i += 3
-                }
-                for (; i <= end; i++) {
-                    c = substr(line, i, 1)
-                    if (delimiter != "") {
-                        if (c == delimiter) delimiter = ""
-                    } else if (c == "\"" || c == "|") {
-                        delimiter = c
-                    } else if (c == " " || c == "(" || c == ")") {
-                        break
-                    }
-                }
-                token[++count] = substr(line, first, i - first)
-                after[count] = count + 1
-                i--
-            }
-        }
-    }
-    function calls_defined(first, limit,    i, op, arg, logical) {
-        for (i = first; i < limit; i++) {
-            if (token[i] != "(") continue
-            op = token[i + 1]
-            arg = i + 2
-            if (op == "COMMON-LISP::QUOTE") {
-                i = after[i] - 1
-            } else if (op in defined) {
-                return 1
-            } else if (op == "COMMON-LISP::LAMBDA") {
-                i = after[arg] - 1
-            } else if (op == "ACL2::RETURN-LAST" &&
-                       token[arg] == "(" && token[arg + 1] == "COMMON-LISP::QUOTE" &&
-                       token[arg + 2] == "ACL2::MBE1-RAW" && token[arg + 3] == ")") {
-                logical = after[after[arg]]
-                if (after[logical] == after[i] - 1)
-                    i = logical - 1
-            }
-        }
-        return 0
-    }
-    FILENAME == ARGV[1] { seen[$0] = 1; next }
-    !/^\((theorem|define|constrain) / || seen[$0]++ { next }
-    {
-        tokenize($0)
-        name = ""
-        if (token[2] == "theorem") {
-            name = token[3]
-        } else if (token[2] == "constrain") {
-            if (token[after[3]] != "COMMON-LISP::NIL") name = token[5]
-        } else {
-            first = after[3]
-            for (key in defined) delete defined[key]
-            for (def = first; token[def] == "("; def = after[def])
-                defined[token[def + 1]] = 1
-            for (def = first; token[def] == "("; def = after[def]) {
-                body = after[def + 2]
-                if (calls_defined(body, after[body])) {
-                    name = token[first + 1]
-                    break
-                }
-            }
-        }
-        if (name != "") print "(skip " name ")"
-    }' "$1" "$2"
+  sh forms/forms.sh skips -k "$1" "$2"
 }
 
 measure() {
@@ -155,7 +76,7 @@ compare() (
     agreed=0
     if [ "$paired" -eq 1 ]; then
         {
-            printf '(BOYMOO::CHECK-FOUR '
+            printf '(COMMON-LISP::CAR (BOYMOO::CHECK-FOUR '
             cat "$work/ground.quoted"
             for field do
                 printf ' '
@@ -165,7 +86,7 @@ compare() (
                     printf '(COMMON-LISP::QUOTE "")'
                 fi
             done
-            printf ')\n'
+            printf '))\n'
         } > "$work/term"
         reference_status=0
         measure "$work/reference" "$runner" -j -p spec/ground.txt \
@@ -173,20 +94,23 @@ compare() (
             build/checker/library.statements build/checker/checker.program \
             < "$work/term" || reference_status=$?
         read -r reference_time reference_rss < "$work/reference.time"
-        if [ "$reference_status" -eq 0 ] &&
-           ! awk '
-            NR == 1 && /^\("[^"]*" "[^"]*"\)$/ {
-                verdict = $0
-                sub(/^\("/, "", verdict)
-                sub(/".*$/, "", verdict)
-                found = 1
-            }
-            END { if (NR != 1 || !found) exit 1; print verdict }
-           ' "$work/reference.out" > "$work/reference.verdict"; then
+        # The runner prints the verdict, the first element of the value
+        # of CHECK-FOUR, as a string, which decode_string reads whatever
+        # bytes it holds.
+        if [ "$reference_status" -eq 0 ]
+        then
+          if decode_string "$work/reference.out" > "$work/reference.bytes"
+          then
             {
-                printf 'The runner returned an unexpected result. '
-                cat "$work/reference.out"
+              cat "$work/reference.bytes"
+              printf '\n'
+            } > "$work/reference.verdict"
+          else
+            {
+              printf 'The runner returned an unexpected result. '
+              cat "$work/reference.out"
             } > "$work/reference.err"
+          fi
         fi
         if [ -z "$verdict" ]; then
             cp "$work/reference.verdict" "$work/expected"

@@ -6,19 +6,21 @@
  (in-theory (disable guard-world-p trie-get name-entry put-entry count-one
                      declare-package guard-sized-clause-p size)))
 
-(verify-guards ground-line
+(verify-guards ground-form
   :hints (("Goal" :in-theory (disable package-rule-name
                                      symbol-names import-trie set-acl2 set-sfacts
                                      set-specials specials-trie))))
 
 (verify-guards load-ground
-  :hints (("Goal" :in-theory (disable parse-line ground-line guard-ground-line-p))))
+  :hints (("Goal" :in-theory (disable next-form forms-remain-p ground-form
+                                     guard-ground-form-p))))
 
 (defthm cg-ground-loader-keeps-world
-  (implies (and (guard-world-p w) (not (equal (load-ground lines w) :bad)))
-           (guard-world-p (load-ground lines w)))
-  :hints (("Goal" :induct (load-ground lines w)
-           :in-theory (disable parse-line ground-line guard-ground-line-p))))
+  (implies (and (guard-world-p w) (not (equal (load-ground forms cur w) :bad)))
+           (guard-world-p (load-ground forms cur w)))
+  :hints (("Goal" :induct (load-ground forms cur w)
+           :in-theory (disable next-form forms-remain-p ground-form
+                               guard-ground-form-p))))
 
 (local
  (defthm cg-function-pairs-are-list
@@ -80,7 +82,7 @@
 (verify-guards proof-step
   :hints (("Goal" :in-theory (disable check-step sum finish start-proofs member-p))))
 
-(verify-guards proof-line
+(verify-guards proof-form
   :hints (("Goal" :expand ((guard-proof-context-p ctx))
            :in-theory (disable proof-step entry-head pending-entry))))
 
@@ -90,7 +92,7 @@
             (guard-proof-context-p (list :entry p)))))
 
 (verify-guards run
-  :hints (("Goal" :in-theory (disable prepare-statement parse-line proof-line
+  :hints (("Goal" :in-theory (disable prepare-statement next-form forms-remain-p proof-form
                                      give-statement guard-proof-context-p))))
 
 (verify-guards check-library)
@@ -113,12 +115,12 @@
 (local
  (defthm cg-run-rejection-record
    (implies (and (guard-world-p w) (guard-proof-context-p ctx)
-                 (rejected-p (run slines sn plines pn ctx input w)))
-            (let ((r (run slines sn plines pn ctx input w)))
+                 (rejected-p (run sforms sn scur pforms pn pcur ctx input w)))
+            (let ((r (run sforms sn scur pforms pn pcur ctx input w)))
               (and (true-listp r)
                    (stringp (cadr r)))))
-   :hints (("Goal" :induct (run slines sn plines pn ctx input w)
-            :in-theory (disable prepare-statement parse-line proof-line give-statement
+   :hints (("Goal" :induct (run sforms sn scur pforms pn pcur ctx input w)
+            :in-theory (disable prepare-statement next-form forms-remain-p proof-form give-statement
                                 guard-proof-context-p rejected-p rejection)))))
 
 (local
@@ -128,7 +130,7 @@
 (local (in-theory (disable (:executable-counterpart initial-world))))
 
 (verify-guards check-four
-  :hints (("Goal" :in-theory (disable load-ground lines-of initial-world
+  :hints (("Goal" :in-theory (disable load-ground text-forms initial-world
                                      run rejected-p rejection-verdict verdict))))
 
 (verify-guards check)

@@ -1,4 +1,4 @@
-# Evaluate the canonical terms accepted by prover/t3/run.sh in ACL2.
+# Evaluate each term of standard input (spec/formats.md) in ACL2.
 # Run from the repository root with sh prover/t3/acl2-run.sh [-v] [BOOK].
 
 . prover/t3/tools/artifacts.sh
@@ -36,13 +36,9 @@ print_cpu() {
 trap 'rm -rf "$tmp"' 0
 trap 'print_values; print_cpu; exit 143' 1 2 15
 ulimit -f 48000 || exit 2
-# Small input files share one ACL2 session and one set of loaded books.
-awk -v directory="$tmp" '
-    { file = sprintf("%s/terms.%08d", directory, int((NR - 1) / 5)) }
-    file != previous { if (previous != "") close(previous); previous = file }
-    { print > file }
-' || exit 2
-[ -f "$tmp/terms.00000000" ] || exit 0
+# The terms of standard input, read as terms by prover/tools/acl2-run.lsp.
+cat > "$tmp/terms.00000000" || exit 2
+[ -s "$tmp/terms.00000000" ] || exit 0
 chunks=0
 {
     printf "(set-ld-error-action '(:exit 1) state)\n"

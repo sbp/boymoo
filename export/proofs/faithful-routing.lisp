@@ -317,10 +317,10 @@
    :rule-classes nil))
 
 (local
- (defthm faithful-bx-note-lines-keep-note
+ (defthm faithful-bx-note-forms-keep-note
    (implies (member-equal (list key data) notes)
-            (member-equal (list "note" (list key data)) (bx-note-lines notes)))
-   :hints (("Goal" :induct (bx-note-lines notes)))))
+            (member-equal (list "note" (list key data)) (bx-note-forms notes)))
+   :hints (("Goal" :induct (bx-note-forms notes)))))
 
 (local
  (defthm faithful-bx-select-notes-of-append
@@ -333,37 +333,37 @@
             :in-theory (disable bx-select binary-append member-equal)))))
 
 (defthm faithful-book-retains-range-statement
-  (implies (member-equal (cons :stmt line) (bx-range-items lo hi translations wrld))
-           (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
-                                                       translations books-dir cbd
-                                                       wrld))))
+  (implies (member-equal (cons :stmt form) (bx-range-items lo hi translations wrld))
+           (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
+                                                              translations books-dir cbd
+                                                              wrld))))
   :hints (("Goal"
            :use ((:instance faithful-bx-select-keeps-item
-                            (key :stmt) (data line)
+                            (key :stmt) (data form)
                             (items (bx-range-items lo hi translations wrld))))
            :in-theory (set-difference-theories
                        (theory 'faithful-routing-base-theory)
                        '(bx-range-items bx-items bx-enclose bx-events
                          bx-library-order bx-not-ground bx-ground-tables
                          bx-select bx-check-stmts bx-library-problems
-                         bx-book-notes bx-attachment-pairs bx-attach-lines
-                         bx-runnable bx-note-lines bx-event-aids
-                         bx-world-at bx-count-lines faithful-member-of-bx-select))
+                         bx-book-notes bx-attachment-pairs bx-attach-forms
+                         bx-runnable bx-note-forms bx-event-aids
+                         bx-world-at bx-count-forms faithful-member-of-bx-select))
            :do-not-induct t))
   :rule-classes nil)
 
 (defthm faithful-book-retains-range-note
   (implies (member-equal (list :note key data) (bx-range-items lo hi translations wrld))
            (member-equal (list "note" (list key data))
-                         (mv-nth 2 (bx-book-lines ground boot-hi lo hi translations
-                                                  books-dir cbd wrld))))
+                         (mv-nth 2 (bx-book-export-forms ground boot-hi lo hi translations
+                                                         books-dir cbd wrld))))
   :hints (("Goal"
            :in-theory (disable bx-range-items bx-items bx-enclose bx-events
                                bx-library-order bx-not-ground bx-ground-tables
                                bx-select bx-check-stmts bx-library-problems
-                               bx-attachment-pairs bx-attach-lines bx-book-ttags
-                               bx-runnable bx-note-lines bx-event-aids bx-world-at
-                               bx-count-lines bx-skipped bx-marked-books
+                               bx-attachment-pairs bx-attach-forms bx-book-ttags
+                               bx-runnable bx-note-forms bx-event-aids bx-world-at
+                               bx-count-forms bx-skipped bx-marked-books
                                binary-append fgetprop member-equal)
            :do-not-induct t))
   :rule-classes nil)
@@ -371,13 +371,13 @@
 (defthm faithful-library-retains-range-note
   (implies (member-equal (list :note key data) (bx-range-items 0 hi translations wrld))
            (member-equal (list "note" (list key data))
-                         (mv-nth 2 (bx-library-lines ground hi translations wrld))))
+                         (mv-nth 2 (bx-library-forms ground hi translations wrld))))
   :hints (("Goal"
            :in-theory (disable bx-items bx-enclose bx-events bx-library-order
                                bx-not-ground bx-ground-tables bx-select
-                               bx-check-stmts bx-attachment-pairs bx-attach-lines
-                               bx-runnable bx-note-lines bx-ground-defines
-                               bx-library-program-order bx-count-lines
+                               bx-check-stmts bx-attachment-pairs bx-attach-forms
+                               bx-runnable bx-note-forms bx-ground-defines
+                               bx-library-program-order bx-count-forms
                                binary-append member-equal)
            :do-not-induct t))
   :rule-classes nil)
@@ -483,63 +483,63 @@
   :rule-classes nil)
 
 ; The library orders its constraints with the other function
-; introductions. A line tracked by the walk reaches the output
+; introductions. A statement tracked by the walk reaches the output
 ; unless the walk reports that ordering was incomplete.
 
 (local
- (defund faithful-walk-tracks-line-p (line stack todo done acc notes)
-   (or (member-equal line acc)
+ (defund faithful-walk-tracks-form-p (form stack todo done acc notes)
+   (or (member-equal form acc)
        (member-equal (list :note "order of the library not completed" nil) notes)
-       (and (not (eq (cdr (hons-get line done)) t))
-            (or (not (eq (cdr (hons-get line done)) :pending))
-                (member-equal line (strip-cars stack)))
-            (or (member-equal line todo)
-                (member-equal line (strip-cars stack)))))))
+       (and (not (eq (cdr (hons-get form done)) t))
+            (or (not (eq (cdr (hons-get form done)) :pending))
+                (member-equal form (strip-cars stack)))
+            (or (member-equal form todo)
+                (member-equal form (strip-cars stack)))))))
 
 (local
  (defthm faithful-hons-get-after-add
-   (equal (cdr (hons-get line (hons-acons other value done)))
-          (if (equal line other) value (cdr (hons-get line done))))
+   (equal (cdr (hons-get form (hons-acons other value done)))
+          (if (equal form other) value (cdr (hons-get form done))))
    :hints (("Goal" :in-theory (enable hons-get hons-acons hons-assoc-equal)))))
 
 (local
  (defthm faithful-library-walk-places-or-notes
    (implies (and (true-listp acc)
-                 (faithful-walk-tracks-line-p line stack todo done acc notes))
+                 (faithful-walk-tracks-form-p form stack todo done acc notes))
             (mv-let (ordered diagnostics)
               (bx-walk stack todo index done acc notes fuel)
-              (or (member-equal line ordered)
+              (or (member-equal form ordered)
                   (member-equal (list :note "order of the library not completed" nil)
                                 diagnostics))))
    :hints (("Goal"
             :induct (bx-walk stack todo index done acc notes fuel)
-            :in-theory (e/d (faithful-walk-tracks-line-p reverse)
+            :in-theory (e/d (faithful-walk-tracks-form-p reverse)
                             (bx-used bx-introduced hons-get hons-acons)))
            ("Subgoal *1/1" :do-not-induct t))
    :rule-classes nil))
 
 (local
  (defthm faithful-constraint-kept-by-ground-filter
-   (implies (and (equal (car line) "constrain")
-                 (member-equal line stmts))
-            (member-equal line (bx-not-ground stmts ground)))
+   (implies (and (equal (car form) "constrain")
+                 (member-equal form stmts))
+            (member-equal form (bx-not-ground stmts ground)))
    :hints (("Goal" :induct (bx-not-ground stmts ground)
             :in-theory (disable bx-introduced)))))
 
 (local
  (defthm faithful-constraint-kept-by-word-filter
-   (implies (and (equal (car line) "constrain")
-                 (member-equal line stmts))
-            (member-equal line (bx-words '("define" "constrain" "choose") stmts)))
+   (implies (and (equal (car form) "constrain")
+                 (member-equal form stmts))
+            (member-equal form (bx-words '("define" "constrain" "choose") stmts)))
    :hints (("Goal"
             :induct (bx-words '("define" "constrain" "choose") stmts)))))
 
 (local
  (defthm faithful-library-order-places-constraint-or-notes
-   (implies (and (equal (car line) "constrain") (member-equal line stmts))
+   (implies (and (equal (car form) "constrain") (member-equal form stmts))
             (mv-let (ordered diagnostics)
               (bx-library-order stmts)
-              (or (member-equal line ordered)
+              (or (member-equal form ordered)
                   (member-equal (list :note "order of the library not completed" nil)
                                 diagnostics))))
    :hints (("Goal"
@@ -550,7 +550,7 @@
                                                         stmts) nil))
                              (fuel (bx-steps (bx-words '("define" "constrain" "choose")
                                                        stmts)))))
-            :in-theory (e/d (faithful-walk-tracks-line-p hons-get hons-assoc-equal)
+            :in-theory (e/d (faithful-walk-tracks-form-p hons-get hons-assoc-equal)
                             (bx-walk bx-index bx-steps bx-used bx-introduced
                              bx-words binary-append member-equal))
             :do-not-induct t))
@@ -567,17 +567,17 @@
             :in-theory (disable bx-select binary-append member-equal)))))
 
 (defthm faithful-library-retains-range-constraint-or-note
-  (implies (and (equal (car line) "constrain")
-                (member-equal (cons :stmt line) (bx-range-items 0 hi translations wrld)))
+  (implies (and (equal (car form) "constrain")
+                (member-equal (cons :stmt form) (bx-range-items 0 hi translations wrld)))
            (mv-let (stmts program notes)
-             (bx-library-lines ground hi translations wrld)
+             (bx-library-forms ground hi translations wrld)
              (declare (ignore program))
-             (or (member-equal line stmts)
+             (or (member-equal form stmts)
                  (member-equal (list "note" (list "order of the library not completed" nil))
                                notes))))
   :hints (("Goal"
            :use ((:instance faithful-bx-select-keeps-item
-                            (key :stmt) (data line)
+                            (key :stmt) (data form)
                             (items (bx-range-items 0 hi translations wrld)))
                  (:instance faithful-library-order-places-constraint-or-notes
                             (stmts (bx-not-ground
@@ -585,9 +585,9 @@
                                     ground))))
            :in-theory (disable bx-items bx-enclose bx-events bx-library-order
                                bx-not-ground bx-ground-tables bx-select
-                               bx-check-stmts bx-attachment-pairs bx-attach-lines
-                               bx-runnable bx-note-lines bx-ground-defines
-                               bx-library-program-order bx-count-lines bx-introduced
+                               bx-check-stmts bx-attachment-pairs bx-attach-forms
+                               bx-runnable bx-note-forms bx-ground-defines
+                               bx-library-program-order bx-count-forms bx-introduced
                                binary-append member-equal)
            :do-not-induct t))
   :rule-classes nil)

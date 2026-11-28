@@ -1,14 +1,28 @@
-/* Symbols, packages, strings, and the text of data (spec/formats.md,
-   section 2): the reader, which accepts only the one text of each
-   datum, and the printer.  Neither, nor equal(), uses the C stack in
-   proportion to the depth of a datum: each keeps its own stack.
+/* Symbols, packages, strings, and the text of data (spec/formats.md):
+   whitespace and comments, the scanner that finds where a form ends, the
+   reader, which accepts a datum only in its text, and the printer, which
+   writes the canonical text of a datum.  None of them, nor equal(), uses
+   the C stack in proportion to the depth of a datum: each keeps its own
+   stack, or only a count.
+
+   Whitespace is a run of spaces, line feeds and comments; a comment runs
+   from ';' to the next line feed or to the end of the text.  Inside a
+   datum, whitespace stands where its canonical text has a single space,
+   and nowhere else.  Outside strings, names between bars and characters,
+   every byte is a line feed or from 32 to 126; inside them every byte
+   from 0 to 255 stands for itself, but for the escapes \" and \\ in a
+   string and \| and \\ between bars.
 
    A symbol is an entry of a table that is never collected.  A hash
    table maps a package and a name to the symbol that the name gives in
    that package: the package's own symbol of that name, or the symbol it
    imports.  This is exactly intern-in-package-of-symbol; reading the
    text PKG::NAME also requires that the symbol found belongs to PKG,
-   which is the rule of existence (spec/language.md, section 2). */
+   which is the rule of existence (spec/language.md, section 2).  A bare
+   symbol, a name written without its package, is the symbol that its
+   name gives in the current package, which the reader holds and the
+   statement (in-package NAME) sets; a text in which no package is
+   current has no bare symbol. */
 
 #include <string.h>
 #include "run.h"
@@ -145,11 +159,30 @@ static long pkg_add(const unsigned char *name, size_t len)
     return (long)npkgs++;
 }
 
+/* The bytes at which form_end (1) and skip_datum (2) must stop and look:
+   all others they pass over. */
+static unsigned char look[256];
+
+static void look_init(void)
+{
+    const char *s;
+    int c;
+    for (c = 0; c < 256; c++)
+        look[c] = c != '\n' && (c < 32 || c > 126);
+    for (s = "\n()\"|;#"; *s != '\0'; s++)
+        look[(unsigned char)*s] |= 1;
+    for (s = "\"|() \n;#"; *s != '\0'; s++)
+        look[(unsigned char)*s] |= 2;
+}
+
+#define SPACE(c) ((c) == ' ' || (c) == '\n' || (c) == ';')
+
 /* COMMON-LISP::NIL and COMMON-LISP::T exist from the start, so that the
-   ground theory's first line, which declares COMMON-LISP with the
+   ground theory's first form, which declares COMMON-LISP with the
    imports NIL, can be read. */
 void data_init(void)
 {
+    look_init();
     pkg_add((const unsigned char *)"COMMON-LISP", 11);
     sym_new(0, (const unsigned char *)"NIL", 3);
     sym_new(0, (const unsigned char *)"T", 1);
@@ -180,8 +213,64 @@ static V intern_text(const unsigned char *p, size_t pl, const unsigned char *s, 
     return sym_new(k, s, n);
 }
 
+/* The current package: the package whose symbols a bare symbol names,
+   or -1 when there is none.  It is state of the reader, which each text
+   begins with none and the statement (in-package NAME) sets for the
+   forms after it; the define forms of program text, which are read when
+   first called, are read with the current package in force where each
+   stands (eval.c). */
+static long cur_pkg = -1;
+
+long current_package(void)
+{
+    return cur_pkg;
+}
+
+void set_current_package(long pkg)
+{
+    cur_pkg = pkg;
+}
+
 static unsigned char *buf1, *buf2;   /* names being read */
 static size_t cap1, cap2;
+
+static size_t strbytes(V v, unsigned char **b, size_t *cap);
+
+/* The statement (in-package NAME), whose datum is on the stack: NAME
+   must be a string that names a package that is declared and not
+   hidden, which becomes the current package. */
+void in_package(void)
+{
+    V name = stk[--sp];
+    size_t n;
+    long k;
+    if (!IS_STRING(name))
+        stop(S_INPUT, "not in the format: an in-package statement whose datum is not a string:", name);
+    n = strbytes(name, &buf1, &cap1);
+    k = pkg_find(buf1, n);
+    if (k < 0 || !pkgs[k].declared)
+        stop(S_INPUT, "an in-package statement that names a package that is not declared:", name);
+    if (pkgs[k].hidden)
+        stop(S_INPUT, "an in-package statement that names a hidden package:", name);
+    cur_pkg = k;
+}
+
+/* The bare symbol NAME: the symbol that the current package imports
+   with that name, if it imports one, and otherwise its own symbol of
+   that name, which then follows the rule of existence as if it were
+   written with its package. */
+static V intern_bare(const unsigned char *s, size_t n)
+{
+    size_t i;
+    if (cur_pkg < 0)
+        stop(S_INPUT, "not in the format: a symbol written without its package, where no package is current", NOV);
+    i = slot(cur_pkg, s, n);
+    if (tab[i].sym >= 0)
+        return MKSYM(tab[i].sym);
+    if (!pkgs[cur_pkg].declared)
+        stop(S_INPUT, "not in the format: a symbol of a package that is not declared", NOV);
+    return sym_new(cur_pkg, s, n);
+}
 
 static size_t strbytes(V v, unsigned char **b, size_t *cap)
 {
@@ -246,16 +335,144 @@ V mkstring(const unsigned char *s, size_t len)
     return v;
 }
 
-/* The reader.  It reads the text between rp and rend, and pushes each
-   datum it reads on the stack. */
-
-static const unsigned char *rp, *rend;
-#define AT(k) ((rend - rp) > (k) ? rp[k] : 0)
+/* Whitespace.  skip_space returns the first byte at or after P that is
+   not whitespace, adding to *LINES (if LINES is not NULL) the line feeds
+   it passes.  It stops at a byte that may stand in no text (one other
+   than the line feed and 32 to 126), inside a comment or not, so that
+   the caller rejects it. */
+const unsigned char *skip_space(const unsigned char *p, const unsigned char *e, long *lines)
+{
+    while (p < e) {
+        if (*p == ' ')
+            p++;
+        else if (*p == '\n') {
+            p++;
+            if (lines != NULL)
+                ++*lines;
+        } else if (*p == ';') {
+            for (p++; p < e && *p != '\n'; p++)
+                if (*p < 32 || *p > 126)
+                    return p;
+        } else
+            break;
+    }
+    return p;
+}
 
 static void bad(const char *what)
 {
     stop(S_INPUT, what, NOV);
 }
+
+static const char bad_escape[] =
+    "not in the format: a '\\' in a string or a name between bars that escapes neither its closing byte nor '\\'";
+static const char bad_char[] =
+    "not in the format: a character followed by a byte that does not end it";
+
+/* The line feeds from P up to E. */
+static long feeds(const unsigned char *p, const unsigned char *e)
+{
+    long n = 0;
+    while ((p = memchr(p, '\n', (size_t)(e - p))) != NULL) {
+        n++;
+        p++;
+    }
+    return n;
+}
+
+/* The place of the byte D that closes the string or the name between
+   bars whose characters begin at P, before E; NULL if there is none.  A
+   '\\' takes the byte after it, which, if CHECK, must be D or '\\'.  It
+   adds to *LINES, if LINES is not NULL, the line feeds it passes.  It
+   finds each byte it looks for with memchr, since most of the bytes of
+   ACL2's library are in strings. */
+static const unsigned char *closing(const unsigned char *p, const unsigned char *e, unsigned d,
+                                    int check, long *lines)
+{
+    const unsigned char *q, *b;
+    for (;;) {
+        q = memchr(p, (int)d, (size_t)(e - p));
+        if (q == NULL)
+            return NULL;
+        b = memchr(p, '\\', (size_t)(q - p));
+        if (b == NULL) {
+            if (lines != NULL)
+                *lines += feeds(p, q);
+            return q;
+        }
+        if (lines != NULL)
+            *lines += feeds(p, b + 1);
+        if (e - b < 2)
+            return NULL;
+        if (check && b[1] != d && b[1] != '\\')
+            bad(bad_escape);
+        p = b + 2;
+    }
+}
+
+/* The place after the form that begins with the '(' at P and ends where
+   that parenthesis closes; NULL if the text ends first.  It adds the
+   line feeds of the form to *LINES.  On the way it rejects every byte
+   outside strings, names between bars and characters that may not stand
+   there, a '\' in a string or a name between bars that does not escape
+   its closing byte or '\', a '#' that begins neither a character nor a
+   complex rational, and a character whose next byte does not end it.
+   So it divides the text into strings, names between bars, characters,
+   comments and parentheses exactly as the reader does, and a form that
+   the reader later rejects cannot hide the forms after it.  The byte at
+   E must be one that may stand in no text, such as 0, put there by the
+   caller, so that the scan needs no other test for the end. */
+const unsigned char *form_end(const unsigned char *p, const unsigned char *e, long *lines)
+{
+    size_t depth = 0;
+    unsigned c;
+    for (; p < e; p++) {
+        while (!(look[*p] & 1))
+            p++;
+        if (p == e)
+            break;
+        c = *p;
+        if (c == '\n') {
+            ++*lines;
+            continue;
+        }
+        if (c < 32 || c > 126)
+            bad("not in the format: a byte that is neither a line feed nor from 32 to 126");
+        if (c == '(')
+            depth++;
+        else if (c == ')') {
+            if (--depth == 0)
+                return p + 1;
+        } else if (c == '"' || c == '|') {
+            p = closing(p + 1, e, c, 1, lines);
+            if (p == NULL)
+                return NULL;
+        } else if (c == ';') {
+            for (p++; p < e && *p != '\n'; p++)
+                if (*p < 32 || *p > 126)
+                    bad("not in the format: a byte that is neither a line feed nor from 32 to 126");
+            p--;
+        } else if (c == '#') {
+            if (e - p >= 3 && p[1] == '\\') {
+                if (p[2] == '\n')
+                    ++*lines;
+                if (e - p > 3 && !SPACE(p[3]) && p[3] != ')')
+                    bad(bad_char);
+                p += 2;
+            } else if (e - p >= 3 && p[1] == 'C' && p[2] == '(')
+                p++;
+            else
+                bad("not in the format: a '#' that begins neither a character nor a complex rational");
+        }
+    }
+    return NULL;
+}
+
+/* The reader.  It reads the text between rp and rend, and pushes each
+   datum it reads on the stack. */
+
+static const unsigned char *rp, *rend;
+#define AT(k) ((rend - rp) > (k) ? rp[k] : 0)
 
 static int plain(int c)
 {
@@ -263,47 +480,32 @@ static int plain(int c)
            (c != 0 && strchr("-+*/<=>!?$%&_^~.@", c) != NULL);
 }
 
-static int hex(int c)
-{
-    return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-}
-
-static int hex2(void)
-{
-    int a = hex(AT(0)), b = hex(AT(1));
-    if (a < 0 || b < 0)
-        bad("not in the format: an escape that is not two hexadecimal digits in upper case");
-    rp += 2;
-    return 16 * a + b;
-}
-
-/* The characters of a string or of a name between bars, up to DELIM.
-   Returns their number, and puts them in *B unless B is NULL. */
+/* The characters of a string or of a name between bars, up to DELIM:
+   each byte stands for itself, but '\' and the byte after it stand for
+   that byte, which must be DELIM or '\'.  Returns their number, and puts
+   them in *B unless B is NULL. */
 static size_t escaped(int delim, unsigned char **b, size_t *cap)
 {
     size_t n = 0;
     int c;
     rp++;
     for (;;) {
-        c = AT(0);
-        if (c == 0)
-            bad("not in the format: a string or a name with no end");
+        if (rp >= rend)
+            bad("not in the format: a string or a name between bars with no end");
+        c = *rp++;
         if (c == delim)
             break;
         if (c == '\\') {
-            rp++;
-            c = hex2();
-            if (c >= 32 && c <= 126 && c != delim && c != '\\')
-                bad("not in the format: a character escaped that is written as itself");
-        } else
-            rp++;
+            if (rp >= rend || (*rp != delim && *rp != '\\'))
+                bad(bad_escape);
+            c = *rp++;
+        }
         if (b != NULL) {
             *b = grow(*b, cap, 1, n + 1);
             (*b)[n] = (unsigned char)c;
         }
         n++;
     }
-    rp++;
     return n;
 }
 
@@ -329,6 +531,27 @@ static size_t part(const unsigned char **s, unsigned char **b, size_t *cap)
     return (size_t)(rp - *s);
 }
 
+/* Whether a run of plain characters that is not a number in its one
+   text may not be the name of a bare symbol: if it holds a digit and
+   begins with a digit, '+', '-', '.', '^' or '_', or if it is made only of
+   dots.  Such a run is a number of another text, or a token that the
+   Common Lisp standard (section 2.3.1.1) calls a potential number, or the
+   dot, in the reader of ACL2, which reads ACL2 Core text as the same data
+   only without them.  A symbol of such a name is written with its
+   package. */
+static int number_like(const unsigned char *s, size_t n)
+{
+    size_t i;
+    int digit = 0, dots = 1;
+    for (i = 0; i < n; i++) {
+        if (s[i] >= '0' && s[i] <= '9')
+            digit = 1;
+        if (s[i] != '.')
+            dots = 0;
+    }
+    return dots || (digit && strchr("0123456789+-.^_", s[0]) != NULL);
+}
+
 static void read_number(void)
 {
     const unsigned char *s = rp;
@@ -343,7 +566,7 @@ static void read_number(void)
 
 static void read_atom(void)
 {
-    const unsigned char *s, *p, *q;
+    const unsigned char *p, *q;
     size_t n, pl;
     int c = AT(0);
     V v;
@@ -362,14 +585,22 @@ static void read_atom(void)
             BOX(v)[i] = 0;
         BOX(v)[1] = (V)n;
         for (i = 0; i < n; i++) {
-            int ch = *rp == '\\' ? (rp++, hex2()) : *rp++;
-            BOX(v)[2 + i / 4] |= (V)((unsigned long)ch << (8 * (i % 4)));
+            if (*rp == '\\')
+                rp++;
+            BOX(v)[2 + i / 4] |= (V)((unsigned long)*rp++ << (8 * (i % 4)));
         }
         rp++;
         push(v);
     } else if (c == '#' && AT(1) == '\\') {
-        rp += 2;
-        push(MKCHAR(hex2()));
+        /* A character: its one byte, which must be followed by the end
+           of the text, whitespace or ')'. */
+        if (rend - rp < 3)
+            bad("not in the format: a character with no byte");
+        v = MKCHAR(rp[2]);
+        rp += 3;
+        if (rp < rend && !SPACE(*rp) && *rp != ')')
+            bad(bad_char);
+        push(v);
     } else if (c == '#' && AT(1) == 'C' && AT(2) == '(') {
         rp += 3;
         read_number();
@@ -384,21 +615,25 @@ static void read_atom(void)
         sp -= 2;
         push(v);
     } else if (c == '|' || plain(c)) {
-        s = rp;
-        while (c != '|' && plain(AT(0)))
-            rp++;
-        if (c != '|' && !(AT(0) == ':' && AT(1) == ':')) {
-            rp = s;
-            read_number();
-            return;
-        }
-        rp = s;
+        /* A part: the package name of a symbol if '::' follows it.
+           Otherwise a part between bars is the name of a bare symbol; and
+           a run of plain characters that is the text of an integer or a
+           fraction is that number, one that looks like a number or is
+           made only of dots is an error, and any other is the name of a
+           bare symbol. */
         pl = part(&p, &buf1, &cap1);
-        if (AT(0) != ':' || AT(1) != ':')
-            bad("not in the format: a symbol with no package");
-        rp += 2;
-        n = part(&q, &buf2, &cap2);
-        push(intern_text(p, pl, q, n));
+        if (AT(0) == ':' && AT(1) == ':') {
+            rp += 2;
+            n = part(&q, &buf2, &cap2);
+            push(intern_text(p, pl, q, n));
+        } else if (c == '|')
+            push(intern_bare(p, pl));
+        else if ((v = num_read(p, rp)) != NOV)
+            push(v);
+        else if (number_like(p, pl))
+            bad("not in the format: a run of plain characters that looks like a number, or is made only of dots, and is neither a number in its one text nor a symbol");
+        else
+            push(intern_bare(p, pl));
     } else
         bad("not in the format: a datum was expected");
 }
@@ -417,7 +652,12 @@ static void build_list(size_t n, int dotted)
 }
 
 /* Reads one datum, which begins at P and ends at or before E; pushes it,
-   and returns the place after it. */
+   and returns the place after it.  Between the elements of a list, and
+   on either side of the '.' of a dotted list, stands whitespace; none
+   stands after '(' or before ')'.  A '.' alone is the dot of a dotted
+   list when whitespace stands on both sides of it after an element;
+   anywhere else it is a run made only of dots, which read_atom
+   rejects. */
 const unsigned char *read_datum(const unsigned char *p, const unsigned char *e)
 {
     size_t depth = 0;
@@ -426,6 +666,8 @@ const unsigned char *read_datum(const unsigned char *p, const unsigned char *e)
     for (;;) {
         if (AT(0) == '(') {
             rp++;
+            if (SPACE(AT(0)))
+                bad("not in the format: whitespace after '('");
             lists = grow(lists, &lists_cap, sizeof(size_t), depth + 1);
             lists[depth++] = 0;
             continue;
@@ -435,40 +677,51 @@ const unsigned char *read_datum(const unsigned char *p, const unsigned char *e)
             if (depth == 0)
                 return rp;
             lists[depth - 1]++;
-            if (AT(0) == ' ' && AT(1) == '.' && AT(2) == ' ') {
-                rp += 3;
-                if (AT(0) == '(')
-                    bad("not in the format: a list after ' . '");
-                read_atom();
-                if (stk[sp - 1] == NIL || AT(0) != ')')
-                    bad("not in the format: what follows ' . '");
-                rp++;
-                build_list(lists[--depth], 1);
-            } else if (AT(0) == ' ') {
-                rp++;
-                break;
-            } else if (AT(0) == ')') {
+            if (AT(0) == ')') {
                 rp++;
                 build_list(lists[--depth], 0);
-            } else
-                bad("not in the format: a space or ')' was expected");
+                continue;
+            }
+            if (!SPACE(AT(0)))
+                bad("not in the format: whitespace or ')' was expected");
+            rp = skip_space(rp, rend, NULL);
+            if (AT(0) == ')')
+                bad("not in the format: whitespace before ')'");
+            if (AT(0) != '.' || !SPACE(AT(1)))
+                break;
+            rp = skip_space(rp + 1, rend, NULL);
+            if (AT(0) == '(')
+                bad("not in the format: a list after ' . '");
+            read_atom();
+            if (stk[sp - 1] == NIL || AT(0) != ')')
+                bad("not in the format: what follows ' . '");
+            rp++;
+            build_list(lists[--depth], 1);
         }
     }
 }
 
-/* The place after the datum that begins at P, found without reading it;
-   NULL if the text ends first. */
+/* The place after the datum that begins at P, found without reading it,
+   in a text that form_end has passed; NULL if the text ends first.  A
+   '\' in a string or between bars, and '#\', take the byte after them
+   as a character. */
 const unsigned char *skip_datum(const unsigned char *p, const unsigned char *e)
 {
     size_t depth = 0;
     unsigned char c;
     for (; p < e; p++) {
+        while (!(look[*p] & 2) && ++p < e)
+            ;
+        if (p == e)
+            break;
         c = *p;
         if (c == '"' || c == '|') {
-            for (p++; p < e && *p != c; p++)
-                ;
-            if (p == e)
+            p = closing(p + 1, e, c, 0, NULL);
+            if (p == NULL)
                 return NULL;
+        } else if (c == '#') {
+            if (e - p >= 3 && p[1] == '\\')
+                p += 2;
         } else if (c == '(')
             depth++;
         else if (c == ')') {
@@ -476,8 +729,14 @@ const unsigned char *skip_datum(const unsigned char *p, const unsigned char *e)
                 return p;
             if (--depth == 0)
                 return p + 1;
-        } else if (c == ' ' && depth == 0)
+        } else if (SPACE(c) && depth == 0)
             return p;
+        else if (c == ';') {
+            for (p++; p < e && *p != '\n'; p++)
+                ;
+            if (p == e)
+                return NULL;
+        }
     }
     return depth > 0 ? NULL : p;
 }
@@ -538,18 +797,17 @@ void out_put(const char *s, size_t n)
     out_len += n;
 }
 
+/* A character of a string or of a name between bars, which DELIM
+   closes: itself, but DELIM and '\' after a '\'. */
 static void put_char(unsigned c, int delim)
 {
-    char b[3];
-    if (c >= 32 && c <= 126 && (int)c != delim && c != '\\') {
-        b[0] = (char)c;
-        out_put(b, 1);
-    } else {
-        b[0] = '\\';
-        b[1] = "0123456789ABCDEF"[c / 16];
-        b[2] = "0123456789ABCDEF"[c % 16];
-        out_put(b, 3);
-    }
+    char b[2];
+    b[0] = '\\';
+    b[1] = (char)c;
+    if ((int)c == delim || c == '\\')
+        out_put(b, 2);
+    else
+        out_put(b + 1, 1);
 }
 
 static void put_part(const unsigned char *s, size_t n)
@@ -579,9 +837,8 @@ static void print_atom(V v)
     } else if (IS_CHAR(v)) {
         b[0] = '#';
         b[1] = '\\';
-        b[2] = "0123456789ABCDEF"[CHARCODE(v) / 16];
-        b[3] = "0123456789ABCDEF"[CHARCODE(v) % 16];
-        out_put(b, 4);
+        b[2] = (char)CHARCODE(v);
+        out_put(b, 3);
     } else if (IS_STRING(v)) {
         out_put("\"", 1);
         for (i = 0; i < STRLEN(v); i++)

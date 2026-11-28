@@ -31,24 +31,24 @@
         ((equal set "B2") (b2-api-open library))
         ((equal set "L1") (l1-api-open library))))
 
-(defun driver-prove-open (set session line earlier aids)
-  (cond ((equal set "T1") (api-prove-open session line earlier aids))
-        ((equal set "T2") (t2-api-prove-open session line earlier aids))
-        ((equal set "T3") (t3-api-prove-open session line earlier aids))
-        ((equal set "T4") (t4-api-prove-open session line earlier aids))
-        ((equal set "H1") (h1-api-prove-open session line earlier aids))
-        ((equal set "H2") (h2-api-prove-open session line earlier aids))
-        ((equal set "H3") (h3-api-prove-open session line earlier aids))
-        ((equal set "H4") (h4-api-prove-open session line earlier aids))
-        ((equal set "B1") (b1-api-prove-open session line earlier aids))
-        ((equal set "B2") (b2-api-prove-open session line earlier aids))
-        ((equal set "L1") (l1-api-prove-open session line earlier aids))
+(defun driver-prove-open (set session form earlier aids)
+  (cond ((equal set "T1") (api-prove-open session form earlier aids))
+        ((equal set "T2") (t2-api-prove-open session form earlier aids))
+        ((equal set "T3") (t3-api-prove-open session form earlier aids))
+        ((equal set "T4") (t4-api-prove-open session form earlier aids))
+        ((equal set "H1") (h1-api-prove-open session form earlier aids))
+        ((equal set "H2") (h2-api-prove-open session form earlier aids))
+        ((equal set "H3") (h3-api-prove-open session form earlier aids))
+        ((equal set "H4") (h4-api-prove-open session form earlier aids))
+        ((equal set "B1") (b1-api-prove-open session form earlier aids))
+        ((equal set "B2") (b2-api-prove-open session form earlier aids))
+        ((equal set "L1") (l1-api-prove-open session form earlier aids))
         (t (cons nil session))))
 
-(defun driver-attempt (set session statement line earlier aids)
+(defun driver-attempt (set session statement form earlier aids)
   (if (failure-p session)
       (cons nil session)
-    (let ((result (driver-prove-open set session line earlier aids)))
+    (let ((result (driver-prove-open set session form earlier aids)))
       (if (failure-p result)
           (cons nil session)
         (let* ((answer (car result))
@@ -56,47 +56,53 @@
                             (prove-valid-blocks answer statement))))
           (cons (and (not (failure-p blocks)) blocks) (cdr result)))))))
 
-; Split at line feeds and keep each line feed with its line.
-(defun driver-source-lines-chars (chars line lines)
-  (cond ((endp chars)
-         (reverse (if (consp line)
-                      (cons (coerce (reverse line) 'string) lines)
-                    lines)))
-        ((eql (car chars) #\Newline)
-         (driver-source-lines-chars
-          (cdr chars) nil
-          (cons (coerce (reverse (cons (car chars) line)) 'string) lines)))
-        (t (driver-source-lines-chars (cdr chars) (cons (car chars) line) lines))))
+; The packages of the ground theory, as forms.lisp holds packages, from the
+; data of its package statements that B1 holds.
+(defun driver-ground-packages (data)
+  (if (endp data)
+      nil
+    (cons (list* (cadr (caar data)) nil (forms-imports (cadar data)))
+          (driver-ground-packages (cdr data)))))
 
-(defun driver-source-lines (text)
-  (driver-source-lines-chars (coerce text 'list) nil nil))
+(defconst *driver-ground-packages*
+  (driver-ground-packages *b1-api-ground-package-data*))
 
+; The forms of the three texts, each as its canonical text (forms.lisp). The
+; library may use the packages of the ground theory, the statements those of
+; the library too, and the aids those of the statements too.
 (defun driver-input (library statements aids options)
   (let* ((sets (cdr (assoc-eq :sets options)))
          (selection (assoc-eq :selected options))
-         (library-lines (driver-source-lines library))
-         (aid-index (prove-aids (driver-source-lines aids))))
+         (library-read (forms-text-read library *driver-ground-packages*))
+         (statement-read (if (failure-p library-read)
+                             library-read
+                           (forms-text-read statements (cdr library-read))))
+         (aid-read (if (failure-p statement-read)
+                       statement-read
+                     (forms-text-read aids (cdr statement-read))))
+         (aid-index (if (failure-p aid-read) aid-read (prove-aids (car aid-read)))))
     (if (failure-p aid-index)
         aid-index
       (let ((work (prove-prover-run
                    (prove-options (or sets :none)
                                   (cdr (assoc-eq :library-order options)) nil)
-                   library-lines (driver-source-lines statements) aid-index
+                   (car library-read) (car statement-read) aid-index
                    (if selection (cdr selection) :none))))
-        (if (failure-p work) work (cons library-lines work))))))
+        (if (failure-p work) work (cons (car library-read) work))))))
 
 (defun driver-target-number (target)
   (prove-entry-number (prove-target-entry target)))
 
 ; Each context holds (number target prefix). Consecutive prefixes share
-; the list of lines they have in common, stored in reverse order.
+; the list of the statements' forms they have in common, stored in reverse
+; order.
 (defun driver-contexts (rows prefix contexts)
   (if (endp rows)
       (reverse contexts)
     (let* ((row (car rows))
            (target (prove-row-target row)))
       (driver-contexts (cdr rows)
-                       (prove-prefix-add prefix (prove-row-line row)
+                       (prove-prefix-add prefix (prove-row-form row)
                                          (prove-row-statement row))
                        (if target
                            (cons (list (driver-target-number target) target prefix)
@@ -109,8 +115,8 @@
          (session (if saved (cdr saved) (driver-open set library)))
          (result (driver-attempt set session
                                  (prove-target-statement target)
-                                 (prove-target-line target)
-                                 (prove-prefix-lines (caddr context))
+                                 (prove-target-form target)
+                                 (prove-prefix-forms (caddr context))
                                  (prove-target-aids target))))
     (cons (car result) (table-put sessions set (cdr result)))))
 

@@ -11,6 +11,9 @@ from time import perf_counter
 
 from book import Book, RULES, clear_caches, lisp_string, native_symbol, read_trace, write_lisp
 
+sys.path.insert(0, "checks")
+import reader
+
 
 BUILD = Path("build/steps")
 TOOLS = BUILD / "tools"
@@ -18,7 +21,6 @@ EMPTY = BUILD / "empty"
 VERSION = '(ld "checks/version.lsp")'
 QUIET = "(set-inhibit-output-lst '(warning warning! observation prove proof-tree event))"
 STRICT = ":uncertified-okp nil :defaxioms-okp nil :skip-proofs-okp nil :ttags nil"
-STEP = re.compile(rb"^\((" + b"|".join(rule.encode("ascii") for rule in RULES) + rb") ")
 PROOF_INPUTS = ("proofs", "library-proofs")
 
 
@@ -91,6 +93,18 @@ class Case:
         return cls(str(directory), [p if p.is_file() else EMPTY for p in paths], expected)
 
 
+def proof_words(case, path):
+    """The words of the forms of PATH, a proofs input of CASE, read with the
+    packages of the ground theory, of the case's library and, for its proofs,
+    of its statements in force, as a checker reads them."""
+    library, statements = case.inputs[:2]
+    texts = [Path("spec/ground.txt").read_bytes(), library.read_bytes()]
+    if path == case.inputs[2]:
+        texts.append(statements.read_bytes())
+    packages = reader.packages_of(*texts)
+    return [word.decode("ascii") for word, _ in reader.forms(path.read_bytes(), packages)]
+
+
 def specimens():
     yield Case.specimen(Path("spec/example"), "accepted")
     for root in (Path("checker/cases"), Path("checker-js/cases")):
@@ -98,11 +112,9 @@ def specimens():
             expected = verdict.read_bytes().splitlines()[0].decode("ascii")
             if expected == "accepted" or expected.startswith("provisional "):
                 case = Case.specimen(verdict.parent, expected)
-                for path in case.inputs[2:]:
-                    with path.open("rb") as proofs:
-                        if any(STEP.match(line) for line in proofs):
-                            yield case
-                            break
+                if any(word in RULES for path in case.inputs[2:]
+                       for word in proof_words(case, path)):
+                    yield case
 
 
 def self_input():
@@ -231,12 +243,8 @@ def proof_lines(book, failure=None, unavailable=None):
 def certify_input(case, records, nodes):
     expected = {}
     for proof_input, path in zip(PROOF_INPUTS, case.inputs[2:]):
-        with path.open("rb") as proofs:
-            expected_proofs = expected_steps = 0
-            for line in proofs:
-                expected_proofs += line == b"(qed)\n"
-                expected_steps += bool(STEP.match(line))
-        expected[proof_input] = expected_proofs, expected_steps
+        words = proof_words(case, path)
+        expected[proof_input] = words.count("qed"), sum(word in RULES for word in words)
     refused = {}
     while True:
         book = Book(case.out, records, nodes, refused)
@@ -268,7 +276,9 @@ def replay(cases, log):
     totals = Counter()
     for case in cases:
         try:
-            verdict, records, nodes = read_trace(case.trace)
+            packages = reader.packages_of(Path("spec/ground.txt").read_bytes(),
+                                          *(path.read_bytes() for path in case.inputs[:2]))
+            verdict, records, nodes = read_trace(case.trace, packages)
             other = js_verdict(case)
             if verdict != other or (case.expected is not None and verdict != case.expected):
                 raise RuntimeError(f"Unexpected verdicts {verdict!r} and {other!r}.")

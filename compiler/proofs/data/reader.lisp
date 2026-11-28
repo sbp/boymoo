@@ -77,73 +77,41 @@
                        block)))
   :hints (("Goal" :in-theory (disable proof-integer-word))))
 
-(defun data-hex-digit-character (digit)
-  (code-char (+ digit (if (< digit 10) 48 55))))
-
-(local
- (defthm hex-value-of-canonical-digit
-   (implies (and (natp digit) (< digit 16))
-            (equal (boymoo-compiler::hex-value (data-hex-digit-character digit)) digit))))
-
-(local
- (defthm hex-digit-decomposition
-   (implies (and (natp code) (< code 256))
-            (and (natp (floor code 16)) (< (floor code 16) 16)
-                 (natp (mod code 16)) (< (mod code 16) 16)
-                 (equal (+ (* 16 (floor code 16)) (mod code 16)) code)))
-   :hints (("Goal" :use ((:instance data-floor-bounds (x code) (d 16)))
-                   :in-theory (disable floor)))))
-
-(local
- (defthm canonical-hex-byte
-   (implies (and (natp code) (< code 256)
-                 (equal (char text start) (data-hex-digit-character (floor code 16)))
-                 (equal (char text (1+ start)) (data-hex-digit-character (mod code 16))))
-            (equal (boymoo-compiler::hex-byte text start) code))
-   :rule-classes nil
-   :hints (("Goal" :in-theory (disable data-hex-digit-character boymoo-compiler::hex-value
-                                       floor mod char)))))
-
+; A character is written #\ and its one byte, whatever that byte is.
 (defun data-character-text-p (text byte)
-  (let ((code (char-code byte)))
-    (and (characterp byte) (stringp text) (equal (length text) 4)
-         (equal (char text 0) #\#) (equal (char text 1) #\\)
-         (equal (char text 2) (data-hex-digit-character (floor code 16)))
-         (equal (char text 3) (data-hex-digit-character (mod code 16))))))
+  (and (characterp byte) (stringp text) (equal (length text) 3)
+       (equal (char text 0) #\#) (equal (char text 1) #\\)
+       (equal (char text 2) byte)))
 
 (defthmd data-read-canonical-character
   (implies (data-character-text-p text byte)
-           (equal (boymoo-compiler::hex-byte text 2) (char-code byte)))
-  :hints (("Goal" :use ((:instance canonical-hex-byte (start 2) (code (char-code byte))))
-                  :in-theory (disable boymoo-compiler::hex-byte floor mod char))))
+           (equal (char-code (char text 2)) (char-code byte))))
 
+; Between delimiters, the delimiter and the backslash are written after a
+; backslash, and every other character as its own byte.
 (defun data-character-printed-literally-p (byte delimiter)
-  (let ((code (char-code byte)))
-    (and (<= 32 code) (<= code 126)
-         (not (equal byte delimiter))
-         (not (equal byte #\\)))))
+  (and (not (equal byte delimiter))
+       (not (equal byte #\\))))
 
 (defun data-escaped-spelling-p (characters text start count delimiter)
   (if (atom characters)
       (and (null characters) (equal count 0))
-    (let* ((byte (car characters))
-           (code (char-code byte)))
+    (let ((byte (car characters)))
       (and (characterp byte)
            (if (data-character-printed-literally-p byte delimiter)
                (and (posp count) (equal (char text start) byte)
                     (data-escaped-spelling-p (cdr characters) text (1+ start) (1- count) delimiter))
-             (and (integerp count) (<= 3 count)
+             (and (integerp count) (<= 2 count)
                   (equal (char text start) #\\)
-                  (equal (char text (1+ start)) (data-hex-digit-character (floor code 16)))
-                  (equal (char text (+ 2 start)) (data-hex-digit-character (mod code 16)))
-                  (data-escaped-spelling-p (cdr characters) text (+ 3 start) (- count 3)
+                  (equal (char text (1+ start)) byte)
+                  (data-escaped-spelling-p (cdr characters) text (+ 2 start) (- count 2)
                                           delimiter)))))))
 
 (local
  (defun data-decode-spelling-induction (characters start count delimiter acc)
    (if (atom characters)
        (list start count delimiter acc)
-     (let ((size (if (data-character-printed-literally-p (car characters) delimiter) 1 3)))
+     (let ((size (if (data-character-printed-literally-p (car characters) delimiter) 1 2)))
        (data-decode-spelling-induction (cdr characters) (+ size start) (- count size)
                                        delimiter (cons (car characters) acc))))))
 
@@ -153,7 +121,4 @@
            (equal (boymoo-compiler::decode-characters text start count delimiter acc)
                   (coerce (boymoo-compiler::reverse-onto acc characters) 'string)))
   :hints (("Goal" :induct (data-decode-spelling-induction characters start count delimiter acc)
-                  :in-theory (disable char floor mod data-hex-digit-character
-                                      boymoo-compiler::hex-byte))
-          ("Subgoal *1/2" :use ((:instance canonical-hex-byte
-                                           (code (char-code (car characters))) (start (1+ start)))))))
+                  :in-theory (disable char))))

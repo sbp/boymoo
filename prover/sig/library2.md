@@ -94,13 +94,11 @@ The table gives the clause of each lemma of the whole build: the claim, and afte
 
 The three integer literals are `(NOT (INTEGERP X))`, `(NOT (INTEGERP Y))` and `(NOT (INTEGERP Z))`.
 
-The rows are the head lines of the entries that the whole build gives, in their order, with the two definitions `SELF-NFIX` and `SELF-GAP` of `prover/sig/library.md` left out. On 2026-11-23, after `sh prover/build.sh`, the command
+The rows are the head forms of the entries that the whole build gives, in their order, with the two definitions `SELF-NFIX` and `SELF-GAP` of `prover/sig/library.md` left out. On 2026-11-23, after `sh prover/build.sh`, the term below had the value `55`, and the same term without `ACL2::LEN` had as its value entries whose 53 `lemma` head forms are the 53 rows. This command evaluates it in ACL2:
 
 ```
-echo '(ACL2::LEN (BOYMOO-PROVER::LIBRARY-LIBRARY-ENTRIES (BOYMOO-PROVER::LIBRARY-LIBRARY-BUILD (BOYMOO-PROVER::LIBRARY-LIBRARY-INIT (BOYMOO-PROVER::PROOF-PROOF-INIT)))))' | sh prover/run.sh
+echo '(ACL2::LEN (BOYMOO-PROVER::LIBRARY-LIBRARY-ENTRIES (BOYMOO-PROVER::LIBRARY-LIBRARY-BUILD (BOYMOO-PROVER::LIBRARY-LIBRARY-INIT (BOYMOO-PROVER::PROOF-PROOF-INIT)))))' | sh prover/acl2-run.sh
 ```
-
-printed `55`, and the same call without `ACL2::LEN` printed entries whose 53 `lemma` head lines are the 53 rows.
 
 ## Parts of the build
 

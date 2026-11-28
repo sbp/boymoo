@@ -1,4 +1,4 @@
-# Run one canonical term per input line in ACL2.
+# Run the terms of standard input (spec/formats.md) in ACL2.
 # Use sh prover/t4/acl2-run.sh [-v] [BOOK]. BOOK defaults to the certified prefix.
 
 . prover/t4/tools/artifacts.sh || exit 2

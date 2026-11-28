@@ -715,10 +715,10 @@
            (number (car entry))
            (step (cadr entry))
            (uses (caddr entry))
-           (lines (and (< 1 uses) (proof-serialize step))))
+           (forms (and (< 1 uses) (proof-serialize step))))
       (cond
-       ((failure-p lines) (cons lines generator))
-       ((< 4 (len lines))
+       ((failure-p forms) (cons forms generator))
+       ((< 4 (len forms))
         (let ((result (t2-tactics-name-shared-proof generator step)))
           (if (failure-p (car result))
               result

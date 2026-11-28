@@ -1,0 +1,11 @@
+; The package of the canonicaliser's functions and variables. It imports the
+; symbols of the packages COMMON-LISP and ACL2 that canonicaliser.core,
+; entry.core and forms/forms.core and forms/entry.core use.
+(package "BOYMOO-CANONICALISER"
+         (COMMON-LISP::NIL COMMON-LISP::T COMMON-LISP::QUOTE COMMON-LISP::LAMBDA
+          COMMON-LISP::IF COMMON-LISP::EQUAL COMMON-LISP::CONS COMMON-LISP::CONSP
+          COMMON-LISP::CAR COMMON-LISP::CDR COMMON-LISP::STRINGP COMMON-LISP::COERCE
+          COMMON-LISP::LIST COMMON-LISP::STRING COMMON-LISP::CHAR-CODE
+          COMMON-LISP::CODE-CHAR COMMON-LISP::< COMMON-LISP::DENOMINATOR
+          COMMON-LISP::CHAR COMMON-LISP::LENGTH COMMON-LISP::SUBSEQ
+          ACL2::BINARY-+ ACL2::BINARY-* ACL2::UNARY-- ACL2::UNARY-/))

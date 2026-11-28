@@ -1,0 +1,1 @@
+(define COMMON-LISP::NIL (ACL2::F (ACL2::X) (COMMON-LISP::QUOTE (1 . 2))))

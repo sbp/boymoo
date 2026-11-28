@@ -154,7 +154,7 @@
              (formals (list *library-x* *b2-bags-a*))
              (definitions (list (list fold formals body))))
         (proof-with-checked-results
-            ((source (proof-line "define" (cons *termination-all* definitions)))
+            ((source (proof-form "define" (cons *termination-all* definitions)))
              (lib (library-library-with-entries
                    lib (append (library-library-entries lib) (list (list "define" fold nil source)))))
              (calls (termination-recursive-calls *termination-all* definitions))

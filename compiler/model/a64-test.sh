@@ -33,7 +33,7 @@ certify "$dir/model" a64-state a64-decode a64
 printf '%s\n' 'ACL2 certified a64-state, a64-decode and a64.'
 
 if [ "$#" -eq 0 ]; then
-    runner=build/runner/boymoo-run
+    runner=${RUNNER:-build/runner/boymoo-run}
     library=build/export/library.statements
     test -x "$runner"
     test -s "$library"
@@ -43,11 +43,11 @@ if [ "$#" -eq 0 ]; then
     certify "$dir/image" a64 sha256 macos a64-test-image
     timeout 15 sh export/book.sh "$dir/image/a64-test-image"
     exported=build/export/books/$dir/image/a64-test-image
-    test -s "$exported.readback"
-    awk '{ n = $NF; sub(/\)$/, "", n); if ($(NF - 1) != n) exit 1 }' "$exported.readback"
-    grep '^(define ' spec/ground.txt > "$dir/ground.program"
-    awk -f checker/library.awk spec/ground.txt "$exported.statements" "$library" \
-        > "$dir/library.program"
+    . compiler/readback.sh
+    readback_agrees "$exported.readback"
+    sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program"
+    sh checker/library.sh spec/ground.txt "$exported.statements" "$library" \
+      "$dir/library.program"
 
     printf '%s\n' '(BOYMOO-COMPILER::A64-TEST-IMAGE)' |
         timeout 10 env time -p "$runner" -v -j -m 128 -p spec/ground.txt \

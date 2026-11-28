@@ -1,0 +1,2 @@
+(reserve COMMON-LISP::CAR)
+(qed)

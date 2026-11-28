@@ -151,9 +151,9 @@
            (equal (faithful-ruler-extenders fn wrld) rulers)
            (faithful-test-definition-records-p (cdr defs) rulers wrld)))))
 
-(defun faithful-test-statement-p (line wrld)
-  (let ((word (car line))
-        (args (cadr line)))
+(defun faithful-test-statement-p (form wrld)
+  (let ((word (car form))
+        (args (cadr form)))
     (case-match word
       ("define"
        (and (faithful-definition-data-p args wrld)
@@ -213,12 +213,12 @@
 (assign faithful-program-translations
         '((access-event-tuple-local-p :ok eq (car x) (quote local))))
 
-(defun faithful-first-program-problem (lines translations wrld)
-  (if (endp lines)
+(defun faithful-first-program-problem (forms translations wrld)
+  (if (endp forms)
       nil
-    (let* ((line (car lines))
-           (word (car line))
-           (args (cadr line))
+    (let* ((form (car forms))
+           (word (car form))
+           (args (cadr form))
            (matches
             (cond ((equal word "define")
                    (faithful-program-definitions-p (cdr args) translations wrld))
@@ -226,11 +226,11 @@
                    (faithful-attachment-data-p args wrld))
                   (t nil))))
       (if matches
-          (faithful-first-program-problem (cdr lines) translations wrld)
+          (faithful-first-program-problem (cdr forms) translations wrld)
         (list word (car args))))))
 
 (mv-let (statements program notes)
-  (bx-library-lines (@ faithful-ground-fns) (@ faithful-boot-hi)
+  (bx-library-forms (@ faithful-ground-fns) (@ faithful-boot-hi)
                     (@ faithful-program-translations) (w state))
   (let* ((wrld (w state))
          (problem (faithful-first-statement-problem statements wrld))
@@ -248,7 +248,7 @@
               "library constraint outcomes"
               (faithful-test-constraint-reports-p
                (bx-events wrld 0 (@ faithful-boot-hi) nil) statements notes t wrld))
-             (cw "~%Library program lines ~x0, first mismatch ~x1~%"
+             (cw "~%Library program forms ~x0, first mismatch ~x1~%"
                  (len program) program-problem)
              (faithful-test "library program data"
                             (and (not program-problem)
@@ -262,9 +262,9 @@
                                   program)))))))
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-boot-hi)
-                 (@ faithful-sample-hi) nil (system-books-dir state) (cbd)
-                 (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-boot-hi)
+                        (@ faithful-sample-hi) nil (system-books-dir state) (cbd)
+                        (w state))
   (declare (ignore aids))
   (let* ((wrld (w state))
          (problem (faithful-first-statement-problem statements wrld))
@@ -282,7 +282,7 @@
               (faithful-test-constraint-reports-p
                (bx-events wrld (@ faithful-boot-hi) (@ faithful-sample-hi) nil)
                statements notes nil wrld))
-             (cw "~%Book program lines ~x0, first mismatch ~x1~%"
+             (cw "~%Book program forms ~x0, first mismatch ~x1~%"
                  (len program) program-problem)
              (faithful-test "book program data"
                             (and (not program-problem)

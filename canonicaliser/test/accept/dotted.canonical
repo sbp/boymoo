@@ -1,0 +1,2 @@
+(reserve (COMMON-LISP::QUOTE (ACL2::A ACL2::B . ACL2::C)))
+(reserve (COMMON-LISP::QUOTE (1 . "s")))

@@ -7,9 +7,12 @@
 #
 # With -v the runner also prints its time and peak of memory. With -m the
 # runner holds at most MEGABYTES megabytes (runner/README.md); without it,
-# the runner's own default applies.
+# the runner's own default applies. With RUNNER set in the environment, it
+# uses that runner in place of build/runner/boymoo-run.
 set -eu
 export LC_ALL=C
+
+runner=${RUNNER:-build/runner/boymoo-run}
 
 verbose=
 limit=
@@ -37,7 +40,7 @@ trap 'exit 1' HUP INT TERM
     printf ')\n'
 } > "$dir/input.term"
 
-build/runner/boymoo-run ${verbose:+"$verbose"} -j ${limit:+-m "$limit"} -p spec/ground.txt \
+"$runner" ${verbose:+"$verbose"} -j ${limit:+-m "$limit"} -p spec/ground.txt \
     -p build/compiler/compiler.statements build/compiler/ground.program \
     build/compiler/library.statements build/compiler/compiler.program \
     < "$dir/input.term" > "$dir/output.string"

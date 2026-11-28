@@ -43,31 +43,35 @@ void stop(int status, const char *msg, V v)
     exit(status);
 }
 
-static int printable(const unsigned char *p, const unsigned char *e)
-{
-    for (; p < e; p++)
-        if (*p < 32 || *p > 126)
-            return 0;
-    return 1;
-}
+#define SPACE(c) ((c) == ' ' || (c) == '\n' || (c) == ';')
+#define ALLOWED(c) ((c) == '\n' || ((c) >= 32 && (c) <= 126))
 
+static const char bad_byte[] = "not in the format: a byte that is neither a line feed nor from 32 to 126";
+
+/* Whether the form P..E has the word W: '(' and W, then whitespace or
+   ')'. */
 static int word(const unsigned char *p, const unsigned char *e, const char *w)
 {
     size_t n = strlen(w);
-    return (size_t)(e - p) > n + 1 && memcmp(p + 1, w, n) == 0 && (p[n + 1] == ' ' || p[n + 1] == ')');
+    return (size_t)(e - p) > n + 1 && memcmp(p + 1, w, n) == 0 && (SPACE(p[n + 1]) || p[n + 1] == ')');
 }
 
-/* Reads the data of a line after its word, and checks that they fill it. */
-static void line_data(const unsigned char *p, const unsigned char *e, size_t skip, int count)
+/* Reads the data of the form P..E after its word, which is SKIP bytes
+   with its '(', and checks that there are COUNT of them. */
+static void form_data(const unsigned char *p, const unsigned char *e, size_t skip, int count)
 {
     p += skip;
     while (count-- > 0) {
-        if (p == e || *p != ' ')
-            stop(S_INPUT, "not in the format: a line has too few data", NOV);
-        p = read_datum(p + 1, e);
+        if (!SPACE(*p))
+            stop(S_INPUT, "not in the format: a form has too few data", NOV);
+        p = skip_space(p, e, NULL);
+        if (*p == ')')
+            stop(S_INPUT, "not in the format: whitespace before ')'", NOV);
+        p = read_datum(p, e);
     }
     if (e - p != 1 || *p != ')')
-        stop(S_INPUT, "not in the format: a line has too many data", NOV);
+        stop(S_INPUT, SPACE(*p) && *skip_space(p, e, NULL) == ')'
+             ? "not in the format: whitespace before ')'" : "not in the format: a form has too many data", NOV);
 }
 
 /* The words of the ground theory and of statements other than those
@@ -76,15 +80,22 @@ static const char *const skipped[] = {
     "primitive", "specials", "clause", "define", "constrain", "choose",
     "theorem", "axiom", "reserve", NULL};
 
-/* Reads a file: program text, whose define and attach lines it takes;
+/* Reads a file: program text, whose define and attach forms it takes;
    or, if PACKAGES, the ground theory or statements, whose package and
-   hidden-package lines it takes. */
+   hidden-package statements it takes.  The file is a sequence of forms, each
+   from its '(' to where that parenthesis closes, with whitespace between
+   them and whitespace or none before the first and after the last.  A
+   stop names the line on which the form in error begins, or, for a byte
+   that may stand in no text in the whitespace before a form, the line of
+   that byte.  The file begins with no current package; the statement
+   (in-package NAME) sets it for the forms after it (data.c). */
 static void load(int file, int packages)
 {
     FILE *f = fopen(files[file], "rb");
-    unsigned char *text = NULL, *p, *e, *end;
+    unsigned char *text = NULL, *end;
+    const unsigned char *p, *q, *e;
     size_t n = 0, cap = 0, got;
-    long line = 0;
+    long line = 1;
     int i;
     if (f == NULL) {
         set_place(-1, 0);
@@ -106,29 +117,42 @@ static void load(int file, int packages)
     }
     fclose(f);
     end = text + n;
-    for (p = text; p < end; p = e + 1) {
-        set_place(file, ++line);
-        e = memchr(p, '\n', (size_t)(end - p));
+    text[n] = 0;   /* form_end stops at it */
+    set_current_package(-1);
+    for (p = text; ; p = e) {
+        q = skip_space(p, end, &line);
+        set_place(file, line);
+        if (q < end && !ALLOWED(*q))
+            stop(S_INPUT, bad_byte, NOV);
+        if (q == end)
+            break;
+        if (q == p && p != text)
+            stop(S_INPUT, "not in the format: two forms with no whitespace between them", NOV);
+        if (*q != '(')
+            stop(S_INPUT, "not in the format: a form must begin with '('", NOV);
+        p = q;
+        e = form_end(p, end, &line);
         if (e == NULL)
-            stop(S_INPUT, "not in the format: the last line has no line feed", NOV);
-        if (!printable(p, e) || e - p < 3 || *p != '(' || e[-1] != ')')
-            stop(S_INPUT, "not in the format: not a line", NOV);
-        if (!packages && word(p, e, "define"))
-            index_define(p, e, file, line);
+            stop(S_INPUT, "not in the format: a form that the text ends before it is finished", NOV);
+        if (word(p, e, "in-package")) {
+            form_data(p, e, 11, 1);
+            in_package();
+        } else if (!packages && word(p, e, "define"))
+            index_define(p, e, file, place_line);
         else if (!packages && word(p, e, "attach")) {
-            line_data(p, e, 7, 2);
+            form_data(p, e, 7, 2);
             set_attach();
         } else if (packages && word(p, e, "package")) {
-            line_data(p, e, 8, 2);
+            form_data(p, e, 8, 2);
             declare_package(0);
         } else if (packages && word(p, e, "hidden-package")) {
-            line_data(p, e, 15, 2);
+            form_data(p, e, 15, 2);
             declare_package(1);
         } else {
             for (i = 0; packages && skipped[i] != NULL && !word(p, e, skipped[i]); i++)
                 ;
             if (!packages || skipped[i] == NULL)
-                stop(S_INPUT, "a line whose word may not stand in this file", NOV);
+                stop(S_INPUT, "a form whose word may not stand in this file", NOV);
         }
     }
     if (packages)
@@ -136,19 +160,133 @@ static void load(int file, int packages)
     set_place(-1, 0);
 }
 
+/* Standard input: a sequence of terms, with whitespace between them and
+   whitespace or none before the first and after the last, and the
+   statements (in-package NAME) among them.  It is read a byte at a time,
+   so that each term is computed before the next is read.  next_term puts
+   the text of the next term or statement in *BUF, from its first byte to
+   its last: to where its outermost parenthesis closes, or, for any other
+   datum, up to the whitespace or the end of the input that follows it.
+   It returns the number of its bytes, or 0 if no term remains. */
+static long in_line = 1;      /* the line of standard input being read */
+static int pending = EOF - 1; /* a byte read and not yet taken */
+
+static int in_byte(void)
+{
+    int c = pending;
+    if (c != EOF - 1) {
+        pending = EOF - 1;
+        return c;
+    }
+    return getchar();
+}
+
+static void in_stop(const char *msg)
+{
+    term_line = in_line;
+    stop(S_INPUT, msg, NOV);
+}
+
+static const char unfinished[] = "not in the format: a term that the input ends before it is finished";
+
+/* Appends C to the term being read, which the end of the input (EOF)
+   leaves unfinished. */
+static void put_byte(unsigned char **buf, size_t *cap, size_t *n, int c)
+{
+    if (c == EOF)
+        stop(S_INPUT, unfinished, NOV);
+    if (*n == *cap) {
+        size_t m = *cap ? 2 * *cap : 4096;
+        *buf = xalloc(*buf, *cap, m);
+        *cap = m;
+    }
+    (*buf)[(*n)++] = (unsigned char)c;
+    if (c == '\n')
+        in_line++;
+}
+
+static size_t next_term(unsigned char **buf, size_t *cap, int first)
+{
+    size_t n = 0, depth = 0;
+    int c, d, spaced = first;
+    for (;;) {
+        c = in_byte();
+        if (c == ';')
+            while ((c = in_byte()) != EOF && c != '\n')
+                if (!ALLOWED(c))
+                    in_stop(bad_byte);
+        if (c == '\n')
+            in_line++;
+        else if (c != ' ')
+            break;
+        spaced = 1;
+    }
+    if (c == EOF)
+        return 0;
+    if (!ALLOWED(c))
+        in_stop(bad_byte);
+    term_line = in_line;
+    if (!spaced)
+        stop(S_INPUT, "not in the format: two terms with no whitespace between them", NOV);
+    for (;;) {
+        put_byte(buf, cap, &n, c);
+        if (c == '"' || c == '|') {
+            /* A string or a name between bars, to its closing byte: every
+               byte is a character, and '\\' takes the byte after it. */
+            for (d = c; (c = in_byte()) != d;) {
+                put_byte(buf, cap, &n, c);
+                if (c == '\\')
+                    put_byte(buf, cap, &n, in_byte());
+            }
+            put_byte(buf, cap, &n, c);
+        } else if (c == '#') {
+            /* "#\\" and the byte after it, a character, whatever it is. */
+            if ((c = in_byte()) == '\\') {
+                put_byte(buf, cap, &n, c);
+                put_byte(buf, cap, &n, in_byte());
+            } else
+                pending = c;
+        } else if (c == ';') {
+            /* A comment inside a list, which the reader passes over. */
+            while ((c = in_byte()) != EOF && c != '\n')
+                if (!ALLOWED(c))
+                    stop(S_INPUT, bad_byte, NOV);
+            if (c == EOF)
+                stop(S_INPUT, unfinished, NOV);
+            (*buf)[n - 1] = '\n';
+            in_line++;
+        } else if (c == '(')
+            depth++;
+        else if (c == ')' && depth > 0 && --depth == 0)
+            return n;
+        c = in_byte();
+        if (c == EOF) {
+            if (depth > 0)
+                stop(S_INPUT, unfinished, NOV);
+            return n;
+        }
+        if (!ALLOWED(c))
+            stop(S_INPUT, bad_byte, NOV);
+        if (depth == 0 && SPACE(c)) {
+            pending = c;
+            return n;
+        }
+    }
+}
+
 static int usage(void)
 {
     fputs("usage: boymoo-run [-l] [-v] [-j] [-m megabytes] [-p packages] ... program ...\n"
           "Reads the packages of each file named by -p and the program text of each\n"
-          "other file, in order; then computes the value of the term on each line of\n"
-          "standard input and writes it on a line of standard output.  With -j it\n"
-          "starts with the prelude: ash, binary-logxor, length, char and subseq, defined.\n", stderr);
+          "other file, in order; then computes the value of each term of standard\n"
+          "input and writes it on a line of standard output.  With -j it starts with\n"
+          "the prelude: ash, binary-logxor, length, char and subseq, defined.\n", stderr);
     return S_INPUT;
 }
 
 int main(int argc, char **argv)
 {
-    int i = 1, eager = 0, stats = 0, c, nprog = 0;
+    int i = 1, eager = 0, stats = 0, nprog = 0;
     unsigned long mb = 4096;
     char *rest;
     unsigned char *buf = NULL;
@@ -187,29 +325,21 @@ int main(int argc, char **argv)
     if (eager)
         build_all();
     t1 = clock();
-    for (;;) {
-        n = 0;
-        while ((c = getchar()) != EOF && c != '\n') {
-            if (n == cap) {
-                size_t m = cap ? 2 * cap : 4096;
-                buf = xalloc(buf, cap, m);
-                cap = m;
-            }
-            buf[n++] = (unsigned char)c;
+    set_current_package(-1);
+    while ((n = next_term(&buf, &cap, term_line == 0)) > 0) {
+        if (word(buf, buf + n, "in-package")) {
+            form_data(buf, buf + n, 11, 1);
+            in_package();
+            continue;
         }
-        if (c == EOF && n == 0)
-            break;
-        term_line++;
-        if (n == 0 || !printable(buf, buf + n) || read_datum(buf, buf + n) != buf + n)
-            stop(S_INPUT, "not in the format: a line that is not one datum", NOV);
-        buf = xalloc(buf, cap, 0);   /* the line is read: its datum is on the stack */
+        if (read_datum(buf, buf + n) != buf + n)
+            stop(S_INPUT, "not in the format: a term followed by text that is not whitespace", NOV);
+        buf = xalloc(buf, cap, 0);   /* the term is read: its datum is on the stack */
         cap = 0;
         out_len = 0;
         print_datum(run_term());
         out_put("\n", 1);
         fwrite(out, 1, out_len, stdout);
-        if (c == EOF)
-            break;
     }
     t2 = clock();
     if (fflush(stdout) != 0 || ferror(stdout)) {

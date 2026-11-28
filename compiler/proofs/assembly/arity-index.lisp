@@ -177,26 +177,26 @@
                            assembly-arity-index-covered-p)))
 
 (local
- (defthm assembly-index-definition-line-covered
+ (defthm assembly-index-definition-form-covered
    (mv-let (next-defs next-index)
-     (boymoo-compiler::index-definition-line items defs index seen)
+     (boymoo-compiler::index-definition-form items defs index seen)
      (implies (and (assembly-arity-index-covered-p index 12 (strip-cars defs))
                    (true-listp defs) (string-listp (strip-cars defs)))
               (and (assembly-arity-index-covered-p next-index 12 (strip-cars next-defs))
                    (true-listp next-defs) (string-listp (strip-cars next-defs)))))
-   :hints (("Goal" :induct (boymoo-compiler::index-definition-line items defs index seen)
+   :hints (("Goal" :induct (boymoo-compiler::index-definition-form items defs index seen)
                    :in-theory (disable assoc-equal length)))))
 
-(defthm assembly-index-lines-cover-arity-lookups
+(defthm assembly-index-forms-cover-arity-lookups
   (mv-let (next-defs next-index next-attachments next-sources next-packages next-entry next-target)
-    (boymoo-compiler::index-lines lines defs index attachments sources packages entry target)
+    (boymoo-compiler::index-forms forms defs index attachments sources packages entry target)
     (declare (ignore next-attachments next-sources next-packages next-entry next-target))
     (implies (and (assembly-arity-index-covered-p index 12 (strip-cars defs))
                   (true-listp defs) (string-listp (strip-cars defs)))
              (and (assembly-arity-index-covered-p next-index 12 (strip-cars next-defs))
                   (true-listp next-defs) (string-listp (strip-cars next-defs)))))
   :hints (("Goal"
-           :induct (boymoo-compiler::index-lines lines defs index attachments sources packages entry target)
-           :in-theory (disable boymoo-compiler::index-definition-line assoc-equal
+           :induct (boymoo-compiler::index-forms forms defs index attachments sources packages entry target)
+           :in-theory (disable boymoo-compiler::index-definition-form assoc-equal
                                boymoo-compiler::reverse-onto)))
   :rule-classes nil)

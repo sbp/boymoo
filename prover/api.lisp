@@ -6,27 +6,24 @@
 (defconst *api-context-kinds*
   '("(define " "(theorem " "(axiom " "(constrain " "(choose " "(reserve "))
 
-(defun api-raw-line (line)
-  (text-strip-right line *api-line-endings*))
-
-(defun api-as-lines (lines)
-  (if (stringp lines) (text-lines lines) lines))
+(defun api-raw-form (form)
+  (text-strip-right form *api-line-endings*))
 
 (defun api-parse (raw)
-  (run-parse-line raw))
+  (run-parse-form raw))
 
-(defun api-hints-scan (lines measures)
-  (if (endp lines)
+(defun api-hints-scan (forms measures)
+  (if (endp forms)
       measures
-    (let ((raw (api-raw-line (car lines))))
+    (let ((raw (api-raw-form (car forms))))
       (if (text-starts-with raw "(measure ")
           (book-proofs-let* ((parsed (api-parse raw)))
             (let ((data (cadr parsed)))
-              (api-hints-scan (cdr lines) (table-put measures (car data) (cdr data)))))
-        (api-hints-scan (cdr lines) measures)))))
+              (api-hints-scan (cdr forms) (table-put measures (car data) (cdr data)))))
+        (api-hints-scan (cdr forms) measures)))))
 
-(defun api-hints (lines)
-  (api-hints-scan lines nil))
+(defun api-hints (forms)
+  (api-hints-scan forms nil))
 
 (defun api-constrained-names (pairs names)
   (if (endp pairs)
@@ -155,7 +152,7 @@
                                (index (run-index-names (proof-search-fact-index-with-lib index lib) names)))
                (api-context-make lib index seen declared helpers)))))))
 
-(defun api-context-parse-line (raw remembered)
+(defun api-context-parse-form (raw remembered)
   (and (text-starts-with raw *api-context-kinds*)
        (if (and remembered (equal raw (car remembered)))
            (cdr remembered)
@@ -167,27 +164,27 @@
         (api-context-append-parsed context seen parsed)
       (api-context-with-seen context seen))))
 
-(defun api-context-append (context line)
-  (let* ((raw (api-raw-line line))
+(defun api-context-append (context form)
+  (let* ((raw (api-raw-form form))
          (seen (api-context-seen context)))
     (if (member-equal raw seen)
         context
-      (api-context-append-record context raw (api-context-parse-line raw nil)))))
+      (api-context-append-record context raw (api-context-parse-form raw nil)))))
 
 (defun api-context-working-copy (context)
   (let ((lib (api-context-lib context)))
     (list lib (proof-search-fact-index-with-lib (api-context-index context) lib))))
 
-(defun api-context-append-lines (lines context)
-  (if (endp lines)
+(defun api-context-append-forms (forms context)
+  (if (endp forms)
       context
-    (book-proofs-let* ((context (api-context-append context (car lines))))
-      (api-context-append-lines (cdr lines) context))))
+    (book-proofs-let* ((context (api-context-append context (car forms))))
+      (api-context-append-forms (cdr forms) context))))
 
 (defun api-context-for (earlier library)
   (book-proofs-let* ((context (api-context-init))
-                    (context (api-context-append-lines library context)))
-    (api-context-append-lines earlier context)))
+                    (context (api-context-append-forms library context)))
+    (api-context-append-forms earlier context)))
 
 (defun api-measure-choices-measured-p (definitions measured)
   (or (endp definitions)
@@ -374,23 +371,26 @@
     (book-proofs-let* ((spelling (proof-write (caar aliases))))
       (api-replace-names-spellings (cdr aliases) (cons spelling spellings)))))
 
-(defun api-replace-names-lines (lines aliases statement-entry spellings rewritten)
-  (if (endp lines)
+; FORMS are the forms of a proof that a set wrote, each without the line feed
+; that ends it. The result is their text, each form followed by a line feed,
+; with the names of ALIASES replaced in each form that names one.
+(defun api-replace-names-forms (forms aliases statement-entry spellings rewritten)
+  (if (endp forms)
       (text-join "" (reverse rewritten))
-    (let ((line (car lines)))
-      (book-proofs-let* ((source (if (intersectp-equal spellings (run-helper-names line))
-                                     (book-proofs-let* ((parsed (api-parse line))
+    (let ((form (car forms)))
+      (book-proofs-let* ((source (if (intersectp-equal spellings (run-helper-names form))
+                                     (book-proofs-let* ((parsed (api-parse form))
                                                        (fields (api-replace-names-rename
                                                                 (car parsed) (cadr parsed) aliases statement-entry)))
-                                       (proof-line (car parsed) fields))
-                                   (concatenate 'string line *book-proofs-newline*))))
-        (api-replace-names-lines (cdr lines) aliases statement-entry spellings (cons source rewritten))))))
+                                       (proof-form (car parsed) fields))
+                                   (concatenate 'string form *book-proofs-newline*))))
+        (api-replace-names-forms (cdr forms) aliases statement-entry spellings (cons source rewritten))))))
 
 (defun api-replace-names (source aliases statement-entry)
   (if (endp aliases)
       source
     (book-proofs-let* ((spellings (api-replace-names-spellings aliases nil)))
-      (api-replace-names-lines (run-split-byte-lines source) aliases statement-entry spellings nil))))
+      (api-replace-names-forms (text-split-forms source nil) aliases statement-entry spellings nil))))
 
 (defun api-exported-add-aliases (names base multiple number declared aliases)
   (if (endp names)
@@ -484,7 +484,7 @@
   (if (member-equal raw (api-context-seen context))
       nil
     (api-prove-context-with-hints
-     context kind data name (and (equal kind "define") (api-hints (api-as-lines aids))))))
+     context kind data name (and (equal kind "define") (api-hints aids)))))
 
 (defun api-proof-obligation-parsed (raw parsed)
   (book-proofs-let* ((parsed parsed))
@@ -499,13 +499,13 @@
               (and name (list raw kind data name)))))))))
 
 (defun api-proof-obligation (statement)
-  (let ((raw (api-raw-line statement)))
+  (let ((raw (api-raw-form statement)))
     (api-proof-obligation-parsed raw (api-parse raw))))
 
 (defun api-prove-in-context (statement earlier library aids)
   (book-proofs-let* ((obligation (api-proof-obligation statement)))
     (and obligation
-         (book-proofs-let* ((context (api-context-for (api-as-lines earlier) (api-as-lines library))))
+         (book-proofs-let* ((context (api-context-for earlier library)))
            (api-prove-context-statement (car obligation) context (cadr obligation)
                                         (caddr obligation) (cadddr obligation) aids)))))
 

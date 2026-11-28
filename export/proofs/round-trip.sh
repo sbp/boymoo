@@ -4,7 +4,7 @@
 
 dir=build/export/acl2
 books='base read round-trip-text round-trip-numbers round-trip-symbols round-trip-atoms round-trip round-trip-lexical round-trip-packages round-trip-converse round-trip-native'
-tests='certificates printer-guards startup-world line-feed empty-table-keys noncanonical-text acl2-package-imports native-import-conflict world-with-books hidden-reader-package'
+tests='certificates printer-guards startup-world whole-form layout empty-table-keys noncanonical-text acl2-package-imports native-import-conflict world-with-books hidden-reader-package'
 
 fail() {
     printf 'FAIL %s\n' "$1"

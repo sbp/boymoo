@@ -251,25 +251,25 @@
 
 (defun structure-name-items (name items)
   (cond ((endp items) nil)
-        ((and (eq (caar items) :stmt) (structure-line-supplies-p name (cdar items)))
+        ((and (eq (caar items) :stmt) (structure-form-supplies-p name (cdar items)))
          (cons (cdar items) (structure-name-items name (cdr items))))
         (t (structure-name-items name (cdr items)))))
 
 (defthm structure-name-items-of-append
   (equal (structure-name-items name (append a b))
          (append (structure-name-items name a) (structure-name-items name b)))
-  :hints (("Goal" :in-theory (disable structure-line-supplies-p))))
+  :hints (("Goal" :in-theory (disable structure-form-supplies-p))))
 
 (defthm structure-name-items-of-revappend
   (equal (structure-name-items name (revappend a b))
          (revappend (structure-name-items name a) (structure-name-items name b)))
   :hints (("Goal" :induct (revappend a b)
-                  :in-theory (disable structure-line-supplies-p))))
+                  :in-theory (disable structure-form-supplies-p))))
 
 (defthm structure-name-items-of-reverse
   (equal (structure-name-items name (reverse items))
          (reverse (structure-name-items name items)))
-  :hints (("Goal" :in-theory (disable revappend structure-line-supplies-p))))
+  :hints (("Goal" :in-theory (disable revappend structure-form-supplies-p))))
 
 (defthm structure-name-items-is-true-list
   (true-listp (structure-name-items name items))
@@ -310,7 +310,7 @@
            :induct (bx-program-defs fns form translations wrld defs notes)
            :in-theory (disable bx-program-body bx-exec formals reverse))))
 
-(defthm structure-matching-definition-is-one-line
+(defthm structure-matching-definition-is-one-form
   (implies (not (stringp name))
            (equal (structure-name-items name (bx-define-items fns wrld))
                   (if (member-equal name fns)
@@ -420,7 +420,7 @@
            (symbolp (structure-constraint-root record wrld)))
   :hints (("Goal" :in-theory (enable structure-constraint-root constraint-info))))
 
-(defthm structure-constraint-outputs-at-most-one-matching-line
+(defthm structure-constraint-outputs-at-most-one-matching-form
   (implies (not (stringp name))
            (<= (len (structure-name-items name (bx-constrain-stmt functions formulas wrld))) 1))
   :hints (("Goal" :in-theory (disable bx-arities remove-equal))))
@@ -441,7 +441,7 @@
                                       structure-pending-names-owned-p
                                       structure-pending-name-at-owner))))
 
-(defthm structure-signed-primary-items-have-at-most-one-name-line
+(defthm structure-signed-primary-items-have-at-most-one-name-form
   (implies (not (stringp name))
            (<= (len (structure-name-items
                      name (bx-constrain-items names root
@@ -497,7 +497,7 @@
   :hints (("Goal" :in-theory (disable global-val
                                       structure-package-rule string-append))))
 
-(defthm structure-choice-is-at-most-one-matching-line
+(defthm structure-choice-is-at-most-one-matching-form
   (<= (len (structure-name-items name (bx-choose-items fn wrld))) 1)
   :hints (("Goal" :use ((:instance structure-choice-name-items-are-single))
                   :in-theory (disable bx-choose-items structure-name-items
@@ -510,7 +510,7 @@
                   :in-theory (disable bx-choose-items structure-name-items
                                       structure-choice-name-items-are-single))))
 
-(defthm structure-package-is-at-most-one-matching-line
+(defthm structure-package-is-at-most-one-matching-form
   (implies (not (stringp name))
            (<= (len (structure-name-items name (bx-package-items package form wrld))) 1))
   :hints (("Goal" :use ((:instance structure-package-name-items-are-single))

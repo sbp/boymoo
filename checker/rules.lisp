@@ -155,7 +155,7 @@
         (if (and fact (fits (cdr fact) room)) fact nil))
     nil))
 
-; A substitution on a line: a list of lists (V TERM) with distinct
+; A substitution in a step: a list of lists (V TERM) with distinct
 ; variables, as an association list, or :BAD.
 (defun read-subst (s w)
   (declare (xargs :guard (guard-world-p w)
@@ -359,7 +359,7 @@
           nil))
     nil))
 
-; A list of substitutions on a line, or :BAD.
+; A list of substitutions in a step, or :BAD.
 (defun read-substs (ss w)
   (declare (xargs :guard (guard-world-p w)
                   :verify-guards nil))
@@ -426,7 +426,7 @@
           nil))
     nil))
 
-; A step line, by its word.
+; A step, by its word.
 (defun check-step (word data steps count room w)
   (declare (xargs :guard (and (natp count)
                               (rationalp room)

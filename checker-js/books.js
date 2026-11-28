@@ -23,7 +23,9 @@ const empty = output + "/empty";
 const read = name => fs.readFileSync(name, "latin1");
 const ground = read(groundPath);
 const library = read(libraryPath);
-const libraryLines = library.split("\n");
+const packages = new Map();
+skips.canonicalForms(ground, packages);
+const libraryForms = skips.canonicalForms(library, packages);
 const names = read("export/books.txt").split("\n").map(line => line.split("#")[0].trim()).filter(Boolean);
 const books = names.map(name => {
     const file = "build/export/books/" + name + ".statements";
@@ -142,7 +144,7 @@ try {
     const selected = sampleBooks();
     for (const book of selected) {
         const statementText = read(book.file);
-        const proofText = skips(libraryLines, statementText);
+        const proofText = skips(libraryForms, packages, statementText);
         fs.mkdirSync(path.dirname(book.proofs), {recursive: true});
         fs.writeFileSync(book.proofs, proofText, "ascii");
         const result = run(book, statementText, proofText);

@@ -1,10 +1,10 @@
 ; The core of the exporter of PLAN.md, step 2: a pure function from
-; ACL2's world, and the few things the shell hands it, to the lines that
+; ACL2's world, and the few things the shell hands it, to the forms that
 ; the exporter writes, as data.  It reads no file, writes none and takes
 ; no state.  export/export.lsp, the shell, takes the world from the
-; session, calls BX-LIBRARY-LINES or BX-BOOK-LINES, prints each line with
-; the printer of checks/canon.lisp and writes the files.  export/README.md
-; says what each part does and what lies outside it.
+; session, calls BX-LIBRARY-FORMS or BX-BOOK-EXPORT-FORMS, prints each
+; form with the printer of checks/canon.lisp and writes the files.
+; export/README.md says what each part does and what lies outside it.
 ;
 ; Every statement is taken from the properties that ACL2 stores, after it
 ; has processed the events, under each name that an event introduced:
@@ -408,8 +408,8 @@
 ; The name given to a formula of a constraint that has no name of its own
 ; in ACL2.  The definition of a function defined inside the encapsulate,
 ; and the axiom of a function introduced there by choice, ACL2 holds under
-; the function's name; but spec/logic.md lets no line introduce one name
-; twice.  A corollary that a rule class of a theorem adds to the
+; the function's name; but spec/logic.md lets no two statements introduce
+; one name.  A corollary that a rule class of a theorem adds to the
 ; constraint has no name.  Such a formula is named by the function's name
 ; followed by the word "definition" or "choice", or by the name of the
 ; constraint followed by "constraint" and the formula's position, in the
@@ -468,7 +468,7 @@
   (cond ((endp defs) nil)
         (t (cons (caddr (car defs)) (bx-bodies (cdr defs))))))
 
-; A line's data must support the selectors and term walks used by the
+; A form's data must support the selectors and term walks used by the
 ; core. The format's requirements on names and arities are separate.
 
 (defun bx-definitions-p (defs)
@@ -499,12 +499,12 @@
            (bx-arity-list-p (cdr pairs)))
     (null pairs)))
 
-(defun bx-line-p (line)
+(defun bx-form-p (form)
   (declare (xargs :guard t))
-  (and (consp line)
-       (true-listp line)
-       (stringp (car line))
-       (let ((word (car line)) (args (cadr line)))
+  (and (consp form)
+       (true-listp form)
+       (stringp (car form))
+       (let ((word (car form)) (args (cadr form)))
          (and (true-listp args)
               (cond
                 ((equal word "define") (bx-definitions-p (cdr args)))
@@ -519,27 +519,27 @@
                  (and (stringp (car args)) (symbol-listp (cadr args))))
                 (t t))))))
 
-(defun bx-line-list-p (lines)
+(defun bx-form-list-p (forms)
   (declare (xargs :guard t))
-  (if (consp lines)
-      (and (bx-line-p (car lines)) (bx-line-list-p (cdr lines)))
-    (null lines)))
+  (if (consp forms)
+      (and (bx-form-p (car forms)) (bx-form-list-p (cdr forms)))
+    (null forms)))
 
-(defun bx-definition-lines-p (lines)
+(defun bx-define-forms-p (forms)
   (declare (xargs :guard t))
-  (if (consp lines)
-      (and (bx-line-p (car lines))
-           (equal (caar lines) "define")
-           (bx-definition-lines-p (cdr lines)))
-    (null lines)))
+  (if (consp forms)
+      (and (bx-form-p (car forms))
+           (equal (caar forms) "define")
+           (bx-define-forms-p (cdr forms)))
+    (null forms)))
 
 (defun bx-item-list-p (items)
   (declare (xargs :guard t))
   (if (consp items)
       (and (consp (car items))
            (case (caar items)
-             (:stmt (bx-line-p (cdar items)))
-             (:prog (and (bx-line-p (cdar items))
+             (:stmt (bx-form-p (cdar items)))
+             (:prog (and (bx-form-p (cdar items))
                          (equal (cadar items) "define")))
              (:note (true-listp (cdar items)))
              (otherwise t))
@@ -547,7 +547,7 @@
     (null items)))
 
 (defun bx-introduced (stmt)
-  (declare (xargs :guard (bx-line-p stmt)))
+  (declare (xargs :guard (bx-form-p stmt)))
   (let ((word (car stmt)) (args (cadr stmt)))
     (cond ((equal word "define") (strip-cars (cdr args)))
           ((equal word "constrain") (strip-cars (car args)))
@@ -555,7 +555,7 @@
           (t nil))))
 
 (defun bx-used (stmt)
-  (declare (xargs :guard (bx-line-p stmt)))
+  (declare (xargs :guard (bx-form-p stmt)))
   (let ((word (car stmt)) (args (cadr stmt)))
     (cond ((equal word "define")
            (set-difference-eq (all-fnnames-lst (bx-bodies (cdr args)))
@@ -843,9 +843,9 @@
 
 ;;; 5. The items of one event
 
-; An item is (:stmt WORD ARGS), a statement; (:prog WORD ARGS), a line of
+; An item is (:stmt WORD ARGS), a statement; (:prog WORD ARGS), a form of
 ; program text only; or (:note KEY DATA).  A definition in logic mode is
-; both a statement and a line of program text.
+; both a statement and a form of program text.
 
 ; The definitions of an event form, each (NAME FORMALS ... BODY).
 
@@ -1669,15 +1669,15 @@
   (cond ((endp fns) acc)
         (t (bx-index-fns (cdr fns) stmt (hons-acons (car fns) stmt acc)))))
 
-(defun bx-line-index-p (index)
+(defun bx-form-index-p (index)
   (declare (xargs :guard t))
   (if (consp index)
-      (and (consp (car index)) (bx-line-p (cdar index))
-           (bx-line-index-p (cdr index)))
+      (and (consp (car index)) (bx-form-p (cdar index))
+           (bx-form-index-p (cdr index)))
     (null index)))
 
 (defun bx-index (stmts acc)
-  (declare (xargs :guard (bx-line-list-p stmts)))
+  (declare (xargs :guard (bx-form-list-p stmts)))
   (cond ((endp stmts) acc)
         (t (bx-index (cdr stmts)
                      (bx-index-fns (bx-introduced (car stmts)) (car stmts) acc)))))
@@ -1689,7 +1689,7 @@
 ; is looked at once, so BX-STEPS bounds the steps; FUEL counts them.
 
 (defun bx-steps (stmts)
-  (declare (xargs :guard (bx-line-list-p stmts)))
+  (declare (xargs :guard (bx-form-list-p stmts)))
   (if (endp stmts)
       1
     (+ 3 (len (bx-used (car stmts))) (bx-steps (cdr stmts)))))
@@ -1698,14 +1698,14 @@
   (declare (xargs :guard t))
   (if (consp stack)
       (and (consp (car stack))
-           (bx-line-p (caar stack))
+           (bx-form-p (caar stack))
            (true-listp (cdar stack))
            (bx-walk-stack-p (cdr stack)))
     (null stack)))
 
 (defun bx-walk (stack todo index done acc notes fuel)
-  (declare (xargs :guard (and (bx-walk-stack-p stack) (bx-line-list-p todo)
-                              (bx-line-index-p index) (true-listp acc) (natp fuel))
+  (declare (xargs :guard (and (bx-walk-stack-p stack) (bx-form-list-p todo)
+                              (bx-form-index-p index) (true-listp acc) (natp fuel))
                   :measure (nfix fuel)))
   (cond
    ((zp fuel)
@@ -1748,8 +1748,8 @@
                                   (- fuel 1))))))))))))
 
 ; ACL2's 84 axioms, the DEFAXIOM events of its source file axioms.lisp,
-; which the ground theory holds: 80 as the lines (clause NAME LITERAL) of
-; spec/ground.txt whose names are symbols, and four as package lines,
+; which the ground theory holds: 80 as the forms (clause NAME LITERAL) of
+; spec/ground.txt whose names are symbols, and four as package forms,
 ; whose rules have these names (spec/logic.md, section 3).  An axiom of
 ; the world not among them is not left to the ground theory: it has its
 ; own statement.
@@ -1786,7 +1786,7 @@
     acl2-input-channel-package acl2-output-channel-package))
 
 (defun bx-not-ground (stmts ground)
-  (declare (xargs :guard (and (bx-line-list-p stmts) (symbol-listp ground))))
+  (declare (xargs :guard (and (bx-form-list-p stmts) (symbol-listp ground))))
 
 ; The statements that are not part of the ground theory: GROUND holds the
 ; functions that the ground theory defines.  ACL2's axioms are in the
@@ -1808,7 +1808,7 @@
         (t (cons (car stmts) (bx-not-ground (cdr stmts) ground)))))
 
 (defun bx-library-order (stmts)
-  (declare (xargs :guard (bx-line-list-p stmts)))
+  (declare (xargs :guard (bx-form-list-p stmts)))
   (let* ((defs (bx-words '("define" "constrain" "choose") stmts))
          (index (bx-index defs nil)))
     (mv-let (placed notes)
@@ -1822,18 +1822,18 @@
 
 ;;; 8. A check of the order
 
-; The exporter confirms that the lines it writes could be admitted in the
+; The exporter confirms that the forms it writes could be admitted in the
 ; order written, as far as names go: every function a term calls is in
-; use, with its number of arguments; every name a line introduces is new;
+; use, with its number of arguments; every name a form introduces is new;
 ; and every symbol exists, by the rule of spec/language.md, section 2: it
 ; is of a package declared before, and that package imports no symbol of
 ; its name.  It proves nothing.  FNS maps each function in use to its
 ; number of arguments, NAMES each name in use to T, and PKGS each package
 ; declared to T, or to (:hidden . IMPORTS) if it is hidden, which a
-; package line with the same imports may declare again.  PKGS also maps
-; (PKG . NAME) to T for each symbol of name NAME that the package PKG
-; imports.  The body of a choose is checked against the functions in use
-; before the line, since the function it introduces is not yet in use
+; package statement with the same imports may declare again.  PKGS also
+; maps (PKG . NAME) to T for each symbol of name NAME that the package
+; PKG imports.  The body of a choose is checked against the functions in use
+; before the form, since the function it introduces is not yet in use
 ; there (spec/logic.md, section 6).
 
 (mutual-recursion
@@ -1842,7 +1842,7 @@
    (declare (xargs :guard (and (pseudo-termp term) (alistp own))))
 
 ; The calls in TERM of a function that is not in use with that number of
-; arguments.  OWN maps the functions of the line itself to theirs.
+; arguments.  OWN maps the functions of the form itself to theirs.
 
    (cond ((variablep term) nil)
          ((fquotep term) nil)
@@ -1924,7 +1924,7 @@
 ; Checks one statement.  Returns (mv problems fns names pkgs).
 
 (defun bx-check-stmt (stmt fns names pkgs)
-  (declare (xargs :guard (bx-line-p stmt)))
+  (declare (xargs :guard (bx-form-p stmt)))
   (let* ((word (car stmt))
          (args (cadr stmt))
          (missing (bx-packages-of args pkgs nil))
@@ -1978,28 +1978,28 @@
             (bx-add-names new names)
             pkgs))))))
 
-; Checks the statements in order, a line that repeats an earlier one
-; apart.  Two lines are the same exactly when their data are, since each
-; datum has one text, so SEEN maps the first name of each statement (see
-; BX-STMT-KEY) to the statements checked that have it.  Returns (mv notes
-; fns names pkgs seen).
+; Checks the statements in order, a statement that is the same as an
+; earlier one apart.  Two statements are the same exactly when their words
+; and data are equal, whatever their texts, so SEEN maps the first name of
+; each statement (see BX-STMT-KEY) to the statements checked that have it.
+; Returns (mv notes fns names pkgs seen).
 
 (defun bx-stmt-key (stmt)
-  (declare (xargs :guard (bx-line-p stmt)))
+  (declare (xargs :guard (bx-form-p stmt)))
   (let ((word (car stmt)) (args (cadr stmt)))
     (cond ((equal word "define") (car (cadr args)))
           ((equal word "constrain") (car (car (car args))))
           (t (car args)))))
 
-(defun bx-seen-lines-p (seen)
+(defun bx-seen-forms-p (seen)
   (declare (xargs :guard t))
   (if (consp seen)
       (and (consp (car seen)) (true-listp (cdar seen))
-           (bx-seen-lines-p (cdr seen)))
+           (bx-seen-forms-p (cdr seen)))
     (null seen)))
 
 (defun bx-check-stmts (stmts fns names pkgs seen notes)
-  (declare (xargs :guard (and (bx-line-list-p stmts) (bx-seen-lines-p seen)
+  (declare (xargs :guard (and (bx-form-list-p stmts) (bx-seen-forms-p seen)
                               (true-listp notes))))
   (cond ((endp stmts) (mv (reverse notes) fns names pkgs seen))
         (t (let* ((key (bx-stmt-key (car stmts)))
@@ -2011,7 +2011,7 @@
                  (bx-check-stmts (cdr stmts) fns names pkgs
                                  (hons-acons key (cons (car stmts) same) seen)
                                  (if problems
-                                     (cons (bx-note "line that could not be admitted in order"
+                                     (cons (bx-note "form that could not be admitted in order"
                                                     (list (bx-introduced (car stmts))
                                                           (if (member-equal (car (car stmts))
                                                                             '("theorem" "axiom" "reserve"))
@@ -2028,7 +2028,7 @@
 ; the functions, of ACL2's axioms (*BX-GROUND-AXIOMS*), T and NIL.
 ; GROUND-FNS is the list of the functions it defines, read from
 ; spec/ground.txt by export/book.sh.  The imports of its packages are
-; those that ACL2 holds for them, which are those of its package lines.
+; those that ACL2 holds for them, which are those of its package forms.
 
 (defun bx-add-package-imports (names known table)
   (declare (xargs :guard (and (true-listp names) (known-package-alistp known))))
@@ -2123,12 +2123,12 @@
     (prog2$ (fast-alist-free props)
             (merge-sort-lexorder pairs))))
 
-(defun bx-attach-lines (pairs except)
+(defun bx-attach-forms (pairs except)
   (declare (xargs :guard (and (alistp pairs) (true-listp except))))
   (cond ((endp pairs) nil)
-        ((member-equal (car pairs) except) (bx-attach-lines (cdr pairs) except))
+        ((member-equal (car pairs) except) (bx-attach-forms (cdr pairs) except))
         (t (cons (list "attach" (list (car (car pairs)) (cdr (car pairs))))
-                 (bx-attach-lines (cdr pairs) except)))))
+                 (bx-attach-forms (cdr pairs) except)))))
 
 ; Program text holds no definition of HARD-ERROR or THROW-NONEXEC-ERROR.
 ; Their bodies are 'NIL, but ACL2 runs them as code that reports an error
@@ -2137,7 +2137,7 @@
 ; EDGE-CASES.md, entries 2.2 and 2.3).
 
 (defun bx-runnable (progs)
-  (declare (xargs :guard (bx-line-list-p progs)))
+  (declare (xargs :guard (bx-form-list-p progs)))
   (cond ((endp progs) nil)
         ((intersectp-eq (bx-introduced (car progs))
                         '(hard-error throw-nonexec-error))
@@ -2167,15 +2167,15 @@
          (cons (car (car alist)) (bx-book-ttags (cdr alist))))
         (t (bx-book-ttags (cdr alist)))))
 
-; Every line the core gives is (WORD ARGS): the word, a string, and the
+; Every form the core gives is (WORD ARGS): the word, a string, and the
 ; list of the data after it, which the printer of checks/canon.lisp writes
 ; as the text (WORD ARG ...).
 
-(defun bx-note-lines (notes)
+(defun bx-note-forms (notes)
   (declare (xargs :guard (true-list-listp notes)))
   (cond ((endp notes) nil)
         (t (cons (list "note" (list (car (car notes)) (cadr (car notes))))
-                 (bx-note-lines (cdr notes))))))
+                 (bx-note-forms (cdr notes))))))
 
 (defun bx-count-word (word stmts)
   (declare (xargs :guard (alistp stmts)))
@@ -2183,7 +2183,7 @@
         ((equal (car (car stmts)) word) (+ 1 (bx-count-word word (cdr stmts))))
         (t (bx-count-word word (cdr stmts)))))
 
-(defun bx-count-lines (stmts)
+(defun bx-count-forms (stmts)
   (declare (xargs :guard (alistp stmts)))
   (list (list "count" (list "package" (bx-count-word "package" stmts)))
         (list "count" (list "hidden-package" (bx-count-word "hidden-package" stmts)))
@@ -2199,15 +2199,15 @@
 ; order of ACL2's events.
 
 (defun bx-program-only (progs wrld)
-  (declare (xargs :guard (and (bx-definition-lines-p progs) (plist-worldp wrld))))
+  (declare (xargs :guard (and (bx-define-forms-p progs) (plist-worldp wrld))))
   (cond ((endp progs) nil)
         ((bx-all-program-p (strip-cars (cdr (cadr (car progs)))) wrld)
          (cons (car progs) (bx-program-only (cdr progs) wrld)))
         (t (bx-program-only (cdr progs) wrld))))
 
 (defun bx-library-program-order (progs ordered wrld)
-  (declare (xargs :guard (and (bx-definition-lines-p progs)
-                              (bx-line-list-p ordered) (plist-worldp wrld))))
+  (declare (xargs :guard (and (bx-define-forms-p progs)
+                              (bx-form-list-p ordered) (plist-worldp wrld))))
   (append (bx-words '("define") ordered)
           (bx-program-only progs wrld)))
 
@@ -2227,10 +2227,10 @@
 ; The library: the events numbered at most HI, the end of the world ACL2
 ; starts with.  GROUND-FNS are the functions that the ground theory
 ; defines, and TRANSLATIONS the bodies the shell translated (see
-; BX-PROGRAM-BODY).  Returns (mv statements program notes): the lines of
+; BX-PROGRAM-BODY).  Returns (mv statements program notes): the forms of
 ; the files PREFIX.statements, PREFIX.program and PREFIX.notes, in order.
 
-(defun bx-library-lines (ground-fns hi translations wrld)
+(defun bx-library-forms (ground-fns hi translations wrld)
   (declare (xargs :guard (and (integerp hi) (symbol-listp ground-fns)
                               (bx-export-world-p wrld)
                               (bx-functions-present-p ground-fns wrld)
@@ -2255,9 +2255,9 @@
              (mv ordered
                  (append (bx-ground-defines ground-fns wrld)
                          (bx-runnable (bx-library-program-order progs ordered wrld))
-                         (bx-attach-lines (bx-attachment-pairs wrld) nil))
-                 (append (bx-count-lines ordered)
-                         (bx-note-lines notes))))))))))
+                         (bx-attach-forms (bx-attachment-pairs wrld) nil))
+                 (append (bx-count-forms ordered)
+                         (bx-note-forms notes))))))))))
 
 ;;; 12. The prover's aids of the events
 
@@ -2457,9 +2457,9 @@
 ; that including the book added to the world ACL2 starts with, whose last
 ; event is numbered BOOT-HI.  The statements of the library are computed
 ; again, so that the check of the order starts from the names they bring
-; into use.  The program text has an attach line for each attachment in
+; into use.  The program text has an attach form for each attachment in
 ; force that was not in force in the world ACL2 starts with.  Returns (mv
-; statements program notes aids): the lines of PREFIX.statements and
+; statements program notes aids): the forms of PREFIX.statements and
 ; PREFIX.program; those of PREFIX.notes, to which the shell adds a note
 ; for each book whose source it could not read; and those of PREFIX.aids
 ; that the events give, before which the shell puts the local events.
@@ -2512,20 +2512,20 @@
                          nil)))))
 
 ; A checker reads a book's statements after those of the library and
-; stops at the first line it cannot admit, so a book's lines rest on the
-; library's being in order.  Where the library, as computed again here,
-; is not, the book's notes say so, with the library's own notes of its
-; order.
+; stops at the first statement it cannot admit, so a book's statements
+; rest on the library's being in order.  Where the library, as computed
+; again here, is not, the book's notes say so, with the library's own
+; notes of its order.
 
 (defun bx-library-problems (notes)
   (declare (xargs :guard (alistp notes)))
   (let ((problems (bx-select :note notes)))
     (if problems
-        (list (bx-note "library whose lines could not be admitted in order"
+        (list (bx-note "library whose forms could not be admitted in order"
                        problems))
       nil)))
 
-(defun bx-book-lines (ground-fns boot-hi lo hi translations books-dir cbd wrld)
+(defun bx-book-export-forms (ground-fns boot-hi lo hi translations books-dir cbd wrld)
   (declare (xargs :guard (and (integerp boot-hi) (integerp lo) (integerp hi)
                               (stringp books-dir) (stringp cbd)
                               (symbol-listp ground-fns) (bx-export-world-p wrld)
@@ -2561,7 +2561,7 @@
                (fast-alist-free seen)
                (mv stmts
                    (append (bx-runnable progs)
-                           (bx-attach-lines pairs boot-pairs))
-                   (append (bx-count-lines stmts)
-                           (bx-note-lines notes))
+                           (bx-attach-forms pairs boot-pairs))
+                   (append (bx-count-forms stmts)
+                           (bx-note-forms notes))
                    (bx-event-aids (bx-events wrld lo hi nil) wrld))))))))))

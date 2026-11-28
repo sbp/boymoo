@@ -8,7 +8,7 @@
 (local
  (in-theory (disable char length subseq ash data-block-sized-p data-state-sized-p
                      data-allocation-trace-block mv-nth
-                     boymoo-compiler::find-char boymoo-compiler::hex-byte
+                     boymoo-compiler::find-char
                      boymoo-compiler::data-word boymoo-compiler::data-words)))
 
 (local
@@ -227,7 +227,7 @@
     (let ((first (char text 0)))
       (cond ((and (not (equal first #\")) (not (equal first #\#)) (boymoo-compiler::symbol-separator text))
              (data-symbol-allocation-trace text packages state-data))
-            ((and (equal first #\#) (equal (char text 1) #\\) (equal (length text) 4)) nil)
+            ((and (equal first #\#) (equal (char text 1) #\\) (equal (length text) 3)) nil)
             ((equal first #\") (list (list :string (boymoo-compiler::decode-part text 0 (length text)))))
             (t (data-number-allocation-trace text (boymoo-compiler::data-block state-data)))))))
 
@@ -298,7 +298,7 @@
   (if (equal (char text 0) #\()
       (if (boymoo-compiler::index-get text (cadr state-data))
           nil
-        (let ((forms (boymoo-compiler::read-lines text 0 (length text) nil nil nil (length text))))
+        (let ((forms (boymoo-compiler::read-forms text 0 (length text) nil nil nil (length text))))
           (data-datum-allocation-trace :datum (car forms) packages state-data nil)))
     (data-atom-allocation-trace text packages state-data)))
 
@@ -309,4 +309,4 @@
                                                (boymoo-compiler::data-block state-data))))
   :hints (("Goal" :in-theory (e/d (data-datum-allocation-trace-is-the-datum-block
                                   data-atom-allocation-trace-is-the-atom-block)
-                                 (boymoo-compiler::read-lines)))))
+                                 (boymoo-compiler::read-forms)))))

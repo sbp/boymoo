@@ -185,29 +185,87 @@
 (defun text-split (s sep)
   (text-split-max s sep -1))
 
-(defun text-line-break-p (c)
-  (let ((code (char-code c)))
-    (or (and (<= 10 code) (<= code 13))
-        (and (<= 28 code) (<= code 30)))))
+; A text of forms in canonical text, as the driver gives each form and as a
+; set writes a proof (spec/formats.md, section 2), is a run of forms, each
+; followed by one line feed. A string, a part between bars and a character may
+; hold any byte, a line feed among them, so the line feed that ends a form is
+; one that stands outside them and outside every list. The pass here follows
+; FORMS-COUNT of prover/driver/forms.lisp. MODE says where a character stands:
+;   :code                    between atoms, or in an atom of plain characters
+;   :string, :string-escape  in a string, and after a backslash there
+;   :bars, :bars-escape      in a part between bars, and after a backslash there
+;   :comment                 in a comment, from a semicolon to the line feed
+;   :sharp                   after #
+;   :char                    after #\, where the next byte is the character
+; DEPTH counts the lists open. TEXT-FORM-STEP gives the mode after the
+; character C, and TEXT-FORM-DEPTH the depth after it.
+(defun text-form-step (c mode)
+  (cond ((eq mode :string)
+         (cond ((eql c #\") :code) ((eql c #\\) :string-escape) (t :string)))
+        ((eq mode :bars)
+         (cond ((eql c #\|) :code) ((eql c #\\) :bars-escape) (t :bars)))
+        ((eq mode :string-escape) :string)
+        ((eq mode :bars-escape) :bars)
+        ((eq mode :comment) (if (eql c #\Newline) :code :comment))
+        ((eq mode :char) :code)
+        ((and (eq mode :sharp) (eql c #\\)) :char)
+        ((eql c #\") :string)
+        ((eql c #\|) :bars)
+        ((eql c #\;) :comment)
+        ((eql c #\#) :sharp)
+        (t :code)))
 
-(defun text-lines-chars (input reversed)
-  (cond ((endp input)
-         (if (consp reversed)
-             (list (coerce (reverse reversed) 'string))
-           nil))
-        ((text-line-break-p (car input))
-         (cons (coerce (reverse reversed) 'string)
-               (text-lines-chars
-                (if (and (eql (char-code (car input)) 13)
-                         (consp (cdr input))
-                         (eql (char-code (cadr input)) 10))
-                    (cddr input)
-                  (cdr input))
-                nil)))
-        (t (text-lines-chars (cdr input) (cons (car input) reversed)))))
+(defun text-form-depth (c mode depth)
+  (cond ((not (member-eq mode '(:code :sharp))) depth)
+        ((eql c #\() (1+ depth))
+        ((eql c #\)) (1- depth))
+        (t depth)))
 
-(defun text-lines (s)
-  (text-lines-chars (coerce s 'list) nil))
+; Whether the character C, met in MODE at DEPTH, is the line feed that ends a
+; form.
+(defun text-form-end-p (c mode depth)
+  (and (eql c #\Newline)
+       (member-eq mode '(:code :comment :sharp))
+       (<= depth 0)))
+
+; The index of the line feed that ends the first form of the characters
+; CHARS, counted from INDEX, or INDEX plus the number of the characters when
+; no line feed ends a form.
+(defun text-form-end-index (chars mode depth index)
+  (cond ((endp chars) index)
+        ((text-form-end-p (car chars) mode depth) index)
+        (t (text-form-end-index (cdr chars) (text-form-step (car chars) mode)
+                                (text-form-depth (car chars) mode depth) (1+ index)))))
+
+; The text of the first form of TEXT, with the line feed that ends it when
+; KEEPEND holds, or all of TEXT when no line feed ends a form.
+(defun text-first-form (text keepend)
+  (let ((end (text-form-end-index (coerce text 'list) :code 0 0)))
+    (if (< end (length text))
+        (subseq text 0 (if keepend (1+ end) end))
+      text)))
+
+(defun text-split-forms-chars (chars mode depth reversed keepends forms)
+  (cond ((endp chars)
+         (reverse (if (consp reversed)
+                      (cons (coerce (reverse reversed) 'string) forms)
+                    forms)))
+        ((text-form-end-p (car chars) mode depth)
+         (text-split-forms-chars
+          (cdr chars) :code 0 nil keepends
+          (cons (coerce (reverse (if keepends (cons (car chars) reversed) reversed)) 'string)
+                forms)))
+        (t (text-split-forms-chars
+            (cdr chars) (text-form-step (car chars) mode)
+            (text-form-depth (car chars) mode depth)
+            (cons (car chars) reversed) keepends forms))))
+
+; The texts of the forms of TEXT in order, each with the line feed that ends it
+; when KEEPENDS holds. Characters after the last line feed that ends a form
+; are a last text of their own, and a text that ends with such a line feed has
+; no empty text after it.
+(defun text-split-forms (text keepends)
+  (text-split-forms-chars (coerce text 'list) :code 0 nil keepends nil))
 
 (defun text-replace-empty (input new)
   (if (endp input)

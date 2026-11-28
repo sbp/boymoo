@@ -1,9 +1,9 @@
 ; This script writes build/facts.txt: what ACL2 itself says on the points
 ; where the specification states something about ACL2.  checks/run.sh
-; runs it from the root of the repository and compares the result, byte
-; for byte, with checks/expected/facts.txt.
+; runs it from the root of the repository and compares the canonical text
+; of the result with that of checks/expected/facts.txt.
 ;
-; Its lines:
+; Its forms:
 ;   (event NAME)           a kind of event: a member of ACL2's list
 ;   (value TERM V)         ACL2's value of a call of a primitive on
 ;                          constants, with guard checking off
@@ -776,8 +776,8 @@
                   0)
                 (bm-count-unknown-measures (cdr fns) wrld))))))
 
-(defun bm-count-line (what n)
-  (bm-line "count" (list what n)))
+(defun bm-count-form (what n)
+  (bm-form "count" (list what n)))
 
 (defun bm-count-package (pkg fns wrld)
   (cond ((endp fns) 0)
@@ -787,7 +787,7 @@
                 0)
               (bm-count-package pkg (cdr fns) wrld)))))
 
-(defun bm-agreement-lines (fns wrld)
+(defun bm-agreement-forms (fns wrld)
   (let* ((imports (pkg-imports "ACL2"))
          (specials *common-lisp-specials-and-constants*)
          (sample (append imports specials
@@ -799,16 +799,16 @@
     (mv-let (n bad)
       (bm-count-agreeing fns wrld 0 nil)
       (list
-       (bm-line "agrees"
+       (bm-form "agrees"
                 (list "definitions that call themselves: the walk and ACL2's termination machine"
                       n (bm-count-ruled fns wrld)))
-       (bm-line "disagree" (list bad))
-       (bm-line "agrees"
+       (bm-form "disagree" (list bad))
+       (bm-form "agrees"
                 (list "objects: the rule for a variable and ACL2's LEGAL-VARIABLEP"
                       (bm-count-variable-agreement sample specials imports 0)
                       (len sample)))))))
 
-(defun bm-world-lines (wrld)
+(defun bm-world-forms (wrld)
   (let* ((fns (remove-duplicates-eq (bm-all-fns wrld wrld nil)))
          (prims (strip-cars *primitive-formals-and-guards*))
          (defs (bm-definitions fns wrld))
@@ -816,95 +816,95 @@
          (programs (bm-programs fns wrld))
          (defset (bm-set defs nil)))
     (append
-     (bm-agreement-lines fns wrld)
+     (bm-agreement-forms fns wrld)
      (list
-     (bm-count-line "functions defined in logic mode" (len defs))
-     (bm-count-line "cliques of more than one function among them"
+     (bm-count-form "functions defined in logic mode" (len defs))
+     (bm-count-form "cliques of more than one function among them"
                     (bm-count-cliques defs wrld))
-     (bm-count-line "definitions that cannot stand after all that their bodies call"
+     (bm-count-form "definitions that cannot stand after all that their bodies call"
                     (len (bm-peel defs (bm-deps defs defset wrld nil) nil)))
-     (bm-count-line "definitions whose measure ACL2 does not store"
+     (bm-count-form "definitions whose measure ACL2 does not store"
                     (bm-count-unknown-measures defs wrld))
-     (bm-count-line "functions in logic mode with no definition, the primitives apart"
+     (bm-count-form "functions in logic mode with no definition, the primitives apart"
                     (len undefined))
-     (bm-count-line "of those, functions that an encapsulate event introduced"
+     (bm-count-form "of those, functions that an encapsulate event introduced"
                     (bm-count-event undefined 'encapsulate wrld))
-     (bm-count-line "of those, functions for which ACL2 stores no constraint"
+     (bm-count-form "of those, functions for which ACL2 stores no constraint"
                     (- (len undefined)
                        (bm-count-constrained undefined wrld)))
-     (bm-count-line "of those, functions with an attachment"
+     (bm-count-form "of those, functions with an attachment"
                     (bm-count-prop undefined 'attachment wrld))
-     (bm-count-line "functions in program mode" (len programs))
-     (bm-count-line "of those, functions whose body the world stores"
+     (bm-count-form "functions in program mode" (len programs))
+     (bm-count-form "of those, functions whose body the world stores"
                     (bm-count-prop programs 'unnormalized-body wrld))
-     (bm-count-line "of those, functions that ACL2 lists as having raw code"
+     (bm-count-form "of those, functions that ACL2 lists as having raw code"
                     (bm-count-members programs
                                       *initial-program-fns-with-raw-code*))
-     (bm-count-line "functions in logic mode named by a symbol of COMMON-LISP"
+     (bm-count-form "functions in logic mode named by a symbol of COMMON-LISP"
                     (bm-count-package "COMMON-LISP" fns wrld))))))
 
-(defun bm-measure-line (fn wrld)
-  (bm-line "measure"
+(defun bm-measure-form (fn wrld)
+  (bm-form "measure"
            (list fn (access justification
                             (getpropc fn 'justification nil wrld)
                             :measure))))
 
-(defun bm-calls-line (fn wrld)
-  (bm-line "calls"
+(defun bm-calls-form (fn wrld)
+  (bm-form "calls"
            (list fn (all-fnnames (getpropc fn 'unnormalized-body nil wrld)))))
 
-(defun bm-well-founded-lines (alist)
+(defun bm-well-founded-forms (alist)
   (cond ((endp alist) nil)
-        (t (cons (bm-line "well-founded"
+        (t (cons (bm-form "well-founded"
                           (list (car (car alist)) (cadr (car alist))))
-                 (bm-well-founded-lines (cdr alist))))))
+                 (bm-well-founded-forms (cdr alist))))))
 
-(defun bm-clause-lines-for (fn clauses)
+(defun bm-clause-forms-for (fn clauses)
   (cond ((endp clauses) nil)
-        (t (cons (bm-line "obligation" (cons fn (car clauses)))
-                 (bm-clause-lines-for fn (cdr clauses))))))
+        (t (cons (bm-form "obligation" (cons fn (car clauses)))
+                 (bm-clause-forms-for fn (cdr clauses))))))
 
-(defun bm-relation-lines (wrld)
+(defun bm-relation-forms (wrld)
   (let ((just (getpropc 'bm-w 'justification nil wrld)))
     (append
-     (bm-well-founded-lines (global-val 'well-founded-relation-alist wrld))
-     (list (bm-line "stored-theorem"
+     (bm-well-founded-forms (global-val 'well-founded-relation-alist wrld))
+     (list (bm-form "stored-theorem"
                     (list 'well-founded-l<
                           (if (getpropc 'well-founded-l< 'theorem nil wrld)
                               t
                             nil)))
-           (bm-line "justification"
+           (bm-form "justification"
                     (list 'bm-w
                           (access justification just :mp)
                           (access justification just :rel)
                           (access justification just :measure)))
-           (bm-line "termination" (list 'bm-w (termination-theorem 'bm-w wrld))))
-     (bm-clause-lines-for
+           (bm-form "termination" (list 'bm-w (termination-theorem 'bm-w wrld))))
+     (bm-clause-forms-for
       'bm-w
       (bm-obligations 'bm-w '(bm-fn (true-list-fix x)) wrld)))))
 
-(defun bm-example-obligation-lines (fns wrld)
+(defun bm-example-obligation-forms (fns wrld)
   (cond ((endp fns) nil)
         (t (let ((just (getpropc (car fns) 'justification nil wrld)))
              (append
-              (list (bm-line "rulers"
+              (list (bm-form "rulers"
                              (list (car fns)
                                    (access justification just
                                            :ruler-extenders))))
-              (bm-clause-lines-for
+              (bm-clause-forms-for
                (car fns)
                (bm-obligations (car fns) (access justification just :measure)
                                wrld))
-              (bm-example-obligation-lines (cdr fns) wrld))))))
+              (bm-example-obligation-forms (cdr fns) wrld))))))
 
-(defun bm-attachment-line (fn wrld)
-  (bm-line "attachment"
+(defun bm-attachment-form (fn wrld)
+  (bm-form "attachment"
            (list fn (cdr (attachment-pair fn wrld)))))
 
-(defun bm-hidden-line (name wrld)
+(defun bm-hidden-form (name wrld)
   (let ((entry (find-package-entry
                 name (global-val 'known-package-alist wrld))))
-    (bm-line "hidden-package"
+    (bm-form "hidden-package"
              (list name (and entry (package-entry-hidden-p entry) t)))))
 
 (defun bm-kwote-lst (args)
@@ -913,7 +913,7 @@
 
 ; ACL2's value of each call of CALLS, a list of lists (fn arg ...).
 
-(defun bm-value-lines (calls word state)
+(defun bm-value-forms (calls word state)
   (declare (xargs :stobjs state))
   (cond ((endp calls) nil)
         (t (let ((term (cons (car (car calls))
@@ -926,13 +926,13 @@
                  (magic-ev-fncall (car (car calls)) (cdr (car calls))
                                   state t nil))
                (cons (if erp
-                         (bm-line (string-append "no-" word) (list term))
-                       (bm-line word (list term val)))
-                     (bm-value-lines (cdr calls) word state)))))))
+                         (bm-form (string-append "no-" word) (list term))
+                       (bm-form word (list term val)))
+                     (bm-value-forms (cdr calls) word state)))))))
 
 ; ACL2's value of each call with attachments in force.
 
-(defun bm-run-lines (calls state)
+(defun bm-run-forms (calls state)
   (declare (xargs :stobjs state))
   (cond ((endp calls) nil)
         (t (let ((term (cons (car (car calls))
@@ -941,9 +941,9 @@
                (magic-ev-fncall (car (car calls)) (cdr (car calls))
                                 state t t)
                (cons (if erp
-                         (bm-line "no-run" (list term))
-                       (bm-line "run" (list term val)))
-                     (bm-run-lines (cdr calls) state)))))))
+                         (bm-form "no-run" (list term))
+                       (bm-form "run" (list term val)))
+                     (bm-run-forms (cdr calls) state)))))))
 
 (defconst *bm-attached-calls*
   '((bm-s 3) (bm-s-user 3) (apply$ bm-sq (3)) (bm-sq 3)))
@@ -1011,18 +1011,18 @@
     (symbol-package-name bm-p4::q) (symbol-package-name bm-p4::zebra)
     (symbolp a) (symbolp "a") (symbolp nil) (symbolp 1)))
 
-(defun bm-event-lines (names)
+(defun bm-event-forms (names)
   (cond ((endp names) nil)
-        (t (cons (bm-line "event" (list (car names)))
-                 (bm-event-lines (cdr names))))))
+        (t (cons (bm-form "event" (list (car names)))
+                 (bm-event-forms (cdr names))))))
 
-(defun bm-result-lines (alist)
+(defun bm-result-forms (alist)
   (cond ((endp alist) nil)
-        (t (cons (bm-line (if (eq (cdr (car alist)) 'refused)
+        (t (cons (bm-form (if (eq (cdr (car alist)) 'refused)
                               "refused"
                             "accepted")
                           (list (car (car alist))))
-                 (bm-result-lines (cdr alist))))))
+                 (bm-result-forms (cdr alist))))))
 
 ; The axiom of spec/logic.md for a function introduced by choice, and a
 ; comparison with the axiom ACL2 holds.  Both are compared after every
@@ -1085,10 +1085,10 @@
     (('if & ('if ('equal & (& . free2)) . &) ''nil) free2)
     (& nil)))
 
-(defun bm-choose-line (fn bound free body strengthen wrld)
+(defun bm-choose-form (fn bound free body strengthen wrld)
   (let* ((axiom (getpropc fn 'defchoose-axiom nil wrld))
          (free2 (and strengthen (bm-free2 axiom))))
-    (bm-line "choose"
+    (bm-form "choose"
              (list fn
                    (and axiom
                         (or (not strengthen) (consp free2))
@@ -1096,60 +1096,60 @@
                                (bm-beta (bm-choose-axiom fn bound free body
                                                          free2))))))))
 
-(defun bm-facts-lines (state)
+(defun bm-facts-forms (state)
   (declare (xargs :stobjs state))
   (let ((wrld (w state)))
     (append
-     (bm-event-lines (primitive-event-macros))
-     (bm-result-lines (reverse (table-alist 'bm-results wrld)))
-     (list (bm-line "package" (list "BM-P4" (pkg-imports "BM-P4")))
-           (bm-line "package" (list "ACL2-PC" (pkg-imports "ACL2-PC")))
-           (bm-line "package" (list "BIB" (pkg-imports "BIB")))
-           (bm-line "packages" (list *bm-packages*))
-           (bm-line "imports" (list "ACL2" (len (pkg-imports "ACL2"))))
-           (bm-line "imports" (list "ACL2-USER" (len (pkg-imports "ACL2-USER"))))
-           (bm-choose-line 'bm-c1 '(v) '(x y)
+     (bm-event-forms (primitive-event-macros))
+     (bm-result-forms (reverse (table-alist 'bm-results wrld)))
+     (list (bm-form "package" (list "BM-P4" (pkg-imports "BM-P4")))
+           (bm-form "package" (list "ACL2-PC" (pkg-imports "ACL2-PC")))
+           (bm-form "package" (list "BIB" (pkg-imports "BIB")))
+           (bm-form "packages" (list *bm-packages*))
+           (bm-form "imports" (list "ACL2" (len (pkg-imports "ACL2"))))
+           (bm-form "imports" (list "ACL2-USER" (len (pkg-imports "ACL2-USER"))))
+           (bm-choose-form 'bm-c1 '(v) '(x y)
                            '(if (consp v)
                                 (if (equal (car v) x) (not (equal v y)) 'nil)
                               'nil)
                            nil wrld)
-           (bm-choose-line 'bm-c2 '(v w) '(x)
+           (bm-choose-form 'bm-c2 '(v w) '(x)
                            '(if (integerp v) (equal (cons v w) x) 'nil)
                            nil wrld)
-           (bm-choose-line 'bm-c3 '(v) '(x) '(member-equal v x) t wrld)
-           (bm-choose-line 'bm-c4 '(v w) '(x y)
+           (bm-choose-form 'bm-c3 '(v) '(x) '(member-equal v x) t wrld)
+           (bm-choose-form 'bm-c4 '(v w) '(x y)
                            '(equal (cons v (cons w y)) x) t wrld)
-           (bm-line "choose-axiom"
+           (bm-form "choose-axiom"
                     (list 'bm-c1 (getpropc 'bm-c1 'defchoose-axiom nil wrld)))
-           (bm-line "choose-axiom"
+           (bm-form "choose-axiom"
                     (list 'bm-c2 (getpropc 'bm-c2 'defchoose-axiom nil wrld)))
-           (bm-line "constraint"
+           (bm-form "constraint"
                     (list 'bm-h (bm-constraint 'bm-h wrld))))
-     (bm-relation-lines wrld)
-     (bm-example-obligation-lines '(bm-r1 bm-r2 bm-g1 bm-l1) wrld)
-     (list (bm-line "termination"
+     (bm-relation-forms wrld)
+     (bm-example-obligation-forms '(bm-r1 bm-r2 bm-g1 bm-l1) wrld)
+     (list (bm-form "termination"
                     (list 'bm-l1 (termination-theorem 'bm-l1 wrld))))
-     (list (bm-attachment-line 'bm-s wrld)
-           (bm-attachment-line 'apply$-userfn wrld)
-           (bm-line "constraint"
+     (list (bm-attachment-form 'bm-s wrld)
+           (bm-attachment-form 'apply$-userfn wrld)
+           (bm-form "constraint"
                     (list 'doppelganger-apply$-userfn
                           (bm-constraint 'doppelganger-apply$-userfn wrld)))
-           (bm-hidden-line "BM-HIDDEN" wrld)
-           (bm-hidden-line "BM-P4" wrld))
-     (bm-value-lines *bm-hidden-calls* "plain" state)
-     (bm-run-lines *bm-attached-calls* state)
-     (bm-value-lines *bm-attached-calls* "plain" state)
-     (bm-world-lines wrld)
-     (list (bm-measure-line 'len wrld)
-           (bm-measure-line 'apply$ wrld)
-           (bm-measure-line 'ev$ wrld)
-           (bm-measure-line 'acl2-count wrld)
-           (bm-calls-line 'acl2-count wrld)
-           (bm-calls-line 'length wrld))
-     (bm-value-lines *bm-calls* "value" state))))
+           (bm-hidden-form "BM-HIDDEN" wrld)
+           (bm-hidden-form "BM-P4" wrld))
+     (bm-value-forms *bm-hidden-calls* "plain" state)
+     (bm-run-forms *bm-attached-calls* state)
+     (bm-value-forms *bm-attached-calls* "plain" state)
+     (bm-world-forms wrld)
+     (list (bm-measure-form 'len wrld)
+           (bm-measure-form 'apply$ wrld)
+           (bm-measure-form 'ev$ wrld)
+           (bm-measure-form 'acl2-count wrld)
+           (bm-calls-form 'acl2-count wrld)
+           (bm-calls-form 'length wrld))
+     (bm-value-forms *bm-calls* "value" state))))
 
-(bm-write-file (bm-facts-lines state) "build/facts.txt" state)
+(bm-write-file (bm-facts-forms state) "build/facts.txt" state)
 
-(cw "facts: ~x0 lines written~%" (len (bm-facts-lines state)))
+(cw "facts: ~x0 forms written~%" (len (bm-facts-forms state)))
 
 (good-bye)

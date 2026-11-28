@@ -160,74 +160,74 @@
             :do-not-induct t))
    :rule-classes nil))
 
-(defund faithful-line-constraint-owner (line wrld)
-  (faithful-constraint-owner (caaar (cadr line)) wrld))
+(defund faithful-form-constraint-owner (form wrld)
+  (faithful-constraint-owner (caaar (cadr form)) wrld))
 
 (defthm faithful-generated-constraint-label-identifies-world-formula
   (implies
-   (and (equal (car line) "constrain")
-        (member-equal pair (cadr (cadr line)))
+   (and (equal (car form) "constrain")
+        (member-equal pair (cadr (cadr form)))
         (faithful-unused-formula-name-p (car pair) wrld)
         (plist-worldp-with-formals wrld)
         (faithful-constraint-world-p wrld)
         (faithful-fact-world-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir cbd wrld)))))
    (and (equal (faithful-constraint-owner (faithful-label-anchor (car pair)) wrld)
-               (faithful-line-constraint-owner line wrld))
+               (faithful-form-constraint-owner form wrld))
         (equal (faithful-world-formula-for-generated-label (car pair) wrld)
                (cadr pair))
         (not (eql (faithful-symbol-last-character (car pair)) #\E))))
   :hints (("Goal"
            :use (faithful-constrain-statement faithful-constrain-formula-source
-                 (:instance faithful-formula-anchor-refers-to-owner (args (cadr line))))
-           :in-theory (e/d (faithful-line-constraint-owner)
-                           (bx-library-lines bx-book-lines plist-worldp-with-formals))
+                 (:instance faithful-formula-anchor-refers-to-owner (args (cadr form))))
+           :in-theory (e/d (faithful-form-constraint-owner)
+                           (bx-library-forms bx-book-export-forms plist-worldp-with-formals))
            :do-not-induct t))
   :rule-classes nil)
 
-; Sharing ties the lines to the same formula of the same constraint.
+; Sharing ties the statements to the same formula of the same constraint.
 
 (defthm faithful-shared-generated-label-has-one-formula-and-owner
   (implies
-   (and (equal (car first-line) "constrain")
-        (equal (car second-line) "constrain")
-        (member-equal first-pair (cadr (cadr first-line)))
-        (member-equal second-pair (cadr (cadr second-line)))
+   (and (equal (car first-form) "constrain")
+        (equal (car second-form) "constrain")
+        (member-equal first-pair (cadr (cadr first-form)))
+        (member-equal second-pair (cadr (cadr second-form)))
         (equal (car first-pair) (car second-pair))
         (faithful-unused-formula-name-p (car first-pair) wrld)
         (plist-worldp-with-formals wrld)
         (faithful-constraint-world-p wrld)
         (faithful-fact-world-p wrld)
-        (or (member-equal first-line
-                          (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal first-line
-                          (mv-nth 0 (bx-book-lines ground boot-hi lo hi translations
-                                                   books-dir cbd wrld))))
-        (or (member-equal second-line
-                          (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal second-line
-                          (mv-nth 0 (bx-book-lines ground boot-hi lo hi translations
-                                                   books-dir cbd wrld)))))
-   (and (equal (faithful-line-constraint-owner first-line wrld)
-               (faithful-line-constraint-owner second-line wrld))
+        (or (member-equal first-form
+                          (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal first-form
+                          (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi translations
+                                                          books-dir cbd wrld))))
+        (or (member-equal second-form
+                          (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal second-form
+                          (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi translations
+                                                          books-dir cbd wrld)))))
+   (and (equal (faithful-form-constraint-owner first-form wrld)
+               (faithful-form-constraint-owner second-form wrld))
         (equal (cadr first-pair) (cadr second-pair))))
   :hints (("Goal"
            :use ((:instance faithful-generated-constraint-label-identifies-world-formula
-                            (line first-line) (pair first-pair))
+                            (form first-form) (pair first-pair))
                  (:instance faithful-generated-constraint-label-identifies-world-formula
-                            (line second-line) (pair second-pair)))
-           :in-theory (disable bx-library-lines bx-book-lines plist-worldp-with-formals)
+                            (form second-form) (pair second-pair)))
+           :in-theory (disable bx-library-forms bx-book-export-forms plist-worldp-with-formals)
            :do-not-induct t))
   :rule-classes nil)
 
-; The name a line introduces is determined by its statement kind and
+; The name a statement introduces is determined by its kind and
 ; arguments. A package introduces its imports rule as specified in
 ; spec/language.md, section 6.
 
-(defund faithful-statement-introduces-name-p (name line)
-  (let ((word (car line)) (args (cadr line)))
+(defund faithful-statement-introduces-name-p (name form)
+  (let ((word (car form)) (args (cadr form)))
     (case-match word
       ("define" (member-equal name (strip-cars (cdr args))))
       ("constrain" (or (member-equal name (strip-cars (car args)))
@@ -289,9 +289,9 @@
 
 (local
  (defthm faithful-name-of-bx-define-item
-   (implies (and (equal (car line) "define")
-                 (member-equal (cons :stmt line) (bx-define-items fns wrld))
-                 (faithful-statement-introduces-name-p name line))
+   (implies (and (equal (car form) "define")
+                 (member-equal (cons :stmt form) (bx-define-items fns wrld))
+                 (faithful-statement-introduces-name-p name form))
             (member-equal name fns))
    :hints (("Goal"
             :in-theory (e/d (faithful-statement-introduces-name-p)
@@ -299,9 +299,9 @@
 
 (local
  (defthm faithful-name-of-bx-stobj-define-item
-   (implies (and (equal (car line) "define")
-                 (member-equal (cons :stmt line) (bx-stobj-define-items fns wrld))
-                 (faithful-statement-introduces-name-p name line))
+   (implies (and (equal (car form) "define")
+                 (member-equal (cons :stmt form) (bx-stobj-define-items fns wrld))
+                 (faithful-statement-introduces-name-p name form))
             (member-equal name fns))
    :hints (("Goal" :induct (bx-stobj-define-items fns wrld)
             :in-theory (disable bx-define-items))
@@ -325,14 +325,14 @@
 
 (local
  (defthm faithful-stobj-definition-name-has-formals
-   (implies (and (equal (car line) "define")
+   (implies (and (equal (car form) "define")
                  (not (stringp acc))
                  (not (stringp fns-acc))
-                 (not (member-equal (cons :stmt line) acc))
+                 (not (member-equal (cons :stmt form) acc))
                  (not (member-equal name fns-acc))
-                 (faithful-statement-introduces-name-p name line)
+                 (faithful-statement-introduces-name-p name form)
                  (equal (getprop name 'formals t 'current-acl2-world wrld) t))
-            (not (member-equal (cons :stmt line)
+            (not (member-equal (cons :stmt form)
                                (bx-stobj-items names defined fns-acc wrld acc))))
    :hints (("Goal"
             :induct (bx-stobj-items names defined fns-acc wrld acc)
@@ -350,9 +350,9 @@
 
 (local
  (defthm faithful-name-of-bx-choose-item
-   (implies (and (equal (car line) "choose")
-                 (member-equal (cons :stmt line) (bx-choose-items fn wrld))
-                 (faithful-statement-introduces-name-p name line))
+   (implies (and (equal (car form) "choose")
+                 (member-equal (cons :stmt form) (bx-choose-items fn wrld))
+                 (faithful-statement-introduces-name-p name form))
             (equal name fn))
    :hints (("Goal"
             :in-theory (e/d (faithful-statement-introduces-name-p)
@@ -362,11 +362,11 @@
 
 (local
  (defthm faithful-function-name-of-event-has-formals
-   (implies (and (member-equal (car line) '("define" "choose"))
+   (implies (and (member-equal (car form) '("define" "choose"))
                  (faithful-function-event-record-p ev wrld)
                  name
-                 (faithful-statement-introduces-name-p name line)
-                 (member-equal (cons :stmt line)
+                 (faithful-statement-introduces-name-p name form)
+                 (member-equal (cons :stmt form)
                                (mv-nth 0 (faithful-direct-event ev encl pending defined
                                                                translations wrld))))
             (not (eq (getprop name 'formals t 'current-acl2-world wrld) t)))
@@ -394,23 +394,23 @@
 
 (local
  (defthm faithful-function-name-of-origin-has-formals
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
      (implies (and origin
-                   (member-equal (car line) '("define" "choose"))
+                   (member-equal (car form) '("define" "choose"))
                    (faithful-function-event-world-p wrld)
                    name
-                   (faithful-statement-introduces-name-p name line))
+                   (faithful-statement-introduces-name-p name form))
               (not (eq (getprop name 'formals t 'current-acl2-world wrld) t))))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   faithful-landmark-of-statement-origin
                   (:instance faithful-function-name-of-event-has-formals
-                             (ev (car (faithful-statement-origin line lo hi translations wrld)))
-                             (encl (cadr (faithful-statement-origin line lo hi translations wrld)))
+                             (ev (car (faithful-statement-origin form lo hi translations wrld)))
+                             (encl (cadr (faithful-statement-origin form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                              line lo hi translations wrld)))
+                                              form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld)))))
+                                               form lo hi translations wrld)))))
             :in-theory (e/d (faithful-function-event-world-p)
                             (bx-event-items faithful-function-event-records-p fgetprop))
             :do-not-induct t))
@@ -420,18 +420,18 @@
  (defthm faithful-function-introduction-has-formals
    (implies
     (and name
-         (member-equal (car line) '("define" "choose"))
-         (faithful-statement-introduces-name-p name line)
+         (member-equal (car form) '("define" "choose"))
+         (faithful-statement-introduces-name-p name form)
          (faithful-function-event-world-p wrld)
-         (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-             (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+         (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+             (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                         translations books-dir cbd wrld)))))
     (not (eq (getprop name 'formals t 'current-acl2-world wrld) t)))
    :hints (("Goal"
             :use (faithful-library-statement-has-origin faithful-book-statement-has-origin
                   (:instance faithful-function-name-of-origin-has-formals (lo 0))
                   faithful-function-name-of-origin-has-formals)
-            :in-theory (disable bx-library-lines bx-book-lines fgetprop)
+            :in-theory (disable bx-library-forms bx-book-export-forms fgetprop)
             :do-not-induct t))
    :rule-classes nil))
 
@@ -456,28 +456,28 @@
 (local
  (defthm faithful-unused-generated-name-can-only-label-formula
    (implies
-    (and (faithful-statement-introduces-name-p name line)
+    (and (faithful-statement-introduces-name-p name form)
          (faithful-unused-formula-name-p name wrld)
          (not (equal (faithful-symbol-last-character name) #\E))
          (plist-worldp-with-formals wrld)
          (faithful-constraint-world-p wrld)
          (faithful-fact-world-p wrld)
          (faithful-function-event-world-p wrld)
-         (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-             (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+         (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+             (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                         translations books-dir cbd wrld)))))
-    (and (equal (car line) "constrain")
-         (assoc-equal name (cadr (cadr line)))))
+    (and (equal (car form) "constrain")
+         (assoc-equal name (cadr (cadr form)))))
    :hints (("Goal"
             :use (faithful-function-introduction-has-formals
                   faithful-fact-statement-has-world-record
                   faithful-reserve-statement faithful-constrain-statement
                   (:instance faithful-constrained-function-introduction-has-formals
-                             (args (cadr line))))
+                             (args (cadr form))))
             :in-theory (e/d (faithful-statement-introduces-name-p
                              faithful-unused-formula-name-p faithful-name-in-use-p
                              faithful-reserve-data-p)
-                            (bx-book-lines bx-library-lines fgetprop assoc-equal
+                            (bx-book-export-forms bx-library-forms fgetprop assoc-equal
                              plist-worldp-with-formals string-append))
             :do-not-induct t))
    :rule-classes nil))
@@ -495,34 +495,34 @@
      (and (equal (car constraint) "constrain")
           (member-equal pair (cadr (cadr constraint)))
           (faithful-unused-formula-name-p name wrld)
-          (faithful-statement-introduces-name-p name line)
+          (faithful-statement-introduces-name-p name form)
           (plist-worldp-with-formals wrld)
           (faithful-constraint-world-p wrld)
           (faithful-fact-world-p wrld)
           (faithful-function-event-world-p wrld)
           (or (member-equal constraint
-                            (mv-nth 0 (bx-library-lines ground hi translations wrld)))
+                            (mv-nth 0 (bx-library-forms ground hi translations wrld)))
               (member-equal constraint
-                            (mv-nth 0 (bx-book-lines ground boot-hi lo hi translations
-                                                     books-dir cbd wrld))))
-          (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-              (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+                            (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi translations
+                                                            books-dir cbd wrld))))
+          (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+              (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                          translations books-dir cbd wrld)))))
-     (and (equal (car line) "constrain")
-          (assoc-equal name (cadr (cadr line)))
-          (equal (cadr (assoc-equal name (cadr (cadr line)))) (cadr pair))
-          (equal (faithful-line-constraint-owner constraint wrld)
-                 (faithful-line-constraint-owner line wrld)))))
+     (and (equal (car form) "constrain")
+          (assoc-equal name (cadr (cadr form)))
+          (equal (cadr (assoc-equal name (cadr (cadr form)))) (cadr pair))
+          (equal (faithful-form-constraint-owner constraint wrld)
+                 (faithful-form-constraint-owner form wrld)))))
   :hints (("Goal"
            :use ((:instance faithful-generated-constraint-label-identifies-world-formula
-                            (line constraint))
+                            (form constraint))
                  (:instance faithful-unused-generated-name-can-only-label-formula
                             (name (car pair)))
                  (:instance faithful-shared-generated-label-has-one-formula-and-owner
-                            (first-line constraint) (first-pair pair)
-                            (second-line line)
-                            (second-pair (assoc-equal (car pair) (cadr (cadr line))))))
-           :in-theory (disable bx-library-lines bx-book-lines assoc-equal
+                            (first-form constraint) (first-pair pair)
+                            (second-form form)
+                            (second-pair (assoc-equal (car pair) (cadr (cadr form))))))
+           :in-theory (disable bx-library-forms bx-book-export-forms assoc-equal
                                plist-worldp-with-formals)
            :do-not-induct t))
   :rule-classes nil)

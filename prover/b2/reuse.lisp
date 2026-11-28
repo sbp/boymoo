@@ -5,16 +5,13 @@
 
 (defun b2-reuse-parse (raw)
   (proof-with-checked-results
-   ((line (reader-reader-line (reader-reader raw))))
-   (list (caar line) (proof-freeze (cadar line)))))
+   ((form (reader-reader-form (reader-reader raw))))
+   (list (caar form) (proof-freeze (cadar form)))))
 
 (defun b2-reuse-head (entry)
   (proof-with-checked-results
    ((source (proof-term-at entry 3)))
-   (let ((newline (text-find source (coerce (list #\Newline) 'string))))
-     (if (< newline 0)
-         source
-       (seq-slice source 0 newline)))))
+   (text-first-form source nil)))
 
 (defun b2-reuse-definition-names (definitions)
   (if (endp definitions)
@@ -31,8 +28,8 @@
     ((equal kind "define")
      (proof-with-checked-results
       ((header (b2-reuse-head entry))
-       (line (b2-reuse-parse header)))
-      (b2-reuse-definition-names (cdr (cadr line)))))
+       (form (b2-reuse-parse header)))
+      (b2-reuse-definition-names (cdr (cadr form)))))
     ((equal kind "lemma")
      (proof-with-checked-results
       ((name (proof-term-at entry 1)))

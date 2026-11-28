@@ -1,0 +1,578 @@
+; The forms tool, in ACL2 Core: operations on the forms of texts of ACL2
+; Core, which select forms by their number, their content or what they
+; call, without reading a text as lines. It is program text that a runner
+; loads after canonicaliser/package.core and canonicaliser/canonicaliser.core,
+; whose reader it uses (NEXT-FORM), so that it reads every text that the
+; format allows and writes canonical text.
+;
+; The entry is FORMS, of four arguments: OPERATION, a string; FIRST and
+; LAST, two integers, which only the operation "range" uses; and INPUTS, a
+; list of pairs (ROLE . TEXT), each TEXT a string. The texts are read in
+; order, the package statements of each in force in those after it, and
+; each begins with no current package. The roles are the symbols PACKAGES,
+; a text read for its package statements only; ROOTS, a text of one form
+; whose data are the symbols that are roots for "reach"; CALLERS, a text
+; whose define forms call the roots for "reach"; KNOWN, a text of known
+; forms; and SUBJECT, a text that the operation works on. The operations,
+; and their values:
+;
+;   "count": a list of the numbers of forms of the SUBJECT texts.
+;   "range": the canonical text of the forms of the SUBJECT texts numbered
+;     from FIRST to LAST.
+;   "find": a list of the numbers of the forms of the SUBJECT texts whose
+;     canonical text is that of a form of a KNOWN text.
+;   "reach": the canonical text of the define and attach forms of the
+;     SUBJECT texts that the roots reach (READ-REACH, below).
+;   "repeats": the canonical text of the SUBJECT texts without the entries
+;     that repeat a helper entry (REPEATS, below).
+;   "obligations": a list of the numbers of the forms of the SUBJECT texts
+;     that are statements with obligations and repeat no form of a KNOWN
+;     text or an earlier form (OBLIGATIONS, below).
+;   "skips": the canonical text of the entry (skip NAME) of each of those
+;     statements.
+;
+; If a text breaks the rules of the format, the value is instead the list
+; (I N MESSAGE): form N of the input numbered I, from 1, fails.
+;
+; Forms are numbered from 1 in each text, without the in-package
+; statements, as the canonicaliser numbers them.
+
+(in-package "BOYMOO-CANONICALISER")
+
+; == Records ==
+
+; Each form that the operations look at is held as a record
+; (N TEXT WORD NAMES DEPENDS SKIP . ENTRY): N is its number, TEXT its
+; canonical text with the line feed after it, a string, and WORD its word,
+; a string. NAMES are the functions that it defines: those of a define form,
+; F of (attach F G) and of (primitive F N). DEPENDS are what it needs in
+; their place: the functions that the bodies of a define form call, with
+; repeats, and G of an attach form; and the data of any other form that are
+; symbols. SKIP is the name of the entry (skip NAME) of a statement with
+; obligations, or NIL. ENTRY is the function that a define, measure or skip
+; head of a proof is for: the first function of a define, the first datum
+; of the others. Symbols are values of the canonicaliser's reader:
+; (SYM PACKAGE . NAME), two part texts.
+
+(define NIL
+  (RECORD-N (R)
+    (CAR R)))
+
+(define NIL
+  (RECORD-TEXT (R)
+    (CAR (CDR R))))
+
+(define NIL
+  (RECORD-WORD (R)
+    (CAR (CDR (CDR R)))))
+
+(define NIL
+  (RECORD-NAMES (R)
+    (CAR (CDR (CDR (CDR R))))))
+
+(define NIL
+  (RECORD-DEPENDS (R)
+    (CAR (CDR (CDR (CDR (CDR R)))))))
+
+(define NIL
+  (RECORD-SKIP (R)
+    (CAR (CDR (CDR (CDR (CDR (CDR R))))))))
+
+(define NIL
+  (RECORD-ENTRY (R)
+    (CDR (CDR (CDR (CDR (CDR (CDR R))))))))
+
+; The symbol of the package named PACKAGE and of the name NAME, both strings
+; whose characters are plain.
+(define NIL
+  (MAKE-SYMBOL (PACKAGE NAME)
+    (CONS (QUOTE SYM) (CONS (REV-CHARS PACKAGE) (REV-CHARS NAME)))))
+
+; The symbols that the calls of terms are told apart by:
+; (QUOTE LAMBDA RETURN-LAST MBE1-RAW).
+(define NIL
+  (TERM-SYMBOLS NIL
+    (CONS (MAKE-SYMBOL (QUOTE "COMMON-LISP") (QUOTE "QUOTE"))
+          (CONS (MAKE-SYMBOL (QUOTE "COMMON-LISP") (QUOTE "LAMBDA"))
+                (CONS (MAKE-SYMBOL (QUOTE "ACL2") (QUOTE "RETURN-LAST"))
+                      (CONS (MAKE-SYMBOL (QUOTE "ACL2") (QUOTE "MBE1-RAW"))
+                            (QUOTE NIL)))))))
+
+; Whether the call whose head is HEAD and whose arguments are ARGS, values,
+; is (return-last 'mbe1-raw A B), an mbe whose executable half is A.
+(define NIL
+  (MBE-CALLP (HEAD ARGS K)
+    (IF (EQUAL HEAD (CAR (CDR (CDR K))))
+        (IF (CONSP (CDR (CDR ARGS)))
+            (IF (CONSP (CDR (CDR (CDR ARGS))))
+                (QUOTE NIL)
+              (EQUAL (CAR ARGS)
+                     (CONS (QUOTE LST)
+                           (CONS (CAR K)
+                                 (CONS (CAR (CDR (CDR (CDR K)))) (QUOTE NIL))))))
+          (QUOTE NIL))
+      (QUOTE NIL))))
+
+; The functions that the term whose value is X calls, at any depth outside a
+; constant, before ACC; the formals of a lambda are not terms. ALL says
+; whether the calls in the executable half of an mbe count. K is the list
+; that TERM-SYMBOLS gives. Anything that is not a term calls nothing.
+(define NIL
+  (TERM-CALLS (X K ALL ACC)
+    (IF (IF (EQUAL (CAR X) (QUOTE LST)) (CONSP (CDR X)) (QUOTE NIL))
+        ((LAMBDA (HEAD ARGS K ALL ACC)
+           (IF (EQUAL HEAD (CAR K))
+               ACC
+             (IF (EQUAL (CAR HEAD) (QUOTE LST))
+                 (TERM-CALLS-LIST ARGS K ALL
+                                  (TERM-CALLS (CAR (CDR (CDR (CDR HEAD)))) K ALL ACC))
+               (IF (IF ALL (QUOTE NIL) (MBE-CALLP HEAD ARGS K))
+                   (TERM-CALLS (CAR (CDR (CDR ARGS))) K ALL ACC)
+                 (IF (EQUAL (CAR HEAD) (QUOTE SYM))
+                     (TERM-CALLS-LIST ARGS K ALL (CONS HEAD ACC))
+                   ACC)))))
+         (CAR (CDR X)) (CDR (CDR X)) K ALL ACC)
+      ACC))
+  (TERM-CALLS-LIST (XS K ALL ACC)
+    (IF (CONSP XS)
+        (TERM-CALLS-LIST (CDR XS) K ALL (TERM-CALLS (CAR XS) K ALL ACC))
+      ACC)))
+
+; The functions that the bodies of the definitions DEFS, each the value of a
+; list (F FORMALS BODY), call, before ACC.
+(define NIL
+  (BODY-CALLS (DEFS K ALL ACC)
+    (IF (CONSP DEFS)
+        (BODY-CALLS (CDR DEFS) K ALL
+                    (TERM-CALLS (CAR (CDR (CDR (CDR (CAR DEFS))))) K ALL ACC))
+      ACC)))
+
+; The first elements of the values of the lists DEFS.
+(define NIL
+  (DEFINED-NAMES (DEFS)
+    (IF (CONSP DEFS)
+        (CONS (CAR (CDR (CAR DEFS))) (DEFINED-NAMES (CDR DEFS)))
+      (QUOTE NIL))))
+
+; Whether some element of XS is an element of YS.
+(define NIL
+  (INTERSECTP (XS YS)
+    (IF (CONSP XS)
+        (IF (MEMBER-OF (CAR XS) YS)
+            (QUOTE T)
+          (INTERSECTP (CDR XS) YS))
+      (QUOTE NIL))))
+
+(define NIL
+  (MEMBER-OF (X XS)
+    (IF (CONSP XS)
+        (IF (EQUAL X (CAR XS))
+            (QUOTE T)
+          (MEMBER-OF X (CDR XS)))
+      (QUOTE NIL))))
+
+; The values among VALUES that are symbols.
+(define NIL
+  (SYMBOLS-AMONG (VALUES)
+    (IF (CONSP VALUES)
+        (IF (EQUAL (CAR (CAR VALUES)) (QUOTE SYM))
+            (CONS (CAR VALUES) (SYMBOLS-AMONG (CDR VALUES)))
+          (SYMBOLS-AMONG (CDR VALUES)))
+      (QUOTE NIL))))
+
+; The NAMES, DEPENDS, SKIP and ENTRY of a record, as
+; (NAMES DEPENDS SKIP . ENTRY), for a form with WORD and the values VALUES
+; of its data. A datum that is not of the shape its word asks for gives
+; nothing: whether a form is admissible is for a checker to say.
+(define NIL
+  (FORM-INFO (WORD VALUES K)
+    (IF (EQUAL WORD (QUOTE "define"))
+        ((LAMBDA (NAMES DEFS K)
+           (CONS NAMES
+                 (CONS (BODY-CALLS DEFS K (QUOTE T) (QUOTE NIL))
+                       (CONS (IF (INTERSECTP (BODY-CALLS DEFS K (QUOTE NIL) (QUOTE NIL)) NAMES)
+                                 (CAR NAMES)
+                               (QUOTE NIL))
+                             (CAR NAMES)))))
+         (DEFINED-NAMES (CDR VALUES)) (CDR VALUES) K)
+      (IF (EQUAL WORD (QUOTE "attach"))
+          (CONS (CONS (CAR VALUES) (QUOTE NIL))
+                (CONS (CONS (CAR (CDR VALUES)) (QUOTE NIL))
+                      (CONS (QUOTE NIL) (QUOTE NIL))))
+        (IF (EQUAL WORD (QUOTE "primitive"))
+            (CONS (CONS (CAR VALUES) (QUOTE NIL))
+                  (CONS (QUOTE NIL) (CONS (QUOTE NIL) (QUOTE NIL))))
+          (IF (EQUAL WORD (QUOTE "theorem"))
+              (CONS (QUOTE NIL)
+                    (CONS (SYMBOLS-AMONG VALUES) (CONS (CAR VALUES) (CAR VALUES))))
+            (IF (EQUAL WORD (QUOTE "constrain"))
+                (CONS (QUOTE NIL)
+                      (CONS (SYMBOLS-AMONG VALUES)
+                            (CONS (IF (IF (CONSP (CDR VALUES))
+                                          (IF (NIL-SYMBOLP (CAR (CDR VALUES)))
+                                              (QUOTE NIL)
+                                            (EQUAL (CAR (CAR (CDR VALUES))) (QUOTE LST)))
+                                        (QUOTE NIL))
+                                      (CAR (CDR (CAR (CDR (CAR VALUES)))))
+                                    (QUOTE NIL))
+                                  (CAR VALUES))))
+              (CONS (QUOTE NIL)
+                    (CONS (SYMBOLS-AMONG VALUES) (CONS (QUOTE NIL) (CAR VALUES)))))))))))
+
+; The record of form N, which R, from NEXT-FORM, gives.
+(define NIL
+  (MAKE-RECORD (N R K)
+    (CONS N
+          (CONS (COERCE (REV (NEXT-OUT R) (QUOTE NIL)) (QUOTE STRING))
+                (CONS (NEXT-WORD R)
+                      (FORM-INFO (NEXT-WORD R) (NEXT-VALUES R) K))))))
+
+; == Reading the inputs ==
+
+; The records of the forms of a text, from CS, of which the next is form N,
+; after the records ACC, reversed; none if ROLE is PACKAGES. Gives
+; (PKGS . RECORDS), or (N . MESSAGE) for the form N that fails.
+(define NIL
+  (READ-RECORDS (CS N PKGS CUR K ACC ROLE)
+    (READ-RECORDS-NEXT (NEXT-FORM CS N PKGS CUR (QUOTE NIL)
+                                  (IF (EQUAL ROLE (QUOTE PACKAGES)) (QUOTE NIL) (QUOTE T)))
+                       N K ACC ROLE)))
+
+(define NIL
+  (READ-RECORDS-NEXT (R N K ACC ROLE)
+    (IF (STRINGP (CDR R))
+        R
+      (IF (NEXT-WORD R)
+          (READ-RECORDS (NEXT-CS R) (NEXT-N R) (NEXT-PKGS R) (NEXT-CUR R) K
+                        (IF (EQUAL ROLE (QUOTE PACKAGES)) ACC (CONS (MAKE-RECORD N R K) ACC))
+                        ROLE)
+        (CONS (NEXT-PKGS R) (REV ACC (QUOTE NIL)))))))
+
+; The inputs INPUTS, of which the first is input I, read with the table
+; PKGS, after ACC, the pairs (ROLE . RECORDS) of the inputs before,
+; reversed. Gives the list of the pairs of all the inputs, or (I N MESSAGE).
+(define NIL
+  (READ-INPUTS (INPUTS I PKGS K ACC)
+    (IF (CONSP INPUTS)
+        (READ-INPUTS-NEXT (READ-RECORDS (COERCE (CDR (CAR INPUTS)) (QUOTE LIST))
+                                        (QUOTE 1) PKGS (QUOTE NIL) K (QUOTE NIL)
+                                        (CAR (CAR INPUTS)))
+                          INPUTS I K ACC)
+      (REV ACC (QUOTE NIL)))))
+
+(define NIL
+  (READ-INPUTS-NEXT (R INPUTS I K ACC)
+    (IF (STRINGP (CDR R))
+        (CONS I (CONS (CAR R) (CONS (CDR R) (QUOTE NIL))))
+      (READ-INPUTS (CDR INPUTS) (BINARY-+ I (QUOTE 1)) (CAR R) K
+                   (CONS (CONS (CAR (CAR INPUTS)) (CDR R)) ACC)))))
+
+; The records of the inputs PAIRS whose role is ROLE, one list after
+; another, in order.
+(define NIL
+  (RECORDS-OF (ROLE PAIRS)
+    (IF (CONSP PAIRS)
+        (IF (EQUAL (CAR (CAR PAIRS)) ROLE)
+            (PREPEND (CDR (CAR PAIRS)) (RECORDS-OF ROLE (CDR PAIRS)))
+          (RECORDS-OF ROLE (CDR PAIRS)))
+      (QUOTE NIL))))
+
+; == Search trees ==
+
+; The search trees are those of canonicaliser.core: TREE-PUT and TREE-GET.
+
+; TREE with each of KEYS bound to T.
+(define NIL
+  (TREE-PUT-ALL (KEYS TREE KIND)
+    (IF (CONSP KEYS)
+        (TREE-PUT-ALL (CDR KEYS) (TREE-PUT (CAR KEYS) (QUOTE T) TREE KIND) KIND)
+      TREE)))
+
+; The characters of the text of the record R, in order.
+(define NIL
+  (TEXT-KEY (R)
+    (COERCE (RECORD-TEXT R) (QUOTE LIST))))
+
+; TREE with the text of each of RECORDS put in it.
+(define NIL
+  (PUT-TEXTS (RECORDS TREE)
+    (IF (CONSP RECORDS)
+        (PUT-TEXTS (CDR RECORDS) (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) TREE (QUOTE TEXT)))
+      TREE)))
+
+; == Output ==
+
+; OUT, a text reversed, with the text of the record R written onto it.
+(define NIL
+  (WRITE-RECORD (R OUT)
+    (REV (COERCE (RECORD-TEXT R) (QUOTE LIST)) OUT)))
+
+(define NIL
+  (OUT-STRING (OUT)
+    (COERCE (REV OUT (QUOTE NIL)) (QUOTE STRING))))
+
+; == The operations ==
+
+(define NIL
+  (COUNT-OF (XS N)
+    (IF (CONSP XS)
+        (COUNT-OF (CDR XS) (BINARY-+ N (QUOTE 1)))
+      N)))
+
+; The numbers of forms of the T texts among PAIRS.
+(define NIL
+  (COUNTS (PAIRS)
+    (IF (CONSP PAIRS)
+        (IF (EQUAL (CAR (CAR PAIRS)) (QUOTE SUBJECT))
+            (CONS (COUNT-OF (CDR (CAR PAIRS)) (QUOTE 0)) (COUNTS (CDR PAIRS)))
+          (COUNTS (CDR PAIRS)))
+      (QUOTE NIL))))
+
+; The texts of the RECORDS numbered from FIRST to LAST, onto OUT.
+(define NIL
+  (RANGE (RECORDS FIRST LAST OUT)
+    (IF (CONSP RECORDS)
+        (RANGE (CDR RECORDS) FIRST LAST
+               (IF (IF (< (RECORD-N (CAR RECORDS)) FIRST)
+                       (QUOTE NIL)
+                     (IF (< LAST (RECORD-N (CAR RECORDS))) (QUOTE NIL) (QUOTE T)))
+                   (WRITE-RECORD (CAR RECORDS) OUT)
+                 OUT))
+      OUT)))
+
+; The numbers of the RECORDS whose texts are in the tree SEEN.
+(define NIL
+  (FIND (RECORDS SEEN)
+    (IF (CONSP RECORDS)
+        (IF (CONSP (TREE-GET (TEXT-KEY (CAR RECORDS)) SEEN (QUOTE TEXT)))
+            (CONS (RECORD-N (CAR RECORDS)) (FIND (CDR RECORDS) SEEN))
+          (FIND (CDR RECORDS) SEEN))
+      (QUOTE NIL))))
+
+; -- reach --
+
+; The DEPENDS of the RECORDS whose word is WORD, or of all of them if WORD
+; is T, one list after another.
+(define NIL
+  (DEPENDS-OF (RECORDS WORD)
+    (IF (CONSP RECORDS)
+        (IF (IF (EQUAL WORD (QUOTE T)) (QUOTE T) (EQUAL (RECORD-WORD (CAR RECORDS)) WORD))
+            (PREPEND (RECORD-DEPENDS (CAR RECORDS)) (DEPENDS-OF (CDR RECORDS) WORD))
+          (DEPENDS-OF (CDR RECORDS) WORD))
+      (QUOTE NIL))))
+
+; The NAMES of the define and primitive forms among RECORDS, put in TREE.
+(define NIL
+  (KNOWN-NAMES (RECORDS TREE)
+    (IF (CONSP RECORDS)
+        (KNOWN-NAMES (CDR RECORDS)
+                     (IF (IF (EQUAL (RECORD-WORD (CAR RECORDS)) (QUOTE "define"))
+                             (QUOTE T)
+                           (EQUAL (RECORD-WORD (CAR RECORDS)) (QUOTE "primitive")))
+                         (TREE-PUT-ALL (RECORD-NAMES (CAR RECORDS)) TREE (QUOTE SYMBOL))
+                       TREE))
+      TREE)))
+
+; The RECORDS, each paired with its place among them, from I: (I . RECORD).
+(define NIL
+  (PLACES (RECORDS I)
+    (IF (CONSP RECORDS)
+        (CONS (CONS I (CAR RECORDS)) (PLACES (CDR RECORDS) (BINARY-+ I (QUOTE 1))))
+      (QUOTE NIL))))
+
+; TREE with each of NAMES bound to PLACE.
+(define NIL
+  (PUT-NAMES (NAMES PLACE TREE)
+    (IF (CONSP NAMES)
+        (PUT-NAMES (CDR NAMES) PLACE (TREE-PUT (CAR NAMES) PLACE TREE (QUOTE SYMBOL)))
+      TREE)))
+
+; The tree from each function that a form of WORD among the PLACES defines
+; to the place of the last such form.
+(define NIL
+  (INDEX (PLACES WORD TREE)
+    (IF (CONSP PLACES)
+        (INDEX (CDR PLACES) WORD
+               (IF (EQUAL (RECORD-WORD (CDR (CAR PLACES))) WORD)
+                   (PUT-NAMES (RECORD-NAMES (CDR (CAR PLACES))) (CAR PLACES) TREE)
+                 TREE))
+      TREE)))
+
+; The places chosen, as a tree of their numbers, when the functions NEED are
+; reached, with the trees KNOWN, of the functions never chosen, ATTACHED and
+; DEFINED, from each function to the place of the attach form for it and
+; of the define form that defines it, and CHOSEN, of the places chosen
+; before.
+(define NIL
+  (REACH (NEED KNOWN ATTACHED DEFINED CHOSEN)
+    (IF (CONSP NEED)
+        (IF (CONSP (TREE-GET (CAR NEED) KNOWN (QUOTE SYMBOL)))
+            (REACH (CDR NEED) KNOWN ATTACHED DEFINED CHOSEN)
+          ((LAMBDA (NODE NEED KNOWN ATTACHED DEFINED CHOSEN)
+             (IF (IF (CONSP NODE)
+                     (CONSP (TREE-GET (CAR (CAR (CDR NODE))) CHOSEN (QUOTE INTEGER)))
+                   (QUOTE T))
+                 (REACH (CDR NEED) KNOWN ATTACHED DEFINED CHOSEN)
+               (REACH (PREPEND (RECORD-DEPENDS (CDR (CAR (CDR NODE)))) (CDR NEED))
+                      KNOWN ATTACHED DEFINED
+                      (TREE-PUT (CAR (CAR (CDR NODE))) (QUOTE T) CHOSEN (QUOTE INTEGER)))))
+           ((LAMBDA (NODE NEED DEFINED)
+              (IF (CONSP NODE) NODE (TREE-GET (CAR NEED) DEFINED (QUOTE SYMBOL))))
+            (TREE-GET (CAR NEED) ATTACHED (QUOTE SYMBOL)) NEED DEFINED)
+           NEED KNOWN ATTACHED DEFINED CHOSEN))
+      CHOSEN)))
+
+; The texts of the PLACES whose numbers are in the tree CHOSEN, onto OUT.
+(define NIL
+  (WRITE-CHOSEN (PLACES CHOSEN OUT)
+    (IF (CONSP PLACES)
+        (WRITE-CHOSEN (CDR PLACES) CHOSEN
+                      (IF (CONSP (TREE-GET (CAR (CAR PLACES)) CHOSEN (QUOTE INTEGER)))
+                          (WRITE-RECORD (CDR (CAR PLACES)) OUT)
+                        OUT))
+      OUT)))
+
+; The define and attach forms of the SUBJECT texts that the roots reach:
+; the symbols of the ROOTS text, and the functions that the define forms of
+; the CALLERS texts call. A function that a define or primitive form of a
+; KNOWN text defines is never reached. A function reached is served by the
+; last attach form for it among the SUBJECT texts, or else by the last define form
+; that defines it; the function attached, or the functions that the bodies
+; of the define form call, are reached in turn.
+(define NIL
+  (READ-REACH (PAIRS)
+    ((LAMBDA (PLACES PAIRS)
+       (OUT-STRING
+        (WRITE-CHOSEN PLACES
+                      (REACH (PREPEND (DEPENDS-OF (RECORDS-OF (QUOTE ROOTS) PAIRS) (QUOTE T))
+                                      (DEPENDS-OF (RECORDS-OF (QUOTE CALLERS) PAIRS) (QUOTE "define")))
+                             (KNOWN-NAMES (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))
+                             (INDEX PLACES (QUOTE "attach") (QUOTE NIL))
+                             (INDEX PLACES (QUOTE "define") (QUOTE NIL))
+                             (QUOTE NIL))
+                      (QUOTE NIL))))
+     (PLACES (RECORDS-OF (QUOTE SUBJECT) PAIRS) (QUOTE 1)) PAIRS)))
+
+; -- repeats --
+
+; Whether WORD is the word of a head of an entry of proofs.
+(define NIL
+  (HEADP (WORD)
+    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose" "theorem" "measure" "witness" "skip")))))
+
+(define NIL
+  (HELPERP (WORD)
+    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose")))))
+
+; The heads of helper entries among RECORDS, put in TREE.
+(define NIL
+  (PUT-HELPERS (RECORDS TREE)
+    (IF (CONSP RECORDS)
+        (PUT-HELPERS (CDR RECORDS)
+                     (IF (HELPERP (RECORD-WORD (CAR RECORDS)))
+                         (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) TREE (QUOTE TEXT))
+                       TREE))
+      TREE)))
+
+; The RECORDS of a text of proofs, onto OUT, without each helper entry, a
+; define, lemma or choose entry, whose head is in SEEN, with the steps of
+; its proofs and, for a define, the measure or skip entry that follows it
+; for its first function, with that entry's steps. DROPPING says whether
+; the record before was left out with an entry, and WAITING is the first
+; function of a define entry left out, or NIL.
+(define NIL
+  (REPEATS (RECORDS SEEN DROPPING WAITING OUT)
+    (IF (CONSP RECORDS)
+        ((LAMBDA (R RECORDS SEEN DROPPING WAITING OUT)
+           (IF (HEADP (RECORD-WORD R))
+               (IF (HELPERP (RECORD-WORD R))
+                   (IF (CONSP (TREE-GET (TEXT-KEY R) SEEN (QUOTE TEXT)))
+                       (REPEATS RECORDS SEEN (QUOTE T)
+                                (IF (EQUAL (RECORD-WORD R) (QUOTE "define"))
+                                    (RECORD-ENTRY R)
+                                  (QUOTE NIL))
+                                OUT)
+                     (REPEATS RECORDS (TREE-PUT (TEXT-KEY R) (QUOTE T) SEEN (QUOTE TEXT))
+                              (QUOTE NIL) (QUOTE NIL) (WRITE-RECORD R OUT)))
+                 (IF (IF WAITING
+                         (IF (MEMBER-OF (RECORD-WORD R) (QUOTE ("measure" "skip")))
+                             (EQUAL (RECORD-ENTRY R) WAITING)
+                           (QUOTE NIL))
+                       (QUOTE NIL))
+                     (REPEATS RECORDS SEEN (QUOTE T) (QUOTE NIL) OUT)
+                   (REPEATS RECORDS SEEN (QUOTE NIL) (QUOTE NIL) (WRITE-RECORD R OUT))))
+             (REPEATS RECORDS SEEN DROPPING WAITING
+                      (IF DROPPING OUT (WRITE-RECORD R OUT)))))
+         (CAR RECORDS) (CDR RECORDS) SEEN DROPPING WAITING OUT)
+      OUT)))
+
+; -- obligations --
+
+; The RECORDS that are statements with obligations and whose texts are
+; neither in SEEN nor the text of an earlier record.
+(define NIL
+  (OBLIGATIONS (RECORDS SEEN)
+    (IF (CONSP RECORDS)
+        (IF (CONSP (TREE-GET (TEXT-KEY (CAR RECORDS)) SEEN (QUOTE TEXT)))
+            (OBLIGATIONS (CDR RECORDS) SEEN)
+          ((LAMBDA (R RECORDS SEEN)
+             (IF (RECORD-SKIP R)
+                 (CONS R (OBLIGATIONS RECORDS SEEN))
+               (OBLIGATIONS RECORDS SEEN)))
+           (CAR RECORDS) (CDR RECORDS)
+           (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) SEEN (QUOTE TEXT))))
+      (QUOTE NIL))))
+
+(define NIL
+  (NUMBERS (RECORDS)
+    (IF (CONSP RECORDS)
+        (CONS (RECORD-N (CAR RECORDS)) (NUMBERS (CDR RECORDS)))
+      (QUOTE NIL))))
+
+; The entries (skip NAME) of the RECORDS, onto OUT.
+(define NIL
+  (WRITE-SKIPS (RECORDS OUT)
+    (IF (CONSP RECORDS)
+        (WRITE-SKIPS (CDR RECORDS)
+                     (CONS (CODE-CHAR (QUOTE 10))
+                           (CONS (CODE-CHAR (QUOTE 41))
+                                 (WRITE-SYMBOL (RECORD-SKIP (CAR RECORDS))
+                                               (REV (COERCE (QUOTE "(skip ") (QUOTE LIST)) OUT)))))
+      OUT)))
+
+; == The entry ==
+
+(define NIL
+  (FORMS (OPERATION FIRST LAST INPUTS)
+    ((LAMBDA (PAIRS OPERATION FIRST LAST)
+       (IF (CONSP (CAR PAIRS))
+           (FORMS-OPERATION OPERATION FIRST LAST PAIRS)
+         PAIRS))
+     (READ-INPUTS INPUTS (QUOTE 1) (INITIAL-PACKAGES) (TERM-SYMBOLS) (QUOTE NIL))
+     OPERATION FIRST LAST)))
+
+; The value of OPERATION on the inputs, read as PAIRS.
+(define NIL
+  (FORMS-OPERATION (OPERATION FIRST LAST PAIRS)
+    (IF (EQUAL OPERATION (QUOTE "count"))
+        (COUNTS PAIRS)
+      (IF (EQUAL OPERATION (QUOTE "range"))
+          (OUT-STRING (RANGE (RECORDS-OF (QUOTE SUBJECT) PAIRS) FIRST LAST (QUOTE NIL)))
+        (IF (EQUAL OPERATION (QUOTE "find"))
+            (FIND (RECORDS-OF (QUOTE SUBJECT) PAIRS)
+                  (PUT-TEXTS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL)))
+          (IF (EQUAL OPERATION (QUOTE "reach"))
+              (READ-REACH PAIRS)
+            (IF (EQUAL OPERATION (QUOTE "repeats"))
+                (OUT-STRING (REPEATS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
+                                     (PUT-HELPERS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))
+                                     (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))
+              (IF (EQUAL OPERATION (QUOTE "obligations"))
+                  (NUMBERS (OBLIGATIONS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
+                                        (PUT-TEXTS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))))
+                (IF (EQUAL OPERATION (QUOTE "skips"))
+                    (OUT-STRING (WRITE-SKIPS (OBLIGATIONS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
+                                                          (PUT-TEXTS (RECORDS-OF (QUOTE KNOWN) PAIRS)
+                                                                     (QUOTE NIL)))
+                                             (QUOTE NIL)))
+                  (QUOTE NIL))))))))))

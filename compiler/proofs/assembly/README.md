@@ -97,10 +97,10 @@ from the independent operand checks and agreement of the label lookup.
 
 | Theorem | Statement |
 |---|---|
-| `assembly-accepted-atom-scan-agrees`, `assembly-accepted-token-scan-agrees`, `assembly-accepted-datum-scan-agrees` | An accepted scan supplies the compiler's next input position through the corresponding delimiter, token, or quoted datum. |
-| `assembly-accepted-line-reader-agrees`, `assembly-accepted-program-reader-agrees` | For a successful checked read, the parser returns the same lines as the compiler reader. The checked reader returns a rejection flag on malformed lexical input. |
-| `assembly-index-lines-cover-arity-lookups`, `assembly-index-lines-returns-distinct-definition-names` | Starting with empty tables, indexing the compiler's text lines gives distinct effective definition names and a definition for every non-NIL arity lookup. |
-| `assembly-accepted-definition-index-agrees`, `assembly-accepted-line-index-agrees`, `assembly-accepted-attachment-resolution-agrees`, `assembly-accepted-text-index-agrees` | Checked indexing and attachment resolution supply the same effective definitions, arities, terminal targets, packages, entry, and target as the compiler whenever the checks succeed. |
+| `assembly-accepted-atom-scan-agrees`, `assembly-accepted-token-scan-agrees`, `assembly-accepted-reader-separator-agrees` | An accepted scan supplies the compiler's next input position through the corresponding delimiter, token, or quoted datum. |
+| `assembly-accepted-whitespace-scan-agrees`, `assembly-accepted-decoding-agrees`, `assembly-accepted-delimited-text-agrees`, `assembly-accepted-in-package-agrees`, `assembly-accepted-token-text-agrees`, `assembly-accepted-form-reader-agrees`, `assembly-accepted-program-reader-agrees` | For a successful checked read, the parser returns the same forms as the compiler reader: the whitespace scanner, the decoder of strings and parts between bars, the `in-package` statement and the text of each atom, a bare symbol's included, agree with their checked versions. The checked reader returns a rejection flag on malformed lexical input, on a byte in a comment that is not printable, on a bare symbol with no current package, on a run of plain characters that is neither a number nor a bare symbol, and on an `in-package` statement that names no visible package declared before it. |
+| `assembly-index-forms-cover-arity-lookups`, `assembly-index-forms-returns-distinct-definition-names` | Starting with empty tables, indexing the forms of the compiler's input gives distinct effective definition names and a definition for every non-NIL arity lookup. |
+| `assembly-accepted-definition-index-agrees`, `assembly-accepted-form-index-agrees`, `assembly-accepted-attachment-resolution-agrees`, `assembly-accepted-text-index-agrees` | Checked indexing and attachment resolution supply the same effective definitions, arities, terminal targets, packages, entry, and target as the compiler whenever the checks succeed. |
 | `assembly-data-write-size`, `assembly-static-image-from-sized-block` | Static serialization preserves the byte count of padded strings and eight-byte words, including tagged immediate integers. A sized block with its ten-word header supplies the image relation. |
 | `assembly-canonical-integer-token-parses` | A canonical signed decimal token supplies an integer to static numeric serialization. |
 | `assembly-static-block-sizes-data-number` | Numeric data preserves the size and datum conditions under the corresponding syntax and decoder premises. |
@@ -205,6 +205,6 @@ includes, with ACL2 8.7 found as `acl2` on the `PATH`, and prints one
 line `Certified compiler/proofs/assembly/BOOK.lisp.` for each book.
 On 2026-11-28 it printed a `Certified` line for
 each of the 48 books, ending with
-`Certified compiler/proofs/assembly/instruction-footprints.lisp.`, and took 69.22 seconds
+`Certified compiler/proofs/assembly/instruction-footprints.lisp.`, and took 164.55 seconds
 (`/usr/bin/time -l`). The logs and certificates are in
 `build/compiler/proofs/sets/assembly/`.

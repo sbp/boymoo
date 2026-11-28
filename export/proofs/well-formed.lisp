@@ -8,134 +8,134 @@
  (in-theory (disable fgetprop formals global-val wf-world-property-shapes-p
                      wf-world-properties-p wf-property-details-p wf-term-p
                      bx-items bx-range-items bx-enclose bx-events
-                     bx-check-stmts bx-ground-tables bx-note-lines
-                     bx-count-lines bx-book-notes bx-library-problems bx-event-aids)))
+                     bx-check-stmts bx-ground-tables bx-note-forms
+                     bx-count-forms bx-book-notes bx-library-problems bx-event-aids)))
 
-;;; Selecting or filtering whole lines preserves the recognizers.
-
-(local
- (defthm wf-statement-lines-p-of-append
-   (implies (and (wf-statement-lines-p a) (wf-statement-lines-p b))
-            (wf-statement-lines-p (append a b)))))
+;;; Selecting or filtering whole forms preserves the recognizers.
 
 (local
- (defthm wf-program-lines-p-of-append
-   (implies (and (wf-program-lines-p a) (wf-program-lines-p b))
-            (wf-program-lines-p (append a b)))))
+ (defthm wf-statement-forms-p-of-append
+   (implies (and (wf-statement-forms-p a) (wf-statement-forms-p b))
+            (wf-statement-forms-p (append a b)))))
 
 (local
- (defthm wf-statement-lines-p-of-revappend
-   (implies (and (wf-statement-lines-p a) (wf-statement-lines-p b))
-            (wf-statement-lines-p (revappend a b)))))
+ (defthm wf-program-forms-p-of-append
+   (implies (and (wf-program-forms-p a) (wf-program-forms-p b))
+            (wf-program-forms-p (append a b)))))
 
 (local
- (defthm wf-statement-lines-p-of-reverse
-   (implies (wf-statement-lines-p a)
-            (wf-statement-lines-p (reverse a)))))
+ (defthm wf-statement-forms-p-of-revappend
+   (implies (and (wf-statement-forms-p a) (wf-statement-forms-p b))
+            (wf-statement-forms-p (revappend a b)))))
+
+(local
+ (defthm wf-statement-forms-p-of-reverse
+   (implies (wf-statement-forms-p a)
+            (wf-statement-forms-p (reverse a)))))
 
 (local
  (defthm wf-bx-select-statements
-   (implies (wf-items-p items) (wf-statement-lines-p (bx-select :stmt items)))))
+   (implies (wf-items-p items) (wf-statement-forms-p (bx-select :stmt items)))))
 
 (local
  (defthm wf-bx-select-program
-   (implies (wf-items-p items) (wf-program-lines-p (bx-select :prog items)))))
+   (implies (wf-items-p items) (wf-program-forms-p (bx-select :prog items)))))
 
 (local
  (defthm wf-bx-not-ground-statements
-   (implies (wf-statement-lines-p lines)
-            (wf-statement-lines-p (bx-not-ground lines ground)))
-   :hints (("Goal" :induct (bx-not-ground lines ground)))))
+   (implies (wf-statement-forms-p forms)
+            (wf-statement-forms-p (bx-not-ground forms ground)))
+   :hints (("Goal" :induct (bx-not-ground forms ground)))))
 
 (local
  (defthm wf-bx-not-ground-program
-   (implies (wf-program-lines-p lines)
-            (wf-program-lines-p (bx-not-ground lines ground)))
-   :hints (("Goal" :induct (bx-not-ground lines ground)))))
+   (implies (wf-program-forms-p forms)
+            (wf-program-forms-p (bx-not-ground forms ground)))
+   :hints (("Goal" :induct (bx-not-ground forms ground)))))
 
 (local
  (defthm wf-bx-words-statements
-   (implies (wf-statement-lines-p lines)
-            (wf-statement-lines-p (bx-words words lines)))))
+   (implies (wf-statement-forms-p forms)
+            (wf-statement-forms-p (bx-words words forms)))))
 
 (local
  (defthm wf-bx-words-define
-   (implies (wf-statement-lines-p lines)
-            (wf-program-lines-p (bx-words '("define") lines)))))
+   (implies (wf-statement-forms-p forms)
+            (wf-program-forms-p (bx-words '("define") forms)))))
 
 (local
  (defthm wf-bx-program-only
-   (implies (wf-program-lines-p lines)
-            (wf-program-lines-p (bx-program-only lines wrld)))))
+   (implies (wf-program-forms-p forms)
+            (wf-program-forms-p (bx-program-only forms wrld)))))
 
 (local
  (defthm wf-bx-runnable
-   (implies (wf-program-lines-p lines)
-            (wf-program-lines-p (bx-runnable lines)))))
+   (implies (wf-program-forms-p forms)
+            (wf-program-forms-p (bx-runnable forms)))))
 
 (local
  (defthm wf-bx-ground-defines
    (implies (and (wf-world-property-shapes-p wrld)
                  (wf-world-properties-p wrld)
                  (wf-ground-functions-p ground-fns wrld))
-            (wf-program-lines-p (bx-ground-defines ground-fns wrld)))
+            (wf-program-forms-p (bx-ground-defines ground-fns wrld)))
    :hints (("Goal" :induct (bx-ground-defines ground-fns wrld)
             :in-theory (disable bx-rulers)))))
 
-;;; The library's ordering walk places only lines taken from its
+;;; The library's ordering walk places only statements taken from its
 ;;; input. The index and stack retain well-formed statements, even
 ;;; if the walk finds a cycle or uses up its fuel.
 
 (local
  (defun wf-statement-index-p (index)
    (if (consp index)
-       (and (wf-statement-line-p (cdar index))
+       (and (wf-statement-form-p (cdar index))
             (wf-statement-index-p (cdr index)))
      (null index))))
 
 (local
  (defun wf-statement-stack-p (stack)
    (if (consp stack)
-       (and (wf-statement-line-p (caar stack))
+       (and (wf-statement-form-p (caar stack))
             (wf-statement-stack-p (cdr stack)))
      (null stack))))
 
 (local
  (defthm wf-statement-index-p-of-bx-index-fns
-   (implies (and (wf-statement-index-p acc) (wf-statement-line-p stmt))
+   (implies (and (wf-statement-index-p acc) (wf-statement-form-p stmt))
             (wf-statement-index-p (bx-index-fns fns stmt acc)))
    :hints (("Goal" :induct (bx-index-fns fns stmt acc)
             :in-theory (enable hons-acons)))))
 
 (local
  (defthm wf-statement-index-p-of-bx-index
-   (implies (and (wf-statement-lines-p lines) (wf-statement-index-p acc))
-            (wf-statement-index-p (bx-index lines acc)))
-   :hints (("Goal" :induct (bx-index lines acc)
+   (implies (and (wf-statement-forms-p forms) (wf-statement-index-p acc))
+            (wf-statement-index-p (bx-index forms acc)))
+   :hints (("Goal" :induct (bx-index forms acc)
             :in-theory (disable bx-index-fns)))))
 
 (local
- (defthm wf-line-from-index
+ (defthm wf-form-from-index
    (implies (and (wf-statement-index-p index) (hons-get fn index))
-            (wf-statement-line-p (cdr (hons-get fn index))))
+            (wf-statement-form-p (cdr (hons-get fn index))))
    :hints (("Goal" :induct (assoc-equal fn index)
             :in-theory (enable hons-assoc-equal)))))
 
 (local
  (defthm wf-statements-of-bx-walk
    (implies (and (wf-statement-stack-p stack)
-                 (wf-statement-lines-p todo)
+                 (wf-statement-forms-p todo)
                  (wf-statement-index-p index)
-                 (wf-statement-lines-p acc))
-            (wf-statement-lines-p
+                 (wf-statement-forms-p acc))
+            (wf-statement-forms-p
              (car (bx-walk stack todo index done acc notes fuel))))
    :hints (("Goal" :induct (bx-walk stack todo index done acc notes fuel)
-            :in-theory (disable bx-introduced bx-used hons-get wf-statement-line-p)))))
+            :in-theory (disable bx-introduced bx-used hons-get wf-statement-form-p)))))
 
 (local
  (defthm wf-statements-of-bx-library-order
-   (implies (wf-statement-lines-p lines)
-            (wf-statement-lines-p (car (bx-library-order lines))))
+   (implies (wf-statement-forms-p forms)
+            (wf-statement-forms-p (car (bx-library-order forms))))
    :hints (("Goal" :in-theory (disable bx-walk bx-index bx-steps bx-words)))))
 
 ;;; Attachment sources come from world keys. Attachment targets come
@@ -231,10 +231,10 @@
                                        merge-sort-lexorder)))))
 
 (local
- (defthm wf-bx-attach-lines
+ (defthm wf-bx-attach-forms
    (implies (wf-attachment-pair-list-p pairs)
-            (wf-program-lines-p (bx-attach-lines pairs except)))
-   :hints (("Goal" :induct (bx-attach-lines pairs except)))))
+            (wf-program-forms-p (bx-attach-forms pairs except)))
+   :hints (("Goal" :induct (bx-attach-forms pairs except)))))
 
 ;;; The statement and program outputs of the two exporter entry
 ;;; points. Other returned values carry notes and prover's aids.
@@ -259,15 +259,15 @@
 (local
  (in-theory (disable bx-select bx-not-ground bx-words bx-library-order
                      bx-program-only bx-runnable bx-ground-defines
-                     bx-attachment-pairs bx-attach-lines
-                     wf-statement-line-p wf-program-line-p)))
+                     bx-attachment-pairs bx-attach-forms
+                     wf-statement-form-p wf-program-form-p)))
 
 (defthm well-formed-library-statements
   (implies (and (wf-world-property-shapes-p wrld)
                 (wf-world-properties-p wrld)
                 (wf-world-event-data-p wrld wrld 0 hi))
-           (wf-statement-lines-p
-            (mv-nth 0 (bx-library-lines ground-fns hi translations wrld)))))
+           (wf-statement-forms-p
+            (mv-nth 0 (bx-library-forms ground-fns hi translations wrld)))))
 
 (defthm well-formed-library-program
   (implies (and (plist-worldp wrld)
@@ -277,16 +277,16 @@
                 (wf-world-attachment-targets-p wrld)
                 (wf-translations-p translations)
                 (wf-ground-functions-p ground-fns wrld))
-           (wf-program-lines-p
-            (mv-nth 1 (bx-library-lines ground-fns hi translations wrld)))))
+           (wf-program-forms-p
+            (mv-nth 1 (bx-library-forms ground-fns hi translations wrld)))))
 
 (defthm well-formed-book-statements
   (implies (and (wf-world-property-shapes-p wrld)
                 (wf-world-properties-p wrld)
                 (wf-world-event-data-p wrld wrld lo hi))
-           (wf-statement-lines-p
-            (mv-nth 0 (bx-book-lines ground-fns boot-hi lo hi translations
-                                     books-dir cbd wrld)))))
+           (wf-statement-forms-p
+            (mv-nth 0 (bx-book-export-forms ground-fns boot-hi lo hi translations
+                                            books-dir cbd wrld)))))
 
 (defthm well-formed-book-program
   (implies (and (plist-worldp wrld)
@@ -295,57 +295,57 @@
                 (wf-world-event-data-p wrld wrld lo hi)
                 (wf-world-attachment-targets-p wrld)
                 (wf-translations-p translations))
-           (wf-program-lines-p
-            (mv-nth 1 (bx-book-lines ground-fns boot-hi lo hi translations
-                                     books-dir cbd wrld)))))
+           (wf-program-forms-p
+            (mv-nth 1 (bx-book-export-forms ground-fns boot-hi lo hi translations
+                                            books-dir cbd wrld)))))
 
-;;; The statement recognizer includes the name rules for each line.
+;;; The statement recognizer includes the name rules for each statement.
 
 (local
- (defthm wf-statement-line-of-member
-   (implies (and (member-equal line lines) (wf-statement-lines-p lines))
-            (wf-statement-line-p line))
+ (defthm wf-statement-form-of-member
+   (implies (and (member-equal form forms) (wf-statement-forms-p forms))
+            (wf-statement-form-p form))
    :rule-classes nil))
 
 (defthm well-formed-library-statement-with-names
   (implies (and (wf-world-property-shapes-p wrld)
                 (wf-world-properties-p wrld)
                 (wf-world-event-data-p wrld wrld 0 hi)
-                (member-equal line (mv-nth 0 (bx-library-lines ground-fns hi
+                (member-equal form (mv-nth 0 (bx-library-forms ground-fns hi
                                                             translations wrld))))
-           (wf-statement-line-p line))
+           (wf-statement-form-p form))
   :rule-classes nil
   :hints (("Goal" :use (well-formed-library-statements
-                        (:instance wf-statement-line-of-member
-                                   (lines (mv-nth 0 (bx-library-lines ground-fns hi
+                        (:instance wf-statement-form-of-member
+                                   (forms (mv-nth 0 (bx-library-forms ground-fns hi
                                                                     translations wrld)))))
-           :in-theory (disable bx-library-lines well-formed-library-statements))))
+           :in-theory (disable bx-library-forms well-formed-library-statements))))
 
 (defthm well-formed-book-statement-with-names
   (implies (and (wf-world-property-shapes-p wrld)
                 (wf-world-properties-p wrld)
                 (wf-world-event-data-p wrld wrld lo hi)
-                (member-equal line (mv-nth 0 (bx-book-lines ground-fns boot-hi lo hi
+                (member-equal form (mv-nth 0 (bx-book-export-forms ground-fns boot-hi lo hi
                                                          translations books-dir cbd wrld))))
-           (wf-statement-line-p line))
+           (wf-statement-form-p form))
   :rule-classes nil
   :hints (("Goal" :use (well-formed-book-statements
-                        (:instance wf-statement-line-of-member
-                                   (lines (mv-nth 0 (bx-book-lines ground-fns boot-hi lo hi
+                        (:instance wf-statement-form-of-member
+                                   (forms (mv-nth 0 (bx-book-export-forms ground-fns boot-hi lo hi
                                                                  translations books-dir cbd
                                                                  wrld)))))
-           :in-theory (disable bx-book-lines well-formed-book-statements))))
+           :in-theory (disable bx-book-export-forms well-formed-book-statements))))
 
 ;;; Every note item of the selected event range appears as a note
-;;; line. The data, including the names in a missing-name note, are
-;;; preserved by the selection and by the conversion to lines.
+;;; form. The data, including the names in a missing-name note, are
+;;; preserved by the selection and by the conversion to forms.
 
 (local
- (defthm wf-note-line-of-member
+ (defthm wf-note-form-of-member
    (implies (member-equal (list :note key data) items)
             (member-equal (list "note" (list key data))
-                          (bx-note-lines (bx-select :note items))))
-   :hints (("Goal" :induct (len items) :in-theory (enable bx-select bx-note-lines)))))
+                          (bx-note-forms (bx-select :note items))))
+   :hints (("Goal" :induct (len items) :in-theory (enable bx-select bx-note-forms)))))
 
 (local
  (defthm wf-member-of-append-left
@@ -360,14 +360,14 @@
 (defthm well-formed-library-notes-include-item
   (implies (member-equal (list :note key data) (bx-range-items 0 hi translations wrld))
            (member-equal (list "note" (list key data))
-                         (mv-nth 2 (bx-library-lines ground-fns hi translations wrld))))
+                         (mv-nth 2 (bx-library-forms ground-fns hi translations wrld))))
   :rule-classes nil
   :hints (("Goal" :in-theory (enable bx-range-items))))
 
 (defthm well-formed-book-notes-include-item
   (implies (member-equal (list :note key data) (bx-range-items lo hi translations wrld))
            (member-equal (list "note" (list key data))
-                         (mv-nth 2 (bx-book-lines ground-fns boot-hi lo hi translations
+                         (mv-nth 2 (bx-book-export-forms ground-fns boot-hi lo hi translations
                                                  books-dir cbd wrld))))
   :rule-classes nil
   :hints (("Goal" :in-theory (enable bx-book-notes))))

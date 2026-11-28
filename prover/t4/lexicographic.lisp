@@ -53,7 +53,7 @@
     (proof-with-checked-results
      ((proof (proof-proof-add-definition (library-library-proof lib) name formals definition))
       (lib (library-library-with-proof lib proof))
-      (source (proof-line "define" (list (list *proof-if*) (list name formals definition))))
+      (source (proof-form "define" (list (list *proof-if*) (list name formals definition))))
       (lib (library-library-with-entries
             lib (append (library-library-entries lib) (list (list "define" name nil source)))))
       (descent (library-library-builtin lib 3 x))

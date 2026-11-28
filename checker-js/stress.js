@@ -57,15 +57,25 @@ statements.push(form("define", "KEYWORD::ALL", form(a + "STRESS-FUNCTION", form(
 proofs.push("(measure ACL2::STRESS-FUNCTION ACL2::X)", "(fact ACL2::STRESS-ORDINAL)", "(qed)",
     "(fact ACL2::STRESS-DECREASES)", "(qed)");
 
+// The same statements and proofs are checked twice: as canonical text, and
+// with a line feed, a comment, a line feed and indentation in place of every
+// space inside a form and between two forms.
+const laidOut = text => text.split(" ").join("\n  ; a comment\n  ");
+const layouts = [
+    ["", statements.join("\n") + "\n", proofs.join("\n") + "\n"],
+    ["; An empty library.\n", laidOut(statements.join(" ")), laidOut(proofs.join(" "))]
+];
 fs.mkdirSync("build", {recursive: true});
 const scratch = fs.mkdtempSync("build/checker-js-stress-");
 try {
     const files = ["library", "statements", "proofs"].map(name => scratch + "/" + name);
-    ["", statements.join("\n") + "\n", proofs.join("\n") + "\n"].forEach((text, index) => {
-        fs.writeFileSync(files[index], text, "ascii");
-    });
-    const verdict = execFileSync("sh", ["checker-js/check.sh", ...files, engine], {encoding: "utf8"});
-    assert.strictEqual(verdict, "provisional skipped 0 assumed 4 given-definitions 0 given-facts 0\n");
+    for (const texts of layouts) {
+        texts.forEach((text, index) => {
+            fs.writeFileSync(files[index], text, "ascii");
+        });
+        const verdict = execFileSync("sh", ["checker-js/check.sh", ...files, engine], {encoding: "utf8"});
+        assert.strictEqual(verdict, "provisional skipped 0 assumed 4 given-definitions 0 given-facts 0\n");
+    }
 } finally {
     fs.rmSync(scratch, {recursive: true, force: true});
 }
@@ -76,6 +86,8 @@ const check = context.checkBoymoo;
 assert.strictEqual(check(ground, "", '(package "DYNAMIC" COMMON-LISP::NIL)\n', ""), "accepted\n");
 assert.match(check(ground, "", "(reserve DYNAMIC::X)\n", ""), /^rejected statements 1\n/);
 assert.strictEqual(check(ground, "", "", ""), "accepted\n");
+assert.strictEqual(check(ground, "", "(reserve ACL2::X)", ""), "accepted\n");
+assert.match(check(ground, "", "(reserve ACL2::X)\n(reserve X)\n", ""), /^rejected statements 2\n/);
 assert.strictEqual(check(ground, "", "", "", ""), "accepted\n");
 assert.match(check(ground, "", "", "", "(skip ACL2::X)\n"), /^rejected library-proofs 1\n/);
 assert.throws(() => check("", "", "", ""), /Invalid ground theory/);
@@ -108,6 +120,13 @@ async function browserAdapter() {
     elements.inputs.submit({preventDefault() {}});
     await new Promise(resolve => setImmediate(resolve));
     assert.match(elements.verdict.textContent, /^rejected statements 1\n/);
+    // Bytes from 128 to 255 between bars reach the checker one byte to one
+    // character, as no decoding of UTF-8 would give them.
+    elements.statements.files = [Buffer.from("(reserve ACL2::|\xC8\xFF|)\n", "latin1")];
+    elements.proofs.files = [];
+    elements.inputs.submit({preventDefault() {}});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(elements.verdict.textContent, "accepted\n");
 }
 
 browserAdapter().then(() => {

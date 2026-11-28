@@ -159,8 +159,8 @@
            (proof-static-spans-p objects base size machine)))
 
 (defthmd data-build-map-and-initial-root
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (constants (mv-nth 1 (boymoo-compiler::data-build lines package-lines)))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (constants (mv-nth 1 (boymoo-compiler::data-build forms package-forms)))
          (objects (mv-nth 1 (data-static-image-map base image constants machine))))
     (implies (proof-image-at-p image base machine)
              (and (equal (proof-dynamic-root base machine) *proof-nil*)
@@ -168,10 +168,10 @@
                   (proof-static-spans-p objects base (car image) machine))))
   :hints (("Goal" :use ((:instance data-static-map-filter-is-identity
                                    (objects (mv-nth 1 (data-static-image-map
-                                                      base (car (boymoo-compiler::data-build lines package-lines))
-                                                      (mv-nth 1 (boymoo-compiler::data-build lines package-lines))
+                                                      base (car (boymoo-compiler::data-build forms package-forms))
+                                                      (mv-nth 1 (boymoo-compiler::data-build forms package-forms))
                                                       machine)))
-                                   (size (car (car (boymoo-compiler::data-build lines package-lines))))))
+                                   (size (car (car (boymoo-compiler::data-build forms package-forms))))))
                   :in-theory (e/d (data-build-has-empty-dynamic-root)
                                  (boymoo-compiler::data-build data-static-image-map proof-image-at-p
                                   proof-static-spans-p proof-static-objects proof-dynamic-root)))))
@@ -195,7 +195,7 @@
 
 (local
  (defthm placed-image-has-aligned-size-and-header
-   (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
+   (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
           (size (car image)))
      (implies (proof-image-at-p image base machine)
               (and (<= 80 size) (equal (mod size 8) 0))))
@@ -206,8 +206,8 @@
                                        data-image-produced-by-data-build-has-header mod)))))
 
 (defthmd data-build-initial-static-under-view-obligations
-  (let* ((image (car (boymoo-compiler::data-build lines package-lines)))
-         (constants (mv-nth 1 (boymoo-compiler::data-build lines package-lines)))
+  (let* ((image (car (boymoo-compiler::data-build forms package-forms)))
+         (constants (mv-nth 1 (boymoo-compiler::data-build forms package-forms)))
          (objects (mv-nth 1 (data-static-image-map base image constants machine)))
          (size (car image)))
     (implies (and (proof-image-at-p image base machine)

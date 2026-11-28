@@ -21,19 +21,19 @@
 (defconst *l1-reference-list* (proof-quote (proof-cl "LIST")))
 (defconst *l1-reference-string-empty* (proof-quote '("str" "")))
 
-(defund l1-reference-definition-line (group)
-  (proof-line "define" (list *proof-nil* group)))
+(defund l1-reference-definition-form (group)
+  (proof-form "define" (list *proof-nil* group)))
 
-(defun l1-reference-suffix-length-search (n line-bytes previous low high)
+(defun l1-reference-suffix-length-search (n form-bytes previous low high)
   (declare (xargs :measure (nfix n)))
   (cond ((>= low high) low)
         ((zp n) '(:failure "fuel" "l1-reference-suffix-length-search"))
         (t (let ((middle (floor (+ low high 1) 2)))
-             (if (text-ends-with line-bytes (seq-slice previous (- middle) :none))
-                 (l1-reference-suffix-length-search (1- n) line-bytes previous middle high)
-               (l1-reference-suffix-length-search (1- n) line-bytes previous low (1- middle)))))))
+             (if (text-ends-with form-bytes (seq-slice previous (- middle) :none))
+                 (l1-reference-suffix-length-search (1- n) form-bytes previous middle high)
+               (l1-reference-suffix-length-search (1- n) form-bytes previous low (1- middle)))))))
 
-(defund l1-reference-suffix-length (line-bytes previous)
-  (l1-reference-suffix-length-search 1000000 line-bytes previous
-                                     0 (min (length line-bytes) (length previous))))
+(defund l1-reference-suffix-length (form-bytes previous)
+  (l1-reference-suffix-length-search 1000000 form-bytes previous
+                                     0 (min (length form-bytes) (length previous))))
 

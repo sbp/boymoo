@@ -1,7 +1,7 @@
 # Private helper names
 
 The token scanner recognizes qualified symbols from their `::` separator.
-It uses spaces, parentheses, and line terminators as delimiters and
+It uses spaces, parentheses, line feeds and returns as delimiters and
 preserves first-occurrence order. The proof names already assigned in an
 attempt determine which references the next helper must rewrite.
 

@@ -143,7 +143,7 @@
                         (b1-api-choice-fact-renamed name body bound free renamed call values result))))
                (list name term)))))))))
 
-(defun b1-api-measure-lines (aids measures)
+(defun b1-api-measure-forms (aids measures)
   (if (endp aids)
       measures
     (proof-with-checked-results ((raw (b1-api-raw (car aids))))
@@ -151,16 +151,16 @@
           (proof-with-checked-results ((parsed (b1-api-parse raw)))
             (let* ((data (cadr parsed))
                    (count (len data)))
-              (b1-api-measure-lines
+              (b1-api-measure-forms
                (cdr aids)
                (if (and (or (= count 3) (= count 4)) (equal (caddr data) *proof-ordinal-less*))
                    (table-put measures (car data) (cadr data))
                  measures))))
-        (b1-api-measure-lines (cdr aids) measures)))))
+        (b1-api-measure-forms (cdr aids) measures)))))
 
 (defun b1-api-measures (aids)
   (if (or (true-listp aids) (stringp aids))
-      (b1-api-measure-lines aids nil)
+      (b1-api-measure-forms aids nil)
     '(:failure "failure" "")))
 
 ; The package declarations of spec/ground.txt in source order.
@@ -714,10 +714,19 @@
 (defconst *b1-api-plain-name-characters*
   (coerce "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+*/<=>!?$%&_^~.@-" 'list))
 
+; A string or a part between bars, after its opening quote or bar: a
+; backslash stands before the delimiter or a backslash inside it.
 (defun b1-api-escaped-token (chars delimiter width)
   (cond ((endp chars) nil)
         ((eql (car chars) delimiter) (cons (1+ width) (cdr chars)))
+        ((and (eql (car chars) #\\) (consp (cdr chars)))
+         (b1-api-escaped-token (cddr chars) delimiter (+ 2 width)))
         (t (b1-api-escaped-token (cdr chars) delimiter (1+ width)))))
+
+; Whether CHARS begin with a character atom, #\ and its byte, which may be a
+; parenthesis, a quote or a bar.
+(defun b1-api-character-p (chars)
+  (and (eql (car chars) #\#) (eql (cadr chars) #\\) (consp (cddr chars))))
 
 (defun b1-api-plain-token (chars width)
   (if (and (consp chars) (member-equal (car chars) *b1-api-plain-name-characters*))
@@ -765,7 +774,9 @@
     (let* ((ch (car chars))
            (escaped (and (member-equal ch '(#\" #\|))
                          (b1-api-escaped-token (cdr chars) ch 1))))
-      (cond (escaped (b1-api-skip-quote (1- n) (cdr escaped) (+ position (car escaped)) depth))
+      (cond ((b1-api-character-p chars)
+             (b1-api-skip-quote (1- n) (nthcdr 3 chars) (+ position 3) depth))
+            (escaped (b1-api-skip-quote (1- n) (cdr escaped) (+ position (car escaped)) depth))
             ((and (eql ch #\)) (= depth 1)) (cons (1+ position) (cdr chars)))
             (t (b1-api-skip-quote (1- n) (cdr chars) (1+ position)
                                  (cond ((eql ch #\() (1+ depth))
@@ -784,6 +795,8 @@
            (escaped (and (member-equal ch '(#\" #\|))
                          (b1-api-escaped-token (cdr chars) ch 1))))
       (cond
+       ((b1-api-character-p chars)
+        (b1-api-name-tokens (1- n) source (nthcdr 3 chars) (+ position 3) #\# reversed))
        (quote-body
         (proof-with-checked-results
          ((after (b1-api-skip-quote 1000000 quote-body (+ position (len *b1-api-quote-start*)) 1)))
@@ -878,7 +891,7 @@
 (defun b1-api-private-entries (selected source occupied renames reversed)
   (if (endp selected)
       (proof-with-checked-results ((renamed (b1-api-rename source renames))
-                                   (entry (b1-api-ascii-text renamed)))
+                                   (entry renamed))
         (list (reverse reversed) entry))
     (let* ((item (car selected))
            (name (car item))
@@ -892,7 +905,7 @@
               '(:failure "failure" "")
             (proof-with-checked-results ((spelling (proof-write private))
                                          (renamed (b1-api-rename canonical (list (cons raw spelling))))
-                                         (text (b1-api-ascii-text renamed)))
+                                         (text renamed))
               (b1-api-private-entries (cdr selected) source occupied
                                       (table-put renames raw spelling) (cons text reversed)))))))))
 
@@ -1013,8 +1026,8 @@
            (list world formulas names additions))))
        (t (list world formulas names additions))))))
 
-(defun b1-api-context-add-line (line seen result)
-  (proof-with-checked-results ((raw (b1-api-raw line)))
+(defun b1-api-context-add-form (form seen result)
+  (proof-with-checked-results ((raw (b1-api-raw form)))
     (if (member-equal raw seen)
         (cons seen result)
       (proof-with-checked-results
@@ -1023,11 +1036,11 @@
                                                (car result) (cadr result) (caddr result) (cadddr result))))
        (cons (cons raw seen) updated)))))
 
-(defun b1-api-context-add-lines (lines result)
+(defun b1-api-context-add-forms (forms result)
   (cond ((failure-p result) result)
-        ((endp lines) result)
-        (t (b1-api-context-add-lines (cdr lines)
-                                     (b1-api-context-add-line (car lines) (car result) (cdr result))))))
+        ((endp forms) result)
+        (t (b1-api-context-add-forms (cdr forms)
+                                     (b1-api-context-add-form (car forms) (car result) (cdr result))))))
 
 (defun b1-api-index-additions (additions index)
   (cond ((failure-p index) index)
@@ -1054,21 +1067,21 @@
    (let ((names (b1-api-set-update (table-keys (nth 4 updated)) (cadddr updated))))
      (b1-api-context-init (cadr updated) (car updated) (caddr updated) index names))))
 
-(defun b1-api-context-extend (context lines)
-  (if (endp lines)
+(defun b1-api-context-extend (context forms)
+  (if (endp forms)
       context
     (let* ((world (b1-api-callproof-fork (b1-api-context-world context)))
            (state (list (b1-api-context-seen context) world
                         (b1-api-context-formulas context) (b1-api-context-names context) nil)))
-      (proof-with-checked-results ((updated (b1-api-context-add-lines lines state)))
+      (proof-with-checked-results ((updated (b1-api-context-add-forms forms state)))
         (b1-api-context-finish context updated)))))
 
-(defun b1-api-given (lines)
+(defun b1-api-given (forms)
   (proof-with-checked-results ((ground (b1-api-ground)))
-    (b1-api-context-extend ground lines)))
+    (b1-api-context-extend ground forms)))
 
-(defun b1-api-prefix (given lines)
-  (b1-api-context-extend given lines))
+(defun b1-api-prefix (given forms)
+  (b1-api-context-extend given forms))
 
 (defun b1-api-context-for (library earlier)
   (if (and (or (true-listp library) (equal library ""))

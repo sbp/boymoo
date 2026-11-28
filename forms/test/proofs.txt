@@ -1,0 +1,29 @@
+; Proofs for the tests of repeats and find.
+(in-package "ACL2")
+(lemma L1 (EQUAL X X))
+(fact EQUAL-REFLEXIVE)
+(qed)
+(theorem A)
+(fact L1)
+(qed)
+; L1 again, with its proof: left out.
+(lemma L1
+       (EQUAL X X))
+(fact EQUAL-REFLEXIVE)
+(qed)
+(define NIL (H (X) (IF (CONSP X) (H (CDR X)) (QUOTE NIL))))
+(measure H (ACL2-COUNT X))
+(fact ACL2-COUNT-OF-CDR)
+(qed)
+; H again, with the measure entry for it: left out.
+(define NIL (H (X) (IF (CONSP X) (H (CDR X)) (QUOTE NIL))))
+(measure H (ACL2-COUNT X))
+(fact ACL2-COUNT-OF-CDR)
+(qed)
+(theorem B)
+(fact L1)
+(qed)
+; K, defined already by the library's proofs, with its skip entry: left out.
+(define NIL (K (X) (K (CDR X))))
+(skip K)
+(skip B)

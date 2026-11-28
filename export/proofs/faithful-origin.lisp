@@ -2,8 +2,8 @@
 
 (include-book "core")
 
-; The library can discard or reorder statements. Each line of its result
-; must still be one of the lines supplied to it.
+; The library can discard or reorder statements. Each statement of its
+; result must still be one of the statements supplied to it.
 
 (defthm faithful-member-of-revappend
   (iff (member-equal x (revappend a b))
@@ -24,8 +24,8 @@
 
 (local
  (defthm faithful-member-of-bx-words
-   (implies (member-equal line (bx-words words stmts))
-            (member-equal line stmts))))
+   (implies (member-equal form (bx-words words stmts))
+            (member-equal form stmts))))
 
 (local
  (defund faithful-ground-axiom-name-p (name)
@@ -39,8 +39,8 @@
             :in-theory (e/d (faithful-ground-axiom-name-p) (member-equal))))))
 
 (defthm faithful-member-of-bx-not-ground
-  (implies (member-equal line (bx-not-ground stmts ground))
-           (member-equal line stmts))
+  (implies (member-equal form (bx-not-ground stmts ground))
+           (member-equal form stmts))
   :hints (("Goal" :induct (bx-not-ground stmts ground)
            :in-theory (disable bx-introduced))))
 
@@ -53,27 +53,27 @@
 
 (local
  (defthm faithful-values-of-bx-index-fns
-   (implies (and (not (equal line stmt))
-                 (not (member-equal line (strip-cdrs index))))
-            (not (member-equal line
+   (implies (and (not (equal form stmt))
+                 (not (member-equal form (strip-cdrs index))))
+            (not (member-equal form
                                (strip-cdrs (bx-index-fns fns stmt index)))))
    :hints (("Goal" :in-theory (enable hons-acons)))))
 
 (local
  (defthm faithful-values-of-bx-index
-   (implies (and (not (member-equal line stmts))
-                 (not (member-equal line (strip-cdrs index))))
-            (not (member-equal line (strip-cdrs (bx-index stmts index)))))
+   (implies (and (not (member-equal form stmts))
+                 (not (member-equal form (strip-cdrs index))))
+            (not (member-equal form (strip-cdrs (bx-index stmts index)))))
    :hints (("Goal" :in-theory (disable bx-introduced)))))
 
 (local
  (defthm faithful-member-of-bx-walk
-   (implies (and (not (member-equal line (strip-cars stack)))
-                 (not (member-equal line todo))
-                 (not (member-equal line (strip-cdrs index)))
-                 (not (member-equal line acc))
+   (implies (and (not (member-equal form (strip-cars stack)))
+                 (not (member-equal form todo))
+                 (not (member-equal form (strip-cdrs index)))
+                 (not (member-equal form acc))
                  (not (stringp acc)))
-            (not (member-equal line
+            (not (member-equal form
                                (mv-nth 0 (bx-walk stack todo index done
                                                   acc notes fuel)))))
    :hints (("Goal"
@@ -83,8 +83,8 @@
 
 (local
  (defthm faithful-member-of-bx-library-order
-   (implies (member-equal line (mv-nth 0 (bx-library-order stmts)))
-            (member-equal line stmts))
+   (implies (member-equal form (mv-nth 0 (bx-library-order stmts)))
+            (member-equal form stmts))
    :hints (("Goal"
             :use ((:instance faithful-member-of-bx-walk
                              (stack nil)
@@ -101,8 +101,8 @@
 
 (local
  (defthm faithful-member-of-ordered-not-ground
-   (implies (member-equal line (car (bx-library-order (bx-not-ground stmts ground))))
-            (member-equal line stmts))
+   (implies (member-equal form (car (bx-library-order (bx-not-ground stmts ground))))
+            (member-equal form stmts))
    :hints (("Goal"
             :use (faithful-member-of-bx-not-ground
                   (:instance faithful-member-of-bx-library-order
@@ -112,7 +112,7 @@
                                 faithful-member-of-bx-library-order)))
    :rule-classes ((:forward-chaining
                    :trigger-terms
-                   ((member-equal line
+                   ((member-equal form
                                   (car (bx-library-order
                                         (bx-not-ground stmts ground)))))))))
 
@@ -396,27 +396,27 @@
   :rule-classes nil)
 
 (defthm faithful-member-of-bx-select
-  (implies (and key (member-equal line (bx-select key items)))
-           (member-equal (cons key line) items))
+  (implies (and key (member-equal form (bx-select key items)))
+           (member-equal (cons key form) items))
   :hints (("Goal" :induct (bx-select key items))))
 
-(defund faithful-statement-origin (line lo hi translations wrld)
+(defund faithful-statement-origin (form lo hi translations wrld)
   (faithful-item-origin
-   (cons :stmt line)
+   (cons :stmt form)
    (bx-enclose (reverse (bx-events wrld lo hi nil)) nil nil wrld)
    nil nil translations wrld))
 
-(defthm faithful-statement-origin-produces-line
-  (let ((origin (faithful-statement-origin line lo hi translations wrld)))
+(defthm faithful-statement-origin-produces-form
+  (let ((origin (faithful-statement-origin form lo hi translations wrld)))
     (implies origin
-             (member-equal (cons :stmt line)
+             (member-equal (cons :stmt form)
                            (mv-nth 0 (faithful-direct-event
                                       (car origin) (cadr origin)
                                       (caddr origin) (cadddr origin)
                                       translations wrld)))))
   :hints (("Goal"
            :use ((:instance faithful-origin-produces-item
-                            (item (cons :stmt line))
+                            (item (cons :stmt form))
                             (pairs (bx-enclose
                                     (reverse (bx-events wrld lo hi nil))
                                     nil nil wrld))
@@ -429,12 +429,12 @@
 
 (local
  (defthm faithful-origin-of-range
-   (implies (member-equal line
+   (implies (member-equal form
                           (bx-select :stmt (bx-range-items lo hi translations wrld)))
-            (faithful-statement-origin line lo hi translations wrld))
+            (faithful-statement-origin form lo hi translations wrld))
    :hints (("Goal"
             :use ((:instance faithful-item-has-origin
-                             (item (cons :stmt line))
+                             (item (cons :stmt form))
                              (pairs (bx-enclose
                                      (reverse (bx-events wrld lo hi nil))
                                      nil nil wrld))
@@ -449,29 +449,29 @@
    :rule-classes nil))
 
 (defthm faithful-library-statement-has-origin
-  (implies (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-           (faithful-statement-origin line 0 hi translations wrld))
+  (implies (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+           (faithful-statement-origin form 0 hi translations wrld))
   :hints (("Goal"
            :use ((:instance faithful-origin-of-range (lo 0)))
-           :in-theory (e/d (bx-library-lines bx-range-items)
+           :in-theory (e/d (bx-library-forms bx-range-items)
                            (bx-events bx-enclose bx-items bx-select bx-not-ground
                             bx-library-order bx-ground-tables bx-check-stmts
-                            bx-ground-defines bx-attachment-pairs bx-attach-lines
+                            bx-ground-defines bx-attachment-pairs bx-attach-forms
                             bx-runnable bx-library-program-order))
            :do-not-induct t))
   :rule-classes nil)
 
 (defthm faithful-book-statement-has-origin
-  (implies (member-equal line
-                         (mv-nth 0 (bx-book-lines ground boot-hi lo hi
-                                                  translations books-dir cbd wrld)))
-           (faithful-statement-origin line lo hi translations wrld))
+  (implies (member-equal form
+                         (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
+                                                         translations books-dir cbd wrld)))
+           (faithful-statement-origin form lo hi translations wrld))
   :hints (("Goal"
            :use faithful-origin-of-range
-           :in-theory (e/d (bx-book-lines)
+           :in-theory (e/d (bx-book-export-forms)
                            (bx-events bx-enclose bx-items bx-select bx-not-ground
                             bx-library-order bx-ground-tables bx-check-stmts
-                            bx-book-notes bx-attachment-pairs bx-attach-lines
+                            bx-book-notes bx-attachment-pairs bx-attach-forms
                             bx-runnable bx-range-items bx-event-aids))
            :do-not-induct t))
   :rule-classes nil)
@@ -511,23 +511,23 @@
   :rule-classes nil)
 
 (defthm faithful-landmark-of-statement-origin
-  (let ((origin (faithful-statement-origin line lo hi translations wrld)))
+  (let ((origin (faithful-statement-origin form lo hi translations wrld)))
     (implies origin (faithful-event-landmark-p (car origin) wrld)))
   :hints (("Goal"
            :use ((:instance faithful-event-of-item-origin
-                            (item (cons :stmt line))
+                            (item (cons :stmt form))
                             (pairs (bx-enclose
                                     (reverse (bx-events wrld lo hi nil))
                                     nil nil wrld))
                             (pending nil) (defined nil))
                  (:instance faithful-key-of-bx-enclose
                             (event (car (faithful-statement-origin
-                                        line lo hi translations wrld)))
+                                        form lo hi translations wrld)))
                             (events (reverse (bx-events wrld lo hi nil)))
                             (stack nil) (acc nil))
                  (:instance faithful-landmark-of-bx-events
                             (event (car (faithful-statement-origin
-                                        line lo hi translations wrld)))
+                                        form lo hi translations wrld)))
                             (acc nil)))
            :in-theory (e/d (faithful-statement-origin)
                            (bx-events bx-enclose faithful-item-origin))

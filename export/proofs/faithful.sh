@@ -60,11 +60,20 @@ done
 
 log=$dir/faithful-tests.out
 if [ "$failed" -eq 0 ]; then
-    names=$(sed -n 's/^(define [^ (][^ ]* (\([^ ]*\) .*/\1/p; s/^(define ([^()]*) (\([^ ]*\) .*/\1/p' spec/ground.txt |
-                tr '\n' ' ')
+    # The functions that the define forms of the ground theory define, as
+    # ACL2's own reader reads spec/ground.txt (export/ground-fns.sh).
+    . export/ground-fns.sh
+    if ! ground_fns
+    then
+      echo 'ACL2 could not read spec/ground.txt; see build/export/ground-fns.lsp.log'
+      echo 'some faithfulness checks failed'
+      exit 1
+    fi
+
     {
         echo '(ld "checks/version.lsp")'
-        printf "(assign faithful-ground-fns '(%s))\n" "$names"
+        echo '(ld "build/export/ground-fns.lsp")'
+        echo '(assign faithful-ground-fns (@ bx-ground-fns))'
         cat export/proofs/faithful-tests.lsp export/proofs/faithful-outcome-tests.lsp \
             export/proofs/faithful-counterexamples.lsp
         echo '(good-bye)'

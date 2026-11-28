@@ -11,7 +11,7 @@ The entry points below belong to the package `BOYMOO-MODEL`.
 
 - `(core-program definitions attachments visible-packages hidden-witnesses)`
   makes a program. Each definition is `(name formals body)` and each
-  attachment is `(name target)`. Put later lines first in each list so
+  attachment is `(name target)`. Put the entries of later forms first in each list so
   that the first matching entry is in force. The bodies are translated
   terms and the ruler-extenders are discarded. Supply the ground and
   library definitions that the program uses in the definition list.
@@ -75,14 +75,17 @@ Run this command from the repository root.
 sh compiler/model/core-test.sh
 ```
 
-The command certifies the book and compares values and stops line for
-line with `build/runner/boymoo-run -j`. The test passes small program
-text fixtures to the reference runner and reads the same definition
-and attachment lines as ACL2 data. It sets guard checking to `:none`
+The command certifies the book and compares its values and stops with
+those of `build/runner/boymoo-run -j`, or of the runner that `RUNNER`
+names. The runner reads its own values and the model's, each file as the
+elements of one list, and compares the two lists as data, so that no
+file is read a line at a time. The test passes small program text
+fixtures to the reference runner and reads the same definition and
+attachment forms as ACL2 data. It sets guard checking to `:none`
 and uses the repository's canonical printer. The test declares the
 package used in the hidden-package cases in ACL2 so that its data can
 be read, and marks it hidden in the model and runner inputs.
-On 2026-11-26, ACL2 8.7
+On 2026-11-28, ACL2 8.7
 certified the book, 13 values and four no-value stops agreed, and the
 fuel check distinguished exhaustion from a value of `NIL`. The
 certificate, ACL2 log and comparison files are under `build/compiler/core/`.
@@ -171,7 +174,8 @@ and the run stops. Add `--certify-only` to run just those checks and
 certification.
 
 The processor comparison runs on macOS on Apple silicon. It uses
-`build/runner/boymoo-run` and `build/export/library.statements` to run
+`build/runner/boymoo-run`, or the runner that `RUNNER` names, and
+`build/export/library.statements` to run
 the compiler's assembler, `SYSTEM-CODE` and `MACHO-EXECUTABLE` on a
 test `rt:start`. The resulting executable maps a buffer with `sys:map`,
 loads registers and sets NZCV from words in its code, and runs each
@@ -181,6 +185,6 @@ with `sys:write`. ACL2 uses the reported code and buffer bases to
 compare those values with the model. The certificates, executable and
 logs are in `build/compiler/a64-model/`.
 
-On 2026-11-26, `sh compiler/model/a64-test.sh` certified the three
+On 2026-11-28, `sh compiler/model/a64-test.sh` certified the three
 books with ACL2 8.7, printed `A64 model checks passed.` and printed
 `A64 processor and ACL2 agree in 7 cases.`

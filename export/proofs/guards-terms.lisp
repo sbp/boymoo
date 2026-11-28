@@ -227,7 +227,7 @@
   :hints (("Goal" :in-theory (disable bx-beta bx-choose-parts bx-choose-literal)
            :do-not-induct t)))
 
-; The emitted choice line carries the body recovered by the parser.
+; The emitted choose statement carries the body recovered by the parser.
 
 (defthm bx-item-list-p-of-choose-items
   (implies (and (symbolp fn) (bx-world-properties-p wrld)

@@ -28,10 +28,26 @@
   :hints (("Goal" :expand ((resolve-chain name attachments resolved fuel))
            :in-theory (disable index-get))))
 
-(defthmd p0-read-lines-keeps-accumulator
-  (implies (consp (read-lines text i end frames lines terms fuel))
-           (equal (read-lines text i end frames (append lines older) terms fuel)
-                  (append (read-lines text i end frames lines terms fuel) older)))
-  :hints (("Goal" :induct (read-lines text i end frames lines terms fuel)
-           :in-theory (disable read-after datum-end token-end read-push read-list-role
-                               char subseq reverse-onto))))
+; An in-package statement looks for its package among the forms read
+; before it, so earlier forms beyond the accumulator must declare no
+; package visible.
+(defun p0-no-package-forms-p (forms)
+  (or (atom forms)
+      (and (not (equal (caar forms) "package"))
+           (p0-no-package-forms-p (cdr forms)))))
+
+(local
+ (defthm p0-visible-package-ignores-older-forms
+   (implies (p0-no-package-forms-p older)
+            (equal (read-visible-package text (append forms older))
+                   (read-visible-package text forms)))))
+
+(defthmd p0-read-forms-keeps-accumulator
+  (implies (and (p0-no-package-forms-p older)
+                (consp (read-forms text i end frames forms terms fuel)))
+           (equal (read-forms text i end frames (append forms older) terms fuel)
+                  (append (read-forms text i end frames forms terms fuel) older)))
+  :hints (("Goal" :induct (read-forms text i end frames forms terms fuel)
+           :in-theory (disable read-after token-end read-push read-list-role read-token
+                               read-item whitespace-end char subseq reverse-onto
+                               decode-part package-prefix read-import-table))))

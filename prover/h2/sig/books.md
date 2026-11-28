@@ -1,6 +1,6 @@
 # Books
 
-A parsed line is `(raw kind data)`, where `raw` is the source string with its line terminator, `kind` is the statement word string, and `data` is the list of frozen fields. Terms, Steps, and Library entries follow `prover/sig/proof.md` and `prover/sig/library.md`. `recipes` and `search` are the inherited objects specified in `prover/h2/sig/recipes.md` and `prover/h2/sig/search.md`.
+A parsed form is `(raw kind data)`, where `raw` is the form's text with the line feed that ends it, `kind` is the statement word string, and `data` is the list of frozen fields. Terms, Steps, and Library entries follow `prover/sig/proof.md` and `prover/sig/library.md`. `recipes` and `search` are the inherited objects specified in `prover/h2/sig/recipes.md` and `prover/h2/sig/search.md`.
 
 A RuleIndex is `(:h2-rule-index claims equations formulas)`. The three fields are insertion-ordered alists. Each key is a signature of a term, and each bucket preserves the order of insertion. The claims and equations contain Rules. The formulas contain `(name formula)` records. `h2-books-make-rule-index` takes the three fields in order. `h2-books-rule-index-claims`, `h2-books-rule-index-equations`, and `h2-books-rule-index-formulas` take an index and return the indicated field.
 
@@ -9,7 +9,7 @@ A BookProof is `(:h2-book-proof recipes fuel dynamic arithmetic fixed-calls libr
 `h2-books-book-proof-prepare-calls` takes a BookProof and attaches an index of
 its definitions and their recursive calls. `h2-books-book-proof-note-definition-calls`
 takes a prepared BookProof and the definition records from a newly admitted
-line and records their calls. Both return the BookProof with an optional
+statement and records their calls. Both return the BookProof with an optional
 final field `(:h2-recursions (name definition calls) ...)`. A stored failure is
 returned only if the associated definition is queried. `h2-books-prepared-calls-of`
 takes the same arguments as `h2-books-book-proof-calls-of`. It uses an entry
@@ -29,7 +29,7 @@ A ContextEvidence is `(:h2-context-evidence proof context)`. Its arguments to `h
 | `(h2-books-rule-index-candidates index term rewrite)` | Rules from the equation index when `rewrite` is true or the claim index otherwise. | A failure from computing the signature. |
 | `(h2-books-rule-index-lookup index buckets term)` | Bucket contents in exact-head-then-wildcard Cartesian product order, with the unheaded bucket last. `buckets` is one of the three index maps. | A failure from computing the signature. |
 | `(h2-books-context-evidence-find evidence term)` | Step for `term`, or `nil`. | A failure from looking up the term. |
-| `(h2-books-book-proof-init library)` | BookProof initialized with the parsed library lines in order. | A failure from admitting statements or building proofs. |
+| `(h2-books-book-proof-init library)` | BookProof initialized with the parsed library statements in order. | A failure from admitting statements or building proofs. |
 | `(h2-books-book-proof-empty-count-bound proof)` | BookProof with the strict count bound for the empty list. | A failure from proof construction. |
 | `(h2-books-book-proof-fork proof)` | BookProof with an empty book rule index. | None. |
 | `(h2-books-book-proof-note-package proof kind data)` | BookProof with the package table updated on package statements. | A failure from a malformed package statement. |
@@ -57,7 +57,7 @@ A ContextEvidence is `(:h2-context-evidence proof context)`. Its arguments to `h
 | `(h2-books-book-proof-solve proof formula seeds cases)` | `(cons step proof)` from the book's search, with ordered seed Steps and case terms. | A failure in the value position retains the resulting BookProof. |
 
 `h2-books-book-proof-index-prefix-names` takes a BookProof and the
-pending source lines for a prefix. It can prepare the written-name
+pending earlier statements for a prefix. It can prepare the written-name
 set as a tree for the duration of prefix admission.
 `h2-books-book-proof-restore-written-names` takes the resulting BookProof
 and returns it with the written-name set in its ordinary textual order.

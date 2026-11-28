@@ -8,9 +8,9 @@ while keeping its position.
 A tactic that needs an index receives the earliest outstanding failure
 from indexing a malformed fact.
 
-The session keeps the last admitted earlier lines, their Library and
-index, and one aid list with its parsed measure records. Equal earlier
-lines reuse the admitted Library. An extension admits and indexes
+The session keeps the last admitted earlier statements, their Library and
+index, and one aid list with its parsed measure records. Equal lists of earlier
+statements reuse the admitted Library. An extension admits and indexes
 only the suffix. A different or shorter list uses the prepared library
 as its starting point.
 

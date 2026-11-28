@@ -1,5 +1,6 @@
 # From the repository root, use sh prover/h2/acl2-run.sh [-v] [BOOK].
-# Reads the same terms as run.sh. BOOK defaults to the last certified prefix.
+# Reads terms from standard input (spec/formats.md) and evaluates them in
+# ACL2. BOOK defaults to the last certified prefix.
 # With -v, writes evaluation CPU seconds to standard error.
 
 . prover/h2/tools/artifacts.sh || exit 2
@@ -36,15 +37,8 @@ trap 'rm -rf "$tmp"' 0
 trap 'values; timings; exit 143' 1 2 15
 TMPDIR=$PWD/$h2_work/tmp
 export TMPDIR
-# Close each value file when the call returns, even within a shared session.
-awk -v dir="$tmp" '
-    {
-        file = sprintf("%s/terms.%08d", dir, NR)
-        print > file
-        close(file)
-    }
-    END { if (!NR) printf "" > (dir "/terms.00000001") }
-' || exit 2
+# The terms of standard input, read as terms by prover/tools/acl2-run.lsp.
+cat > "$tmp/terms.00000001" || exit 2
 set -- "$tmp"/terms.*
 {
     echo "(set-ld-error-action '(:exit 1) state)"

@@ -121,7 +121,7 @@
              (choice (list choose (list argument) (or parameters *proof-nil*)
                            test-call *proof-nil*)))
         (proof-with-checked-results
-            ((definition (proof-line "define" (list *proof-nil* (list test formals counterexample))))
+            ((definition (proof-form "define" (list *proof-nil* (list test formals counterexample))))
              (proof (proof-proof-add-definition proof test formals counterexample))
              (registration (l1-witness-available-choice proof "choose" choice))
              (proof (cdr registration))
@@ -132,7 +132,7 @@
              (axiom (proof-proof-rewrite proof axiom open-choice '(1 2)))
              (witness (l1-witness-witness-entry proof comparison selected axiom "")))
           (and witness
-               (proof-with-checked-results ((source (proof-line "choose" choice)))
+               (proof-with-checked-results ((source (proof-form "choose" choice)))
                  (list (car witness) (concatenate 'string definition source (cadr witness))))))))))
 
 (defun l1-warrant-fixed-failure-argument (badge-matches guarded)

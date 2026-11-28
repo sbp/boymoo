@@ -621,10 +621,10 @@
   (if (endp tests)
       (cons previous (reverse reversed))
     (proof-with-checked-results
-        ((different (proof-line "compute" (list (car tests))))
-         (rewrite-line (proof-line "substitute" (list (1+ previous) previous position))))
+        ((different (proof-form "compute" (list (car tests))))
+         (rewrite-step (proof-form "substitute" (list (1+ previous) previous position))))
       (l1-primitive-badge-table-discharge-keys
-       (cdr tests) (1+ position) (+ previous 2) (list* rewrite-line different reversed)))))
+       (cdr tests) (1+ position) (+ previous 2) (list* rewrite-step different reversed)))))
 
 (defun l1-primitive-badge-table-use-exclusion (table function name)
   (let ((proof (l1-primitive-badge-table-proof table))
@@ -635,13 +635,13 @@
       (proof-with-checked-results
           ((instance (proof-proof-fact proof *l1-primitive-badge-exclusion* binding))
            (claim (proof-step-first instance))
-           (head (proof-line "lemma" (list name claim)))
-           (fact (proof-line "fact" (list *l1-primitive-badge-exclusion*)))
-           (specialize (proof-line "instantiate" (list 1 binding)))
+           (head (proof-form "lemma" (list name claim)))
+           (fact (proof-form "fact" (list *l1-primitive-badge-exclusion*)))
+           (specialize (proof-form "instantiate" (list 1 binding)))
            (body (l1-primitive-badge-table-discharge-keys
                   (cdr (proof-step-clause instance)) 2 2 (list specialize fact)))
-           (finish (proof-line "subsume" (list (car body) claim)))
-           (source (text-join "" (cons head (append (cdr body) (list finish (proof-line "qed" nil))))))
+           (finish (proof-form "subsume" (list (car body) claim)))
+           (source (text-join "" (cons head (append (cdr body) (list finish (proof-form "qed" nil))))))
            (added (l1-primitive-certificates-record-lemma
                    certificates name (list claim) (1+ (car body)) source)))
         (cons (list (car added) nil) (l1-primitive-badge-table-with-certificates table (cdr added)))))))

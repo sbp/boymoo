@@ -14,9 +14,9 @@ from termination import logical_body, obligation_cases, obligations, recursive_c
 
 DECREMENTS = {
     b"NTH-ELEM": 0, b"REPLACE-NTH": 0, b"BUMP": 0, b"MV-NTH-TERMS": 1,
-    b"STRING-CHARS": 2, b"STRING-LINES": 3,
+    b"STRING-CHARS": 2, b"STRING-FORMS": 3,
 }
-INCREMENTS = {b"DIGIT-COUNT": (2, 9), b"SIXTEENS": (1, 15)}
+INCREMENTS = {b"DIGIT-COUNT": (2, 9)}
 
 
 def measures_for(definitions, calls):
@@ -30,11 +30,11 @@ def measures_for(definitions, calls):
     if label == b"TENS-UP-TO":
         return {name: (GAP, plus(ONE, formals[0]), formals[1])}
     if label == b"RUN":
-        return {name: plus((LEN, formals[0]), (LEN, formals[2]))}
+        return {name: plus((LEN, formals[0]), (LEN, formals[3]))}
     if label == b"WALK":
         return {fn: plus(ONE, (COUNT, args[0])) if fn[2].startswith(b"WALK")
                 else (COUNT, args[0]) for fn, args, _ in definitions}
-    if label == b"PARSE-LOOP":
+    if label in (b"PARSE-LOOP", b"LOAD-GROUND"):
         return {name: (LEN, formals[0])}
     selectors = selector_plan(definitions, calls)
     if not selectors:
@@ -59,7 +59,7 @@ def prove_definition(lib, definitions, measures, calls, lexer=None):
                 if goal[2][0] == GAP:
                     proof = gap_decrease(lib, goal, tests)
                 elif name[2] == b"RUN":
-                    proof = run_decrease(lib, goal, tests)
+                    proof = run_decrease(lib, goal, tests, lexer.relation)
                 elif name[2] == b"WALK":
                     proof = walk_decrease(lib, goal, tests)
                 elif lexer:
@@ -77,6 +77,7 @@ def generate(statements, baseline, directory, logical):
     entries = list(lib.entries)
     recursive, changed, logical_lines = [], [], []
     seen = {}
+    lexer = None
     for raw, word, data in read_lines(statements):
         if word != "define":
             logical_lines.append(raw)
@@ -113,17 +114,21 @@ def generate(statements, baseline, directory, logical):
         accepted_definitions = stripped if logical else definitions
         if logical:
             calls = tuple(recursive_calls(rulers, stripped))
-        lexer = None
+        first_lemma = len(lib.entries)
         if name[2] == b"PARSE-LOOP":
-            first_lemma = len(lib.entries)
             lexer = LexerProofs(lib)
             lexer.build()
-            entries.extend(lib.entries[first_lemma:])
-        entries.append(prove_definition(lib, accepted_definitions, measures, calls, lexer))
+        elif name[2] == b"LOAD-GROUND":
+            lexer.build_forms()
+        entries.extend(lib.entries[first_lemma:])
+        uses_lexer = name[2] in (b"PARSE-LOOP", b"LOAD-GROUND", b"RUN")
+        entries.append(prove_definition(lib, accepted_definitions, measures, calls,
+                                        lexer if uses_lexer else None))
         for definition in accepted_definitions:
             lib.add_definition(*definition)
 
-    baseline_names = tuple(data[0] for _, word, data in read_lines(baseline) if word == "skip")
+    baseline_names = tuple(data[0] for _, word, data in read_lines(baseline, statements)
+                           if word == "skip")
     if tuple(recursive) != baseline_names:
         raise ValueError("The recursive statements differ from the all-skip entries")
     if logical:
@@ -148,19 +153,11 @@ def generate(statements, baseline, directory, logical):
 
 
 def text(datum):
-    return write(datum).decode("ascii")
-
-
-def ground_functions():
-    names = (text(definition[0]) for _, word, data in read_lines("spec/ground.txt")
-             if word == "define" for definition in data[1:])
-    print("(assign bx-ground-fns '({}))".format(" ".join(names)))
+    return write(datum).decode("latin-1")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["ground-functions"]:
-        ground_functions()
-    elif len(sys.argv) == 4:
+    if len(sys.argv) == 4:
         generate(*sys.argv[1:], logical=False)
     elif len(sys.argv) == 5 and sys.argv[4] == "logical":
         generate(*sys.argv[1:4], logical=True)

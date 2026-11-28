@@ -7,24 +7,24 @@
 ; The library can also report incomplete ordering for the library as a
 ; whole.
 
-(defun faithful-constraint-report-present-p (kind owner lines wrld)
-  (if (endp lines)
+(defun faithful-constraint-report-present-p (kind owner forms wrld)
+  (if (endp forms)
       nil
     (or (case kind
-          (:statement (faithful-constraint-statement-for-p (car lines) owner wrld))
-          (:missing-label (faithful-constraint-missing-name-note-for-p (car lines)
+          (:statement (faithful-constraint-statement-for-p (car forms) owner wrld))
+          (:missing-label (faithful-constraint-missing-name-note-for-p (car forms)
                                                                        owner wrld)))
-        (faithful-constraint-report-present-p kind owner (cdr lines) wrld))))
+        (faithful-constraint-report-present-p kind owner (cdr forms) wrld))))
 
 (local
  (defthm faithful-member-supplies-constraint-report
-   (implies (and (member-equal line lines)
+   (implies (and (member-equal form forms)
                  (case kind
-                   (:statement (faithful-constraint-statement-for-p line owner wrld))
+                   (:statement (faithful-constraint-statement-for-p form owner wrld))
                    (:missing-label (faithful-constraint-missing-name-note-for-p
-                                    line owner wrld))))
-            (faithful-constraint-report-present-p kind owner lines wrld))
-   :hints (("Goal" :induct (member-equal line lines)))))
+                                    form owner wrld))))
+            (faithful-constraint-report-present-p kind owner forms wrld))
+   :hints (("Goal" :induct (member-equal form forms)))))
 
 ; The signed event's result survives deferred release in the range.
 
@@ -96,28 +96,28 @@
                           (faithful-constraint-missing-name-note-for-p
                            (list "note" (cdr item)) owner wrld))))
             (mv-let (statements program notes aids)
-              (bx-book-lines ground boot-hi lo hi translations books-dir cbd wrld)
+              (bx-book-export-forms ground boot-hi lo hi translations books-dir cbd wrld)
               (declare (ignore program aids))
               (or (faithful-constraint-report-present-p :statement owner statements wrld)
                   (faithful-constraint-report-present-p :missing-label owner notes wrld))))
    :hints (("Goal"
             :use ((:instance faithful-book-retains-range-statement
-                             (line (cdr item)))
+                             (form (cdr item)))
                   (:instance faithful-book-retains-range-note
                              (key (cadr item)) (data (caddr item)))
                   (:instance faithful-member-supplies-constraint-report
-                             (kind :statement) (line (cdr item))
-                             (lines (mv-nth 0 (bx-book-lines
+                             (kind :statement) (form (cdr item))
+                             (forms (mv-nth 0 (bx-book-export-forms
                                                ground boot-hi lo hi translations books-dir
                                                cbd wrld))))
                   (:instance faithful-member-supplies-constraint-report
-                             (kind :missing-label) (line (list "note" (cdr item)))
-                             (lines (mv-nth 2 (bx-book-lines
+                             (kind :missing-label) (form (list "note" (cdr item)))
+                             (forms (mv-nth 2 (bx-book-export-forms
                                                ground boot-hi lo hi translations books-dir
                                                cbd wrld)))))
             :in-theory (e/d (faithful-constraint-missing-name-note-for-p
                              faithful-missing-label-note-covers-p)
-                            (bx-book-lines bx-range-items
+                            (bx-book-export-forms bx-range-items
                              faithful-constraint-report-present-p
                              faithful-member-supplies-constraint-report))
             :do-not-induct t))
@@ -132,7 +132,7 @@
            (let ((owner (faithful-constraint-owner
                          (car (faithful-event-names event)) wrld)))
              (mv-let (statements program notes aids)
-               (bx-book-lines ground boot-hi lo hi translations books-dir cbd wrld)
+               (bx-book-export-forms ground boot-hi lo hi translations books-dir cbd wrld)
                (declare (ignore program aids))
                (or (faithful-constraint-report-present-p :statement owner statements wrld)
                    (faithful-constraint-report-present-p :missing-label owner notes wrld)))))
@@ -143,7 +143,7 @@
                                    event lo hi translations wrld))
                             (owner (faithful-constraint-owner
                                     (car (faithful-event-names event)) wrld))))
-           :in-theory (disable bx-book-lines bx-events bx-range-items
+           :in-theory (disable bx-book-export-forms bx-events bx-range-items
                                access-event-tuple-type faithful-event-names
                                faithful-constraint-report-present-p plist-worldp-with-formals)
            :do-not-induct t))
@@ -151,8 +151,8 @@
 
 (local
  (defthm faithful-report-statement-is-constraint
-   (implies (faithful-constraint-statement-for-p line owner wrld)
-            (equal (car line) "constrain"))
+   (implies (faithful-constraint-statement-for-p form owner wrld)
+            (equal (car form) "constrain"))
    :hints (("Goal" :in-theory (enable faithful-constraint-statement-for-p)))
    :rule-classes :forward-chaining))
 
@@ -165,25 +165,25 @@
                           (faithful-constraint-missing-name-note-for-p
                            (list "note" (cdr item)) owner wrld))))
             (mv-let (statements program notes)
-              (bx-library-lines ground hi translations wrld)
+              (bx-library-forms ground hi translations wrld)
               (declare (ignore program))
               (or (faithful-constraint-report-present-p :statement owner statements wrld)
                   (faithful-constraint-report-present-p :missing-label owner notes wrld)
                   (member-equal '("note" ("order of the library not completed" nil)) notes))))
    :hints (("Goal"
             :use ((:instance faithful-library-retains-range-constraint-or-note
-                             (line (cdr item)))
+                             (form (cdr item)))
                   (:instance faithful-library-retains-range-note
                              (key (cadr item)) (data (caddr item)))
                   (:instance faithful-member-supplies-constraint-report
-                             (kind :statement) (line (cdr item))
-                             (lines (mv-nth 0 (bx-library-lines ground hi translations wrld))))
+                             (kind :statement) (form (cdr item))
+                             (forms (mv-nth 0 (bx-library-forms ground hi translations wrld))))
                   (:instance faithful-member-supplies-constraint-report
-                             (kind :missing-label) (line (list "note" (cdr item)))
-                             (lines (mv-nth 2 (bx-library-lines ground hi translations wrld)))))
+                             (kind :missing-label) (form (list "note" (cdr item)))
+                             (forms (mv-nth 2 (bx-library-forms ground hi translations wrld)))))
             :in-theory (e/d (faithful-constraint-missing-name-note-for-p
                              faithful-missing-label-note-covers-p)
-                            (bx-library-lines bx-range-items bx-introduced
+                            (bx-library-forms bx-range-items bx-introduced
                              faithful-constraint-report-present-p
                              faithful-member-supplies-constraint-report))
             :do-not-induct t))
@@ -198,7 +198,7 @@
            (let ((owner (faithful-constraint-owner
                          (car (faithful-event-names event)) wrld)))
              (mv-let (statements program notes)
-               (bx-library-lines ground hi translations wrld)
+               (bx-library-forms ground hi translations wrld)
                (declare (ignore program))
                (or (faithful-constraint-report-present-p :statement owner statements wrld)
                    (faithful-constraint-report-present-p :missing-label owner notes wrld)
@@ -210,7 +210,7 @@
                                    event 0 hi translations wrld))
                             (owner (faithful-constraint-owner
                                     (car (faithful-event-names event)) wrld))))
-           :in-theory (disable bx-library-lines bx-events bx-range-items
+           :in-theory (disable bx-library-forms bx-events bx-range-items
                                access-event-tuple-type faithful-event-names
                                faithful-constraint-report-present-p plist-worldp-with-formals)
            :do-not-induct t))
@@ -304,8 +304,8 @@
              (faithful-exhausted-constraint-noted-p
               (faithful-constraint-note-names (faithful-constraint-siblings owner wrld)
                                               formulas)
-              (mv-nth 2 (bx-book-lines ground boot-hi lo hi translations books-dir
-                                       cbd wrld)))))
+              (mv-nth 2 (bx-book-export-forms ground boot-hi lo hi translations books-dir
+                                              cbd wrld)))))
   :hints
   (("Goal"
     :use (faithful-exhausted-range-note
@@ -318,15 +318,15 @@
                                               event lo hi translations wrld))
                                        (caddr (faithful-event-constraint-item
                                                event lo hi translations wrld)))))
-                     (notes (mv-nth 2 (bx-book-lines ground boot-hi lo hi translations
-                                                     books-dir cbd wrld)))
+                     (notes (mv-nth 2 (bx-book-export-forms ground boot-hi lo hi translations
+                                                            books-dir cbd wrld)))
                      (names (faithful-constraint-note-names
                              (faithful-constraint-siblings
                               (faithful-constraint-owner (car (faithful-event-names event)) wrld)
                               wrld)
                              (faithful-event-constraint-formulas event lo hi translations wrld)))))
     :in-theory (e/d (faithful-missing-label-note-covers-p)
-                    (bx-book-lines bx-events bx-range-items access-event-tuple-type
+                    (bx-book-export-forms bx-events bx-range-items access-event-tuple-type
                      faithful-event-names faithful-exhausted-constraint-noted-p
                      plist-worldp-with-formals))
     :do-not-induct t))
@@ -345,7 +345,7 @@
              (faithful-exhausted-constraint-noted-p
               (faithful-constraint-note-names (faithful-constraint-siblings owner wrld)
                                               formulas)
-              (mv-nth 2 (bx-library-lines ground hi translations wrld)))))
+              (mv-nth 2 (bx-library-forms ground hi translations wrld)))))
   :hints
   (("Goal"
     :use ((:instance faithful-exhausted-range-note (lo 0))
@@ -358,14 +358,14 @@
                                               event 0 hi translations wrld))
                                        (caddr (faithful-event-constraint-item
                                                event 0 hi translations wrld)))))
-                     (notes (mv-nth 2 (bx-library-lines ground hi translations wrld)))
+                     (notes (mv-nth 2 (bx-library-forms ground hi translations wrld)))
                      (names (faithful-constraint-note-names
                              (faithful-constraint-siblings
                               (faithful-constraint-owner (car (faithful-event-names event)) wrld)
                               wrld)
                              (faithful-event-constraint-formulas event 0 hi translations wrld)))))
     :in-theory (e/d (faithful-missing-label-note-covers-p)
-                    (bx-library-lines bx-events bx-range-items access-event-tuple-type
+                    (bx-library-forms bx-events bx-range-items access-event-tuple-type
                      faithful-event-names faithful-exhausted-constraint-noted-p
                      plist-worldp-with-formals))
     :do-not-induct t))

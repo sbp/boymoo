@@ -1,0 +1,2 @@
+(in-package "ACL2")
+(theorem CONSP-OF-X (EQUAL (CONSP (QUOTE (X))) (QUOTE T)))

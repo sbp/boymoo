@@ -1,7 +1,7 @@
 ; This script writes build/ground.txt, the ground theory of spec/logic.md,
-; from what ACL2 itself holds, so that it can be compared, byte for
-; byte, with spec/ground.txt.  It is run from the root of the repository
-; by checks/run.sh.
+; from what ACL2 itself holds, so that it can be compared with
+; spec/ground.txt: checks/run.sh, which runs it from the root of the
+; repository, compares the canonical texts of the two.
 ;
 ; What it takes from ACL2's world:
 ;   - the primitive functions and their arities;
@@ -189,39 +189,39 @@
   (cond ((endp (cdr lits)) (car lits))
         (t (list 'if (car lits) (car lits) (bm-or (cdr lits))))))
 
-(defun bm-package-lines (names wrld)
+(defun bm-ground-package-forms (names wrld)
   (cond ((endp names) nil)
-        (t (let ((rest (bm-package-lines (cdr names) wrld))
+        (t (let ((rest (bm-ground-package-forms (cdr names) wrld))
                  (formula (getpropc (car names) 'theorem nil wrld)))
              (case-match formula
                (('equal ('pkg-imports ('quote name)) ('quote imports))
-                (cons (bm-line "package" (list name imports)) rest))
+                (cons (bm-form "package" (list name imports)) rest))
                (& rest))))))
 
-(defun bm-primitive-lines (alist)
+(defun bm-primitive-forms (alist)
   (cond ((endp alist) nil)
-        (t (cons (bm-line "primitive"
+        (t (cons (bm-form "primitive"
                           (list (car (car alist)) (len (cadr (car alist)))))
-                 (bm-primitive-lines (cdr alist))))))
+                 (bm-primitive-forms (cdr alist))))))
 
 (defun bm-rulers (fn wrld)
   (let ((just (getpropc fn 'justification nil wrld)))
     (and just (access justification just :ruler-extenders))))
 
-(defun bm-define-lines (fns wrld)
+(defun bm-define-forms (fns wrld)
   (cond ((endp fns) nil)
-        (t (cons (bm-line "define"
+        (t (cons (bm-form "define"
                           (list (bm-rulers (car fns) wrld)
                                 (list (car fns)
                                       (formals (car fns) wrld)
                                       (getpropc (car fns) 'unnormalized-body
                                                 nil wrld))))
-                 (bm-define-lines (cdr fns) wrld)))))
+                 (bm-define-forms (cdr fns) wrld)))))
 
 ; A clause of the table is written only if ACL2 holds the theorem that
 ; BM-CLAUSE stated for it and every literal is a term.
 
-(defun bm-clause-lines (alist wrld)
+(defun bm-clause-forms (alist wrld)
   (cond ((endp alist) nil)
         (t (let ((name (car (car alist)))
                  (thm (cadr (car alist)))
@@ -229,20 +229,20 @@
              (cons (if (and (term-listp lits wrld)
                             (equal (getpropc thm 'theorem nil wrld)
                                    (bm-or lits)))
-                       (bm-line "clause" (cons name lits))
+                       (bm-form "clause" (cons name lits))
                      (string-append "NOT PROVED: " name))
-                   (bm-clause-lines (cdr alist) wrld))))))
+                   (bm-clause-forms (cdr alist) wrld))))))
 
-(defun bm-axiom-lines (names wrld)
+(defun bm-axiom-forms (names wrld)
   (cond ((endp names) nil)
-        (t (let ((rest (bm-axiom-lines (cdr names) wrld))
+        (t (let ((rest (bm-axiom-forms (cdr names) wrld))
                  (formula (getpropc (car names) 'theorem nil wrld)))
              (case-match formula
                (('equal ('pkg-imports ('quote &)) ('quote &)) rest)
-               (& (cons (bm-line "clause" (list (car names) formula))
+               (& (cons (bm-form "clause" (list (car names) formula))
                         rest)))))))
 
-(defun bm-ground-lines (state)
+(defun bm-ground-forms (state)
   (declare (xargs :stobjs state))
   (let* ((wrld (w state))
          (prims (strip-cars *primitive-formals-and-guards*))
@@ -252,23 +252,23 @@
                         (all-fnnames-lst (append (bm-table-lits table)
                                                  (bm-formulas axioms wrld)))))
          (fns (bm-sort (bm-closure seeds nil prims wrld) nil wrld)))
-    (append (list (bm-line "package"
+    (append (list (bm-form "package"
                            (list "COMMON-LISP" (pkg-imports "COMMON-LISP"))))
-            (bm-package-lines axioms wrld)
-            (list (bm-line "specials"
+            (bm-ground-package-forms axioms wrld)
+            (list (bm-form "specials"
                            (list *common-lisp-specials-and-constants*)))
-            (bm-primitive-lines *primitive-formals-and-guards*)
-            (bm-define-lines fns wrld)
-            (bm-clause-lines table wrld)
-            (bm-axiom-lines axioms wrld))))
+            (bm-primitive-forms *primitive-formals-and-guards*)
+            (bm-define-forms fns wrld)
+            (bm-clause-forms table wrld)
+            (bm-axiom-forms axioms wrld))))
 
-(bm-write-file (bm-ground-lines state) "build/ground.txt" state)
+(bm-write-file (bm-ground-forms state) "build/ground.txt" state)
 
-(cw "ground: ~x0 axioms, ~x1 facts and ~x2 built-in clauses proved, ~x3 lines~%"
+(cw "ground: ~x0 axioms, ~x1 facts and ~x2 built-in clauses proved, ~x3 forms~%"
     (len (bm-axiom-names (w state) nil))
     (- (len (table-alist 'bm-clauses (w state)))
        (len *initial-built-in-clauses*))
     (len *initial-built-in-clauses*)
-    (len (bm-ground-lines state)))
+    (len (bm-ground-forms state)))
 
 (good-bye)

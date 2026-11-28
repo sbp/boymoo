@@ -297,7 +297,7 @@
 
 (local
  (in-theory (disable boymoo-compiler::data-symbol boymoo-compiler::data-number
-                     boymoo-compiler::hex-byte boymoo-compiler::decode-part data-symbol-storage-input-p)))
+                     boymoo-compiler::decode-part data-symbol-storage-input-p)))
 
 (defthm data-atom-preserves-sized-state
   (implies (and (data-state-sized-p state-data start) (data-atom-storage-input-p text))

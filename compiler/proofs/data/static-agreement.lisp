@@ -135,7 +135,7 @@
                                       data-static-field-words-present-p data-static-image-witness-p))))
 
 (defthmd data-build-initial-static-from-placed-witness
-  (mv-let (image constants) (boymoo-compiler::data-build lines package-lines)
+  (mv-let (image constants) (boymoo-compiler::data-build forms package-forms)
     (implies (and (proof-image-at-p image base machine)
                   (< (car image) *proof-space-size*) (equal (mod base 8) 0)
                   (data-static-image-witness-p base image constants machine witness)
@@ -144,8 +144,8 @@
                (and ok (proof-static-initial-p base objects packages machine)))))
   :hints (("Goal" :use (data-build-initial-static-under-view-obligations
                         (:instance data-image-scan-establishes-static-view-obligations
-                                   (image (car (boymoo-compiler::data-build lines package-lines)))
-                                   (constants (mv-nth 1 (boymoo-compiler::data-build lines package-lines)))))
+                                   (image (car (boymoo-compiler::data-build forms package-forms)))
+                                   (constants (mv-nth 1 (boymoo-compiler::data-build forms package-forms)))))
                   :in-theory (disable boymoo-compiler::data-build data-static-image-witness-p
                                       data-static-views-p mod proof-span-p proof-static-initial-p
                                       proof-fragments-at-p proof-image-p))))

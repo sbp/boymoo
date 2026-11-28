@@ -109,13 +109,13 @@
              (and (arglistp free2)
                   (equal (len free2) (len (caddr args))))))))
 
-;;; A line is the word and the list of its data, as in spec/formats.md,
+;;; A form is the word and the list of its data, as in spec/formats.md,
 ;;; sections 3 to 5. Each recognizer includes the shape of both lists.
 
-(defun wf-statement-line-p (line)
-  (and (true-listp line)
-       (equal (len line) 2)
-       (let ((word (car line)) (args (cadr line)))
+(defun wf-statement-form-p (form)
+  (and (true-listp form)
+       (equal (len form) 2)
+       (let ((word (car form)) (args (cadr form)))
          (cond ((or (equal word "package") (equal word "hidden-package"))
                 (and (true-listp args)
                      (equal (len args) 2)
@@ -138,10 +138,10 @@
                      (wf-name-p (car args))))
                (t nil)))))
 
-(defun wf-program-line-p (line)
-  (and (true-listp line)
-       (equal (len line) 2)
-       (let ((word (car line)) (args (cadr line)))
+(defun wf-program-form-p (form)
+  (and (true-listp form)
+       (equal (len form) 2)
+       (let ((word (car form)) (args (cadr form)))
          (cond ((equal word "define") (wf-define-args-p args))
                ((equal word "attach")
                 (and (true-listp args)
@@ -150,14 +150,14 @@
                      (symbolp (cadr args))))
                (t nil)))))
 
-(defun wf-statement-lines-p (lines)
-  (if (consp lines)
-      (and (wf-statement-line-p (car lines))
-           (wf-statement-lines-p (cdr lines)))
-    (null lines)))
+(defun wf-statement-forms-p (forms)
+  (if (consp forms)
+      (and (wf-statement-form-p (car forms))
+           (wf-statement-forms-p (cdr forms)))
+    (null forms)))
 
-(defun wf-program-lines-p (lines)
-  (if (consp lines)
-      (and (wf-program-line-p (car lines))
-           (wf-program-lines-p (cdr lines)))
-    (null lines)))
+(defun wf-program-forms-p (forms)
+  (if (consp forms)
+      (and (wf-program-form-p (car forms))
+           (wf-program-forms-p (cdr forms)))
+    (null forms)))

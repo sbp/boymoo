@@ -1,6 +1,6 @@
 # Run from the repository root with sh prover/h3/acl2-run.sh [-v] [BOOK].
-# Reads the same terms as prover/h3/run.sh. With -v it reports evaluation
-# CPU time on standard error.
+# Reads terms from standard input (spec/formats.md) and evaluates them in
+# ACL2. With -v it reports evaluation CPU time on standard error.
 
 stats=
 if [ "${1-}" = -v ]; then
@@ -41,15 +41,8 @@ timings() {
 trap 'rm -rf "$tmp"' 0
 trap 'values; timings; exit 143' 1 2 15
 
-# Use a single ACL2 session and close each call's output as soon as it returns.
-awk -v dir="$tmp" '
-    {
-        file = sprintf("%s/terms.%08d", dir, NR)
-        print > file
-        close(file)
-    }
-    END { if (!NR) printf "" > (dir "/terms.00000001") }
-' || exit 2
+# The terms of standard input, read as terms by prover/tools/acl2-run.lsp.
+cat > "$tmp/terms.00000001" || exit 2
 set -- "$tmp"/terms.*
 {
     echo "(set-ld-error-action '(:exit 1) state)"

@@ -1,0 +1,2 @@
+(define COMMON-LISP::NIL (ACL2::K (ACL2::X) (ACL2::K (COMMON-LISP::CDR ACL2::X))))
+(skip ACL2::K)

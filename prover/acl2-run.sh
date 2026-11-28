@@ -1,4 +1,4 @@
-# Runs the canonical terms accepted by prover/run.sh, inside ACL2.
+# Runs each term of standard input, in the format of spec/formats.md, inside ACL2.
 # From the repository root, run sh prover/acl2-run.sh [-v] [BOOK] after prover/build.sh.
 # BOOK defaults to the last certified prefix. With -v it prints evaluation time
 # on standard error. A term with no value prints "no value" and gives status 1.

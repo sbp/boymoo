@@ -160,7 +160,7 @@
              (lib (cdr measured))
              (measure-entry (proof-proof-entry "measure" engine (list engine measure)
                                                (cadar measured)))
-             (header (proof-line "define" (list rulers definition)))
+             (header (proof-form "define" (list rulers definition)))
              (source (concatenate 'string header (cadddr measure-entry)))
              (lib (library-library-with-entries
                    lib (append (library-library-entries lib)

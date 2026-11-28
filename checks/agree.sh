@@ -13,13 +13,16 @@
 #     checker/cases/ and of checker-js/cases/;
 #   - on each book of export/books.txt, with build/export/library.statements
 #     as the library, the two tools that write a skip for each obligation,
-#     checker/skips.py and checker-js/skips.js, write the same file, and the
-#     two checkers give the same verdict on it.
+#     checker/skips.py and checker-js/skips.js, write texts with the same
+#     canonical text (canonicaliser/canonicalise.sh), and the two checkers
+#     give the same verdict on the first.
 #
 # It prints a line for each set and a last line that says whether all
 # passed, and writes what each checker gave to build/agree/.  It needs what
 # checker/check.sh needs (ACL2 when the checker must be built), python3, the
-# engine, and node for checker-js/skips.js, which is written for Node.
+# engine, and node for checker-js/skips.js, which is written for Node.  RUNNER,
+# if set, names the reference runner for both the checker and the
+# canonicaliser.
 
 engine=${1:-node}
 if ! command -v "$engine" > /dev/null 2>&1; then
@@ -35,6 +38,7 @@ if [ -z "$RUNNER" ]; then
     RUNNER=build/runner/boymoo-run
     make -s -f runner/Makefile > /dev/null || exit 2
 fi
+export RUNNER
 sh checker/build.sh || exit 2
 . checker/quote.sh
 
@@ -120,7 +124,15 @@ while read -r book; do
     mkdir -p "$(dirname "$mine")" "$(dirname "$theirs")"
     python3 checker/skips.py "$library" "$statements" > "$mine"
     "$node" checker-js/skips.js "$library" "$statements" > "$theirs" 2> /dev/null
-    if ! cmp -s "$mine" "$theirs"; then
+    same=0
+    sh canonicaliser/canonicalise.sh -p "$library" -p "$statements" "$mine" \
+      > "$mine.canonical" 2> /dev/null \
+      && sh canonicaliser/canonicalise.sh -p "$library" -p "$statements" "$theirs" \
+        > "$theirs.canonical" 2> /dev/null \
+      && cmp -s "$mine.canonical" "$theirs.canonical" \
+      && same=1
+    if [ $same -eq 0 ]
+    then
         echo "  $book: the two tools write different skips"
         skipbad=$((skipbad + 1))
     fi

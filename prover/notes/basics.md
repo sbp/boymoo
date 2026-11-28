@@ -6,7 +6,7 @@ A table keeps the order in which its keys were first put. `table-put` on a key t
 
 `seq-sorted` is a sort by insertion, and members that `value-less` does not order keep the order they came in. `proof-proof-init` sorts the primitives of the ground theory with it.
 
-Two functions split a text into lines. `text-lines` ends a line at any character of code 10 to 13 or 28 to 30; `api-as-lines` of `prover/api.lisp` uses it when lines are given as one string. `run-split-byte-lines` of `prover/book-proofs.lisp` ends a line only at a line feed, at a return, and at a return with a line feed after it, and is the one for the text of a proof.
+`text-split-forms` splits a text of forms, such as a proof that a set wrote, into its forms. A form's text may hold a line feed, a return or any other byte in a string, a part between bars or a character (`spec/formats.md`, section 2), so a form ends only at a line feed that stands outside them and outside every list. The pass follows `forms-count` of `prover/driver/forms.lisp`: `text-form-step` gives the mode after each character and `text-form-depth` the number of lists open. `text-first-form` and `text-form-end-index` give the first form of a text and where it ends. A set that splits the text of a proof does so with these functions; the lists of forms that the driver gives (`prover/OPEN.md`) need no splitting.
 
 `text-quoted` is there for the messages of failures: `prover/proof.lisp` and `prover/library.lisp` write the texts in their messages with it. The failures of `seq-index` and `table-delete` have an empty message. `prover/FAILURES.md` says which kinds of failure a caller may still tell apart.
 

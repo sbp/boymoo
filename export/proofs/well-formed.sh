@@ -30,9 +30,10 @@ for book in $books; do
     printf '%s: ok (%s s)\n' "$book" "$seconds"
 done
 
-# Read the function names from the define lines of the ground theory.
-ground=$(sed -n 's/^(define [^ (][^ ]* (\([^ ]*\) .*/\1/p; s/^(define ([^()]*) (\([^ ]*\) .*/\1/p' spec/ground.txt |
-    tr '\n' ' ')
+# The functions that the define forms of the ground theory define, as
+# ACL2's own reader reads spec/ground.txt (export/ground-fns.sh).
+. export/ground-fns.sh
+ground_fns || fail 'ACL2 could not read spec/ground.txt; see build/export/ground-fns.lsp.log'
 
 log=$dir/well-formed-tests.out
 {
@@ -47,7 +48,8 @@ log=$dir/well-formed-tests.out
 (ld "export/export.lsp")
 (set-guard-checking :none)
 EOF
-    printf "(assign wf-ground-fns '(%s))\n" "$ground"
+    echo '(ld "build/export/ground-fns.lsp")'
+    echo '(assign wf-ground-fns (@ bx-ground-fns))'
     cat <<'EOF'
 (er-progn
  (assign wf-initial-translations
@@ -57,7 +59,7 @@ EOF
 (er-progn
  (assign wf-initial-output
          (mv-let (statements program notes)
-           (bx-library-lines (@ wf-ground-fns) (@ wf-initial-hi)
+           (bx-library-forms (@ wf-ground-fns) (@ wf-initial-hi)
                              (@ wf-initial-translations) (w state))
            (declare (ignore notes))
            (list statements program)))
@@ -88,10 +90,10 @@ EOF
                        (wf-translations-p (@ wf-initial-translations)))
                   :WF-INITIAL-TRANSLATIONS-OK :failed))
 (value-triple (if (and (consp (car (@ wf-initial-output)))
-                       (wf-statement-lines-p (car (@ wf-initial-output))))
+                       (wf-statement-forms-p (car (@ wf-initial-output))))
                   :WF-LIBRARY-STATEMENTS-OK :failed))
 (value-triple (if (and (consp (cadr (@ wf-initial-output)))
-                       (wf-program-lines-p (cadr (@ wf-initial-output))))
+                       (wf-program-forms-p (cadr (@ wf-initial-output))))
                   :WF-LIBRARY-PROGRAM-OK :failed))
 
 (logic)
@@ -129,17 +131,17 @@ EOF
 (er-progn
  (assign wf-sample-output
          (mv-let (statements program notes aids)
-           (bx-book-lines (@ wf-ground-fns) (@ wf-initial-hi)
-                          (@ wf-sample-lo) (@ wf-sample-hi) (@ wf-sample-translations)
-                          "" "" (w state))
+           (bx-book-export-forms (@ wf-ground-fns) (@ wf-initial-hi)
+                                 (@ wf-sample-lo) (@ wf-sample-hi) (@ wf-sample-translations)
+                                 "" "" (w state))
            (declare (ignore notes aids))
            (list statements program)))
  (value :invisible))
 (value-triple (if (and (consp (car (@ wf-sample-output)))
-                       (wf-statement-lines-p (car (@ wf-sample-output))))
+                       (wf-statement-forms-p (car (@ wf-sample-output))))
                   :WF-BOOK-STATEMENTS-OK :failed))
 (value-triple (if (and (consp (cadr (@ wf-sample-output)))
-                       (wf-program-lines-p (cadr (@ wf-sample-output))))
+                       (wf-program-forms-p (cadr (@ wf-sample-output))))
                   :WF-BOOK-PROGRAM-OK :failed))
 
 ; A package import occupies the first candidate for the corollary's
@@ -158,13 +160,13 @@ EOF
 (value-triple
  (let ((hi (max-absolute-event-number (w state))))
    (mv-let (statements program notes aids)
-     (bx-book-lines nil 0 (@ wf-example-start) hi nil "" "" (w state))
+     (bx-book-export-forms nil 0 (@ wf-example-start) hi nil "" "" (w state))
      (declare (ignore program aids))
      (if (and (wf-world-property-shapes-p (w state))
               (wf-world-properties-p (w state))
               (wf-world-event-data-p (w state) (w state) (@ wf-example-start) hi)
               (equal (strip-cars statements) '("package" "constrain" "define"))
-              (wf-statement-lines-p statements)
+              (wf-statement-forms-p statements)
               (member-equal '(wf-example::|F constraint 1 1|
                               (equal (wf-example::f (cons x y)) (cons x y)))
                             (cadr (cadr (cadr statements))))
@@ -210,7 +212,7 @@ EOF
            ("constraint with a formula for which no unused name was found"
             (wf-exhausted wf-exhausted-companion wf-exhausted-law)))))
    (mv-let (statements program notes aids)
-     (bx-book-lines nil 0 lo hi nil "" "" wrld)
+     (bx-book-export-forms nil 0 lo hi nil "" "" wrld)
      (declare (ignore program aids))
      (if (and (wf-world-property-shapes-p wrld)
               (wf-world-properties-p wrld)
@@ -242,14 +244,14 @@ EOF
 (set-guard-checking :none)
 (value-triple
  (mv-let (statements program notes aids)
-   (bx-book-lines nil 0 (@ wf-shared-import-lo)
-                  (max-absolute-event-number (w state)) nil "" "" (w state))
+   (bx-book-export-forms nil 0 (@ wf-shared-import-lo)
+                         (max-absolute-event-number (w state)) nil "" "" (w state))
    (declare (ignore program aids))
    (let* ((constraints (bx-words '("constrain") statements))
           (a (cadr (cadar constraints)))
           (b (cadr (cadadr constraints))))
      (if (and (equal (strip-cars statements) '("package" "package" "constrain" "constrain"))
-              (wf-statement-lines-p statements)
+              (wf-statement-forms-p statements)
               (equal (strip-cars a) '(wf-import-a::law wf-import-a::|F constraint 1 1|))
               (equal (strip-cars b) '(wf-import-b::law wf-import-b::|F constraint 1 1|))
               (equal (bx-words '("note") notes)
@@ -279,19 +281,19 @@ EOF
  (let* ((hi (max-absolute-event-number (w state)))
         (named-formula '(|WF-OUTER constraint 1| (equal (wf-outer (cons x y)) (cons x y)))))
    (mv-let (statements program notes aids)
-     (bx-book-lines nil 0 (@ wf-nested-lo) hi nil "" "" (w state))
+     (bx-book-export-forms nil 0 (@ wf-nested-lo) hi nil "" "" (w state))
      (declare (ignore program aids))
      (if (and (wf-world-property-shapes-p (w state))
               (wf-world-properties-p (w state))
               (wf-world-event-data-p (w state) (w state) (@ wf-nested-lo) hi)
               (equal (car (getpropc 'wf-inner 'constraint-lst-etc nil (w state))) 'wf-outer)
               (equal (strip-cars statements) '("constrain" "constrain"))
-              (wf-statement-lines-p statements)
+              (wf-statement-forms-p statements)
               (not (equal (car statements) (cadr statements)))
               (member-equal named-formula (cadr (cadar statements)))
               (member-equal named-formula (cadr (cadadr statements)))
               (member-equal
-               '("note" ("line that could not be admitted in order"
+               '("note" ("form that could not be admitted in order"
                          ((wf-outer wf-inner) nil
                           ((:name-in-use (wf-outer wf-inner wf-outer-law wf-inner-law
                                                                     |WF-OUTER constraint 1|))))))

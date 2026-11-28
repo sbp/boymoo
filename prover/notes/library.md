@@ -6,7 +6,7 @@ The signatures are in `prover/sig/library.md`.
 
 The entries of a Library are the text that a proof file needs before it can cite the Library's lemmas: each lemma with its proof, each definition, in the order of adding. A tactic that proves a statement with the Library returns the entries that its proof needs together with the entry of the statement (`prover/OPEN.md`).
 
-A lemma is named without its prefix. `library-library-lemma` and `library-library-cite` take `"LESS-SHIFT"`, and the fact, the head line and every citation in a proof file have `ACL2::SELF-LESS-SHIFT`. `library-lemma-name` gives the symbol. The axioms of ACL2 keep their own names, as symbols of `ACL2`, and are cited by `library-library-axiom`; the facts of the ground theory that have strings for names are cited by `proof-proof-fact`.
+A lemma is named without its prefix. `library-library-lemma` and `library-library-cite` take `"LESS-SHIFT"`, and the fact, the head form and every citation in a proof file have `ACL2::SELF-LESS-SHIFT`. `library-lemma-name` gives the symbol. The axioms of ACL2 keep their own names, as symbols of `ACL2`, and are cited by `library-library-axiom`; the facts of the ground theory that have strings for names are cited by `proof-proof-fact`.
 
 `library-library-lemma` returns a failure, and no Library, when the name is taken. The caller still has the Library that it passed.
 

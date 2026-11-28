@@ -78,90 +78,90 @@
 
 (local
  (defthm latest-attachment-from-an-indexable-source-is-a-string
-   (implies (and (data-indexable-lines-p lines entry target) (data-latest-attachment name lines))
-            (stringp (data-latest-attachment name lines)))
-   :hints (("Goal" :induct (data-indexable-lines-p lines entry target)
+   (implies (and (data-indexable-forms-p forms entry target) (data-latest-attachment name forms))
+            (stringp (data-latest-attachment name forms)))
+   :hints (("Goal" :induct (data-indexable-forms-p forms entry target)
                    :in-theory (disable data-indexable-definitions-p)))))
 
 (defthmd data-latest-attachment-source-is-unprotected
-  (implies (and (data-indexable-lines-p lines entry target) (data-latest-attachment name lines))
+  (implies (and (data-indexable-forms-p forms entry target) (data-latest-attachment name forms))
            (not (data-protected-name-p name)))
-  :hints (("Goal" :induct (data-indexable-lines-p lines entry target)
+  :hints (("Goal" :induct (data-indexable-forms-p forms entry target)
                   :in-theory (disable data-indexable-definitions-p))))
 
 (defthmd data-indexed-attachment-edges-are-string-targets
-  (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+  (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
          (attachments (mv-nth 2 pass))
          (next (data-attachment-edge name attachments)))
-    (implies (and (data-indexable-lines-p lines nil nil) (stringp name) next) (stringp next)))
-  :hints (("Goal" :use ((:instance data-index-lines-latest-attachment
+    (implies (and (data-indexable-forms-p forms nil nil) (stringp name) next) (stringp next)))
+  :hints (("Goal" :use ((:instance data-index-forms-latest-attachment
                                    (query name) (definitions nil) (arities nil) (attachments nil)
                                    (sources nil) (packages nil) (entry nil) (target nil))
                         (:instance latest-attachment-from-an-indexable-source-is-a-string (entry nil) (target nil)))
                   :in-theory (e/d (data-attachment-edge)
-                                 (boymoo-compiler::index-lines data-latest-attachment data-indexable-lines-p
+                                 (boymoo-compiler::index-forms data-latest-attachment data-indexable-forms-p
                                   latest-attachment-from-an-indexable-source-is-a-string)))))
 
 (defthmd data-indexed-attachment-edges-have-listed-sources
-  (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+  (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
          (attachments (mv-nth 2 pass))
          (sources (mv-nth 3 pass)))
-    (implies (and (data-indexable-lines-p lines nil nil) (stringp name) (data-attachment-edge name attachments))
+    (implies (and (data-indexable-forms-p forms nil nil) (stringp name) (data-attachment-edge name attachments))
              (member-equal name sources)))
-  :hints (("Goal" :use ((:instance data-index-lines-latest-attachment
+  :hints (("Goal" :use ((:instance data-index-forms-latest-attachment
                                    (query name) (definitions nil) (arities nil) (attachments nil)
                                    (sources nil) (packages nil) (entry nil) (target nil))
-                        (:instance data-index-lines-attachment-sources
+                        (:instance data-index-forms-attachment-sources
                                    (query name) (definitions nil) (arities nil) (attachments nil)
                                    (sources nil) (packages nil) (entry nil) (target nil)))
                   :in-theory (e/d (data-attachment-edge)
-                                 (boymoo-compiler::index-lines data-latest-attachment data-indexable-lines-p)))))
+                                 (boymoo-compiler::index-forms data-latest-attachment data-indexable-forms-p)))))
 
 (defthmd data-listed-attachment-source-has-an-edge
-  (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+  (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
          (attachments (mv-nth 2 pass))
          (sources (mv-nth 3 pass)))
-    (implies (and (data-indexable-lines-p lines nil nil) (stringp name) (member-equal name sources))
+    (implies (and (data-indexable-forms-p forms nil nil) (stringp name) (member-equal name sources))
              (data-attachment-edge name attachments)))
-  :hints (("Goal" :use ((:instance data-index-lines-latest-attachment
+  :hints (("Goal" :use ((:instance data-index-forms-latest-attachment
                                    (query name) (definitions nil) (arities nil) (attachments nil)
                                    (sources nil) (packages nil) (entry nil) (target nil))
-                        (:instance data-index-lines-attachment-sources
+                        (:instance data-index-forms-attachment-sources
                                    (query name) (definitions nil) (arities nil) (attachments nil)
                                    (sources nil) (packages nil) (entry nil) (target nil))
                         (:instance data-latest-attachment-source-is-unprotected (entry nil) (target nil)))
                   :in-theory (e/d (data-attachment-edge)
-                                 (boymoo-compiler::index-lines data-latest-attachment data-indexable-lines-p)))))
+                                 (boymoo-compiler::index-forms data-latest-attachment data-indexable-forms-p)))))
 
 (local
  (defthm index-pass-sources-are-strings
-   (implies (and (data-indexable-lines-p lines entry target) (string-listp sources) (true-listp sources))
-            (let ((listed (mv-nth 3 (boymoo-compiler::index-lines
-                                     lines definitions arities attachments sources packages entry target))))
+   (implies (and (data-indexable-forms-p forms entry target) (string-listp sources) (true-listp sources))
+            (let ((listed (mv-nth 3 (boymoo-compiler::index-forms
+                                     forms definitions arities attachments sources packages entry target))))
               (and (string-listp listed) (true-listp listed))))
-   :hints (("Goal" :induct (boymoo-compiler::index-lines
-                             lines definitions arities attachments sources packages entry target)
+   :hints (("Goal" :induct (boymoo-compiler::index-forms
+                             forms definitions arities attachments sources packages entry target)
                    :in-theory (disable boymoo-compiler::index-definitions data-indexable-definitions-p)))))
 
 (local
- (in-theory (disable boymoo-compiler::index-lines data-indexable-lines-p)))
+ (in-theory (disable boymoo-compiler::index-forms data-indexable-forms-p)))
 
 (defthmd data-indexed-attachment-sources-are-strings
-  (implies (data-indexable-lines-p lines nil nil)
-           (let ((listed (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+  (implies (data-indexable-forms-p forms nil nil)
+           (let ((listed (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
              (and (string-listp listed) (true-listp listed)))))
 
 (local
  (defthm indexed-attachment-walk-is-a-covered-string-path
-   (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+   (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
           (attachments (mv-nth 2 pass))
           (sources (mv-nth 3 pass))
           (path (data-attachment-walk name attachments remaining)))
-     (implies (and (data-indexable-lines-p lines nil nil) (stringp name))
+     (implies (and (data-indexable-forms-p forms nil nil) (stringp name))
               (and (string-listp path) (data-path-sources-covered-p path sources attachments))))
    :rule-classes nil
-   :hints (("Goal" :induct (data-attachment-walk name (mv-nth 2 (boymoo-compiler::index-lines
-                                                                lines nil nil nil nil nil nil nil)) remaining)
+   :hints (("Goal" :induct (data-attachment-walk name (mv-nth 2 (boymoo-compiler::index-forms
+                                                                forms nil nil nil nil nil nil nil)) remaining)
                    :in-theory (enable (:induction data-attachment-walk)
                                       data-indexed-attachment-edges-are-string-targets
                                       data-indexed-attachment-edges-have-listed-sources)
@@ -174,30 +174,30 @@
    :hints (("Goal" :expand ((data-attachment-path-p path attachments))))))
 
 (defthmd data-indexed-attachment-walks-fit-resolution
-  (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+  (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
          (attachments (mv-nth 2 pass))
          (sources (mv-nth 3 pass))
          (paths (data-attachment-walks names attachments sources)))
-    (implies (and (data-indexable-lines-p lines nil nil) (string-listp names) (subsetp-equal names sources)
+    (implies (and (data-indexable-forms-p forms nil nil) (string-listp names) (subsetp-equal names sources)
                   (data-acyclic-attachment-walks-p paths))
              (data-source-attachment-paths-p paths attachments (len sources))))
   :hints (("Goal" :induct (data-attachment-walks
-                            names (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                            (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil)))
+                            names (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                            (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil)))
                   :in-theory (disable data-path-sources-covered-p))
           ("Subgoal *1/2"
            :use ((:instance data-listed-attachment-source-has-an-edge (name (car names)))
                  (:instance indexed-attachment-walk-is-a-covered-string-path
                             (name (car names))
-                            (remaining (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                            (remaining (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                  (:instance data-covered-acyclic-attachment-walk-is-a-terminal-path
                             (name (car names))
-                            (attachments (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil)))
-                            (sources (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                            (attachments (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil)))
+                            (sources (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                  (:instance data-attachment-walk-fits-source-budget
                             (name (car names))
-                            (attachments (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil)))
-                            (sources (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))))))
+                            (attachments (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil)))
+                            (sources (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))))))
 
 (local
  (defthm empty-cache-agrees-with-every-walk
@@ -213,32 +213,32 @@
    (subsetp-equal sources sources)))
 
 (defthmd data-resolve-indexed-acyclic-attachments-with-configured-fuel
-  (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+  (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
          (attachments (mv-nth 2 pass))
          (sources (mv-nth 3 pass))
          (paths (data-attachment-walks sources attachments sources)))
-    (implies (and (data-indexable-lines-p lines nil nil) (data-acyclic-attachment-walks-p paths))
+    (implies (and (data-indexable-forms-p forms nil nil) (data-acyclic-attachment-walks-p paths))
              (proof-index-agrees-p
               (data-path-targets paths)
               (boymoo-compiler::resolve-attachments sources attachments nil (len sources)))))
   :hints (("Goal" :use (data-indexed-attachment-sources-are-strings
                         (:instance data-indexed-attachment-walks-fit-resolution
-                                   (names (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                                   (names (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                         (:instance data-attachment-pass-index-agreement
-                                   (attachments (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil)))
+                                   (attachments (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil)))
                                    (paths (data-attachment-walks
-                                           (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                           (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                           (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                                           (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                           (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                           (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                                    (resolved nil)
-                                   (fuel (len (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))))
+                                   (fuel (len (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))))
                   :in-theory (disable data-attachment-walks data-acyclic-attachment-walks-p
                                       data-source-attachment-paths-p data-path-targets data-resolved-paths-p
                                       boymoo-compiler::resolve-attachments proof-index-agrees-p))))
 
-(defun data-indexed-attachments-acyclic-p (lines)
+(defun data-indexed-attachments-acyclic-p (forms)
   (mv-let (definitions arities attachments sources packages entry target)
-    (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil)
+    (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil)
     (declare (ignore definitions arities packages entry target))
     (data-acyclic-attachment-walks-p (data-attachment-walks sources attachments sources))))
 
@@ -260,33 +260,33 @@
    :hints (("Goal" :induct (data-path-targets paths) :in-theory (disable data-attachment-terminal)))))
 
 (defthmd data-indexed-walk-is-terminal-and-gives-resolved-target
-  (let* ((pass (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
+  (let* ((pass (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
          (attachments (mv-nth 2 pass))
          (sources (mv-nth 3 pass))
          (path (data-attachment-walk name attachments sources))
          (resolved (boymoo-compiler::resolve-attachments sources attachments nil (len sources))))
-    (implies (and (data-indexable-lines-p lines nil nil) (data-indexed-attachments-acyclic-p lines)
+    (implies (and (data-indexable-forms-p forms nil nil) (data-indexed-attachments-acyclic-p forms)
                   (member-equal name sources))
              (and (data-attachment-path-p path attachments)
                   (equal (boymoo-compiler::index-get name resolved) (data-attachment-terminal path)))))
   :hints (("Goal" :use (data-indexed-attachment-sources-are-strings
                         (:instance data-indexed-attachment-walks-fit-resolution
-                                   (names (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                                   (names (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                         data-resolve-indexed-acyclic-attachments-with-configured-fuel
                         (:instance resolution-index-gives-the-target-of-a-listed-path
                                    (path (data-attachment-walk
                                           name
-                                          (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                          (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                                          (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                          (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                                    (paths (data-attachment-walks
-                                           (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                           (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                           (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))))
+                                           (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                           (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                           (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))))
                                    (resolved (boymoo-compiler::resolve-attachments
-                                              (mv-nth 3 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                              (mv-nth 2 (boymoo-compiler::index-lines lines nil nil nil nil nil nil nil))
-                                              nil (len (mv-nth 3 (boymoo-compiler::index-lines
-                                                                  lines nil nil nil nil nil nil nil)))))))
+                                              (mv-nth 3 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                              (mv-nth 2 (boymoo-compiler::index-forms forms nil nil nil nil nil nil nil))
+                                              nil (len (mv-nth 3 (boymoo-compiler::index-forms
+                                                                  forms nil nil nil nil nil nil nil)))))))
                   :in-theory (disable data-attachment-walks data-acyclic-attachment-walks-p
                                       data-source-attachment-paths-p data-path-targets data-attachment-terminal
                                       resolution-index-gives-the-target-of-a-listed-path

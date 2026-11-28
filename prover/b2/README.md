@@ -14,8 +14,9 @@ The book order is in `prover/b2/ORDER`.
 (b2-api-prove-all library cases)
 ```
 
-`statement` is one ACL2 Core statement line. `earlier`, `library`, and
-`aids` are lists of lines in input order. The answer is `(lemmas entry)`
+`statement` is one ACL2 Core statement, a form in canonical text followed
+by a line feed, as the driver gives it (`prover/OPEN.md`). `earlier`,
+`library`, and `aids` are lists of such forms in input order. The answer is `(lemmas entry)`
 or `nil` when the tactic has no proof. The lemma strings are in dependency
 order. Each lemma string and the entry string end with a line feed. A
 recursive supporting definition includes its measure in the same string.
@@ -35,24 +36,30 @@ Run these commands from the repository root.
 
 ```sh
 sh prover/b2/build.sh
+sh compiler/build-prover.sh
+sh compiler/build-checker.sh
 sh prover/b2/test.sh
 ```
 
 The build admits the books in order and exports `open`. The shared
 `descent` certificate and the exported library supply its dependencies.
 
-The test needs the driver, built with `sh prover/driver/build.sh` once
-every set is built. It runs
-`sh prover/driver/test.sh --sets B2 prover/b2/expected.tsv`: for each input
-of `prover/b2/expected.tsv` the driver, with B2's tactics alone, writes a
-proof file, and the checker in ACL2 Core and the second checker judge
-it. The two must give the same verdict, and the verdict and the number
-of obligations proved must be the table's. The table was recorded on
-2026-11-24 with `sh prover/driver/test.sh --sets B2 --record`.
+The test needs the compiled driver and checker:
+`sh compiler/build-prover.sh` builds the driver, once every set is built,
+and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
+It runs `sh prover/driver/test.sh --sets B2 prover/b2/expected.tsv`: for
+each input of `prover/b2/expected.tsv` the compiled driver, with B2's
+tactics alone, writes a proof file, and the compiled checker in ACL2 Core
+and the JavaScript checker judge it. The two must give the same verdict,
+and the verdict and the number of obligations proved must be the table's.
+The table was recorded on 2026-11-24 with
+`sh prover/driver/test.sh --sets B2 --record`.
 
-To evaluate canonical terms from standard input, run the following command.
-The `-v` option prints load and run times to standard error.
+To evaluate terms from standard input, in the format of `spec/formats.md`,
+in ACL2 with the certified books, run the following command. It prints
+`no value` for a term that has none. The `-v` option prints the
+evaluation CPU time to standard error.
 
 ```sh
-RUNNER=build/runner-fast/boymoo-run-fast sh prover/b2/run.sh -v
+sh prover/b2/acl2-run.sh -v
 ```

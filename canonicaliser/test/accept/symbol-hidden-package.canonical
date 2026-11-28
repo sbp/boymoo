@@ -1,0 +1,2 @@
+(hidden-package "H" COMMON-LISP::NIL)
+(reserve H::X)

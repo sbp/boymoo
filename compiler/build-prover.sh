@@ -10,7 +10,8 @@
 # compiles the prover, and the script first runs sh compiler/bootstrap.sh
 # when that executable is missing or older than a book of the compiler.
 # With COMPILER set to another compiled compiler, that executable
-# compiles the prover as it stands.
+# compiles the prover as it stands. The canonicaliser and the forms tool
+# that pick out its input run compiled (canonicaliser/README.md).
 set -eu
 export LC_ALL=C
 
@@ -60,7 +61,9 @@ fi
 [ -s "$book.cert" ] || fail "ACL2 did not certify the entry. See $work/certify.log."
 
 out=$work/entry
-if [ ! -s "$out.program" ] || [ ! -s "$out.readback" ] || [ "$book.cert" -nt "$out.program" ]; then
+if [ ! -s "$out.program" ] || [ ! -s "$out.readback" ] || [ "$book.cert" -nt "$out.program" ] ||
+  [ build/export/acl2/canon.cert -nt "$out.program" ]
+then
     rm -f "$out.program" "$out.readback"
     {
         printf '%s\n' '(ld "checks/version.lsp")'
@@ -84,11 +87,13 @@ if [ ! -s "$out.program" ] || [ ! -s "$out.readback" ] || [ "$book.cert" -nt "$o
     } | sh prover/tools/acl2.sh > "$work/export.log" 2>&1 ||
         fail "ACL2 could not export the entry. See $work/export.log."
 fi
-[ -s "$out.program" ] && [ -s "$out.readback" ] &&
-    awk '{ n = $NF; sub(/\)$/, "", n); if (n !~ /^[0-9]+$/ || n != $(NF - 1)) bad = 1 }
-         /^\(readback / { files++ }
-         END { exit (bad || files != 2) }' "$out.readback" ||
-    fail "The entry did not pass readback. See $work/export.log."
+# The readback has a readback form for each of the two files, and every
+# form's two counts agree.
+. compiler/readback.sh
+[ -s "$out.program" ] && readback_agrees "$out.readback" &&
+  sh canonicaliser/canonicalise.sh -w readback "$out.readback" > "$work/readback.files" &&
+  [ "$(sh forms/forms.sh count "$work/readback.files")" = 2 ] ||
+  fail "The entry did not pass readback. See $work/export.log."
 
 if [ -z "$compiler" ]; then
     compiler=build/compiler/compiler-2
@@ -101,15 +106,21 @@ if [ -z "$compiler" ]; then
     [ -z "$stale" ] || sh compiler/bootstrap.sh
 fi
 
+# The package statements, and the define and attach forms that the entry
+# reaches, which the canonicaliser and the forms tool pick out by reading
+# the forms.
 library=build/export/library
+sh canonicaliser/canonicalise.sh -w package -w hidden-package \
+  spec/ground.txt "$library.statements" "$exported.statements" "$out.statements" > "$work/packages"
+sh forms/forms.sh -p "$library.statements" -p "$exported.statements" -p "$out.statements" \
+  reach -r "$entry" "$library.program" "$exported.program" "$out.program" > "$work/program"
 {
-    awk '/^\((package|hidden-package) /' spec/ground.txt "$library.statements" "$exported.statements" "$out.statements"
-    awk -v entry="$entry" -f prover/tools/reachable-program.awk \
-        "$library.program" "$exported.program" "$out.program"
-    printf '(entry %s)\n' "$entry"
-    if [ "$limit" -ne 4096 ]; then
-        printf '(heap-limit %s)\n' "$limit"
-    fi
+  cat "$work/packages" "$work/program"
+  printf '\n(entry %s)\n' "$entry"
+  if [ "$limit" -ne 4096 ]
+  then
+    printf '(heap-limit %s)\n' "$limit"
+  fi
 } > "$work/prover.input"
 
 time -p "$compiler" < "$work/prover.input" > "$work/prover.tmp"

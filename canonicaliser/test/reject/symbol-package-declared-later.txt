@@ -1,0 +1,2 @@
+(reserve P::X)
+(package "P" COMMON-LISP::NIL)

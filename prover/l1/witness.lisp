@@ -330,9 +330,9 @@
                (formals (or parameters *proof-nil*))
                (witness (l1-witness-comparison-witness comparison)))
           (proof-with-checked-results
-              ((define-selector (proof-line "define" (list *proof-nil*
+              ((define-selector (proof-form "define" (list *proof-nil*
                                                           (list selector formals chosen-argument))))
-               (define-predicate (proof-line "define" (list *proof-nil*
+               (define-predicate (proof-form "define" (list *proof-nil*
                                                            (list predicate formals body))))
                (proof (proof-proof-add-definition proof selector parameters chosen-argument))
                (proof (proof-proof-add-definition proof predicate parameters body))

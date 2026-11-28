@@ -17,9 +17,10 @@ typedef struct {
 typedef struct {
     V sym;
     long arity;                       /* -1 if not known */
-    const unsigned char *line, *end;  /* its define line, or NULL */
+    const unsigned char *line, *end;  /* its define form, or NULL */
     int file, pos, built;
     long lineno, attach;              /* attach: a function, or -1 */
+    long pkg;                         /* the current package of its form */
     Code code;
 } Fn;
 
@@ -32,16 +33,10 @@ extern char *trap_active;             /* set: stop() longjmps to stop_trap */
 #include <setjmp.h>
 extern jmp_buf stop_trap;
 
-/* native.c */
-void native_install(long (*find)(const unsigned char *, size_t), int verbose);
-void native_prepare(long (*find)(const unsigned char *, size_t));
-int native_named(long k);
-void hash128_text(const char *s, size_t n, char hex[33]);
-
 /* jit.c */
 void jit_prepare(const unsigned char *in, size_t n, int verbose);
 
-/* gen.c: the C of the unit of the define line whose functions are
+/* gen.c: the C of the unit of the define form whose functions are
    UNIT[0..N), into the buffer out (out_len). */
 void gen_unit(const long *unit, size_t n, const char *uname);
 void code_counts(long k, size_t *nk, size_t *nc);

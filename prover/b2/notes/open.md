@@ -2,21 +2,21 @@
 
 A session is an ACL2 list with the empty-prefix context, prelude,
 current-prefix context, most recent parsed statement, and measure table
-cache. A prefix context contains its earlier lines, the admitted public
-Library, an index of admitted lines, and the working Library with
+cache. A prefix context contains its earlier statements, the admitted public
+Library, an index of admitted statements, and the working Library with
 prelude support. The empty-prefix context contains the admitted library
 supplied to `b2-api-open`.
 
-The line index groups normalized line strings by byte length and retains
+The statement index groups normalized statement strings by byte length and retains
 the parsed statements. Prelude support replaces a public fact or
 definition at its existing position when the names coincide. Other
 support entries follow the public entries in declaration order.
 
-## Earlier lines
+## Earlier statements
 
-When the earlier lines extend the current prefix, admission processes
-only the suffix. The last parsed statement is available if its line is in
-that suffix. When the earlier lines shrink or change order, admission
+When the earlier statements extend the current prefix, admission processes
+only the suffix. The last parsed statement is available if it is in
+that suffix. When the earlier statements shrink or change order, admission
 starts from the empty-prefix context and can reuse parses from the last
 prefix. A failed admission leaves the last successful prefix in the
 session.

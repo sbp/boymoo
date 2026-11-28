@@ -39,37 +39,17 @@ for book in $books; do
     printf 'ok %s (%s s)\n' "$book" "$seconds"
 done
 
-# Read only the fields of ground.txt used for order.  A ground definition
-# has one function.  Its formals follow the name and are a list or NIL.
+# The fields of spec/ground.txt that the order check uses, as ACL2's own
+# reader reads the text (export/proofs/structure-ground-spec.lsp).
+rm -f "$dir/structure-ground.lsp"
 {
-    printf "%s\n" "(er-progn (assign structure-ground-spec '("
-    awk '
-        /^\(package / {
-            sub(/^\(package /, "(:package ")
-            print
-        }
-        /^\(primitive / {
-            sub(/^\(primitive /, "(:primitive ")
-            print
-        }
-        /^\(define / {
-            sub(/^\(define /, "")
-            if (substr($0, 1, 1) == "(") sub(/^\([^()]*\) /, "")
-            else sub(/^[^ ]+ /, "")
-            sub(/^\(/, "")
-            name = $1
-            sub(/^[^ ]+ /, "")
-            arity = 0
-            if (match($0, /^\([^()]*\)/)) {
-                formals = substr($0, 2, RLENGTH - 2)
-                if (formals != "") arity = split(formals, fields, " ")
-            }
-            printf "(:define %s %d)\n", name, arity
-        }
-        /^\(clause [^"]/ {print "(:axiom " $2 ")"}
-    ' spec/ground.txt
-    printf '%s\n' ')) (value :structure-ground-ready))'
-} > "$dir/structure-ground.lsp"
+  echo '(include-book "build/export/acl2/canon")'
+  echo '(ld "export/proofs/structure-ground-spec.lsp")'
+  echo "(structure-write-ground-spec \"$dir/structure-ground.lsp\" state)"
+  echo '(good-bye)'
+} | timeout 600 acl2 > "$dir/structure-ground.log" 2>&1
+
+[ -s "$dir/structure-ground.lsp" ] || fail "ground theory (see $dir/structure-ground.log)"
 
 session_start() {
     printf '%s\n' '(ld "checks/version.lsp")'
@@ -120,7 +100,7 @@ library=$dir/structure-library.object
           (hi (@ structure-boot-hi))
           (translations (bx-translations (bx-translation-requests 0 hi world) world)))
      (mv-let (statements program notes)
-       (bx-library-lines (structure-test-ground-definitions (@ structure-ground-spec))
+       (bx-library-forms (structure-test-ground-definitions (@ structure-ground-spec))
                          hi translations world)
        (declare (ignore program))
        (list statements notes))))

@@ -22,7 +22,7 @@ listed in `DETAILS.md`. Both checkers must give `accepted` for the source.
 
 The script writes a book for each input under `build/steps/`, with the
 source book at `build/steps/self/book.lisp`. It reports each proof by entry
-name, input and line range, then gives separate totals for the cases and
+name, input and the numbers of its forms, then gives separate totals for the cases and
 the source as well as an overall total.
 The exit status is zero when every replayable proof certifies and every
 exclusion is accounted for. An unexpected ACL2 failure gives a nonzero
@@ -47,20 +47,23 @@ proofs and trust tags. The only `defaxiom` events come from explicit input
 
 `trace.lsp` calls `BOYMOO::CHECK-FOUR` in ACL2 and replays successful
 inputs through `BOYMOO::PREPARE-STATEMENT`, `BOYMOO::ADMIT` and
-`BOYMOO::PROOF-LINE`. It reads the library with its proofs first, then
+`BOYMOO::PROOF-FORM`. It reads the library with its proofs first, then
 uses the resulting world to read the statements with their proofs. A
 library statement with obligations is given at its `skip` or when the
-library's proofs have ended. After a step, `PROOF-LINE` holds the
+library's proofs have ended. After a step, `PROOF-FORM` holds the
 computed clause at the head of its history.
-The trace records that clause beside the step's input line. A cons in the
+The trace records that clause beside the number of the step's form in its
+input, counted as a verdict counts forms. The trace reads each input with
+the checker's `text-forms` and `next-form`, so an input may have any layout,
+comments, bare symbols and `in-package` forms. A cons in the
 trace has two references to earlier objects, so repeated subterms keep
-their sharing across lines.
+their sharing across records.
 
 `book.py` renders the clauses as ACL2 formulas. The empty clause becomes
 `nil`, a unit clause becomes its literal, and other clauses become
 disjunctions. Each step gets its own `defthm` with `:rule-classes nil`.
-A name such as `BOYMOO-STEP-12` identifies line 12 of the book's proofs.
-`BOYMOO-STEP-LIBRARY-12` identifies line 12 of the library's proofs.
+A name such as `BOYMOO-STEP-12` identifies form 12 of the book's proofs.
+`BOYMOO-STEP-LIBRARY-12` identifies form 12 of the library's proofs.
 The prefix is chosen to avoid input names. A repeated subterm in a large
 literal can be bound once with `let*`, as in the proof budget case. Each
 binding denotes the subterm in its original scope.
@@ -80,7 +83,7 @@ code or intern a symbol relative to a hidden package's witness.
 | `choose` | A statement or proof entry becomes `defchoose` with the given bound and free variables, body and strengthening flag. A fact citation for strengthened choice instantiates ACL2's generated second set of variables with the names in the input. |
 | `theorem` and `lemma` | A named `defthm` uses the last step at `qed`. A `define` entry in the proofs is admitted at the point where the checker admits it. |
 | `axiom` | A `defaxiom` for the exact input formula. Proofs that cite it use the supplied assumption. |
-| `reserve` and repeated lines | These contribute no new ACL2 events. |
+| `reserve` and repeated statements | These contribute no new ACL2 events. |
 
 Termination proofs can mention the functions whose admission they justify.
 In that case ACL2 first proves the steps about fresh, unconstrained
@@ -123,8 +126,8 @@ the exact step formula. With no substitutions the second premise gives
 
 ## Results
 
-On 2026-11-25, `sh review/steps/run.sh` with ACL2 8.7, with the default
-heap, took 50.43 seconds and exited with status 0. It printed
+On 2026-11-28, `sh review/steps/run.sh` with ACL2 8.7, with the default
+heap, took 113.58 seconds, exited with status 0 and printed
 `all replayable proofs passed`. This command gives ACL2 a heap of
 1,500 MB:
 
@@ -132,54 +135,24 @@ heap, took 50.43 seconds and exited with status 0. It printed
 SBCL_USER_ARGS="--dynamic-space-size 1500" sh review/steps/run.sh
 ```
 
-The 106 cases took 36.44 seconds. The source group took 9.87 seconds
-with all four source inputs present. ACL2 reports 6.51 seconds for
-certifying the source book in `build/steps/self/book.log`.
+| Input | Proofs certified | Steps certified | Seconds |
+| --- | ---: | ---: | ---: |
+| Cases of `spec/example`, `checker/cases` and `checker-js/cases` | 239 of 256 | 704 of 741 | 80.04 |
+| Checker source with verdict `accepted` | 363 of 363 | 8,576 of 8,576 | 27.97 |
+| All inputs | 602 of 619 | 9,280 of 9,317 | 113.58 |
 
-| Input | Proofs certified | Steps certified |
-| --- | ---: | ---: |
-| Cases with verdict `accepted` | 139 of 142 | 469 of 472 |
-| Cases with verdict `provisional` | 85 of 99 | 185 of 219 |
-| All cases | 224 of 241 | 654 of 691 |
-| Checker source with verdict `accepted` | 329 of 329 | 7,845 of 7,845 |
-| All inputs | 553 of 570 | 8,499 of 8,536 |
-
-Of the 79 library proofs and their 2,598 steps, 77 proofs and 2,596
-steps certified; 55 of them, with 2,556 steps, are the checker source's.
-The source certificate covers 267 termination obligations, 60 lemmas and
-the two obligations of the termination of `nth`.
-The source book replays the exported bodies and admits the definitions
-from those proofs in a fresh ACL2 world with the `BOYMOO` package. Its
-certificate has empty annotations for axioms, skipped proofs and trust tags.
-
-| Input | Primary book files | Book bytes | Certificates | Certificate bytes |
-| --- | ---: | ---: | ---: | ---: |
-| Cases | 106 | 1,285,642 | 105 | 1,325,996 |
-| Checker source | 1 | 11,590,367 | 1 | 6,633,070 |
-
-File counts and byte sizes come from this command after the run on
-2026-11-25.
-
-```sh
-python3 - <<'PY'
-from pathlib import Path
-root = Path("build/steps")
-for group, suites in (("cases", ("spec", "checker", "checker-js")),
-                      ("source", ("self",))):
-    books = [book for suite in suites for book in (root / suite).rglob("book.lisp")]
-    for suffix in (".lisp", ".cert"):
-        files = [book.with_suffix(suffix) for book in books
-                 if book.with_suffix(suffix).is_file()]
-        print(group, suffix, len(files), sum(file.stat().st_size for file in files))
-PY
-```
+The 17 proofs not certified are those of the cases below, whose context
+ACL2 could not admit; none failed. The source book replays the exported
+bodies and admits the definitions from those proofs in a fresh ACL2 world
+with the `BOYMOO` package. Its certificate has empty annotations for
+axioms, skipped proofs and trust tags.
 
 ### Proofs whose context could not be admitted
 
 Three proofs of inputs with verdict `accepted` each have one unavailable
 step.
 
-| Case under `checker-js/cases/` | Lines of `proofs.txt` | Reason |
+| Case under `checker-js/cases/` | Forms of `proofs.txt` | Reason |
 | --- | --- | --- |
 | `library-lisp-function` | 2–3 | The proof cites the equation of the new `COMMON-LISP::C-NEW` supplied by the library. ACL2 admits functions in the Common Lisp package during bootstrap only. |
 | `library-proofs-lisp-recursive` | 2–3 | The proof cites the equation of the new `COMMON-LISP::C-LEN` supplied by the library. Its two termination proofs certify independently. ACL2 refuses to introduce the function in the Common Lisp package. |
@@ -189,16 +162,16 @@ Four provisional proofs depend on equations of given identity functions.
 ACL2 fails to admit the constraints because the constant `nil` witnesses
 leave the goal `(equal nil x)` for arbitrary `x`.
 
-| Case under `checker/cases/` | Input and proof lines | Given constraint |
+| Case under `checker/cases/` | Input and proof forms | Given constraint |
 | --- | --- | --- |
-| `provisional-library-proofs-end-between-statements` | `proofs.txt` 5–6 | `ACL2::LIBRARY-IDENTITY` on line 3 of `library.txt`, given at the end of `library-proofs.txt`. |
-| `provisional-library-proofs-interleaved` | `library-proofs.txt` 6–7 and 9–10, and `proofs.txt` 2–3 | `LIBRARY-EXAMPLE::IDENTITY` on line 3 of `library.txt`, given by `skip` on line 4 of `library-proofs.txt`. |
+| `provisional-library-proofs-end-between-statements` | `proofs.txt` 5–6 | `ACL2::LIBRARY-IDENTITY` in form 3 of `library.txt`, given at the end of `library-proofs.txt`. |
+| `provisional-library-proofs-interleaved` | `library-proofs.txt` 6–7 and 9–10, and `proofs.txt` 2–3 | `LIBRARY-EXAMPLE::IDENTITY` in form 3 of `library.txt`, given by `skip` in form 4 of `library-proofs.txt`. |
 
 The following provisional proofs depend on given theorem `ACL2::G3`
-from line 2 of each library. At `X = Y = 0` its formula asks for
+from form 2 of each library. At `X = Y = 0` its formula asks for
 `(o< 0 0)`. The remaining measure proofs in those inputs certify.
 
-| Case under `checker/cases/` | Lines of `proofs.txt` |
+| Case under `checker/cases/` | Forms of `proofs.txt` |
 | --- | --- |
 | `provisional-walk-all` | 4–7 |
 | `provisional-walk-default` | 4–7 |

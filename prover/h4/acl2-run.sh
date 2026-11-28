@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read one canonical term per input line. Use -v for evaluation CPU time.
+# Read the terms of standard input (spec/formats.md). Use -v for evaluation CPU time.
 # Run from the repository root. BOOK defaults to the last certified prefix.
 
 stats=
@@ -55,13 +55,14 @@ done
     echo '(ld "export/readback.lsp" :ld-error-action :error)'
     echo '(ld "prover/tools/acl2-run.lsp" :ld-error-action :error)'
     echo '(ld "prover/h4/tools/acl2-run.lsp" :ld-error-action :error)'
-    first=1
+    # Each file's terms are numbered after those of the files before it.
+    echo '(assign h4-first 1)'
     file=1
-    for input do
-        printf '(h4-prover-run-file "%s" "%s/values.%06d" %d state)\n' "$input" "$tmp" "$file" "$first"
-        lines=$(wc -l < "$input") || exit 2
-        first=$((first + lines))
-        file=$((file + 1))
+    for input
+    do
+      printf '(h4-prover-run-file "%s" "%s/values.%06d" (@ h4-first) state)\n' "$input" "$tmp" "$file"
+      printf '(assign h4-first (+ (@ h4-first) (h4-prover-run-count "%s")))\n' "$input"
+      file=$((file + 1))
     done
     echo '(good-bye)'
 } > "$tmp/session.lsp" || exit 2

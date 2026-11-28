@@ -1,11 +1,11 @@
 ; This script writes build/edge.txt: what ACL2 itself says on each entry
 ; of EDGE-CASES.md.  checks/run.sh runs it from the root of the
 ; repository, after it has certified build/edge-hidden and copied
-; build/edge-false, and compares the result, byte for byte, with
-; checks/expected/edge.txt.
+; build/edge-false, and compares the canonical text of the result with
+; that of checks/expected/edge.txt.
 ;
 ; Every label begins with the number of the entry of EDGE-CASES.md that
-; it confirms.  The lines:
+; it confirms.  The forms:
 ;   (accepted "what")    a form that ACL2 accepts
 ;   (refused "what")     a form that ACL2 refuses
 ;   (top "what" V)       ACL2's value of a form, evaluated as at its top
@@ -427,7 +427,7 @@
         (thm (equal (update-nth 5 7 '(0 0 0)) '(0 0 0 nil nil 7))))
 
 ; 2.8 PKG-WITNESS and PKG-IMPORTS where the name is no package: the
-; lines no-value of checks/expected/facts.txt.
+; forms no-value of checks/expected/facts.txt.
 
 (bm-top "2.8 (pkg-witness \"\"), guard checking :none" (pkg-witness ""))
 (bm-top "2.8 (pkg-imports \"BM-NO-SUCH-PACKAGE\"), guard checking :none"
@@ -461,8 +461,8 @@
 ; ----------------------------------------------------------------------
 ; 3. ACL2 computes a value that the axioms do not prove.
 
-; 3.1 Attachments: the lines run, plain and attachment of
-; checks/expected/facts.txt.  3.2 APPLY$ with a warrant: the same lines,
+; 3.1 Attachments: the forms run, plain and attachment of
+; checks/expected/facts.txt.  3.2 APPLY$ with a warrant: the same forms,
 ; and a function with no warrant.
 
 (defun bm-nobadge (x) (cons x x))
@@ -524,7 +524,7 @@
 
 ; ----------------------------------------------------------------------
 ; 4. The values that the axioms give to arguments outside the guards.
-; The calls of the primitives are lines value of this file and of
+; The calls of the primitives are forms value of this file and of
 ; checks/expected/facts.txt; those of library functions are below.
 
 (program)
@@ -533,7 +533,7 @@
   (cond ((endp args) nil)
         (t (cons (kwote (car args)) (bm-kwote-lst (cdr args))))))
 
-(defun bm-value-lines (calls state)
+(defun bm-value-forms (calls state)
   (declare (xargs :stobjs state))
   (cond ((endp calls) nil)
         (t (let ((term (cons (car (car calls))
@@ -542,9 +542,9 @@
                (magic-ev-fncall (car (car calls)) (cdr (car calls))
                                 state nil nil)
                (cons (if erp
-                         (bm-line "no-value" (list term))
-                       (bm-line "value" (list term val)))
-                     (bm-value-lines (cdr calls) state)))))))
+                         (bm-form "no-value" (list term))
+                       (bm-form "value" (list term val)))
+                     (bm-value-forms (cdr calls) state)))))))
 
 (logic)
 
@@ -1027,36 +1027,36 @@
         (defun bm-cdrs (x) (if (consp x) (bm-cdrs (cdr x)) x)))
 
 ; ----------------------------------------------------------------------
-; The lines.
+; The forms.
 
 (program)
 
-(defun bm-result-lines (alist)
+(defun bm-result-forms (alist)
   (cond ((endp alist) nil)
-        (t (cons (bm-line (if (eq (cdr (car alist)) 'refused)
+        (t (cons (bm-form (if (eq (cdr (car alist)) 'refused)
                               "refused"
                             "accepted")
                           (list (car (car alist))))
-                 (bm-result-lines (cdr alist))))))
+                 (bm-result-forms (cdr alist))))))
 
-(defun bm-top-lines (alist)
+(defun bm-top-forms (alist)
   (cond ((endp alist) nil)
         (t (cons (if (eq (cdr (car alist)) :bm-no-value)
-                     (bm-line "no-top" (list (car (car alist))))
-                   (bm-line "top" (list (car (car alist)) (cdr (car alist)))))
-                 (bm-top-lines (cdr alist))))))
+                     (bm-form "no-top" (list (car (car alist))))
+                   (bm-form "top" (list (car (car alist)) (cdr (car alist)))))
+                 (bm-top-forms (cdr alist))))))
 
-(defun bm-stored-lines (alist)
+(defun bm-stored-forms (alist)
   (cond ((endp alist) nil)
-        (t (cons (bm-line "stored" (list (car (car alist)) (cdr (car alist))))
-                 (bm-stored-lines (cdr alist))))))
+        (t (cons (bm-form "stored" (list (car (car alist)) (cdr (car alist))))
+                 (bm-stored-forms (cdr alist))))))
 
-(defun bm-read-lines (alist)
+(defun bm-read-forms (alist)
   (cond ((endp alist) nil)
         (t (cons (if (eq (cdr (car alist)) :bm-no-read)
-                     (bm-line "no-read" (list (car (car alist))))
-                   (bm-line "read" (list (car (car alist)) (cdr (car alist)))))
-                 (bm-read-lines (cdr alist))))))
+                     (bm-form "no-read" (list (car (car alist))))
+                   (bm-form "read" (list (car (car alist)) (cdr (car alist)))))
+                 (bm-read-forms (cdr alist))))))
 
 ; The functions of the world ACL2 starts with, in logic mode, that have
 ; a definition which ACL2 holds in the constraint of an encapsulate.
@@ -1088,37 +1088,37 @@
          (cons (car fns) (bm-unknown-constraints (cdr fns) wrld)))
         (t (bm-unknown-constraints (cdr fns) wrld))))
 
-(defun bm-edge-lines (state)
+(defun bm-edge-forms (state)
   (declare (xargs :stobjs state))
   (let* ((wrld (w state))
          (fns (remove-duplicates-eq (bm-start-fns wrld wrld nil))))
     (append
-     (bm-result-lines (reverse (table-alist 'bm-results wrld)))
-     (bm-top-lines (reverse (table-alist 'bm-tops wrld)))
-     (bm-stored-lines (reverse (table-alist 'bm-stored wrld)))
-     (bm-read-lines (reverse (table-alist 'bm-reads wrld)))
-     (bm-value-lines *bm-calls* state)
+     (bm-result-forms (reverse (table-alist 'bm-results wrld)))
+     (bm-top-forms (reverse (table-alist 'bm-tops wrld)))
+     (bm-stored-forms (reverse (table-alist 'bm-stored wrld)))
+     (bm-read-forms (reverse (table-alist 'bm-reads wrld)))
+     (bm-value-forms *bm-calls* state)
      (list
-      (bm-line "count"
+      (bm-form "count"
                (list "3.3 functions in logic mode that ACL2 lists as having raw code"
                      (len *initial-logic-fns-with-raw-code*)))
-      (bm-line "count"
+      (bm-form "count"
                (list "1.4 functions with constraints that ACL2 does not record"
                      (len (bm-unknown-constraints fns wrld))))
-      (bm-line "stored"
+      (bm-form "stored"
                (list "1.4 those functions"
                      (merge-sort-symbol< (bm-unknown-constraints fns wrld))))
-      (bm-line "count"
+      (bm-form "count"
                (list "6.6 functions with a definition that ACL2 holds in a constraint"
                      (len (bm-defined-in-constraint fns wrld))))
-      (bm-line "stored"
+      (bm-form "stored"
                (list "6.6 those functions"
                      (merge-sort-symbol< (bm-defined-in-constraint fns wrld))))))))
 
 (logic)
 
-(bm-write-file (bm-edge-lines state) "build/edge.txt" state)
+(bm-write-file (bm-edge-forms state) "build/edge.txt" state)
 
-(cw "edge: ~x0 lines written~%" (len (bm-edge-lines state)))
+(cw "edge: ~x0 forms written~%" (len (bm-edge-forms state)))
 
 (good-bye)

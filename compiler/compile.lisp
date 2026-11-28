@@ -51,12 +51,12 @@
 ; An executable from program text, for its static block and entry, and
 ; QIR-M functions written apart from it: a test of the back end.
 (defun compile-qir (text fns)
-  (let ((lines (read-program text)))
+  (let ((forms (read-program text)))
     (mv-let (defs names attachments sources packages entry target)
-      (index-lines lines nil nil nil nil nil nil nil)
+      (index-forms forms nil nil nil nil nil nil nil)
       (declare (ignore defs names attachments sources))
       (mv-let (data constants)
-        (data-build lines packages)
+        (data-build forms packages)
         (declare (ignore constants))
         (program-executable entry (reverse-onto (back-end-functions fns nil) nil) data
                        (eq target :linux))))))
@@ -135,14 +135,14 @@
 ; executable as a string, with P2 and P5 run or not as SIMPLIFY and
 ; OPTIMIZE say.
 (defun compile-text-with (text simplify optimize)
-  (let ((lines (read-program text)))
+  (let ((forms (read-program text)))
     (mv-let (defs names attachments sources packages entry target)
-      (index-lines lines nil nil nil nil nil nil nil)
+      (index-forms forms nil nil nil nil nil nil nil)
       (if (not entry)
-          (compiler-error "The input needs an entry line: ~x0." nil)
+          (compiler-error "The input needs an entry form: ~x0." nil)
         (let ((resolved (resolve-attachments sources attachments nil (length sources))))
           (mv-let (data constants)
-            (data-build lines packages)
+            (data-build forms packages)
             (let* ((context (list names resolved constants))
                    (defs (entry-definitions entry defs context)))
               (program-executable entry (middle-end defs context simplify optimize) data

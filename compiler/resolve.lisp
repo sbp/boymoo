@@ -130,7 +130,8 @@
     (cons (resolve-definition (car definitions) context)
           (resolve-definitions (cdr definitions) context))))
 
-; The printer gives each definition its own line and writes words in hexadecimal.
+; The printer writes each definition followed by a line feed, and words in
+; hexadecimal.
 (defun l1-hex-chars (n left chars)
   (declare (xargs :measure (nfix left)))
   (if (zp left)

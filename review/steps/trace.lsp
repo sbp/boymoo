@@ -1,17 +1,22 @@
 ; Replay the accepted input with the checker's admission and proof functions.
-; Each record holds an input line number, the parsed line, and either its
-; pending obligations or, at a step, the computed clause itself.
+; Each record holds the number of a form of an input, counted as a verdict
+; counts it, the form as the checker reads it, and either its pending
+; obligations or, at a step, the computed clause itself. The forms come from
+; the checker's TEXT-FORMS and are read with its NEXT-FORM, which applies the
+; in-package forms and does not count them, as the checker's RUN reads an
+; input; each input begins with no current package.
 
 (in-package "ACL2")
 
-(defun steps-replay (slines sn plines pn context input world records)
+(defun steps-replay (sforms sn scur pforms pn pcur context input world records)
   (declare (xargs :mode :program))
   (let ((library (eq input :library)))
     (cond
      (context
-      (let* ((line (boymoo::parse-line (car plines) boymoo::*proof-words*
-                                      (boymoo::w-pkgs world)))
-             (result (boymoo::proof-line line context library world))
+      (let* ((read (boymoo::next-form pforms boymoo::*proof-words*
+                                      (boymoo::w-pkgs world) pcur))
+             (line (car read))
+             (result (boymoo::proof-form line context library world))
              (next (car result))
              (source (if library :library-proofs :proofs))
              (detail
@@ -20,17 +25,19 @@
                     ((eq (car line) :define) (eq (car next) :define-entry))
                     ((member-eq (car line) '(:lemma :measure :witness :theorem))
                      (cadr next)))))
-        (steps-replay slines sn (cdr plines) (+ 1 pn) next input (cdr result)
+        (steps-replay sforms sn scur (cadr read) (+ 1 pn) (cddr read) next input (cdr result)
                       (cons (list source pn line detail) records))))
-     ((endp slines) (mv world records))
+     ((not (boymoo::forms-remain-p sforms (boymoo::w-pkgs world))) (mv world records))
      (t
-      (let* ((line (boymoo::parse-line (car slines) boymoo::*statement-words*
-                                      (boymoo::w-pkgs world)))
-             (result (if (and library (endp plines))
+      (let* ((next (boymoo::next-form sforms boymoo::*statement-words*
+                                      (boymoo::w-pkgs world) scur))
+             (line (car next))
+             (result (if (and library
+                              (not (boymoo::forms-remain-p pforms (boymoo::w-pkgs world))))
                          (boymoo::admit line input world)
                        (boymoo::prepare-statement line input world))))
         (steps-replay
-         (cdr slines) (+ 1 sn) plines pn
+         (cadr next) (+ 1 sn) (cddr next) pforms pn pcur
          (and (cdr result) (list :entry (cdr result))) input (car result)
          (if (boymoo::repeat-p line world)
              records
@@ -72,14 +79,14 @@
 
 (defun steps-records (ground library statements proofs library-proofs)
   (declare (xargs :mode :program))
-  (let ((world (boymoo::load-ground (boymoo::lines-of ground)
+  (let ((world (boymoo::load-ground (boymoo::text-forms ground) nil
                                    (boymoo::initial-world))))
     (mv-let (world records)
-      (steps-replay (boymoo::lines-of library) 1 (boymoo::lines-of library-proofs)
-                    1 nil :library world nil)
+      (steps-replay (boymoo::text-forms library) 1 nil
+                    (boymoo::text-forms library-proofs) 1 nil nil :library world nil)
       (mv-let (world records)
-        (steps-replay (boymoo::lines-of statements) 1 (boymoo::lines-of proofs)
-                      1 nil :statements world records)
+        (steps-replay (boymoo::text-forms statements) 1 nil
+                      (boymoo::text-forms proofs) 1 nil nil :statements world records)
         (declare (ignore world))
         (reverse records)))))
 

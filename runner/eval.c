@@ -1,11 +1,12 @@
 /* Definitions, the compiler and the machine that computes values
    (spec/language.md, section 4).
 
-   Loading program text only indexes each define line: the names of its
-   functions and their numbers of arguments.  A line is read and
-   compiled when one of its functions is first called.  The compiler
-   turns a term into code for a stack machine, checking as it goes that
-   the term is a term (spec/language.md, section 5).  Variables are
+   Loading program text only indexes each define form: the names of its
+   functions and their numbers of arguments, and the current package in
+   force where it stands.  A define form is read, with that package
+   current, and compiled when one of its functions is first called.  The
+   compiler turns a term into code for a stack machine, checking as it
+   goes that the term is a term (spec/language.md, section 5).  Variables are
    slots of a frame on the value stack; an IF jumps; a call in the last
    position of a body reuses its caller's frame; and a lambda
    application in the last position replaces the frame with its own.
@@ -50,9 +51,10 @@ typedef struct {
 typedef struct {
     V sym;
     long arity;                       /* -1 if not known */
-    const unsigned char *line, *end;  /* its define line, or NULL */
+    const unsigned char *form, *end;  /* its define form, or NULL */
     int file, pos, built;
     long lineno, attach;              /* attach: a function, or -1 */
+    long pkg;                         /* the current package of its form */
     Code code;
 } Fn;
 
@@ -66,7 +68,7 @@ enum { O_CONST, O_VAR, O_PRIM, O_CALL, O_TCALL, O_JNIL, O_JMP, O_RET,
 
 /* The prelude: five functions that the runner has from the start when
    it is run with -j: ash and binary-logxor, which num.c computes, and
-   length, char and subseq, which prelude.c computes.  A define line of
+   length, char and subseq, which prelude.c computes.  A define form of
    the program text for one of them is read and not used: the runner
    computes ACL2's definition itself, as ACL2 computes these functions by
    the code of the Lisp under it (README.md, "The prelude"). */
@@ -95,10 +97,11 @@ static long fn_of(V s)
     f = &fns[nfns];
     f->sym = s;
     f->arity = -1;
-    f->line = f->end = NULL;
+    f->form = f->end = NULL;
     f->file = f->pos = f->built = 0;
     f->lineno = 0;
     f->attach = -1;
+    f->pkg = -1;
     f->code.op = NULL;
     f->code.n = f->code.maxstack = 0;
     for (j = 0; prelude && j < NJETS; j++)
@@ -114,58 +117,84 @@ static long fn_of(V s)
 
 static void bad(const char *what, V v) { stop(S_INPUT, what, v); }
 
-/* Records the functions of the define line P..E (without its line feed).
-   Where two lines define one function, the later is in force
-   (spec/formats.md, section 5). */
+/* The first byte after the whitespace at P, which must be there and must
+   not end the list: NULL if there is none, or if ')' or the end of the
+   text follows it. */
+static const unsigned char *spaced(const unsigned char *p, const unsigned char *e)
+{
+    if (p == NULL || p == e || (*p != ' ' && *p != '\n' && *p != ';'))
+        return NULL;
+    p = skip_space(p, e, NULL);
+    return p == e || *p == ')' ? NULL : p;
+}
+
+/* The place after the datum at P, which must not be empty; NULL if there
+   is none. */
+static const unsigned char *skipped(const unsigned char *p, const unsigned char *e)
+{
+    const unsigned char *q = p == NULL ? NULL : skip_datum(p, e);
+    return q == p || q == e ? NULL : q;
+}
+
+/* Records the functions of the define form P..E, a form that form_end
+   has passed, from its '(' to its last ')'.  Its symbols are read with
+   the current package; its bodies are only skipped.  Where two forms
+   define one function, the later is in force (spec/formats.md,
+   section 5). */
 void index_define(const unsigned char *p, const unsigned char *e, int file, long line)
 {
     const unsigned char *start = p, *q;
     long k, n;
     int pos = 0;
     V name;
-    q = skip_datum(p + 8, e);
-    if (q == NULL || q == e || *q != ' ')
-        bad("not in the format: a define line", NOV);
-    p = q;
-    while (e - p > 2 && p[0] == ' ' && p[1] == '(') {
-        p = read_datum(p + 2, e);
-        name = stk[--sp];
-        if (!IS_SYM(name) || p == e || *p != ' ')
+    p = skipped(spaced(p + 7, e), e);     /* the ruler-extenders */
+    if (p == NULL)
+        bad("not in the format: a define form", NOV);
+    while (*p != ')') {
+        p = spaced(p, e);
+        if (p == NULL || *p != '(')
             bad("not in the format: a definition", NOV);
-        p++;
-        if (e - p > 17 && memcmp(p, "COMMON-LISP::NIL ", 17) == 0) {
-            n = 0;
-            p += 16;
-        } else if (p < e && *p == '(') {
-            for (n = 1, q = p + 1; (q = skip_datum(q, e)) != NULL && q < e && *q == ' '; q++)
-                n++;
-            if (q == NULL || q == e || *q != ')')
+        p = read_datum(p + 1, e);
+        name = stk[--sp];
+        p = spaced(p, e);
+        if (!IS_SYM(name) || p == NULL)
+            bad("not in the format: a definition", NOV);
+        if (*p == '(') {
+            /* The formals: count the elements of the list. */
+            for (n = 1, q = skipped(p + 1, e); q != NULL && *q != ')'; n++)
+                q = skipped(spaced(q, e), e);
+            if (q == NULL)
                 bad("not in the format: the formals of a definition", NOV);
             p = q + 1;
-        } else
-            bad("not in the format: the formals of a definition", NOV);
-        q = p < e && *p == ' ' ? skip_datum(p + 1, e) : NULL;
-        if (q == NULL || q == e || *q != ')')
+        } else {
+            p = read_datum(p, e);
+            if (stk[--sp] != NIL)
+                bad("not in the format: the formals of a definition", NOV);
+            n = 0;
+        }
+        q = skipped(spaced(p, e), e);     /* the body */
+        if (q == NULL || *q != ')')
             bad("not in the format: a definition", NOV);
         p = q + 1;
         if (syms[SYMIDX(name)].prim >= 0)
-            bad("a define line defines a primitive:", name);
+            bad("a define form defines a primitive:", name);
         k = fn_of(name);
         if (fns[k].code.op != NULL && fns[k].code.op[0] == O_JET) {
             pos++;             /* a function of the prelude stays the prelude's */
             continue;
         }
-        if (fns[k].line == start)
-            bad("a define line defines a function twice:", name);
-        fns[k].line = start;   /* a later definition is in force */
+        if (fns[k].form == start)
+            bad("a define form defines a function twice:", name);
+        fns[k].form = start;   /* a later definition is in force */
         fns[k].end = e;
         fns[k].file = file;
         fns[k].lineno = line;
+        fns[k].pkg = current_package();
         fns[k].pos = pos++;
         fns[k].arity = n;
     }
     if (pos == 0 || e - p != 1 || *p != ')')
-        bad("not in the format: a define line", NOV);
+        bad("not in the format: a define form", NOV);
 }
 
 void set_attach(void)
@@ -176,7 +205,7 @@ void set_attach(void)
     /* ACL2 attaches no function to IF: IF is not a function that can be
        called with its arguments evaluated, and defattach refuses it. */
     if (!IS_SYM(f) || !IS_SYM(g) || syms[SYMIDX(f)].prim >= 0 || g == S_IF)
-        bad("not in the format: an attach line", NOV);
+        bad("not in the format: an attach form", NOV);
     kf = fn_of(f);
     kg = fn_of(g);
     fns[kf].attach = kg;
@@ -219,7 +248,7 @@ static long length(V x)
 /* Whether X is a true list of distinct variables (spec/language.md,
    section 5, rules 1 to 4: symbols other than T, NIL and keywords, whose
    names neither begin with & nor both begin and end with *).  Rule 5, on
-   the symbols of COMMON-LISP, needs the specials line of the ground
+   the symbols of COMMON-LISP, needs the specials form of the ground
    theory, which the runner does not read. */
 static int variables(V x)
 {
@@ -382,27 +411,29 @@ static void compile(V body, V formals, Code *c)
     c->maxstack = (size_t)maxdepth + 1;
 }
 
-/* Reads and compiles the define line of the function K. */
+/* Reads and compiles the define form of the function K, with the
+   current package that was in force where the form stands. */
 static void build(long k)
 {
-    const unsigned char *p = fns[k].line, *e = fns[k].end;
+    const unsigned char *p = fns[k].form + 7, *e = fns[k].end, *q;
     size_t base = sp, i;
-    long j;
+    long j, pkg = current_package();
     V d;
     Code c;
     set_place(fns[k].file, fns[k].lineno);
-    p = read_datum(p + 8, e);
-    while (p < e && *p == ' ')
-        p = read_datum(p + 1, e);
+    set_current_package(fns[k].pkg);
+    while ((q = spaced(p, e)) != NULL)
+        p = read_datum(q, e);
+    set_current_package(pkg);
     if (e - p != 1 || *p != ')')
-        bad("not in the format: a define line", NOV);
+        bad("not in the format: a define form", NOV);
     for (i = base + 1; i < sp; i++) {
         d = stk[i];
         if (length(d) != 3 || !IS_SYM(CAR(d)) || !variables(CAR(CDR(d))))
             bad("not in the format: a definition", NOV);
         j = fn_of(CAR(d));
-        if (fns[j].line != fns[k].line)
-            continue;   /* a later line defines it */
+        if (fns[j].form != fns[k].form)
+            continue;   /* a later define form defines it */
         if (fns[j].arity != length(CAR(CDR(d))))
             bad("not in the format: a definition", NOV);
         compile(CAR(CDR(CDR(d))), CAR(CDR(d)), &c);
@@ -418,7 +449,7 @@ static void ensure_built(long k)
 {
     if (fns[k].built)
         return;
-    if (fns[k].line == NULL)
+    if (fns[k].form == NULL)
         stop(S_NO_VALUE, "no value: a call of a function that has no definition and no attachment:", fns[k].sym);
     build(k);
 }
@@ -427,7 +458,7 @@ void build_all(void)
 {
     size_t k;
     for (k = 0; k < nfns; k++)
-        if (fns[k].line != NULL && !fns[k].built)
+        if (fns[k].form != NULL && !fns[k].built)
             build((long)k);
 }
 

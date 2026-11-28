@@ -6,8 +6,6 @@ out=build/self
 mkdir -p "$out" build/export
 : > "$out/empty"
 
-# The checker build uses the exporter's list of ground definitions.
-python3 -B review/self/pilot.py ground-functions > build/export/ground-fns.lsp
 sh checker/build.sh
 make -s -f runner/Makefile
 
@@ -26,11 +24,12 @@ python3 -B review/self/pilot.py "$statements" "$out/all-skips.proofs" "$out"
 python3 -B review/self/pilot.py "$statements" "$out/all-skips.proofs" "$out" logical
 
 # A checker reads the library's proofs first, so the proofs leave out each
-# helper entry that those already hold (prover/tools/repeats.awk).
-for stem in checker logical; do
-    awk -v known="$library_proofs" -f prover/tools/repeats.awk "$out/$stem.proofs" \
-        > "$out/$stem.proofs.tmp"
-    mv "$out/$stem.proofs.tmp" "$out/$stem.proofs"
+# helper entry that those already hold (forms/forms.sh repeats).
+for stem in checker logical
+do
+  sh forms/forms.sh -p "$library" -p "$statements" repeats -k "$library_proofs" \
+    "$out/$stem.proofs" > "$out/$stem.proofs.tmp"
+  mv "$out/$stem.proofs.tmp" "$out/$stem.proofs"
 done
 
 # Time both checker commands with the build in place.
@@ -64,6 +63,7 @@ check_pair() {
 
 check_pair source "$statements" "$out/checker.proofs"
 check_pair logical "$out/logical.statements" "$out/logical.proofs"
-count=$(awk 'END { print NR }' "$out/all-skips.proofs")
-library_count=$(awk 'END { print NR }' "$out/library/all-skips.proofs")
+# The number of forms of a text of skip entries (forms/forms.sh count).
+count=$(sh forms/forms.sh -p "$library" -p "$statements" count "$out/all-skips.proofs")
+library_count=$(sh forms/forms.sh -p "$library" count "$out/library/all-skips.proofs")
 printf 'Recursive entries proved: %s, and %s of the library\nSkips left: 0\n' "$count" "$library_count"

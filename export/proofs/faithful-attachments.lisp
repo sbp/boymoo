@@ -96,70 +96,70 @@
             :in-theory (disable bx-pairs-of bx-attachment-props merge-sort-lexorder)))
    :rule-classes nil))
 
-; Each attachment line has the data of one pair. A book may omit a
+; Each attach form has the data of one pair. A book may omit a
 ; pair that was already in force.
 
 (local
- (defun faithful-pair-for-attachment-line (line pairs)
+ (defun faithful-pair-for-attachment-form (form pairs)
    (if (endp pairs)
        nil
-     (if (equal line (list "attach" (list (caar pairs) (cdar pairs))))
+     (if (equal form (list "attach" (list (caar pairs) (cdar pairs))))
          (cons t (car pairs))
-       (faithful-pair-for-attachment-line line (cdr pairs))))))
+       (faithful-pair-for-attachment-form form (cdr pairs))))))
 
 (local
- (defthm faithful-attachment-line-has-pair
-   (implies (member-equal line (bx-attach-lines pairs except))
-            (faithful-pair-for-attachment-line line pairs))
-   :hints (("Goal" :induct (bx-attach-lines pairs except)))
+ (defthm faithful-attachment-form-has-pair
+   (implies (member-equal form (bx-attach-forms pairs except))
+            (faithful-pair-for-attachment-form form pairs))
+   :hints (("Goal" :induct (bx-attach-forms pairs except)))
    :rule-classes nil))
 
 (local
- (defthm faithful-attachment-line-pair-data
-   (let* ((found (faithful-pair-for-attachment-line line pairs))
+ (defthm faithful-attachment-form-pair-data
+   (let* ((found (faithful-pair-for-attachment-form form pairs))
           (pair (cdr found)))
      (implies found
               (and (member-equal pair pairs)
-                   (equal line (list "attach" (list (car pair) (cdr pair)))))))
-   :hints (("Goal" :induct (faithful-pair-for-attachment-line line pairs)))
+                   (equal form (list "attach" (list (car pair) (cdr pair)))))))
+   :hints (("Goal" :induct (faithful-pair-for-attachment-form form pairs)))
    :rule-classes nil))
 
 (local
- (defthm faithful-attachment-line-from-world
-   (implies (member-equal line (bx-attach-lines (bx-attachment-pairs wrld) except))
-            (faithful-attachment-data-p (cadr line) wrld))
+ (defthm faithful-attachment-form-from-world
+   (implies (member-equal form (bx-attach-forms (bx-attachment-pairs wrld) except))
+            (faithful-attachment-data-p (cadr form) wrld))
    :hints (("Goal"
-            :use ((:instance faithful-attachment-line-has-pair
+            :use ((:instance faithful-attachment-form-has-pair
                              (pairs (bx-attachment-pairs wrld)))
-                  (:instance faithful-attachment-line-pair-data
+                  (:instance faithful-attachment-form-pair-data
                              (pairs (bx-attachment-pairs wrld)))
                   (:instance faithful-attachment-pair-of-world
-                             (pair (cdr (faithful-pair-for-attachment-line
-                                         line (bx-attachment-pairs wrld))))))
+                             (pair (cdr (faithful-pair-for-attachment-form
+                                         form (bx-attachment-pairs wrld))))))
             :in-theory (e/d (faithful-attachment-data-p)
-                            (bx-attach-lines bx-attachment-pairs
-                             faithful-pair-for-attachment-line))
+                            (bx-attach-forms bx-attachment-pairs
+                             faithful-pair-for-attachment-form))
             :do-not-induct t))
    :rule-classes nil))
 
-(defthm faithful-attach-program-line
+(defthm faithful-attach-program-form
   (implies
-   (and (equal (car line) "attach")
-        (or (member-equal line (mv-nth 1 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 1 (bx-book-lines ground boot-hi lo hi
+   (and (equal (car form) "attach")
+        (or (member-equal form (mv-nth 1 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 1 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-attachment-data-p (cadr line) wrld))
+   (faithful-attachment-data-p (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-program-sources
                  faithful-book-program-sources
-                 (:instance faithful-ground-program-line (bodies-p nil))
-                 (:instance faithful-program-line-from-range (lo 0) (bodies-p nil))
-                 (:instance faithful-program-line-from-range (bodies-p nil))
-                 (:instance faithful-attachment-line-from-world (except nil))
-                 (:instance faithful-attachment-line-from-world
+                 (:instance faithful-ground-program-form (bodies-p nil))
+                 (:instance faithful-program-form-from-range (lo 0) (bodies-p nil))
+                 (:instance faithful-program-form-from-range (bodies-p nil))
+                 (:instance faithful-attachment-form-from-world (except nil))
+                 (:instance faithful-attachment-form-from-world
                             (except (bx-attachment-pairs (bx-world-at boot-hi wrld)))))
-           :in-theory (disable bx-library-lines bx-book-lines bx-attach-lines
+           :in-theory (disable bx-library-forms bx-book-export-forms bx-attach-forms
                                bx-ground-defines bx-attachment-pairs bx-world-at
                                bx-select bx-range-items)
            :do-not-induct t))

@@ -29,31 +29,10 @@
   :hints (("Goal" :in-theory (disable sym-parts))))
 
 (local
- (defthm cg-sixteens-range
-   (implies (and (natp n) (natp h) (<= (+ n (* 16 h)) 255))
-            (let ((q (sixteens n h)))
-              (and (natp q)
-                   (< q 16)
-                   (<= 0 (+ n (* 16 h) (- (* 16 q))))
-                   (< (+ n (* 16 h) (- (* 16 q))) 16))))
-   :rule-classes nil
-   :hints (("Goal" :induct (sixteens n h)))))
-
-(verify-guards escape-part
-  :hints (("Goal" :use ((:instance cg-sixteens-range
-                                  (n (char-code (car cs))) (h 0)))
-           :in-theory (disable sixteens hex-char))))
-
-(local
  (defthm cg-escape-part-characters
    (implies (and (character-listp cs) (character-listp acc))
             (character-listp (escape-part cs acc)))
-   :hints (("Goal" :induct (escape-part cs acc)
-            :in-theory (disable sixteens hex-char)))))
-
-(local
- (defthm cg-hex-char-is-character
-   (characterp (hex-char d))))
+   :hints (("Goal" :induct (escape-part cs acc)))))
 
 (verify-guards part-text)
 

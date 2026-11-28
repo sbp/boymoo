@@ -43,7 +43,7 @@
   :hints (("Goal" :use ((:instance structure-check-call-walk
                                    (x terms) (termp nil))))))
 
-; The package and name traversals and the tables installed at one line
+; The package and name traversals and the tables installed at one form
 ; implement the corresponding prefix operations.
 
 (defthm structure-check-packages-of
@@ -140,50 +140,50 @@
                     structure-calls-in-scopep structure-declared-packages-p
                     structure-fresh-names-p)))
 
-(defthm structure-check-one-line-order
-  (iff (car (bx-check-stmt line signatures names packages))
-       (not (structure-line-orderp line signatures names packages)))
-  :hints (("Goal" :in-theory (enable structure-line-orderp
+(defthm structure-check-one-form-order
+  (iff (car (bx-check-stmt form signatures names packages))
+       (not (structure-form-orderp form signatures names packages)))
+  :hints (("Goal" :in-theory (enable structure-form-orderp
                                      structure-package-newp))))
 
-(defthm structure-check-one-line-context
-  (let ((result (bx-check-stmt line signatures names packages)))
+(defthm structure-check-one-form-context
+  (let ((result (bx-check-stmt form signatures names packages)))
     (and (equal (mv-nth 1 result)
-                (structure-record-signatures (structure-signatures line) signatures))
+                (structure-record-signatures (structure-signatures form) signatures))
          (equal (mv-nth 2 result)
-                (structure-record-names (structure-names line) names))
+                (structure-record-names (structure-names form) names))
          (equal (mv-nth 3 result)
-                (structure-record-package line packages))))
+                (structure-record-package form packages))))
   :hints (("Goal" :in-theory (enable structure-record-signatures
                                      structure-record-names
                                      structure-declared-signatures))))
 
-; The index used by section 8 answers membership in the preceding lines.
-; Equal data are one line in the canonical format.  Ground data are never
+; The index used by section 8 answers membership in the preceding forms.
+; Equal data are one canonical text in the format.  Ground data are never
 ; entered in this index.
 
 (defun structure-seen-index (earlier)
   (if (endp earlier)
       nil
     (let* ((index (structure-seen-index (cdr earlier)))
-           (line (car earlier))
-           (key (bx-stmt-key line)))
-      (hons-acons key (cons line (cdr (hons-get key index))) index))))
+           (form (car earlier))
+           (key (bx-stmt-key form)))
+      (hons-acons key (cons form (cdr (hons-get key index))) index))))
 
 (defthm structure-seen-index-correct
-  (iff (member-equal line
-                     (cdr (hons-get (bx-stmt-key line)
+  (iff (member-equal form
+                     (cdr (hons-get (bx-stmt-key form)
                                     (structure-seen-index earlier))))
-       (member-equal line earlier))
+       (member-equal form earlier))
   :hints (("Goal" :induct (structure-seen-index earlier)
                   :in-theory (disable bx-stmt-key))))
 
 (defthm structure-push-seen-index
-  (equal (hons-acons (bx-stmt-key line)
-                    (cons line (cdr (hons-get (bx-stmt-key line)
+  (equal (hons-acons (bx-stmt-key form)
+                    (cons form (cdr (hons-get (bx-stmt-key form)
                                               (structure-seen-index earlier))))
                     (structure-seen-index earlier))
-         (structure-seen-index (cons line earlier)))
+         (structure-seen-index (cons form earlier)))
   :hints (("Goal" :in-theory (disable bx-stmt-key hons-acons hons-get))))
 
 (defthm structure-empty-seen-index
@@ -198,7 +198,7 @@
   (if (endp items)
       0
     (+ (if (and (eq (caar items) :note)
-                (equal (cadar items) "line that could not be admitted in order"))
+                (equal (cadar items) "form that could not be admitted in order"))
            1
          0)
        (structure-order-item-count (cdr items)))))
@@ -218,92 +218,92 @@
   (equal (structure-order-item-count (reverse notes))
          (structure-order-item-count notes)))
 
-(defun structure-order-item (line problems)
-  (bx-note "line that could not be admitted in order"
-           (list (bx-introduced line)
-                 (if (member-equal (car line) '("theorem" "axiom" "reserve"))
-                     (caadr line)
+(defun structure-order-item (form problems)
+  (bx-note "form that could not be admitted in order"
+           (list (bx-introduced form)
+                 (if (member-equal (car form) '("theorem" "axiom" "reserve"))
+                     (caadr form)
                    nil)
                  problems)))
 
-(defthm structure-check-first-line
+(defthm structure-check-first-form
   (implies
-   (consp lines)
+   (consp forms)
    (equal
-    (bx-check-stmts lines signatures names packages
+    (bx-check-stmts forms signatures names packages
                    (structure-seen-index earlier) notes)
-    (if (member-equal (car lines) earlier)
-        (bx-check-stmts (cdr lines) signatures names packages
+    (if (member-equal (car forms) earlier)
+        (bx-check-stmts (cdr forms) signatures names packages
                        (structure-seen-index earlier) notes)
-      (let* ((line (car lines))
-             (problems (car (bx-check-stmt line signatures names packages))))
+      (let* ((form (car forms))
+             (problems (car (bx-check-stmt form signatures names packages))))
         (bx-check-stmts
-         (cdr lines)
-         (structure-record-signatures (structure-signatures line) signatures)
-         (structure-record-names (structure-names line) names)
-         (structure-record-package line packages)
-         (structure-seen-index (cons line earlier))
-         (if (structure-line-orderp line signatures names packages)
+         (cdr forms)
+         (structure-record-signatures (structure-signatures form) signatures)
+         (structure-record-names (structure-names form) names)
+         (structure-record-package form packages)
+         (structure-seen-index (cons form earlier))
+         (if (structure-form-orderp form signatures names packages)
              notes
-           (cons (structure-order-item line problems) notes)))))))
-  :hints (("Goal" :expand ((bx-check-stmts lines signatures names packages
+           (cons (structure-order-item form problems) notes)))))))
+  :hints (("Goal" :expand ((bx-check-stmts forms signatures names packages
                                           (structure-seen-index earlier) notes))
                   :in-theory (disable bx-check-stmts bx-check-stmt bx-stmt-key
                                       bx-introduced structure-record-signatures
                                       structure-record-names structure-record-package
-                                      structure-signatures structure-line-orderp
+                                      structure-signatures structure-form-orderp
                                       structure-names))))
 
 (defthm structure-check-empty-tail
-  (implies (not (consp lines))
-           (equal (bx-check-stmts lines signatures names packages seen notes)
+  (implies (not (consp forms))
+           (equal (bx-check-stmts forms signatures names packages seen notes)
                   (list (reverse notes) signatures names packages seen))))
 
 (defthm structure-count-one-order-item
-  (equal (structure-order-item-count (cons (structure-order-item line problems) notes))
+  (equal (structure-order-item-count (cons (structure-order-item form problems) notes))
          (+ 1 (structure-order-item-count notes)))
   :hints (("Goal" :in-theory (disable bx-introduced))))
 
-(defun structure-order-induction (lines signatures names packages earlier notes)
-  (declare (xargs :measure (acl2-count lines)))
+(defun structure-order-induction (forms signatures names packages earlier notes)
+  (declare (xargs :measure (acl2-count forms)))
   (cond
-   ((endp lines) (list signatures names packages earlier notes))
-   ((member-equal (car lines) earlier)
-    (structure-order-induction (cdr lines) signatures names packages earlier notes))
+   ((endp forms) (list signatures names packages earlier notes))
+   ((member-equal (car forms) earlier)
+    (structure-order-induction (cdr forms) signatures names packages earlier notes))
    (t
-    (let ((line (car lines)))
+    (let ((form (car forms)))
       (mv-let (problems ignored-signatures ignored-names ignored-packages)
-        (bx-check-stmt line signatures names packages)
+        (bx-check-stmt form signatures names packages)
         (declare (ignore ignored-signatures ignored-names ignored-packages))
         (structure-order-induction
-       (cdr lines)
-       (structure-record-signatures (structure-signatures line) signatures)
-       (structure-record-names (structure-names line) names)
-       (structure-record-package line packages)
-       (cons line earlier)
-       (if (structure-line-orderp line signatures names packages)
+       (cdr forms)
+       (structure-record-signatures (structure-signatures form) signatures)
+       (structure-record-names (structure-names form) names)
+       (structure-record-package form packages)
+       (cons form earlier)
+       (if (structure-form-orderp form signatures names packages)
            notes
-         (cons (structure-order-item line problems) notes))))))))
+         (cons (structure-order-item form problems) notes))))))))
 
 
 (local (set-induction-depth-limit 1))
 
 (defthm structure-check-statements-order
-  (let ((result (bx-check-stmts lines signatures names packages
+  (let ((result (bx-check-stmts forms signatures names packages
                                (structure-seen-index earlier) notes))
-        (model (structure-order-scan lines signatures names packages earlier)))
+        (model (structure-order-scan forms signatures names packages earlier)))
     (and (equal (structure-order-item-count (car result))
                 (+ (len (car model)) (structure-order-item-count notes)))
          (equal (mv-nth 1 result) (mv-nth 1 model))
          (equal (mv-nth 2 result) (mv-nth 2 model))
          (equal (mv-nth 3 result) (mv-nth 3 model))
          (equal (mv-nth 4 result) (structure-seen-index (mv-nth 4 model)))))
-  :hints (("Goal" :induct (structure-order-induction lines signatures names packages
+  :hints (("Goal" :induct (structure-order-induction forms signatures names packages
                                                      earlier notes)
                   :in-theory (disable bx-check-stmts bx-check-stmt bx-stmt-key bx-introduced
                                       structure-record-signatures structure-record-names
                                       structure-record-package structure-signatures
-                                      structure-line-orderp structure-names
+                                      structure-form-orderp structure-names
                                       structure-order-item structure-order-item-count reverse)))
   :rule-classes nil)
 
@@ -312,28 +312,28 @@
 ; preserves the test for a violation anywhere.
 
 (defthm structure-order-scan-components
-  (let ((scan (structure-order-scan lines signatures names packages earlier)))
+  (let ((scan (structure-order-scan forms signatures names packages earlier)))
     (equal (list (car scan) (mv-nth 1 scan) (mv-nth 2 scan)
                  (mv-nth 3 scan) (mv-nth 4 scan))
            scan))
-  :hints (("Goal" :induct (structure-order-scan lines signatures names packages
+  :hints (("Goal" :induct (structure-order-scan forms signatures names packages
                                                earlier)
-                  :in-theory (disable structure-line-orderp structure-terms
+                  :in-theory (disable structure-form-orderp structure-terms
                                       structure-signatures structure-names
                                       structure-record-signatures structure-record-names
                                       structure-record-package))))
 
 (defthm structure-order-scan-of-append
-  (equal (structure-order-scan (append prefix lines)
+  (equal (structure-order-scan (append prefix forms)
                                signatures names packages earlier)
          (mv-let (faults signatures1 names1 packages1 earlier1)
            (structure-order-scan prefix signatures names packages earlier)
            (mv-let (faults1 signatures2 names2 packages2 earlier2)
-             (structure-order-scan lines signatures1 names1 packages1 earlier1)
+             (structure-order-scan forms signatures1 names1 packages1 earlier1)
              (mv (append faults faults1) signatures2 names2 packages2 earlier2))))
   :hints (("Goal" :induct (structure-order-scan prefix signatures names packages
                                                earlier)
-                  :in-theory (disable structure-line-orderp structure-terms
+                  :in-theory (disable structure-form-orderp structure-terms
                                       structure-signatures structure-names
                                       structure-record-signatures structure-record-names
                                       structure-record-package))))

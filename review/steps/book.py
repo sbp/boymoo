@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, "checks")
-from reader import Reader
+import reader
 
 
 def symbol(package, name):
@@ -42,11 +42,15 @@ def elements(value):
         raise ValueError("A list in the trace has a dotted tail.")
 
 
-def read_trace(path):
+def read_trace(path, packages):
+    """The verdict, the records and the nodes of the trace that
+    review/steps/trace.lsp writes: forms (atom D), (pair A D) and (root N),
+    read as whole forms, since a string or a character in an atom may hold a
+    line feed. Every symbol in the trace is written with its package, one of
+    the table PACKAGES (checks/reader.py's packages_of)."""
     nodes = []
     with path.open("rb") as trace:
-        for text in trace:
-            kind, args = Reader(text.rstrip(b"\n")).line()
+        for kind, args in reader.forms(trace.read(), packages):
             if kind == b"pair":
                 car, cdr = args
                 nodes.append(Pair(nodes[car], nodes[cdr]))

@@ -1,8 +1,9 @@
-# Source lines and substitutions
+# Proof text and substitutions
 
-`t2-books-split-lines` can retain each source line's terminator. The
-basic terminators are LF, CR, and CRLF. The extended set also includes
-character codes 11, 12, 28 through 30, and 133.
+Where T2 renames the private names of a proof, `t2-api-names-rename` splits
+its text into forms with `text-split-forms` of `prover/basics.lisp`, so a
+line feed or a return inside a string, a part between bars or a character
+stays inside its form.
 
 Negative indices in structural proof rules count arguments from the
 right. The substitution map keeps pairs in first-insertion order and

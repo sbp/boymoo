@@ -1,4 +1,4 @@
-# Evaluate the canonical terms accepted by prover/t2/run.sh inside ACL2.
+# Evaluate each term of standard input (spec/formats.md) inside ACL2.
 # From the repository root, run sh prover/t2/acl2-run.sh [-v] [BOOK] after the build.
 # BOOK defaults to the last certified book. The -v flag prints evaluation CPU time.
 

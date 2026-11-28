@@ -31,7 +31,7 @@ ACL2 function names in the prover package, used as values.
 | `(h1-books-declaration-tactics kind fields)` | Installer symbols for the parsed declaration, in execution order. | A failure from reading malformed fields. |
 | `(h1-books-install proof install)` | Prover after running the given installer symbol. | A failure from the installer. |
 | `(h1-books-admit proof kind fields register-theorem)` | Prover updated with the parsed declaration. Pass `:register-theorem` for the book runner's theorem registration. | A failure from reading fields, registering a fact, or constructing evaluator equations. |
-| `(h1-books-parse-measures lines)` | Insertion-ordered alist from names to `(measure relation)` pairs, with each later measure line replacing the previous value for its name. The lines are strings with optional CR and LF terminators. | A failure from parsing or unpacking a measure line. |
+| `(h1-books-parse-measures forms)` | Insertion-ordered alist from names to `(measure relation)` pairs, with each later measure form replacing the previous value for its name. `forms` is the list of aid forms, each a string whose final CR and LF characters are ignored. | A failure from parsing or unpacking a measure form. |
 | `(h1-books-entry-names entry)` | List of the names declared by `entry`, in source order. | A failure from reading a malformed entry. |
 | `(h1-books-theorem-entry proof fields)` | `(cons entry proof)` with the theorem entry and the Prover after the selected tactic. `fields` is `(name formula)`. | A failure from a tactic or proof construction. |
 
@@ -51,7 +51,7 @@ field.
 | `(h1-books-certificate proof entry used-entries)` | Certificate for the supplied entry and its external dependencies. Pass `:used-entries` for the book runner's dependency selection. | A failure from reading proof text or looking up a dependency. |
 | `(h1-books-skip name)` | A skip Certificate for `name` with reason `"no proof"`. | A failure from writing the skip entry. |
 
-The proof interface supplies statement and aid lines as arguments.
+The proof interface supplies statements and aid forms as arguments.
 Worklist and aid file reads, output paths and writes, and reporting are
 handled outside ACL2.
 
@@ -68,8 +68,8 @@ by `h1-book-witness-evaluator-equations`.
 
 | ACL2 call | Result | Failure |
 |---|---|---|
-| `(h1-books-aids-for book aids)` | The measure dictionary for `book` from the alist `aids` of book names to aid lines. | A failure from parsing an aid line. |
-| `(h1-books-obligation proof raw kind fields measures memo used-entries report)` | `(item proof memo report-row)`. `item` is `(name certificate)` for an obligation, or `nil`. The insertion-ordered `memo` maps raw statement lines to successful Certificates, in production order. `report-row` is `(name-text message)` when `report` is true and the attempted obligation produces a skip, or `nil`. | A failure from inspecting a declaration or an failure propagated from proof construction. |
+| `(h1-books-aids-for book aids)` | The measure dictionary for `book` from the alist `aids` of book names to lists of aid forms. | A failure from parsing an aid form. |
+| `(h1-books-obligation proof raw kind fields measures memo used-entries report)` | `(item proof memo report-row)`. `item` is `(name certificate)` for an obligation, or `nil`. The insertion-ordered `memo` maps raw statements to successful Certificates, in production order. `report-row` is `(name-text message)` when `report` is true and the attempted obligation produces a skip, or `nil`. | A failure from inspecting a declaration or an failure propagated from proof construction. |
 
 Reports are returned in occurrence order. The file layer supplies input
-lines and writes the proof text to its chosen destination.
+statements and writes the proof text to its chosen destination.

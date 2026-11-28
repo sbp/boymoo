@@ -9,8 +9,6 @@
 (defconst *reader-plain*
   (reader-byte-codes (coerce "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+*/<=>!?$%&_^~.@" 'list)))
 
-(defconst *reader-hex* "0123456789ABCDEF")
-
 (defconst *reader-word-chars*
   (reader-byte-codes (coerce "abcdefghijklmnopqrstuvwxyz-" 'list)))
 
@@ -66,39 +64,24 @@
       (list :reader (reader-reader-s r) (+ (reader-reader-i r) (length text)))
     *reader-value-error*))
 
-(defun reader-hex-digit (c)
-  (let ((byte (char-code c)))
-    (cond ((and (<= 48 byte) (<= byte 57)) (- byte 48))
-          ((and (<= 65 byte) (<= byte 70)) (- byte 55))
-          (t -1))))
-
-(defun reader-hex-byte (chars)
-  (if (and (consp chars) (consp (cdr chars)))
-      (let ((high (reader-hex-digit (car chars)))
-            (low (reader-hex-digit (cadr chars))))
-        (if (or (< high 0) (< low 0)) -1 (+ (* 16 high) low)))
-    -1))
-
-(defun reader-printable-p (byte)
-  (and (<= 32 byte) (<= byte 126)))
-
+; The characters of a string or of a part between bars, after its opening
+; quote or bar, up to the closing one, CLOSE (34 or 124). The closing
+; character and the backslash are written with a backslash before them, and
+; every other character, of any code from 0 to 255, is written as itself.
 (defun reader-escaped-chars (chars index close reversed)
   (declare (xargs :measure (acl2-count chars)))
   (let ((byte (if (endp chars) -1 (char-code (car chars)))))
     (cond
+     ((endp chars) *reader-value-error*)
      ((= byte close)
       (cons (coerce (reverse reversed) 'string) (cons (1+ index) (cdr chars))))
-     ((endp chars) *reader-value-error*)
      ((= byte 92)
-      (let ((escaped (reader-hex-byte (cdr chars))))
-        (if (or (< escaped 0)
-                (and (reader-printable-p escaped) (/= escaped close) (/= escaped 92)))
-            *reader-value-error*
-          (reader-escaped-chars (cdddr chars) (+ index 3) close
-                                (cons (code-char escaped) reversed)))))
-     ((reader-printable-p byte)
-      (reader-escaped-chars (cdr chars) (1+ index) close (cons (car chars) reversed)))
-     (t *reader-value-error*))))
+      (let ((next (if (endp (cdr chars)) -1 (char-code (cadr chars)))))
+        (if (or (= next close) (= next 92))
+            (reader-escaped-chars (cddr chars) (+ index 2) close
+                                  (cons (cadr chars) reversed))
+          *reader-value-error*)))
+     (t (reader-escaped-chars (cdr chars) (1+ index) close (cons (car chars) reversed))))))
 
 (defun reader-cursor-escaped (cursor close)
   (reader-escaped-chars (cdr cursor) (car cursor) close nil))
@@ -229,12 +212,17 @@
           (let ((space (reader-cursor-take (cdr field) " ")))
             (if (failure-p space) space (reader-complex-imaginary re space))))))))
 
+; A character is #\ followed by the character itself, of any code from 0 to
+; 255, and then by a space, a line feed, a semicolon or a closing
+; parenthesis, which ends the atom.
 (defun reader-cursor-sharp (cursor)
   (if (reader-prefix-p '(#\# #\\) (cdr cursor))
-      (let ((byte (reader-hex-byte (cdddr cursor))))
-        (if (< byte 0)
-            *reader-value-error*
-          (cons (list "char" byte) (reader-cursor-advance cursor 4))))
+      (let ((rest (cdddr cursor)))
+        (if (and (consp rest)
+                 (consp (cdr rest))
+                 (member (char-code (cadr rest)) '(32 10 59 41)))
+            (cons (list "char" (char-code (car rest))) (reader-cursor-advance cursor 3))
+          *reader-value-error*))
     (reader-cursor-complex cursor)))
 
 (defun reader-cursor-string (cursor)
@@ -301,21 +289,21 @@
 (defun reader-reader-datum (r)
   (reader-at-result r (reader-cursor-datum 1000000 (reader-cursor r))))
 
-(defun reader-cursor-line-args (n cursor word reversed size)
+(defun reader-cursor-form-args (n cursor word reversed size)
   (declare (xargs :measure (nfix n)))
   (cond
-   ((zp n) '(:failure "fuel" "reader-cursor-line-args"))
+   ((zp n) '(:failure "fuel" "reader-cursor-form-args"))
    ((= (reader-cursor-peek cursor) 32)
     (let ((arg (reader-cursor-datum 1000000 (reader-cursor-advance cursor 1))))
       (if (failure-p arg)
           arg
-        (reader-cursor-line-args (1- n) (cdr arg) word (cons (car arg) reversed) size))))
+        (reader-cursor-form-args (1- n) (cdr arg) word (cons (car arg) reversed) size))))
    (t (let ((end (reader-cursor-take cursor ")")))
         (cond ((failure-p end) end)
               ((/= (car end) size) *reader-value-error*)
               (t (cons (list word (reverse reversed)) end)))))))
 
-(defun reader-reader-line (r)
+(defun reader-reader-form (r)
   (let ((opened (reader-cursor-take (reader-cursor r) "(")))
     (if (failure-p opened)
         opened
@@ -323,7 +311,7 @@
              (word (car field)))
         (cond ((endp (cddr field)) '(:failure "value" ""))
               ((equal word "") *reader-value-error*)
-              (t (reader-at-result r (reader-cursor-line-args 1000000 (cdr field) word nil
+              (t (reader-at-result r (reader-cursor-form-args 1000000 (cdr field) word nil
                                                              (length (reader-reader-s r))))))))))
 
 (defun reader-escape-chars (chars close)
@@ -331,10 +319,9 @@
       nil
     (let* ((byte (char-code (car chars)))
            (rest (reader-escape-chars (cdr chars) close)))
-      (if (and (reader-printable-p byte) (/= byte close) (/= byte 92))
-          (cons (car chars) rest)
-        (list* #\\ (char *reader-hex* (floor byte 16)) (char *reader-hex* (mod byte 16))
-               rest)))))
+      (if (or (= byte close) (= byte 92))
+          (list* #\\ (car chars) rest)
+        (cons (car chars) rest)))))
 
 (defun reader-escape (bytes close)
   (coerce (reader-escape-chars (coerce bytes 'list) close) 'string))
@@ -349,19 +336,11 @@
         ((eq x t) "1")
         (t (text-join "/" (list (decimal-text (cadr x)) (decimal-text (caddr x)))))))
 
-(defun reader-format-hex (n)
-  (let* ((magnitude (abs n))
-         (digits (explode-nonnegative-integer magnitude 16 nil)))
-    (coerce (cond ((< n 0) (cons #\- digits))
-                  ((< magnitude 16) (cons #\0 digits))
-                  (t digits))
-            'string)))
-
 (defun reader-write-atom (x)
   (cond
    ((or (integerp x) (eq x t) (equal (car x) "ratio")) (reader-rat x))
    ((equal (car x) "str") (text-join "" (list "\"" (reader-escape (cadr x) 34) "\"")))
-   ((equal (car x) "char") (string-append "#\\" (reader-format-hex (cadr x))))
+   ((equal (car x) "char") (coerce (list #\# #\\ (code-char (cadr x))) 'string))
    ((equal (car x) "complex")
     (text-join "" (list "#C(" (reader-rat (cadr x)) " " (reader-rat (caddr x)) ")")))
    (t (text-join "::" (list (reader-part (cadr x)) (reader-part (caddr x)))))))

@@ -4,14 +4,14 @@
 
 (set-verify-guards-eagerness 0)
 
-;;; Each emitted item carries a statement, a program line or a note.
+;;; Each emitted item carries a statement, a program form or a note.
 ;;; Notes are kept in a different output and need no statement shape.
 
 (defun wf-items-p (items)
   (if (consp items)
       (and (case (caar items)
-             (:stmt (wf-statement-line-p (cdar items)))
-             (:prog (wf-program-line-p (cdar items)))
+             (:stmt (wf-statement-form-p (cdar items)))
+             (:prog (wf-program-form-p (cdar items)))
              (:note t)
              (otherwise nil))
            (wf-items-p (cdr items)))
@@ -428,7 +428,7 @@
                                 bx-formula-cands bx-later-items wf-later-items
                                 unknown-constraints-p wf-constraint-owner-p)))))
 
-;;; A package line comes from a known package. The imports can come
+;;; A package statement comes from a known package. The imports can come
 ;;; from its axiom or its entry in ACL2's list of packages.
 
 (local
@@ -457,7 +457,7 @@
                                 wf-known-package-association
                                 wf-package-name-p assoc-equal)))))
 
-;;; Choice checks its reconstruction before it emits a line. The
+;;; Choice checks its reconstruction before it emits a statement. The
 ;;; recognition proof uses the shapes of the axiom and its formals.
 
 (local
@@ -502,7 +502,7 @@
                                 wf-bx-choose-parts wf-choice-second-formals-of-bx-choose-parts
                                 wf-choice-second-formals-p)))))
 
-;;; Event processing preserves the shapes of the lines and of the
+;;; Event processing preserves the shapes of the forms and of the
 ;;; candidates kept for future constraints.
 
 (local

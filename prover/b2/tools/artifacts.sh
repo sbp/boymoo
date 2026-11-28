@@ -28,14 +28,6 @@ b2_certified() {
     return 1
 }
 
-b2_run() {
-    BOYMOO_FAST_CACHE=${BOYMOO_FAST_CACHE:-$b2_work/runner-fast-cache}
-    export BOYMOO_FAST_CACHE
-    library=build/export/library
-    exec "$RUNNER" "$@" -m 2200 -p spec/ground.txt -p "$library.statements" \
-        -p "$output.statements" "$library.program" "$output.program"
-}
-
 b2_exported() {
     output=$b2_exports/$1
     certificate=$b2_acl2/$1.cert

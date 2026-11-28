@@ -13,7 +13,7 @@ defining formula. A choice rule from `choose` has `nil` for `definition-name`.
 Bindings are dictionaries, represented by insertion-ordered alists with
 entries `(variable . term)`. The `choices` argument lists choice rules in
 admission order. A selector result is `(argument necessity-step)` or `nil`
-if no selector is found. Proof text is a string with its line endings.
+if no selector is found. Proof text is a string of forms, each followed by a line feed.
 
 A call that returns both a value and an updated Proof returns `(cons value
 new-proof)`, even when its value is `nil`. Any failure is the entire result.

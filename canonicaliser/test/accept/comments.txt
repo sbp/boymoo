@@ -1,0 +1,6 @@
+; before
+(reserve ACL2::X) ; after a form "|#\(
+; between
+(reserve ; inside
+  ACL2::Y);no space
+; at the end with no line feed

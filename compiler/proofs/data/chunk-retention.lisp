@@ -26,8 +26,8 @@
                      boymoo-compiler::decode-part boymoo-compiler::decode-symbol-part
                      boymoo-compiler::data-integer-value boymoo-compiler::data-integer-limbs
                      boymoo-compiler::symbol-separator boymoo-compiler::find-char
-                     boymoo-compiler::read-lines boymoo-compiler::aligned-size
-                     boymoo-compiler::hex-byte char length ash subseq)))
+                     boymoo-compiler::read-forms boymoo-compiler::aligned-size
+                     char length ash subseq)))
 
 (defthm data-word-allocation-retains-chunks
   (implies (data-retained-chunks-p earlier (cdr block))
@@ -203,10 +203,10 @@
                   :in-theory (disable data-formals-storage-input-p data-symbol-storage-input-p))))
 
 (defthm data-program-symbols-retain-chunks
-  (implies (and (data-state-retains-chunks-p earlier state-data) (data-program-storage-input-p lines))
+  (implies (and (data-state-retains-chunks-p earlier state-data) (data-program-storage-input-p forms))
            (data-state-retains-chunks-p earlier
-                                       (boymoo-compiler::data-program-symbols lines packages state-data)))
-  :hints (("Goal" :induct (boymoo-compiler::data-program-symbols lines packages state-data)
+                                       (boymoo-compiler::data-program-symbols forms packages state-data)))
+  :hints (("Goal" :induct (boymoo-compiler::data-program-symbols forms packages state-data)
                   :in-theory (disable boymoo-compiler::data-definitions data-definitions-storage-input-p
                                       data-datum-storage-input-p data-formals-storage-input-p))))
 
@@ -228,12 +228,12 @@
   (implies (data-state-retains-chunks-p earlier state-data)
            (data-state-retains-chunks-p
             earlier (mv-nth 1 (boymoo-compiler::data-package-declarations
-                               lines packages declared declarations state-data names)))))
+                               forms packages declared declarations state-data names)))))
 
 (defthm data-packages-retain-chunks
   (implies (data-state-retains-chunks-p earlier state-data)
            (data-state-retains-chunks-p
-            earlier (mv-nth 1 (boymoo-compiler::data-packages lines number packages state-data reversed))))
+            earlier (mv-nth 1 (boymoo-compiler::data-packages forms number packages state-data reversed))))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-package-declarations))))
 
 (defthm data-initial-name-chunks-are-retained
@@ -242,10 +242,10 @@
                                  (boymoo-compiler::data-bucket-add)))))
 
 (defthmd data-build-retains-initial-name-chunks
-  (implies (and (data-program-storage-input-p lines)
+  (implies (and (data-program-storage-input-p forms)
                 (boymoo-compiler::index-get
-                 "COMMON-LISP" (boymoo-compiler::data-package-numbers package-lines 0 nil)))
-           (data-retained-chunks-p '("T" 257 "NIL" 769) (mv-nth 1 (data-image-parts lines package-lines))))
+                 "COMMON-LISP" (boymoo-compiler::data-package-numbers package-forms 0 nil)))
+           (data-retained-chunks-p '("T" 257 "NIL" 769) (mv-nth 1 (data-image-parts forms package-forms))))
   :hints (("Goal" :in-theory (disable boymoo-compiler::data-initial boymoo-compiler::data-package-numbers
                                       boymoo-compiler::data-packages boymoo-compiler::data-program-symbols
                                       data-program-storage-input-p))))
@@ -279,14 +279,14 @@
                                   data-forward-chunk-characters boymoo-compiler::reverse-onto)))))
 
 (defthmd data-build-places-initial-name-chunks
-  (let ((image (car (boymoo-compiler::data-build lines package-lines))))
-    (implies (and (proof-image-at-p image base machine) (data-program-storage-input-p lines)
+  (let ((image (car (boymoo-compiler::data-build forms package-forms))))
+    (implies (and (proof-image-at-p image base machine) (data-program-storage-input-p forms)
                   (boymoo-compiler::index-get
-                   "COMMON-LISP" (boymoo-compiler::data-package-numbers package-lines 0 nil)))
+                   "COMMON-LISP" (boymoo-compiler::data-package-numbers package-forms 0 nil)))
              (data-placed-characters-p (data-chunks-characters '("T" 257 "NIL" 769)) (+ base 80) machine)))
   :hints (("Goal" :use (data-build-places-body-chunks data-build-retains-initial-name-chunks
                         (:instance data-placed-retained-chunks (earlier '("T" 257 "NIL" 769))
-                                   (later (mv-nth 1 (data-image-parts lines package-lines)))
+                                   (later (mv-nth 1 (data-image-parts forms package-forms)))
                                    (address (+ base 80))))
                   :in-theory (disable boymoo-compiler::data-build data-image-parts
                                       data-chunks-characters data-placed-characters-p

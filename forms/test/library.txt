@@ -1,0 +1,25 @@
+; A small library for the tests of reach: functions that call each other,
+; written with bare symbols in the package TEST.
+(package "TEST" (COMMON-LISP::CAR COMMON-LISP::CDR COMMON-LISP::CONS COMMON-LISP::CONSP
+                 COMMON-LISP::IF COMMON-LISP::QUOTE COMMON-LISP::LAMBDA
+                 COMMON-LISP::NIL COMMON-LISP::T ACL2::RETURN-LAST ACL2::MBE1-RAW))
+(in-package "TEST")
+(define NIL (LEAF (X) (CAR X)))
+(define NIL (UNUSED (X) (LEAF X)))
+; Two functions defined together, each calling the other.
+(define (EVEN-P ODD-P)
+  (EVEN-P (X) (IF (CONSP X) (ODD-P (CDR X)) (QUOTE T)))
+  (ODD-P (X) (IF (CONSP X) (EVEN-P (CDR X)) (QUOTE NIL))))
+; The names inside a quoted constant are not calls.
+(define NIL (QUOTED (X) (CONS X (QUOTE (UNUSED LEAF)))))
+; The formals of a lambda are not calls; its body and actuals are terms.
+(define NIL (LAMBDA-USER (X) ((LAMBDA (LEAF) (EVEN-P LEAF)) (MIDDLE X))))
+(define NIL (MIDDLE (X) (CDR X)))
+; A later definition of MIDDLE, which is the one in force.
+(define NIL (MIDDLE (X) (LEAF X)))
+(define NIL (CONSTRAINED-USER (X) (STUB X)))
+(define NIL (STUB-IMPL (X) (CONS X X)))
+(attach STUB STUB-IMPL)
+(define NIL
+  (MBE-USER (X) (RETURN-LAST (QUOTE MBE1-RAW) (EXEC-HALF X) (LEAF X))))
+(define NIL (EXEC-HALF (X) X))

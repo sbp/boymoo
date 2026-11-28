@@ -43,9 +43,18 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
     }
 
+    // The diagnostic names the number of the form that fails and the line on
+    // which the text that fails begins: the form, or the whitespace or the
+    // in-package statement before it.
     function reject(message) {
+        var lineNumber = 1, index = place.text.indexOf("\n");
+        while (index >= 0 && index < place.start) {
+            lineNumber += 1;
+            index = place.text.indexOf("\n", index + 1);
+        }
+        message += " (form " + place.number + ", line " + lineNumber + ")";
         if (place.input === "ground") {
-            throw new Error("Invalid ground theory at line " + place.number + ". " + message);
+            throw new Error("Invalid ground theory. " + message);
         }
         throw {
             rejection: reject,
@@ -457,22 +466,29 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         return result;
     }
 
+    // The number that a run of plain characters is the text of, or null when
+    // it is the text of no integer and no fraction.
     function readRational(token) {
         var slash = token.indexOf("/");
         var numerator = slash < 0 ? token : token.slice(0, slash);
-        var sign = numerator.charAt(0) === "-" ? -1 : 1;
-        if (sign < 0) {
+        var sign = 1, n, d = one, denominator;
+        if (numerator.charAt(0) === "-") {
+            sign = -1;
             numerator = numerator.slice(1);
         }
-        need(/^(0|[1-9][0-9]*)$/.test(numerator) && (sign > 0 || numerator !== "0"),
-            "Invalid integer spelling");
-        var n = magnitude(numerator), d = one, denominator;
+        if (!/^(0|[1-9][0-9]*)$/.test(numerator) || (sign < 0 && numerator === "0")) {
+            return null;
+        }
+        n = magnitude(numerator);
         if (slash >= 0) {
             denominator = token.slice(slash + 1);
-            need(n.length && /^[1-9][0-9]*$/.test(denominator) && denominator !== "1",
-                "Invalid fraction spelling");
+            if (!n.length || !/^[1-9][0-9]*$/.test(denominator) || denominator === "1") {
+                return null;
+            }
             d = magnitude(denominator);
-            need(compareMagnitude(gcd(n, d), one) === 0, "Fraction is not in lowest terms");
+            if (compareMagnitude(gcd(n, d), one) !== 0) {
+                return null;
+            }
         }
         return n.length ? rational(sign, n, d) : zero;
     }
@@ -482,178 +498,338 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         return pkg && !pkg.imported[datum.name];
     }
 
-    function parseLine(raw, checkSymbols) {
-        var pos = 1, end = raw.length - 1, start, code, word, data = [];
-        need(raw.charAt(0) === "(" && raw.charAt(end) === ")" && !/[^ -~]/.test(raw),
-            "Expected a parenthesized printable ASCII line");
-        code = raw.charCodeAt(pos);
-        while ((code >= 97 && code <= 122) || code === 45) {
-            pos += 1;
-            code = raw.charCodeAt(pos);
+    // The text of one part of a symbol, as spec/formats.md, section 2, writes
+    // it: as itself if it is not empty and every character is plain, and
+    // otherwise between bars, with a bar or a backslash after a backslash.
+    function partText(part) {
+        var index, plainOnly = part.length > 0;
+        for (index = 0; index < part.length && plainOnly; index += 1) {
+            plainOnly = plain[part.charCodeAt(index)] === true;
         }
-        need(pos > 1, "Expected a format word");
-        word = raw.slice(1, pos);
-        while (pos < end) {
-            need(raw.charCodeAt(pos) === 32, "Expected a single space before a datum");
-            pos += 1;
-            data.push(datum());
-        }
-        need(pos === end, "Unexpected end of line");
-        return {word: word, data: data};
+        return plainOnly ? part : "|" + part.replace(/[|\\]/g, "\\$&") + "|";
+    }
 
-        function hex() {
-            var a = "0123456789ABCDEF".indexOf(raw.charAt(pos));
-            var b = "0123456789ABCDEF".indexOf(raw.charAt(pos + 1));
-            need(pos + 1 < end && a >= 0 && b >= 0, "Expected two uppercase hexadecimal digits");
-            pos += 2;
-            return a * 16 + b;
-        }
+    // An input is a text read one form at a time. Its fields are its name,
+    // its text, the position where reading resumes, the number of forms read,
+    // the position just after the last form or in-package statement, and the
+    // current package, against which a symbol written without its package is
+    // read. Each input starts with no current package.
+    function input(name, text) {
+        return {input: name, text: text, pos: 0, number: 0, end: -1, currentPackage: null};
+    }
 
-        function plainRun() {
-            var begin = pos;
-            while (plain[raw.charCodeAt(pos)]) {
+    // The place of a rejection: the input, the number of the form, and the
+    // position in the text where what fails begins.
+    function locate(source, number, start) {
+        place = {input: source.input, number: number, text: source.text, start: start};
+    }
+
+    // The state of the reader while it reads one form: the text, the position
+    // in it, the input, and the pieces of the form's canonical text, which is
+    // collected only for the library and the statements. The canonical text
+    // is the strings in pieces followed by the text of the form from pieceStart.
+    var text = "", pos = 0, reading = null, pieces = null, pieceStart = 0;
+
+    // Outside strings, parts between bars and characters, every byte is 10 or
+    // from 32 to 126.
+    function isByte(c) {
+        return c === 10 || (c >= 32 && c <= 126);
+    }
+
+    function startsWhitespace(c) {
+        return c === 32 || c === 10 || c === 59;
+    }
+
+    // Whitespace is a run of spaces, line feeds and comments. A comment runs
+    // from a semicolon to the next line feed or to the end of the text. This
+    // stops at the first byte that is not whitespace, which may be a byte of
+    // a comment that no text may hold.
+    function skipWhitespace() {
+        var length = text.length, c;
+        while (pos < length) {
+            c = text.charCodeAt(pos);
+            if (c === 32 || c === 10) {
+                pos += 1;
+            } else if (c === 59) {
+                pos += 1;
+                c = text.charCodeAt(pos);
+                while (c >= 32 && c <= 126) {
+                    pos += 1;
+                    c = text.charCodeAt(pos);
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    function needByte() {
+        need(pos < text.length, "The form is unfinished at the end of the input");
+        need(isByte(text.charCodeAt(pos)), "A byte other than 10 or 32 to 126 outside a string, bars or a character");
+    }
+
+    // The whitespace that stands between two parts of a form. Its canonical
+    // text is one space.
+    function separator() {
+        var begin = pos;
+        needByte();
+        need(startsWhitespace(text.charCodeAt(pos)), "Expected whitespace or a closing parenthesis");
+        skipWhitespace();
+        needByte();
+        need(text.charCodeAt(pos) !== 41, "Whitespace before a closing parenthesis");
+        if (pieces && (pos !== begin + 1 || text.charCodeAt(begin) !== 32)) {
+            pieces.push(text.slice(pieceStart, begin), " ");
+            pieceStart = pos;
+        }
+    }
+
+    function plainRun() {
+        var begin = pos;
+        while (plain[text.charCodeAt(pos)]) {
+            pos += 1;
+        }
+        needByte();
+        need(pos > begin, "Expected a datum");
+        return text.slice(begin, pos);
+    }
+
+    // The characters of a string or of a part between bars, from the opening
+    // delimiter to the closing one. Each character is its own byte, any from
+    // 0 to 255, except the delimiter and the backslash, which are written
+    // after a backslash.
+    function delimited(delimiter) {
+        var chunks = [], begin, c, length = text.length;
+        pos += 1;
+        begin = pos;
+        while (pos < length) {
+            c = text.charCodeAt(pos);
+            if (c === delimiter) {
+                chunks.push(text.slice(begin, pos));
+                pos += 1;
+                return chunks.join("");
+            }
+            need(c <= 255, "A character that is not a byte");
+            if (c === 92) {
+                chunks.push(text.slice(begin, pos));
+                c = text.charCodeAt(pos + 1);
+                need(c === delimiter || c === 92, "A backslash before a character other than " +
+                    String.fromCharCode(delimiter) + " or a backslash");
+                begin = pos + 1;
+                pos += 2;
+            } else {
                 pos += 1;
             }
-            need(pos > begin, "Expected a plain token");
-            return raw.slice(begin, pos);
         }
+        reject("Unterminated string or symbol part");
+    }
 
-        function delimited(delimiter) {
-            var chunks = [], begin, c;
-            pos += 1;
-            begin = pos;
-            while (pos < end) {
-                c = raw.charCodeAt(pos);
-                if (c === delimiter) {
-                    chunks.push(raw.slice(begin, pos));
-                    pos += 1;
-                    return chunks.join("");
-                }
-                if (c === 92) {
-                    chunks.push(raw.slice(begin, pos));
-                    pos += 1;
-                    c = hex();
-                    need(c < 32 || c > 126 || c === 92 || c === delimiter,
-                        "Escape of a character that can be written literally");
-                    chunks.push(String.fromCharCode(c));
-                    begin = pos;
-                } else {
-                    pos += 1;
-                }
-            }
-            reject("Unterminated string or symbol part");
+    function symbolPart() {
+        var part, index;
+        if (text.charCodeAt(pos) !== 124) {
+            return plainRun();
         }
-
-        function symbolPart() {
-            var part, index;
-            if (raw.charCodeAt(pos) !== 124) {
-                return plainRun();
+        part = delimited(124);
+        for (index = 0; index < part.length; index += 1) {
+            if (!plain[part.charCodeAt(index)]) {
+                return part;
             }
-            part = delimited(124);
-            for (index = 0; index < part.length; index += 1) {
-                if (!plain[part.charCodeAt(index)]) {
-                    return part;
-                }
-            }
-            need(!part.length, "Bars around a plain symbol part");
-            return part;
         }
+        need(!part.length, "Bars around a plain symbol part");
+        return part;
+    }
 
-        function atom() {
-            var c = raw.charCodeAt(pos), part, pkg, item, r, j;
-            if (c === 34) {
-                return string(delimited(34));
-            }
-            if (c === 35) {
-                if (raw.substr(pos, 2) === "#\\") {
-                    pos += 2;
-                    return character(hex());
-                }
-                need(raw.substr(pos, 3) === "#C(", "Expected a character or complex rational");
+    // A symbol written without its package: the symbol of that name that
+    // the current package imports, or else the one in the current package.
+    function bareSymbol(name, begin) {
+        var pkg = reading.currentPackage, item;
+        need(pkg !== null, "A symbol without its package, and no current package: " + text.slice(begin, pos));
+        item = intern(pkg, name);
+        if (pieces) {
+            pieces.push(text.slice(pieceStart, begin), partText(item.pkg) + "::" + partText(item.name));
+            pieceStart = pos;
+        }
+        return item;
+    }
+
+    // Whether a run of plain characters that is not the text of a number is
+    // one that no text may hold: one that holds a digit and begins with a
+    // digit, +, -, ., ^ or _, or one made only of dots. ACL2 would read some
+    // of these as numbers and refuses others, so none is a bare symbol.
+    function numberLike(run) {
+        return (/[0-9]/.test(run) && /^[0-9+\-.\^_]/.test(run)) || /^\.+$/.test(run);
+    }
+
+    function atom() {
+        var c = text.charCodeAt(pos), begin = pos, part, item, r, j;
+        if (c === 34) {
+            return string(delimited(34));
+        }
+        if (c === 35) {
+            if (text.charCodeAt(pos + 1) === 92) {
+                c = text.charCodeAt(pos + 2);
+                need(pos + 2 < text.length && c <= 255, "Expected a byte after #\\");
+                j = text.charCodeAt(pos + 3);
+                need(j === 32 || j === 10 || j === 59 || j === 41,
+                    "A character must be followed by a space, a line feed, a semicolon or a closing parenthesis");
                 pos += 3;
-                r = readRational(plainRun());
-                need(raw.charCodeAt(pos) === 32, "Expected one space between complex parts");
-                pos += 1;
-                j = readRational(plainRun());
-                need(j.sign && raw.charCodeAt(pos) === 41, "Invalid complex rational");
-                pos += 1;
-                return complex(r, j);
+                return character(c);
             }
-            start = pos;
-            part = symbolPart();
-            if (raw.substr(pos, 2) !== "::") {
-                need(c !== 124, "Expected a symbol after a delimited package name");
-                return readRational(part);
-            }
-            pkg = part;
+            need(text.substr(pos, 3) === "#C(", "Expected a character or complex rational");
+            pos += 3;
+            r = readRational(plainRun());
+            need(r !== null && text.charCodeAt(pos) === 32, "Expected a rational and one space in a complex rational");
+            pos += 1;
+            j = readRational(plainRun());
+            need(j !== null && j.sign && text.charCodeAt(pos) === 41, "Invalid complex rational");
+            pos += 1;
+            return complex(r, j);
+        }
+        part = symbolPart();
+        if (text.charCodeAt(pos) === 58 && text.charCodeAt(pos + 1) === 58) {
             pos += 2;
-            part = symbolPart();
-            item = symbol(pkg, part);
-            if (checkSymbols && !exists(item)) {
-                reject("Symbol does not exist: " + raw.slice(start, pos));
+            item = symbol(part, symbolPart());
+            if (reading.input !== "ground" && !exists(item)) {
+                reject("Symbol does not exist: " + text.slice(begin, pos));
             }
             return item;
         }
+        if (c !== 124) {
+            r = readRational(part);
+            if (r !== null) {
+                return r;
+            }
+            need(!numberLike(part), "A run of plain characters that is like a number or made only of dots: " + part);
+        }
+        return bareSymbol(part, begin);
+    }
 
-        function datum() {
-            var nesting = [], value, elements, tail;
-            while (true) {
-                while (raw.charCodeAt(pos) === 40) {
-                    pos += 1;
-                    nesting.push([]);
-                }
-                value = atom();
-                while (nesting.length) {
-                    elements = nesting[nesting.length - 1];
-                    elements.push(value);
-                    tail = nil;
-                    if (raw.substr(pos, 3) === " . ") {
-                        pos += 3;
-                        tail = atom();
-                        need(tail !== nil && raw.charCodeAt(pos) === 41,
-                            "Expected an atom other than NIL as the final cdr");
-                    } else if (raw.charCodeAt(pos) !== 41) {
-                        need(raw.charCodeAt(pos) === 32, "Expected one space or a closing parenthesis");
-                        pos += 1;
+    // A datum, read with an explicit stack of the lists it is inside. Inside
+    // a list, a dot between whitespace after an element is the dot of a dotted
+    // list, and one datum, an atom, and the closing parenthesis follow it. A
+    // dot anywhere else is an error, as every run made only of dots is.
+    function datum() {
+        var nesting = [], value, elements, tail;
+        while (true) {
+            while (text.charCodeAt(pos) === 40) {
+                pos += 1;
+                nesting.push([]);
+            }
+            value = atom();
+            while (nesting.length) {
+                elements = nesting[nesting.length - 1];
+                elements.push(value);
+                tail = nil;
+                if (text.charCodeAt(pos) !== 41) {
+                    separator();
+                    if (text.charCodeAt(pos) !== 46 || !startsWhitespace(text.charCodeAt(pos + 1))) {
                         break;
                     }
                     pos += 1;
-                    value = list(elements, tail);
-                    nesting.pop();
+                    separator();
+                    tail = atom();
+                    need(tail !== nil && text.charCodeAt(pos) === 41,
+                        "Expected an atom other than NIL as the final cdr, then a closing parenthesis");
                 }
-                if (!nesting.length) {
-                    return value;
-                }
+                pos += 1;
+                value = list(elements, tail);
+                nesting.pop();
+            }
+            if (!nesting.length) {
+                return value;
             }
         }
     }
 
-    function input(name, source) {
-        return {input: name, source: source, start: 0, number: 0};
+    // Reads the form that begins at pos, after the whitespace before it, and
+    // returns its word and data.
+    function readForm(source) {
+        var wordStart, word, data = [], c = text.charCodeAt(pos);
+        need(isByte(c), "A byte other than 10 or 32 to 126 between forms");
+        need(c === 40, "Expected a form, which begins with an opening parenthesis");
+        need(pos > source.end, "Expected whitespace between two forms");
+        pos += 1;
+        wordStart = pos;
+        c = text.charCodeAt(pos);
+        while ((c >= 97 && c <= 122) || c === 45) {
+            pos += 1;
+            c = text.charCodeAt(pos);
+        }
+        need(pos > wordStart, "Expected a format word");
+        word = text.slice(wordStart, pos);
+        while (text.charCodeAt(pos) !== 41) {
+            separator();
+            data.push(datum());
+        }
+        pos += 1;
+        source.pos = source.end = pos;
+        return {word: word, data: data};
     }
 
-    function locate(source, number) {
-        place = {input: source.input, number: number};
+    function isWordByte(c) {
+        return (c >= 97 && c <= 122) || c === 45;
     }
 
-    function nextLine(source, admitted) {
-        var end, raw;
-        while (source.start < source.source.length) {
+    // Passes over whitespace and in-package statements up to the next form
+    // that is numbered, and says whether one remains. An in-package statement
+    // sets the current package of its input to a package that exists and is
+    // not hidden. It is not numbered: it belongs, like whitespace, to the
+    // form after it, so an error in it is an error of that form, or of one
+    // more form after the last.
+    function skipToForm(source) {
+        var form, pkg;
+        text = source.text;
+        reading = source;
+        pos = source.pos;
+        while (true) {
+            skipWhitespace();
+            source.pos = pos;
+            if (pos === text.length) {
+                return false;
+            }
+            if (text.substr(pos, 11) !== "(in-package" || isWordByte(text.charCodeAt(pos + 11))) {
+                return true;
+            }
+            locate(source, source.number + 1, pos);
+            pieces = null;
+            form = readForm(source);
+            need(form.data.length === 1 && form.data[0].kind === STRING,
+                "An in-package statement takes one datum, a string");
+            pkg = packages[form.data[0].value];
+            need(pkg !== undefined && !pkg.hidden, "An in-package statement names a package that does not exist or is hidden");
+            source.currentPackage = form.data[0].value;
+        }
+    }
+
+    // Reads the next numbered form of an input and returns its word and data,
+    // or null when none remains. Each form owns the whitespace and the
+    // in-package statements before it, so an error there is an error of that
+    // form. With a table of admitted forms, a form that is the same as one
+    // already in the table, the same word and equal data, is passed over.
+    function nextForm(source, admitted) {
+        var form, canonical;
+        while (skipToForm(source)) {
             source.number += 1;
-            locate(source, source.number);
-            end = source.source.indexOf("\n", source.start);
-            need(end >= 0, "Line has no final line feed");
-            raw = source.source.slice(source.start, end);
-            source.start = end + 1;
-            if (admitted && admitted[raw]) {
-                continue;
+            locate(source, source.number, pos);
+            pieces = admitted ? [] : null;
+            pieceStart = pos;
+            form = readForm(source);
+            if (!admitted) {
+                return form;
             }
-            if (admitted) {
-                admitted[raw] = true;
+            pieces.push(text.slice(pieceStart, pos));
+            canonical = pieces.length === 1 ? pieces[0] : pieces.join("");
+            pieces = null;
+            if (!admitted[canonical]) {
+                admitted[canonical] = true;
+                return form;
             }
-            return parseLine(raw, source.input !== "ground");
         }
         return null;
+    }
+
+    // Whether a numbered form remains in an input.
+    function remains(source) {
+        return skipToForm(source);
     }
 
     function variable(datum) {
@@ -1009,21 +1185,21 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
     }
 
-    function exactData(line, count) {
-        need(line.data.length === count, "Wrong number of data on a " + line.word + " line");
+    function exactData(form, count) {
+        need(form.data.length === count, "Wrong number of data on a " + form.word + " form");
     }
 
     function loadGround(source) {
-        var line, data, values, index, pkg;
-        locate(source, 1);
-        while ((line = nextLine(source))) {
-            data = line.data;
-            switch (line.word) {
+        var form, data, values, index, pkg;
+        locate(source, 1, 0);
+        while ((form = nextForm(source))) {
+            data = form.data;
+            switch (form.word) {
             case "package":
                 declarePackage(data, false, true);
                 break;
             case "specials":
-                exactData(line, 1);
+                exactData(form, 1);
                 values = properSymbols(data[0]);
                 for (index = 0; index < values.length; index += 1) {
                     need(values[index].pkg === cl, "A special name must belong to COMMON-LISP");
@@ -1031,7 +1207,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
                 }
                 break;
             case "primitive":
-                exactData(line, 2);
+                exactData(form, 2);
                 freshName(data[0], true, true);
                 functions[data[0].id] = arity(data[1]);
                 primitives[data[0].id] = true;
@@ -1066,15 +1242,15 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     }
 
     // A statement of the library takes its entry from the library's proofs.
-    function admit(line, proofInput, inLibrary) {
-        var data = line.data, statement;
-        switch (line.word) {
+    function admit(form, proofInput, inLibrary) {
+        var data = form.data, statement;
+        switch (form.word) {
         case "package":
         case "hidden-package":
-            declarePackage(data, line.word === "hidden-package", false);
+            declarePackage(data, form.word === "hidden-package", false);
             return;
         case "reserve":
-            exactData(line, 1);
+            exactData(form, 1);
             freshName(data[0], false, false);
             return;
         case "define":
@@ -1088,15 +1264,15 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             return;
         case "theorem":
         case "axiom":
-            exactData(line, 2);
+            exactData(form, 2);
             freshName(data[0], false, false);
             checkTerm(data[1], null, null, false);
-            if (line.word === "axiom" && inLibrary) {
+            if (form.word === "axiom" && inLibrary) {
                 givenFacts += 1;
-            } else if (line.word === "axiom") {
+            } else if (form.word === "axiom") {
                 assumed += 1;
             }
-            statement = {head: data[0], entry: line.word === "theorem" ? "theorem" : null,
+            statement = {head: data[0], entry: form.word === "theorem" ? "theorem" : null,
                 facts: [[data[0], [data[1]]]]};
             break;
         default:
@@ -1319,19 +1495,19 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         return [phi];
     }
 
-    function step(line, previous, available) {
-        var data = line.data, p, q, index, j, term, fn, args, found;
+    function step(form, previous, available) {
+        var data = form.data, p, q, index, j, term, fn, args, found;
         var bindings, body, value, result;
-        switch (line.word) {
+        switch (form.word) {
         case "fact":
-            exactData(line, 1);
+            exactData(form, 1);
             term = data[0];
             need(term.kind === STRING || term.kind === SYMBOL, "Fact name must be a symbol or a string");
             p = term.kind === STRING ? stringFacts[term.value] : facts[term.id];
             need(p, "Fact is not in use");
             return p;
         case "instantiate":
-            exactData(line, 2);
+            exactData(form, 2);
             p = previous[position(data[0], previous.length)];
             return instantiateClause(p, substitution(data[1]), available);
         case "subsume":
@@ -1353,7 +1529,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             }
             return q;
         case "cut":
-            exactData(line, 2);
+            exactData(form, 2);
             p = previous[position(data[0], previous.length)];
             q = previous[position(data[1], previous.length)];
             need(p.length && q.length && isCall(q[0], not, 1) && sameDatum(p[0], q[0].cdr.car),
@@ -1366,7 +1542,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             q = previous[position(data[1], previous.length)];
             return substituteAt(p, q, data, available);
         case "beta":
-            exactData(line, 1);
+            exactData(form, 1);
             term = data[0];
             checkTerm(term, null, null, false);
             need(term.kind === PAIR && term.car.kind === PAIR, "Expected a lambda application");
@@ -1375,7 +1551,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             checkBudget(5 + term.size + instantiatedSize(body, bindings), available);
             return [call(equal, [term, applyBindings(body, bindings)])];
         case "compute":
-            exactData(line, 1);
+            exactData(form, 1);
             term = data[0];
             checkTerm(term, null, null, false);
             need(term.kind === PAIR && term.car.kind === SYMBOL && primitives[term.car.id],
@@ -1398,7 +1574,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             result = call(equal, [term, quoted(value)]);
             return [result];
         case "induct":
-            exactData(line, 5);
+            exactData(form, 5);
             p = previous[position(data[0], previous.length)];
             q = previous[position(data[1], previous.length)];
             return induction(p, q, data[2], data[3], items(data[4]), available);
@@ -1407,17 +1583,17 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
     }
 
-    function prove(readProofLine, goal) {
-        var previous = [], available = limit, line, conclusion, size;
+    function prove(readProofForm, goal) {
+        var previous = [], available = limit, form, conclusion, size;
         while (true) {
-            line = readProofLine("Proof ended before its qed");
-            if (line.word === "qed") {
-                exactData(line, 0);
+            form = readProofForm("Proof ended before its qed");
+            if (form.word === "qed") {
+                exactData(form, 0);
                 need(previous.length && sameClause(previous[previous.length - 1], goal),
                     "Proof does not end with the required clause");
                 return;
             }
-            conclusion = step(line, previous, available);
+            conclusion = step(form, previous, available);
             size = clauseSize(conclusion);
             checkBudget(size, available);
             available -= size;
@@ -1495,7 +1671,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
     }
 
-    function measures(definition, terms, readProofLine) {
+    function measures(definition, terms, readProofForm) {
         var clauses = [], bySize = table(), total = 0, index;
         for (index = 0; index < terms.length; index += 1) {
             checkTerm(terms[index], definition.definitions[index].formals.scope, null, false);
@@ -1505,7 +1681,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         callObligations(definition, terms, record);
         activate(definition);
         for (index = 0; index < clauses.length; index += 1) {
-            prove(readProofLine, clauses[index]);
+            prove(readProofForm, clauses[index]);
         }
 
         function record(clause, size) {
@@ -1527,7 +1703,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
     }
 
-    function witness(definition, witnesses, readProofLine) {
+    function witness(definition, witnesses, readProofForm) {
         var renames = table(), index, fn, target, fact;
         for (index = 0; index < witnesses.length; index += 1) {
             fn = witnesses[index];
@@ -1538,72 +1714,72 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
         for (index = 0; index < definition.facts.length; index += 1) {
             fact = definition.facts[index][1][0];
-            prove(readProofLine, [rewrite(fact, null, renames, false)]);
+            prove(readProofForm, [rewrite(fact, null, renames, false)]);
         }
     }
 
     // Returns true for a skip, which the caller counts.
-    function finishEntry(definition, line, readProofLine) {
-        var data = line.data;
-        need((line.word === definition.entry || line.word === "skip") && data[0] === definition.head,
+    function finishEntry(definition, form, readProofForm) {
+        var data = form.data;
+        need((form.word === definition.entry || form.word === "skip") && data[0] === definition.head,
             "Expected " + definition.entry + " or skip for the pending statement");
-        if (line.word === "skip") {
-            exactData(line, 1);
+        if (form.word === "skip") {
+            exactData(form, 1);
             return true;
         }
-        if (line.word === "theorem") {
-            exactData(line, 1);
-            prove(readProofLine, definition.facts[0][1]);
+        if (form.word === "theorem") {
+            exactData(form, 1);
+            prove(readProofForm, definition.facts[0][1]);
         } else {
-            exactData(line, definition.known.length + 1);
-            if (line.word === "measure") {
-                measures(definition, data.slice(1), readProofLine);
+            exactData(form, definition.known.length + 1);
+            if (form.word === "measure") {
+                measures(definition, data.slice(1), readProofForm);
             } else {
-                witness(definition, data.slice(1), readProofLine);
+                witness(definition, data.slice(1), readProofForm);
             }
         }
         return false;
     }
 
-    function localDefinition(line, readProofLine) {
-        var definition = prepareDefine(line.data, false), head;
+    function localDefinition(form, readProofForm) {
+        var definition = prepareDefine(form.data, false), head;
         if (definition.entry) {
-            head = readProofLine("Recursive proof definition needs a measure or skip");
-            if (finishEntry(definition, head, readProofLine)) {
+            head = readProofForm("Recursive proof definition needs a measure or skip");
+            if (finishEntry(definition, head, readProofForm)) {
                 skipped += 1;
             }
         }
         establish(definition);
     }
 
-    function lemma(line, readProofLine) {
-        need(line.data.length >= 2, "Expected a lemma name and one or more literals");
-        var name = line.data[0], literals = line.data.slice(1), index;
+    function lemma(form, readProofForm) {
+        need(form.data.length >= 2, "Expected a lemma name and one or more literals");
+        var name = form.data[0], literals = form.data.slice(1), index;
         freshName(name, false, false);
         for (index = 0; index < literals.length; index += 1) {
             checkTerm(literals[index], null, null, false);
         }
-        prove(readProofLine, literals);
+        prove(readProofForm, literals);
         facts[name.id] = literals;
     }
 
-    // A statement of the library is given when no line of its proofs remains
+    // A statement of the library is given when no form of its proofs remains
     // or when its entry is a skip; it then returns false.
     function checkStatementEntry(definition, proofInput, inLibrary) {
         var statementPlace = place, head;
-        if (inLibrary && proofInput.start === proofInput.source.length) {
+        if (inLibrary && !remains(proofInput)) {
             return false;
         }
         while (true) {
-            head = readProofLine("Missing entry for a statement with obligations");
+            head = readProofForm("Missing entry for a statement with obligations");
             if (head.word === "define") {
-                localDefinition(head, readProofLine);
+                localDefinition(head, readProofForm);
             } else if (head.word === "lemma") {
-                lemma(head, readProofLine);
+                lemma(head, readProofForm);
             } else if (head.word === "choose") {
                 admitChoose(head.data, false);
             } else {
-                if (finishEntry(definition, head, readProofLine)) {
+                if (finishEntry(definition, head, readProofForm)) {
                     if (inLibrary) {
                         return false;
                     }
@@ -1613,17 +1789,19 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             }
         }
 
-        function readProofLine(message) {
+        function readProofForm(message) {
             place = statementPlace;
-            var line = nextLine(proofInput);
-            need(line, message);
-            return line;
+            var form = nextForm(proofInput);
+            need(form, message);
+            return form;
         }
     }
 
     function finished(source) {
-        locate(source, source.number + 1);
-        need(source.start === source.source.length, "Proof input remains after the last statement");
+        if (remains(source)) {
+            locate(source, source.number + 1, source.pos);
+            reject("Proof input remains after the last statement");
+        }
     }
 
     try {
@@ -1632,13 +1810,13 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         var statementInput = input("statements", statements);
         var proofInput = input("proofs", proofs);
         var libraryProofInput = input("library-proofs", libraryProofs || "");
-        var line;
-        while ((line = nextLine(libraryInput, seen))) {
-            admit(line, libraryProofInput, true);
+        var form;
+        while ((form = nextForm(libraryInput, seen))) {
+            admit(form, libraryProofInput, true);
         }
         finished(libraryProofInput);
-        while ((line = nextLine(statementInput, seen))) {
-            admit(line, proofInput, false);
+        while ((form = nextForm(statementInput, seen))) {
+            admit(form, proofInput, false);
         }
         finished(proofInput);
         if (skipped || assumed || givenDefinitions || givenFacts) {

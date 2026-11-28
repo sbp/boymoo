@@ -6,7 +6,7 @@ The signatures and the table of the lemmas are in `prover/sig/library2.md`.
 
 `library-library-build` is `library-library-build-before-count`, `library-library-count-lemmas` and `library-library-build-after-count`. A Library of the kind `:slice` or `:book` is built from the same three with lemmas of its own between them: `lemmas-slice-library-build` of `prover/lemmas.lisp` adds `SELF-EQUALITY-REFLEXIVE`, runs the first part, adds `SELF-NUMBER-IF` and `SELF-LEN-NUMBER`, calls `library-library-count-lemmas-for-slice`, and runs the last part.
 
-The proofs of the count lemmas depend on the kind of the Proof and on those two facts. `ABS-NUMBER`, `LENGTH-NUMBER` and `COUNT-NUMBER` are proved by the cases of the body of each function (`proof-proof-by-value`). With the kind `:slice` or `:book`, two branches that do not depend on their test are joined by `SELF-NUMBER-IF`, a leaf that is a call of `LEN` is settled by `SELF-LEN-NUMBER`, and a leaf that is a constant by `proof-proof-prove`. The clauses of the lemmas are the same for every kind; their step lines need not be.
+The proofs of the count lemmas depend on the kind of the Proof and on those two facts. `ABS-NUMBER`, `LENGTH-NUMBER` and `COUNT-NUMBER` are proved by the cases of the body of each function (`proof-proof-by-value`). With the kind `:slice` or `:book`, two branches that do not depend on their test are joined by `SELF-NUMBER-IF`, a leaf that is a call of `LEN` is settled by `SELF-LEN-NUMBER`, and a leaf that is a constant by `proof-proof-prove`. The clauses of the lemmas are the same for every kind; their steps need not be.
 
 ## The order
 

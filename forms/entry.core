@@ -1,0 +1,75 @@
+; The entry of the compiled forms tool: program text that the compiler of
+; compiler/README.md compiles after canonicaliser/package.core,
+; canonicaliser/canonicaliser.core, canonicaliser/entry.core (for its
+; frames, numbers and failures) and forms/forms.core, with the form
+; (entry ...) that names FORMS-FRAMED. The executable reads its standard
+; input as one string, gives it to that function, and writes the string it
+; gives.
+;
+; The input is a frame, as for the compiled canonicaliser
+; (canonicaliser/entry.core). Its fields are: the operation; FIRST and LAST,
+; in decimal; and then, for each input, its role (PACKAGES, ROOTS, CALLERS,
+; KNOWN or SUBJECT) and its text, two fields.
+;
+; The value is the text that the operation writes, canonical text or
+; numbers in decimal, one to a line; or, if a text breaks the rules of the
+; format, a line "!I N MESSAGE", as for the compiled canonicaliser; or the
+; line "!frame" if the input is not a frame.
+
+(in-package "BOYMOO-CANONICALISER")
+
+; The role whose name is the string NAME.
+(define NIL
+  (ROLE-NAMED (NAME)
+    (IF (EQUAL NAME (QUOTE "PACKAGES"))
+        (QUOTE PACKAGES)
+      (IF (EQUAL NAME (QUOTE "ROOTS"))
+          (QUOTE ROOTS)
+        (IF (EQUAL NAME (QUOTE "CALLERS"))
+            (QUOTE CALLERS)
+          (IF (EQUAL NAME (QUOTE "KNOWN"))
+              (QUOTE KNOWN)
+            (QUOTE SUBJECT)))))))
+
+; The inputs that the fields FIELDS give, two fields each: a list of pairs
+; (ROLE . TEXT).
+(define NIL
+  (FRAMED-INPUTS (FIELDS)
+    (IF (IF (CONSP FIELDS) (CONSP (CDR FIELDS)) (QUOTE NIL))
+        (CONS (CONS (ROLE-NAMED (CAR FIELDS)) (CAR (CDR FIELDS)))
+              (FRAMED-INPUTS (CDR (CDR FIELDS))))
+      (QUOTE NIL))))
+
+; The numbers NUMBERS in decimal, each followed by a line feed, reversed
+; before ACC.
+(define NIL
+  (NUMBERS-CHARS (NUMBERS ACC)
+    (IF (CONSP NUMBERS)
+        (NUMBERS-CHARS (CDR NUMBERS)
+                       (CONS (CODE-CHAR (QUOTE 10)) (DECIMAL-CHARS (CAR NUMBERS) ACC)))
+      ACC)))
+
+; The text of the value VALUE of an operation.
+(define NIL
+  (VALUE-TEXT (VALUE)
+    (IF (STRINGP VALUE)
+        VALUE
+      (IF (FAILUREP VALUE)
+          (FAILURE-TEXT VALUE)
+        (COERCE (REV (NUMBERS-CHARS VALUE (QUOTE NIL)) (QUOTE NIL)) (QUOTE STRING))))))
+
+(define NIL
+  (FORMS-FRAMED (TEXT)
+    (FORMS-FIELDS (FRAME-FIELDS TEXT))))
+
+(define NIL
+  (FORMS-FIELDS (FIELDS)
+    (IF (IF (CONSP FIELDS)
+            (IF (CONSP (CDR FIELDS)) (CONSP (CDR (CDR FIELDS))) (QUOTE NIL))
+          (QUOTE NIL))
+        (VALUE-TEXT (FORMS (CAR FIELDS)
+                           (FIELD-NUMBER (CAR (CDR FIELDS)))
+                           (FIELD-NUMBER (CAR (CDR (CDR FIELDS))))
+                           (FRAMED-INPUTS (CDR (CDR (CDR FIELDS))))))
+      (QUOTE "!frame
+"))))

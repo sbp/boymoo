@@ -157,31 +157,31 @@
                      proof-load-string)))
 
 (defthmd data-build-places-header
-  (implies (and (proof-image-at-p (car (boymoo-compiler::data-build lines package-lines)) base machine)
-                (car (data-image-parts lines package-lines)))
+  (implies (and (proof-image-at-p (car (boymoo-compiler::data-build forms package-forms)) base machine)
+                (car (data-image-parts forms package-forms)))
            (data-placed-characters-p
-            (data-forward-chunk-characters (car (data-image-parts lines package-lines))) base machine))
+            (data-forward-chunk-characters (car (data-image-parts forms package-forms))) base machine))
   :hints (("Goal" :use ((:instance placed-first-fragment
-                                   (image (car (boymoo-compiler::data-build lines package-lines)))
+                                   (image (car (boymoo-compiler::data-build forms package-forms)))
                                    (characters (data-forward-chunk-characters
-                                                (car (data-image-parts lines package-lines))))))
+                                                (car (data-image-parts forms package-forms))))))
                   :in-theory (e/d (data-build-header-fragment)
                                  (placed-first-fragment boymoo-compiler::data-write
                                   proof-image-at-p data-header-stays-in-one-fragment)))))
 
 (defthmd data-build-places-nil-root-bytes
-  (implies (and (proof-image-at-p (car (boymoo-compiler::data-build lines package-lines)) base machine)
-                (car (data-image-parts lines package-lines)))
+  (implies (and (proof-image-at-p (car (boymoo-compiler::data-build forms package-forms)) base machine)
+                (car (data-image-parts forms package-forms)))
            (data-placed-characters-p (boymoo-compiler::prepend-word *proof-nil* 8 nil)
                                      (+ base 24) machine))
   :hints (("Goal" :use (data-build-places-header
                        (:instance data-placed-word-chunk-at-index
-                                  (index 3) (chunks (car (data-image-parts lines package-lines)))))
+                                  (index 3) (chunks (car (data-image-parts forms package-forms)))))
                   :in-theory (disable proof-fragments-at-p proof-fragments-size
                                       proof-fragments-p proof-image-p boymoo-compiler::prepend-word))))
 
 (defthmd data-build-has-empty-dynamic-root
-  (implies (proof-image-at-p (car (boymoo-compiler::data-build lines package-lines)) base machine)
+  (implies (proof-image-at-p (car (boymoo-compiler::data-build forms package-forms)) base machine)
            (equal (proof-dynamic-root base machine) *proof-nil*))
   :hints (("Goal" :use (data-build-places-nil-root-bytes
                        (:instance data-load-placed-word (address (+ base 24))

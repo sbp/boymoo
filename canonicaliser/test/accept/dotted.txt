@@ -1,0 +1,3 @@
+(in-package "ACL2")
+(reserve (QUOTE (A B . C)))
+(reserve (QUOTE (1 . "s")))

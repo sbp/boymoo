@@ -252,10 +252,10 @@
                  (consp signature)
                  (equal owner (faithful-constraint-owner (car signature) wrld))
                  (faithful-pending-candidates-p pending wrld)
-                 (member-equal (cons :stmt line)
+                 (member-equal (cons :stmt form)
                                (faithful-direct-constrain-items signature owner pending wrld))
-                 (member-equal pair (cadr (cadr line))))
-            (faithful-constraint-formula-from-world-p pair (cadr line) wrld))
+                 (member-equal pair (cadr (cadr form))))
+            (faithful-constraint-formula-from-world-p pair (cadr form) wrld))
    :hints (("Goal"
             :use faithful-pending-lookup
             :in-theory (e/d (faithful-direct-constrain-items
@@ -271,38 +271,38 @@
 
 (local
  (defthm faithful-constraint-formula-of-origin
-   (let ((origin (faithful-statement-origin line lo hi translations wrld)))
-     (implies (and (equal (car line) "constrain")
-                   (member-equal pair (cadr (cadr line)))
+   (let ((origin (faithful-statement-origin form lo hi translations wrld)))
+     (implies (and (equal (car form) "constrain")
+                   (member-equal pair (cadr (cadr form)))
                    (plist-worldp-with-formals wrld)
                    (faithful-constraint-world-p wrld)
                    (faithful-fact-world-p wrld)
                    origin)
-              (faithful-constraint-formula-from-world-p pair (cadr line) wrld)))
+              (faithful-constraint-formula-from-world-p pair (cadr form) wrld)))
    :hints (("Goal"
-            :use (faithful-statement-origin-produces-line
+            :use (faithful-statement-origin-produces-form
                   faithful-landmark-of-statement-origin
                   faithful-pending-of-statement-origin
                   (:instance faithful-constraint-items-of-event
                              (ev (car (faithful-statement-origin
-                                       line lo hi translations wrld)))
+                                       form lo hi translations wrld)))
                              (encl (cadr (faithful-statement-origin
-                                         line lo hi translations wrld)))
+                                         form lo hi translations wrld)))
                              (pending (caddr (faithful-statement-origin
-                                             line lo hi translations wrld)))
+                                             form lo hi translations wrld)))
                              (defined (cadddr (faithful-statement-origin
-                                               line lo hi translations wrld))))
+                                               form lo hi translations wrld))))
                   (:instance faithful-constraint-formula-of-items
                              (signature (faithful-event-names
                                          (car (faithful-statement-origin
-                                               line lo hi translations wrld))))
+                                               form lo hi translations wrld))))
                              (owner (faithful-constraint-owner
                                      (car (faithful-event-names
                                            (car (faithful-statement-origin
-                                                 line lo hi translations wrld))))
+                                                 form lo hi translations wrld))))
                                      wrld))
                              (pending (caddr (faithful-statement-origin
-                                              line lo hi translations wrld)))))
+                                              form lo hi translations wrld)))))
             :in-theory (disable bx-event-items bx-constrain-items
                                 faithful-event-names
                                 faithful-pending-candidates-p plist-worldp-with-formals)
@@ -311,22 +311,22 @@
 
 (defthm faithful-constrain-formula-source
   (implies
-   (and (equal (car line) "constrain")
-        (member-equal pair (cadr (cadr line)))
+   (and (equal (car form) "constrain")
+        (member-equal pair (cadr (cadr form)))
         (plist-worldp-with-formals wrld)
         (faithful-constraint-world-p wrld)
         (faithful-fact-world-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir
                                                        cbd wrld)))))
-   (faithful-constraint-formula-from-world-p pair (cadr line) wrld))
+   (faithful-constraint-formula-from-world-p pair (cadr form) wrld))
   :hints (("Goal"
            :use (faithful-library-statement-has-origin
                  faithful-book-statement-has-origin
                  (:instance faithful-constraint-formula-of-origin (lo 0))
                  faithful-constraint-formula-of-origin)
-           :in-theory (disable bx-library-lines bx-book-lines plist-worldp-with-formals)
+           :in-theory (disable bx-library-forms bx-book-export-forms plist-worldp-with-formals)
            :do-not-induct t))
   :rule-classes nil)
 
@@ -336,14 +336,14 @@
 
 (defthm faithful-constrain-name-in-use
   (implies
-   (and (equal (car line) "constrain")
-        (member-equal pair (cadr (cadr line)))
+   (and (equal (car form) "constrain")
+        (member-equal pair (cadr (cadr form)))
         (faithful-name-in-use-p (car pair) wrld)
         (plist-worldp-with-formals wrld)
         (faithful-constraint-world-p wrld)
         (faithful-fact-world-p wrld)
-        (or (member-equal line (mv-nth 0 (bx-library-lines ground hi translations wrld)))
-            (member-equal line (mv-nth 0 (bx-book-lines ground boot-hi lo hi
+        (or (member-equal form (mv-nth 0 (bx-library-forms ground hi translations wrld)))
+            (member-equal form (mv-nth 0 (bx-book-export-forms ground boot-hi lo hi
                                                        translations books-dir cbd wrld)))))
    (and (getprop (car pair) 'theorem nil 'current-acl2-world wrld)
         (equal pair
@@ -354,7 +354,7 @@
            :in-theory (e/d (faithful-constraint-formula-from-world-p
                             faithful-constraint-formula-p faithful-formula-data-p
                             faithful-unused-formula-name-p)
-                           (bx-library-lines bx-book-lines fgetprop
+                           (bx-library-forms bx-book-export-forms fgetprop
                             unknown-constraints-p faithful-indexed-conjunct-p
                             plist-worldp-with-formals))
            :do-not-induct t))

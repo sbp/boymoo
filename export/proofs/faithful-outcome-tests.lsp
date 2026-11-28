@@ -28,8 +28,8 @@
   :strengthen t)
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-choice-lo)
-                 (max-absolute-event-number (w state)) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-choice-lo)
+                        (max-absolute-event-number (w state)) nil "" "" (w state))
   (declare (ignore program aids))
   (let ((expected
          '(("choose" (faithful-closed-choice (x) nil (equal x 'sample) nil))
@@ -56,8 +56,8 @@
 ; available generated label.
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-label-lo)
-                 (@ faithful-label-hi) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-label-lo)
+                        (@ faithful-label-hi) nil "" "" (w state))
   (declare (ignore program aids))
   (let* ((name '|FAITHFUL-COLLISION constraint 1 1000|)
          (stored-fact (getprop name 'theorem nil 'current-acl2-world (w state))))
@@ -74,13 +74,13 @@
 (defun faithful-test-function-in-constraint-p (fn statements)
   (if (endp statements)
       nil
-    (let ((line (car statements)))
-      (or (and (equal (car line) "constrain")
-               (assoc-eq fn (car (cadr line))))
+    (let ((form (car statements)))
+      (or (and (equal (car form) "constrain")
+               (assoc-eq fn (car (cadr form))))
           (faithful-test-function-in-constraint-p fn (cdr statements))))))
 
 (mv-let (statements program notes)
-  (bx-library-lines (@ faithful-ground-fns) (@ faithful-label-hi)
+  (bx-library-forms (@ faithful-ground-fns) (@ faithful-label-hi)
                     nil (w state))
   (declare (ignore program))
   (faithful-test "library constraint label exhaustion"
@@ -120,8 +120,8 @@
                (equal (faithful-routing::f (cons x y)) (cons x y))))))
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-routing-lo)
-                 (max-absolute-event-number (w state)) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-routing-lo)
+                        (max-absolute-event-number (w state)) nil "" "" (w state))
   (declare (ignore program aids))
   (faithful-test "constraint labels and deferred definitions"
                  (and (equal (strip-cars statements)
@@ -138,7 +138,7 @@
                       (equal (cadr (cadr (nth 3 statements)))
                              '(faithful-route-two (x) (faithful-route-one x)))
                       (not (faithful-note-of-kind-p
-                            "line that could not be admitted in order" notes))
+                            "form that could not be admitted in order" notes))
                       (not (faithful-first-statement-problem statements (w state))))))
 
 ; A sibling whose defining equation belongs to the constraint stays in
@@ -157,8 +157,8 @@
     :rule-classes nil))
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-mixed-lo)
-                 (max-absolute-event-number (w state)) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-mixed-lo)
+                        (max-absolute-event-number (w state)) nil "" "" (w state))
   (declare (ignore program aids))
   (let* ((args (cadr (cadr statements)))
          (equation (assoc-equal '|FAITHFUL-MIXED-SIBLING definition| (cadr args))))
@@ -172,7 +172,7 @@
                                '(|FAITHFUL-MIXED-SIBLING definition|
                                  (equal (faithful-mixed-sibling x) (faithful-mixed-f x))))
                         (not (faithful-note-of-kind-p
-                              "line that could not be admitted in order" notes))
+                              "form that could not be admitted in order" notes))
                         (not (faithful-first-statement-problem statements (w state)))))))
 
 ; The event landmarks below put two constrained functions inside an
@@ -199,7 +199,7 @@
          '(faithful-unlisted-choice defchoose-axiom equal (faithful-unlisted-choice) 'sample)
          (w state))))
   (mv-let (statements program notes aids)
-    (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) lo hi nil "" "" wrld)
+    (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) lo hi nil "" "" wrld)
     (declare (ignore program aids))
     (faithful-test "unlisted constrained functions"
                    (and (equal statements '(("constrain" (((faithful-only-sibling 0)) nil))))
@@ -216,7 +216,7 @@
 ; FACT0 is an axiom of the sampled books with no name in the ground theory.
 
 (mv-let (statements program notes)
-  (bx-library-lines (@ faithful-ground-fns) (@ faithful-sample-hi) nil (w state))
+  (bx-library-forms (@ faithful-ground-fns) (@ faithful-sample-hi) nil (w state))
   (declare (ignore program notes))
   (let ((formula (getprop 'fact0 'theorem nil 'current-acl2-world (w state))))
     (faithful-test "library axiom outside the ground theory"
@@ -250,8 +250,8 @@
                (equal (faithful-label-b::f (cons x y)) (cons x y))))))
 
 (mv-let (statements program notes aids)
-  (bx-book-lines (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-shared-label-lo)
-                 (max-absolute-event-number (w state)) nil "" "" (w state))
+  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-shared-label-lo)
+                        (max-absolute-event-number (w state)) nil "" "" (w state))
   (declare (ignore program aids))
   (let* ((first (nth 2 statements))
          (second (nth 3 statements))
@@ -275,4 +275,4 @@
                                      '(equal (faithful-label-b::f (cons x y)) (cons x y))))
                         (not (faithful-first-statement-problem statements (w state)))
                         (not (faithful-note-of-kind-p
-                              "line that could not be admitted in order" notes))))))
+                              "form that could not be admitted in order" notes))))))

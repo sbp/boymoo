@@ -75,7 +75,7 @@ Bindings that a rule takes are a list of two-member lists `(variable term)`. A s
 
 ## The rules
 
-Each rule returns a Step. Its word and data are those of the step lines of `spec/formats.md`, section 6. `proof` is a Proof, `step` and the other premises are Steps, and bindings are as above, with `nil` for none.
+Each rule returns a Step. Its word and data are those of the steps of `spec/formats.md`, section 6. `proof` is a Proof, `step` and the other premises are Steps, and bindings are as above, with `nil` for none.
 
 | Call | Value | Failure |
 |---|---|---|
@@ -106,10 +106,10 @@ Two functions use the rules on a fact and its premises:
 |---|---|---|
 | `(proof-write datum)` | The text of the datum (`prover/sig/reader.md`), after `proof-thaw`. | `"index"`, from `proof-thaw`. |
 | `(proof-write-list data)` | The list of the texts of the data. | The same. |
-| `(proof-line word data)` | The line `(word datum ...)` of the string `word` and the list `data`, with its line feed. | The same. |
-| `(proof-serialize last)` | The list of the step lines of the proof that ends in the Step `last`. A premise is written as the number of its line, lines are numbered from 1 in the order in which they are first needed, and a line that is equal to an earlier one is not written again. | `"attribute"` when `last` is not a Step, and those of `proof-line`. |
-| `(proof-proof-entry kind name fields proofs)` | The list `(kind name counts text)` of an entry of a proof file: `text` is the head line `(kind field ...)` and then, for each Step of the list `proofs`, its step lines and the line `(qed)`; `counts` is the list of the numbers of step lines. | Those of `proof-serialize`. |
-| `(proof-emitted-lines emitted lines)` | The keys of the table `emitted`, last first, before the list `lines`. `proof-serialize` keeps its lines in such a table, the newest first. | None. |
+| `(proof-form word data)` | The form `(word datum ...)` of the string `word` and the list `data`, with its line feed. | The same. |
+| `(proof-serialize last)` | The list of the steps, each a form in canonical text followed by a line feed, of the proof that ends in the Step `last`. A premise is written as the number of its step, steps are numbered from 1 in the order in which they are first needed, and a step whose form is equal to an earlier one is not written again. | `"attribute"` when `last` is not a Step, and those of `proof-form`. |
+| `(proof-proof-entry kind name fields proofs)` | The list `(kind name counts text)` of an entry of a proof file: `text` is the head form `(kind field ...)` and then, for each Step of the list `proofs`, its steps and the form `(qed)`, each form followed by a line feed; `counts` is the list of the numbers of steps. | Those of `proof-serialize`. |
+| `(proof-emitted-forms emitted forms)` | The keys of the table `emitted`, last first, before the list `forms`. `proof-serialize` keeps the forms of its steps in such a table, the newest first. | None. |
 
 ## Failures of form
 

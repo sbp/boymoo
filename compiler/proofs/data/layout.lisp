@@ -78,7 +78,7 @@
 (local
  (defthm package-table-word-is-not-a-string
    (not (stringp (car (boymoo-compiler::data-packages
-                        lines number packages state-data reversed))))
+                        forms number packages state-data reversed))))
    :hints (("Goal" :in-theory (disable boymoo-compiler::data-package-vectors
                                        boymoo-compiler::data-package-declarations)))))
 
@@ -89,8 +89,8 @@
    :hints (("Goal" :induct (boymoo-compiler::data-bucket-vector tree bits block)))))
 
 ; The remaining allocation after this state is the bucket vector.
-(defun data-before-buckets (lines package-lines)
-  (let* ((package-index (boymoo-compiler::data-package-numbers package-lines 0 nil))
+(defun data-before-buckets (forms package-forms)
+  (let* ((package-index (boymoo-compiler::data-package-numbers package-forms 0 nil))
          (common-lisp (boymoo-compiler::index-get "COMMON-LISP" package-index)))
     (if (not common-lisp)
         (mv nil nil nil)
@@ -98,9 +98,9 @@
         (boymoo-compiler::data-initial common-lisp)
         (declare (ignore nil-name t-name))
         (mv-let (package-word state-data)
-          (boymoo-compiler::data-packages package-lines 0 package-index state-data nil)
+          (boymoo-compiler::data-packages package-forms 0 package-index state-data nil)
           (mv common-lisp package-word
-              (boymoo-compiler::data-program-symbols lines package-index state-data)))))))
+              (boymoo-compiler::data-program-symbols forms package-index state-data)))))))
 
 ; With a heap limit, an odd word holding it follows the bucket vector.
 (defun data-heap-limit-block (limit block)
@@ -120,15 +120,15 @@
 (in-theory (disable data-heap-limit-block))
 
 ; The image is split into its fixed header and the allocation chunks.
-(defun data-image-parts (lines package-lines)
-  (mv-let (common-lisp package-word state-data) (data-before-buckets lines package-lines)
+(defun data-image-parts (forms package-forms)
+  (mv-let (common-lisp package-word state-data) (data-before-buckets forms package-forms)
     (if (not common-lisp)
         (mv nil nil nil)
       (let* ((block (boymoo-compiler::data-block state-data))
              (bucket-word (+ 2 (car block)))
              (block (boymoo-compiler::data-bucket-vector
                      (caddr state-data) 12 (boymoo-compiler::data-word 8388614 block)))
-             (block (data-heap-limit-block (boymoo-compiler::data-heap-limit lines nil) block)))
+             (block (data-heap-limit-block (boymoo-compiler::data-heap-limit forms nil) block)))
         (mv (data-static-header-words (car block) package-word bucket-word common-lisp)
             (cdr block) (cadr state-data))))))
 
@@ -139,31 +139,31 @@
                      boymoo-compiler::data-write boymoo-compiler::data-heap-limit)))
 
 (defthmd data-build-image-and-index
-  (mv-let (header reversed index) (data-image-parts lines package-lines)
-    (and (equal (car (boymoo-compiler::data-build lines package-lines))
+  (mv-let (header reversed index) (data-image-parts forms package-forms)
+    (and (equal (car (boymoo-compiler::data-build forms package-forms))
                 (and header
                      (cons (car header)
                            (boymoo-compiler::data-write
                             (boymoo-compiler::reverse-onto header nil)
                             (boymoo-compiler::data-write reversed nil)))))
-         (equal (mv-nth 1 (boymoo-compiler::data-build lines package-lines)) index)))
+         (equal (mv-nth 1 (boymoo-compiler::data-build forms package-forms)) index)))
   :hints (("Goal" :in-theory (enable data-heap-limit-block))))
 
 ; Later books treat the heap limit through the theorems about it.
 (in-theory (disable boymoo-compiler::data-heap-limit))
 
 (defthm data-image-header-has-ten-words
-  (let ((header (car (data-image-parts lines package-lines))))
+  (let ((header (car (data-image-parts forms package-forms))))
     (implies header (and (consp header) (equal (len header) 10) (data-word-chunks-p header)))))
 
 (defthm data-image-header-initial-root-field
-  (let ((header (car (data-image-parts lines package-lines))))
+  (let ((header (car (data-image-parts forms package-forms))))
     (implies header (equal (nth 3 header) *proof-nil*))))
 
 (defthmd data-build-fragment-count-agreement
-  (mv-let (header reversed index) (data-image-parts lines package-lines)
+  (mv-let (header reversed index) (data-image-parts forms package-forms)
     (declare (ignore index))
-    (let ((image (car (boymoo-compiler::data-build lines package-lines))))
+    (let ((image (car (boymoo-compiler::data-build forms package-forms))))
       (implies header
                (and (proof-fragments-p (cdr image))
                     (equal (proof-fragments-size (cdr image)) (+ 80 (data-chunks-size reversed)))
@@ -173,10 +173,10 @@
                                   boymoo-compiler::reverse-onto data-write-short-word-chunks)))))
 
 (defthmd data-build-header-fragment
-  (mv-let (header reversed index) (data-image-parts lines package-lines)
+  (mv-let (header reversed index) (data-image-parts forms package-forms)
     (declare (ignore index))
     (implies header
-             (equal (cdr (car (boymoo-compiler::data-build lines package-lines)))
+             (equal (cdr (car (boymoo-compiler::data-build forms package-forms)))
                     (cons (coerce (data-forward-chunk-characters header) 'string)
                           (boymoo-compiler::data-write reversed nil)))))
   :hints (("Goal" :in-theory (e/d (data-build-image-and-index)

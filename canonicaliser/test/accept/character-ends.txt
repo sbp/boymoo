@@ -1,0 +1,3 @@
+(reserve (COMMON-LISP::QUOTE (#\A ; a comment
+ #\B
+ #\C)))

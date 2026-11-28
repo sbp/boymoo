@@ -1,0 +1,14 @@
+; Statements for the tests of obligations and skips.
+(in-package "ACL2")
+(theorem T1 (EQUAL X X))
+(define NIL (F (X) (CAR X)))
+(define NIL (G (X) (IF (CONSP X) (G (CDR X)) (QUOTE NIL))))
+; M calls itself only in the executable half of an mbe.
+(define NIL (M (X) (RETURN-LAST (QUOTE MBE1-RAW) (M X) X)))
+(constrain ((C1 1)) NIL)
+(constrain ((C2 1) (C3 1)) ((AX (C2 X))))
+; The same statement as the first.
+(theorem T1
+  (EQUAL X X))
+(theorem T2 (EQUAL X X))
+(define (E O) (E (X) (O X)) (O (X) (E X)))
