@@ -167,8 +167,8 @@ def jobs(ctx):
         'compiler.bootstrap',
         ['sh', 'compiler/bootstrap.sh'],
         'build',
-        inputs=['compiler/bootstrap.sh', 'spec/ground.txt']
-        + COMPILE + CANONICALISE,
+        inputs=['compiler/bootstrap.sh', 'compiler/target.sh',
+                'spec/ground.txt'] + COMPILE + CANONICALISE,
         deps=['runner.build', 'compiler.build'],
         outputs=['build/compiler/compiler-1', 'build/compiler/compiler-2',
                  'build/compiler/compiler.input', 'build/compiler/packages'],
@@ -182,14 +182,15 @@ def jobs(ctx):
         'build',
         inputs=sorted(set(
             ['canonicaliser/build.sh', 'canonicaliser/entry.core',
-             'forms/entry.core', 'spec/ground.txt'] + CANONICALISE + FORMS)),
+             'forms/entry.core', 'compiler/target.sh', 'spec/ground.txt']
+            + CANONICALISE + FORMS)),
         deps=['runner.build', 'compiler.bootstrap'],
         outputs=['build/canonicaliser/canonicalise', 'build/forms/forms'],
         cpu=1, mem=800, est=4, timeout=600))
 
     # The compiler's tests.
     front = ['compiler/test-front.sh', 'compiler/decode.sh',
-             'spec/ground.txt'] + CANONICALISE
+             'compiler/target.sh', 'spec/ground.txt'] + CANONICALISE
     out.append(Job(
         'compiler.front',
         ['sh', 'compiler/test-front.sh'],
@@ -208,7 +209,7 @@ def jobs(ctx):
             cpu=1, mem=700, est=25, timeout=1200))
     symbols = sorted(set(
         ['compiler/test-symbols.sh', 'compiler/test-symbols.txt',
-         'spec/ground.txt'] + COMPILE + CANONICALISE))
+         'compiler/target.sh', 'spec/ground.txt'] + COMPILE + CANONICALISE))
     out.append(Job(
         'compiler.symbols',
         ['sh', 'compiler/test-symbols.sh'],
@@ -227,7 +228,8 @@ def jobs(ctx):
         'compiler.numbers',
         ['sh', 'compiler/test-numbers.sh'],
         'check',
-        inputs=sorted(set(['compiler/test-numbers.sh', 'spec/ground.txt']
+        inputs=sorted(set(['compiler/test-numbers.sh', 'compiler/target.sh',
+                           'spec/ground.txt']
                           + COMPILE + CANONICALISE)),
         deps=['runner.build', 'compiler.build', 'tools.compiled'],
         cpu=1, mem=700, est=14, timeout=600))

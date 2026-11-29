@@ -18,7 +18,7 @@
 #                  report that light-to-core must write for it, byte for
 #                  byte.
 #
-# The compiled light-to-core, WORK/light-to-core.macos, runs
+# The compiled light-to-core, WORK/light-to-core.native, runs
 # each case; its outputs go into WORK/cases/. It prints one
 # line for each case that fails and a count at the end, and exits with
 # status 1 if any case fails. The canonicaliser of ROOT runs under
@@ -42,7 +42,7 @@ here=$(pwd)
 cases=bootstrap/test/light-cases
 dir=$work/cases
 scratch=$work/scratch
-program=$work/light-to-core.macos
+program=$work/light-to-core.native
 mkdir -p "$dir" "$scratch"
 
 passed=0

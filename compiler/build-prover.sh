@@ -25,6 +25,9 @@ fail() {
     exit 2
 }
 
+. compiler/target.sh
+need_machine_target compiler/build-prover.sh
+
 compiler=${COMPILER-}
 if [ -n "$compiler" ]; then
     [ -x "$compiler" ] || fail "COMPILER names no executable: $compiler"
@@ -144,6 +147,7 @@ sh forms/forms.sh -p "$library.statements" -p "$exported.statements" -p "$out.st
   then
     printf '(heap-limit %s)\n' "$limit"
   fi
+  target_statement "$machine"
 } > "$work/prover.input"
 
 time -p "$compiler" < "$work/prover.input" > "$work/prover.tmp"

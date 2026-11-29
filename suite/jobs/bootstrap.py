@@ -66,8 +66,8 @@ def jobs(ctx):
             '  sh bootstrap/run.sh "$target" || exit 1',
             'done'])],
         'build',
-        inputs=['bootstrap/run.sh', 'bootstrap/alpha.macos',
-                'bootstrap/beta-to-alpha.alpha',
+        inputs=['bootstrap/run.sh', 'compiler/target.sh',
+                'bootstrap/alpha.macos', 'bootstrap/beta-to-alpha.alpha',
                 'bootstrap/gamma-to-native.beta', 'bootstrap/core.gamma',
                 'bootstrap/light-to-core.core']
         + compiler_sources(ctx.root),
@@ -108,7 +108,8 @@ def jobs(ctx):
         'check',
         inputs=sorted(set(
             ['bootstrap/light-to-core.core', 'bootstrap/test/',
-             'spec/ground.txt', 'checks/version.lsp', 'checks/canon.lisp']
+             'compiler/target.sh', 'spec/ground.txt', 'checks/version.lsp',
+             'checks/canon.lisp']
             + TOOLS + COMPONENT_SOURCES)),
         deps=['bootstrap.build', 'tools.compiled', 'export.library',
               'checker.build', 'compiler.build', 'compiler.bootstrap',
@@ -124,7 +125,7 @@ def jobs(ctx):
         ['sh', 'bootstrap/test/light-bootstrap.sh',
          'build/compiler/compiler-2'],
         'check',
-        inputs=['bootstrap/test/light-bootstrap.sh'],
+        inputs=['bootstrap/test/light-bootstrap.sh', 'compiler/target.sh'],
         deps=['bootstrap.build', 'compiler.bootstrap'],
         cpu=1, mem=600, est=15, timeout=600))
 

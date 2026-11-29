@@ -13,10 +13,13 @@ fi
 # compiler.build runs it. With an argument, the compiled compiler that it
 # names compiles the program. With RUNNER set in the
 # environment, the reference runner is that runner in place of
-# build/runner/boymoo-run. It keeps its files in a new directory under
+# build/runner/boymoo-run. The program is compiled for this machine
+# (compiler/target.sh). It keeps its files in a new directory under
 # build/compiler, or under BOYMOO_SCRATCH if that is set.
 runner=${RUNNER:-build/runner/boymoo-run}
 export RUNNER="$runner"
+. compiler/target.sh
+need_machine_target compiler/test-symbols.sh
 
 work=${BOYMOO_SCRATCH:-build/compiler}
 mkdir -p "$work"
@@ -31,6 +34,7 @@ sh canonicaliser/canonicalise.sh -w define "$source" > "$dir/program"
   sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt
   cat "$source"
   printf '\n(entry BOYMOO-SYMBOL-TEST::MAIN)\n'
+  target_statement "$machine"
 } > "$dir/input"
 if [ "$#" -eq 1 ]; then
     "$1" < "$dir/input" > "$dir/executable"

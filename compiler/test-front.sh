@@ -38,6 +38,8 @@ esac
 runner=${RUNNER:-build/runner/boymoo-run}
 export RUNNER="$runner"
 . compiler/decode.sh
+. compiler/target.sh
+need_machine_target compiler/test-front.sh
 
 work=${BOYMOO_SCRATCH:-build/compiler}
 mkdir -p "$work"
@@ -54,8 +56,13 @@ mine() {
 }
 
 # The package statements of the ground theory, which the canonicaliser
-# picks out by reading the forms.
-sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt > "$dir/ground.packages"
+# picks out by reading the forms, and the target statement for this
+# machine (compiler/target.sh), which begin every input that the compiler
+# compiles.
+{
+  sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt
+  target_statement "$machine"
+} > "$dir/ground.packages"
 
 cat > "$dir/quote-formal.program" <<'EOF'
 (define COMMON-LISP::NIL (ACL2::MAIN (COMMON-LISP::QUOTE) (COMMON-LISP::CAR (COMMON-LISP::CONS COMMON-LISP::QUOTE (COMMON-LISP::QUOTE "tail")))))
@@ -112,6 +119,7 @@ check() {
     fi
 
     sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$packages" > "$dir/input"
+    target_statement "$machine" >> "$dir/input"
     cat "$program" >> "$dir/input"
     printf '\n(entry ACL2::MAIN)\n' >> "$dir/input"
 

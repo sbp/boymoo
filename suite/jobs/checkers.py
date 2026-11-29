@@ -144,8 +144,8 @@ def jobs(ctx):
         'build',
         inputs=sorted(set(
             ['compiler/build-checker.sh', 'compiler/checker-entry.lisp',
-             'compiler/readback.sh', 'checker/build.sh', 'checker/library.sh',
-             'spec/ground.txt']
+             'compiler/readback.sh', 'compiler/target.sh', 'checker/build.sh',
+             'checker/library.sh', 'spec/ground.txt']
             + EXPORTER + CANONICALISE + FORMS)),
         deps=['checker.build', 'compiler.bootstrap', 'export.certify',
               'export.library', 'tools.compiled'],

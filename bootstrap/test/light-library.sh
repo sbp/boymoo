@@ -9,7 +9,7 @@
 # build/export/ (. from the root of the repository). The forms of
 # WORK/light-to-core.core but its last, the entry statement
 # (forms.sh range), are compiled with bootstrap/test/library-entry.core in
-# place of its entry, into WORK/library/library.macos,
+# place of its entry, into WORK/library/library.native,
 # which writes the copies as ACL2 Core text, into builtins.text,
 # library.text and constants.text there. Then:
 #
@@ -22,9 +22,11 @@
 #     bootstrap/test/acl2-constants.sh writes from ACL2 8.7, which this
 #     script runs, into WORK/data/constants.core, in order.
 #
-# The program is compiled by COMPILER, build/bootstrap/core-to-native.macos (the
-# many-pass compiler that sh bootstrap/run.sh macos makes) unless that is
-# set. The tools of ROOT run under BOYMOO_SUITE, so that they build nothing
+# The program is compiled by COMPILER, build/bootstrap/core-to-native.MACHINE
+# (the many-pass compiler that sh bootstrap/run.sh makes on this machine)
+# unless that is set, with the target statement for this machine after it;
+# MACHINE is the name of this machine's target (compiler/target.sh). The
+# tools of ROOT run under BOYMOO_SUITE, so that they build nothing
 # outside this directory. It prints one line for each check and exits with
 # status 1 if one fails.
 #
@@ -35,6 +37,8 @@
 set -eu
 
 . bootstrap/test/light-work.sh
+. compiler/target.sh
+need_machine_target light-library.sh
 
 if [ $# -ne 1 ]
 then
@@ -67,14 +71,15 @@ program_text() {
   program_text
   cat bootstrap/test/library-entry.core
   printf '\n(entry BOYMOO-LIGHT::LIBRARY-TEST-TEXT)\n'
+  target_statement "$machine"
 } > "$dir/program.core"
-${COMPILER:-build/bootstrap/core-to-native.macos} < "$dir/program.core" > "$dir/library.macos"
-chmod +x "$dir/library.macos"
+${COMPILER:-build/bootstrap/core-to-native.$machine} < "$dir/program.core" > "$dir/library.native"
+chmod +x "$dir/library.native"
 
 failed=0
 for kind in builtins library constants
 do
-  printf '%s' "$kind" | "$dir/library.macos" > "$dir/$kind.text"
+  printf '%s' "$kind" | "$dir/library.native" > "$dir/$kind.text"
 done
 
 tool canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.defines"

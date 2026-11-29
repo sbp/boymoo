@@ -7,10 +7,11 @@
 #
 # For each INPUT, an ACL2 Light text, it gives core.native the program text
 # of light-to-core followed by INPUT, and gives INPUT alone to the compiled
-# light-to-core. CORE names core.native, build/bootstrap/core.macos unless
-# that is set; LIGHT_TO_CORE the program text, WORK/
+# light-to-core. CORE names core.native, build/bootstrap/core.MACHINE
+# unless that is set, MACHINE being the name of this machine's target
+# (compiler/target.sh); LIGHT_TO_CORE the program text, WORK/
 # light-to-core.core unless that is set; COMPILED the compiled program,
-# WORK/light-to-core.macos unless that is set; and
+# WORK/light-to-core.native unless that is set; and
 # INTERPRET_DIR the directory of the outputs, WORK/interpret
 # unless that is set. TIME is the option given to time: -l, the default,
 # reports the peak memory footprint as on macOS; -p, for a system where -l
@@ -32,15 +33,17 @@
 set -eu
 
 . bootstrap/test/light-work.sh
+. compiler/target.sh
+need_machine_target light-interpret.sh
 
 if [ $# -eq 0 ]
 then
   echo "usage: sh bootstrap/test/light-interpret.sh INPUT..." >&2
   exit 2
 fi
-core=${CORE:-build/bootstrap/core.macos}
+core=${CORE:-build/bootstrap/core.$machine}
 text=${LIGHT_TO_CORE:-$work/light-to-core.core}
-compiled=${COMPILED:-$work/light-to-core.macos}
+compiled=${COMPILED:-$work/light-to-core.native}
 dir=${INTERPRET_DIR:-$work/interpret}
 timer=${TIME:--l}
 if [ "$timer" != -l ] && [ "$timer" != -p ]

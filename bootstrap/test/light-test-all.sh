@@ -7,9 +7,9 @@
 #
 # ROOT is the directory that holds the components' sources, the tools and
 # the builds (. from the root of the repository). After light-test.sh, it
-# runs light-run.sh for the prover; then bootstrap/run.sh macos, with
-# COMPILER_SOURCES set to ROOT/compiler, which makes the bootstrap's runs
-# into build/bootstrap/; then light-bootstrap.sh with
+# runs light-run.sh for the prover; then bootstrap/run.sh for this
+# machine's target, with COMPILER_SOURCES set to ROOT/compiler, which makes
+# the bootstrap's runs into build/bootstrap/; then light-bootstrap.sh with
 # ROOT/build/compiler/compiler-2 as the reference. It took 461 s on
 # 2026-11-29 (time -p), most of it the two runs of run.sh that core.native
 # interprets, the second of which takes up to 2 GiB. It stops at the first
@@ -27,6 +27,6 @@ root=$1
 
 sh bootstrap/test/light-test.sh "$root"
 sh bootstrap/test/light-run.sh "$root" prover
-COMPILER_SOURCES=$root/compiler sh bootstrap/run.sh macos
+COMPILER_SOURCES=$root/compiler sh bootstrap/run.sh
 sh bootstrap/test/light-bootstrap.sh "$root/build/compiler/compiler-2"
 echo "light-test-all.sh: all passed"

@@ -8,7 +8,7 @@
 # ROOT is the directory that holds the components' sources and builds (. from
 # the root of the repository); COMPONENT is checker, compiler or prover. It
 # writes WORK/COMPONENT.light (bootstrap/test/light-text.sh),
-# runs WORK/light-to-core.macos on it into
+# runs WORK/light-to-core.native on it into
 # WORK/COMPONENT.core, printing the real time it took (time -p,
 # whose report is kept in WORK/COMPONENT.time), and compares
 # that with the oracle (bootstrap/test/light-compare.sh). An output that
@@ -32,7 +32,7 @@ fi
 root=$1
 component=$2
 out=$work
-program=$out/light-to-core.macos
+program=$out/light-to-core.native
 
 if [ ! -x "$program" ]
 then

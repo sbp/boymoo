@@ -46,7 +46,8 @@
 # (entry BOYMOO-COMPILER::COMPILE-TEXT) after it is the program text, and
 # the same again is the rest of the input, which the many-pass compiler
 # compiles, followed by the target statement (target x64) for x64 or
-# (target linux) for a64, so that core-to-native.native is an executable for
+# (target linux) for a64 (compiler/target.sh, which also says which target
+# this machine is), so that core-to-native.native is an executable for
 # the target that core.native is written for. Each of the last two runs writes its output
 # under a name of its own and renames it when the run ends, so that the
 # output of the run before stays usable while a run goes on. Where
@@ -54,40 +55,14 @@
 # says so on standard error and makes only the first two runs.
 
 set -eu
-case "$(uname -s) $(uname -m)" in
-  "Darwin arm64")
-    here=macos
-    ;;
-  "Linux x86_64")
-    here=x64
-    ;;
-  "Linux aarch64")
-    here=a64
-    ;;
-  *)
-    here=none
-    ;;
-esac
+. compiler/target.sh
+here=$(machine_target)
 native=${1:-$here}
 if [ "$native" = none ]
 then
   echo "bootstrap/run.sh: this machine has no target of its own; name one: rv64, a64, x64, macos or wasm" >&2
   exit 1
 fi
-case "$native" in
-  macos)
-    target=
-    ;;
-  x64)
-    target='(target x64)'
-    ;;
-  a64)
-    target='(target linux)'
-    ;;
-  *)
-    target=none
-    ;;
-esac
 in=bootstrap
 out=build/bootstrap
 mkdir -p "$out"
@@ -119,7 +94,7 @@ chmod +x "$out/core.$native"
 
 light=${LIGHT_TO_CORE:-$in/light-to-core.core}
 sources=${COMPILER_SOURCES:-compiler}
-if [ "$native" != "$here" ] || [ "$target" = none ]
+if [ "$native" != "$here" ]
 then
   exit 0
 fi
@@ -154,10 +129,7 @@ mv "$out/core-to-native.core.$$" "$out/core-to-native.core"
   printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
   cat "$out/core-to-native.core"
   printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
-  if [ -n "$target" ]
-  then
-    printf '%s\n' "$target"
-  fi
+  target_statement "$native"
 } | "$out/core.$native" > "$out/core-to-native.$native.$$"
 chmod +x "$out/core-to-native.$native.$$"
 mv "$out/core-to-native.$native.$$" "$out/core-to-native.$native"

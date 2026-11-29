@@ -10,7 +10,7 @@ Paths below are given from the root of the repository, from which every command 
 make -f runner/Makefile
 ```
 
-writes `build/runner/boymoo-run`. The `Makefile` is for the `make` of POSIX.1-2001 and calls the compiler by its POSIX name, `c99`, with `-O 1`; `CC`, `CFLAGS`, `LDFLAGS` and `OUT`, the directory written, may be given on the command line. Nothing but a C compiler and its library is needed to build or run the runner.
+writes `build/runner/boymoo-run`. The `Makefile` is for the `make` of POSIX.1-2001 and calls the compiler by its POSIX name, `c99`, with `-O1`, the option and its argument in one word, which POSIX requires every `c99` to accept; `CC`, `CFLAGS`, `LDFLAGS` and `OUT`, the directory written, may be given on the command line. Nothing but a C compiler and its library is needed to build or run the runner.
 
 ## Running
 
@@ -124,7 +124,7 @@ The runner gives ACL2 Core's value. Where ACL2's own evaluator differs, `EDGE-CA
   1. the characters of the source and of execution are those of ASCII, so that the bytes read can be compared with character constants such as `'('`;
   2. standard input and output, which are text streams, carry every byte unchanged, and a line ends with the byte 10, as POSIX requires;
   3. the statuses 1, 2 and 3 given to `exit` reach the caller as those numbers, as POSIX requires.
-- **Evidence.** The machine on which it was written has one C compiler, Apple clang 15.0.0, under the names `cc`, `gcc`, `clang` and `c99`. On 2026-11-28 it built with no diagnostic under `-std=c99 -pedantic-errors -Wall -Wextra -Werror -Wvla -O2` as `cc`, `gcc` and `clang`, and by the `Makefile` as it stands, with `c99 -O 1`, whose driver accepts only the options of POSIX; and `sh runner/test.sh` passed in full both with that build and with a build by `clang` with `-fsanitize=address,undefined -fno-sanitize-recover=all` added to those options.
+- **Evidence.** The machine on which it was written has one C compiler, Apple clang 15.0.0, under the names `cc`, `gcc`, `clang` and `c99`. On 2026-11-28 it built with no diagnostic under `-std=c99 -pedantic-errors -Wall -Wextra -Werror -Wvla -O2` as `cc`, `gcc` and `clang`, and by the `Makefile` with `c99 -O 1`, whose driver accepts only the options of POSIX; and `sh runner/test.sh` passed in full both with that build and with a build by `clang` with `-fsanitize=address,undefined -fno-sanitize-recover=all` added to those options. On 2026-11-29 the `Makefile` wrote the same executable, byte for byte, with `c99 -O1` as with `c99 -O 1` (`make -f runner/Makefile OUT=DIR`, once more with `CFLAGS='-O 1'`, and `cmp`).
 - **The build and the tests** use the `make` of POSIX.1-2001, POSIX `sh` and POSIX utilities. ACL2 and `python3` are needed only by the tests that compare with ACL2.
 
 ## Testing

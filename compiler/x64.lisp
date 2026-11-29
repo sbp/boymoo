@@ -570,8 +570,11 @@
 
 ; == Entry points ==
 
+; The fuel is counted with length, which compiled code computes in a loop:
+; len, computed by its definition, takes a frame of the machine stack for
+; each item, and a program of millions of items would exhaust it.
 (defun x64-layout-items (items)
-  (x64-relax (x64-prepare items nil nil) (+ 1 (len items))))
+  (x64-relax (x64-prepare items nil nil) (+ 1 (length items))))
 
 (defun x64-assemble-image (items entry)
   (mv-let (end labels reversed)

@@ -2,8 +2,9 @@ set -eu
 export LC_ALL=C
 
 # The program runs on the reference runner, RUNNER or
-# build/runner/boymoo-run, and is compiled by the compiler on that runner;
-# the two must write the same bytes. The files go into
+# build/runner/boymoo-run, and is compiled by the compiler on that runner,
+# for this machine (compiler/target.sh); the two must write the same bytes.
+# The files go into
 # build/compiler/numbers-test, or into BOYMOO_SCRATCH/numbers-test if
 # BOYMOO_SCRATCH is set.
 work=${BOYMOO_SCRATCH:-build/compiler}
@@ -12,6 +13,8 @@ mkdir -p "$dir"
 runner=${RUNNER:-build/runner/boymoo-run}
 export RUNNER="$runner"
 compiler=build/compiler
+. compiler/target.sh
+need_machine_target compiler/test-numbers.sh
 TMPDIR=$PWD/$dir
 if [ "${dir#/}" != "$dir" ]
 then
@@ -131,6 +134,7 @@ CASES
 sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$compiler/compiler.statements" > "$dir/input"
 cat "$compiler/ground.program" "$compiler/library.statements" "$dir/program" >> "$dir/input"
 printf '\n(entry BOYMOO-COMPILER::NUMBER-TEST)\n' >> "$dir/input"
+target_statement "$machine" >> "$dir/input"
 printf '(BOYMOO-COMPILER::NUMBER-TEST (COMMON-LISP::QUOTE ""))\n' > "$dir/term"
 "$runner" -j -p spec/ground.txt -p "$compiler/compiler.statements" \
     "$compiler/ground.program" "$compiler/library.statements" "$dir/program" \

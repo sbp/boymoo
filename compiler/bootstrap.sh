@@ -7,7 +7,9 @@
 # compiler/build.sh certifies and exports the books into build/compiler;
 # the input build/compiler/compiler.input is the compiler's program text,
 # after the package statements of the ground theory and of its statements,
-# with the entry BOYMOO-COMPILER::COMPILE-TEXT. The reference runner,
+# with the entry BOYMOO-COMPILER::COMPILE-TEXT and then the target
+# statement for this machine (compiler/target.sh), so that each compiler
+# it writes is an executable for this machine. The reference runner,
 # through compiler/compile.sh with a limit of 1,024 megabytes, runs the
 # compiler on that input and writes build/compiler/compiler-1; compiler-1
 # compiles the same input to compiler-2. The script prints the time of
@@ -29,6 +31,8 @@
 set -eu
 TOOLS_ON_RUNNER=1
 export TOOLS_ON_RUNNER
+. compiler/target.sh
+need_machine_target compiler/bootstrap.sh
 
 dir=build/compiler
 
@@ -70,6 +74,7 @@ sh canonicaliser/canonicalise.sh -w package -w hidden-package \
 {
   cat "$dir/packages" "$dir/ground.program" "$dir/library.statements" "$dir/compiler.program"
   printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  target_statement "$machine"
 } > "$input"
 
 # Writes the output of a step to $dir/NAME through a new name.

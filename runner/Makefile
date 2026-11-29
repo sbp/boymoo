@@ -11,7 +11,7 @@
 .POSIX:
 
 CC = c99
-CFLAGS = -O 1
+CFLAGS = -O1
 LDFLAGS =
 OUT = build/runner
 SRC = runner/sys.c runner/heap.c runner/num.c runner/data.c runner/eval.c runner/prelude.c

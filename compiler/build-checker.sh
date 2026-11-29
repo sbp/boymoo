@@ -8,7 +8,8 @@
 # It has checker/build.sh build the checker; has ACL2 certify
 # compiler/checker-entry.lisp beside the checker's books, and the exporter
 # export it; writes the compiler's input, the program text of the checker
-# and of its entry, to build/compiler/checker-test/checker.input; and
+# and of its entry and then the target statement for this machine
+# (compiler/target.sh), to build/compiler/checker-test/checker.input; and
 # compiles that input, printing the time of the compilation.
 #
 # COMPILER chooses the compiler. With COMPILER unset or empty, the
@@ -23,6 +24,8 @@
 # nor compiler/bootstrap.sh, and writes its working files under
 # BOYMOO_SCRATCH in place of build/compiler/checker-test.
 set -eu
+. compiler/target.sh
+need_machine_target compiler/build-checker.sh
 
 compiler=${COMPILER-}
 if [ -n "$compiler" ]; then
@@ -107,6 +110,7 @@ sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$
 {
   cat "$work/packages" build/checker/ground.program "$work/library.statements" "$exported.program"
   printf '\n(entry BOYMOO::CHECKER-ENTRY)\n'
+  target_statement "$machine"
 } > "$work/checker.input"
 
 time -p "$compiler" < "$work/checker.input" > "$work/checker"
