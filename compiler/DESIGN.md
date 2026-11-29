@@ -1,8 +1,8 @@
 # A compiler of many passes
 
-This directory holds the compiler for ACL2 Core, written in ACL2 Core. It lowers a program through a series of small passes, each from one intermediate language to the next. Every pass up to the last few is independent of the machine, and only the last passes, from the lowest intermediate language into A64 instructions, know the target. The design follows two published compilers: QBE, a compiler back end whose intermediate language is in static single assignment (SSA) form, and Chez Scheme, whose compiler is a long series of "nanopasses" over a sequence of precisely defined languages.
+This directory holds the compiler for ACL2 Core, written in ACL2 Light (the subset of ACL2 that the header of `bootstrap/light-to-core.core` defines, whose definitions are ACL2 Core once ACL2 has expanded their macros). It lowers a program through a series of small passes, each from one intermediate language to the next. Every pass up to the last few is independent of the machine, and only the last passes, from the lowest intermediate language into the instructions of the target, A64 or x86-64, know it. The design follows two published compilers: QBE, a compiler back end whose intermediate language is in static single assignment (SSA) form, and Chez Scheme, whose compiler is a long series of "nanopasses" over a sequence of precisely defined languages.
 
-Around the passes below are the reader (`read.lisp`), the index (`index.lisp`), the data builder (`data.lisp`), the assembler (`a64.lisp`), the writers of executables (`macos.lisp`, `sha256.lisp`, `linux.lisp`) and the runtime (`runtime.lisp`, section 5). `compiler/README.md` gives the input, output, exit statuses, data representation and static block of the executables that the compiler writes.
+Around the passes below are the reader (`read.lisp`), the index (`index.lisp`), the data builder (`data.lisp`), the assemblers (`a64.lisp`, and `x64.lisp` for x86-64), the writers of executables (`macos.lisp`, `sha256.lisp`, `linux.lisp`) and the runtime (`runtime.lisp`, and for x86-64 `x64-runtime.lisp` with its three parts; section 5). `compiler/README.md` gives the input, output, exit statuses, data representation and static block of the executables that the compiler writes.
 
 ## 1. What QBE and Chez Scheme do
 
@@ -23,9 +23,10 @@ Around the passes below are the reader (`read.lisp`), the index (`index.lisp`), 
 | P4 | `expand.lisp` | QIR-A | QIR-M | no (only the data representation) |
 | P5 | `opt.lisp` | QIR-M | QIR-M | no |
 | P6 | `abi.lisp` | QIR-M | QIR-L | no (only the number of argument registers) |
-| P7 | `isel.lisp` | QIR-L | MIR | A64 |
-| P8 | `rega.lisp` | MIR | MIR | A64 |
+| P7 | `isel.lisp` | QIR-L | MIR | no (MIR is A64 instructions for every target) |
+| P8 | `rega.lisp` | MIR | MIR | only the registers, a parameter |
 | P9 | `emit.lisp` | MIR | assembly items | A64 |
+| P9 | `x64-emit.lisp` | MIR | assembly items of `x64.lisp` | x86-64 |
 | | `compile.lisp` | | | `COMPILE-TEXT`, which joins them |
 
 `qir.lisp` holds what the passes on QIR share: recognisers of well-formed QIR-A, QIR-M and QIR-L, a printer, the table of runtime routines (which may collect), and the maps from labels to blocks. Passes P2 and P5 can each be switched off without changing what a program computes; each must give a program that computes the same values as its input.
@@ -134,7 +135,7 @@ The invariant: across every instruction that may collect, no data temporary is l
 
 ### MIR and the back end
 
-P7 to P9 belong to the target. MIR is A64 instructions over virtual registers, close to the assembly items of `compiler/README.md`, "The assembly language". P8 computes liveness and assigns registers by linear scan over the blocks in reverse post-order, with spill slots; P9 writes the prologue and epilogue, resolves parallel moves, lays out blocks and writes assembly items. `README.md`, "MIR", gives MIR exactly.
+MIR is A64 instructions over virtual registers, close to the assembly items of `compiler/README.md`, "The assembly language". P7 and MIR are shared by the targets: an executable for x86-64 is made from the same MIR as one for aarch64, with A64's conditions, which keep their meaning of the flags of the instruction that set them, and A64's limits on immediates, which give correct x86-64 code. P8 computes liveness and assigns registers by linear scan over the blocks in reverse post-order, with spill slots; it takes the target's registers as a parameter (those it may assign, those the routines keep, and those of arguments and results), and its validator checks the assignment of either target (`README.md`, "P8"). P9 is the target's: it writes the prologue and epilogue, resolves parallel moves, lays out blocks and writes assembly items, `emit.lisp` for A64 and `x64-emit.lisp` for x86-64. P9 for x86-64 writes three operands as x86-64's two, translates each condition by the instruction that set the flags, and saves a condition that arithmetic between a comparison and its reader would destroy (`README.md`, "P9 for x86-64"). `README.md`, "MIR", gives MIR exactly.
 
 ## 4. The calling convention of compiled functions
 
@@ -149,13 +150,26 @@ P7 to P9 belong to the target. MIR is A64 instructions over virtual registers, c
 
 The runtime's routines keep `x19` to `x22` (`compiler/README.md`, "The runtime"), so a word or datum in one of those registers survives a call of a routine that does not allocate. `rt:entry` is a small adapter that takes the argument from the value stack, calls the entry function and returns to `rt:start` with every register that `rt:start` relies on as it was.
 
+On x86-64 (`x64-emit.lisp`), the same convention, with the registers of x86-64 (`compiler/README.md`, "The runtime on x86-64"):
+
+| | |
+|---|---|
+| Arguments | the first six in `rax`, `rdi`, `rsi`, `rdx`, `r8` and `r9`; the rest in the words below `r14` on entry, pushed by the caller in order, popped by the callee on return |
+| Result | `rax` |
+| Kept by a call | `r12` to `r15` and the words at `[r15 - 136]` and `[r15 - 144]` (`compiler/README.md`, "The runtime on x86-64"), `rsp`; every other register may change |
+| Value-stack frame | as on A64, with the check against the word at `[r15 - 136]` (`rt:ensure-stack`, which takes the address required in `r11`) |
+| Machine stack | the return address that `call` pushes, and 8 bytes for each spill slot, with the check against the word at `[r15 - 144]` (`rt:deep`) when the function calls or has slots |
+| Tail call | arguments into place, frame removed, jump |
+
+On x86-64 the runtime's routines keep `rbx` and `rbp`, so a word or datum in one of those registers survives a call of a routine that does not allocate, and `rt:entry` also keeps `rbx` and `rbp` for `rt:start`.
+
 The rule of `compiler/README.md` holds without change: the only natives are the 32 primitives and the five functions of the prelude, chosen by name. No pass may recognise a function of a program by its name or by the shape of its definition and replace it with other code. Inlining a definition into its callers, by a rule that applies to every definition alike, is a transformation of the program and is allowed.
 
 ## 4a. Routines of the runtime written in QIR
 
 `rt-qir.lisp` writes three routines of the runtime as functions of QIR-M. `rt-qir:LENGTH`, `rt-qir:CHAR` and `rt-qir:EQUAL`, with its helper `rt-qir:EQUAL-ATOM`, compute what `jet:COMMON-LISP::LENGTH`, `jet:COMMON-LISP::CHAR` and `prim:COMMON-LISP::EQUAL` compute, for every datum. The driver adds `(RT-QIR-FUNCTIONS)` to the program after P4, and P5 to P9 compile them as they compile the program's functions. Their names have no `::`, so no function of a program has one of them.
 
-They obey the contract of a routine (`compiler/README.md`, "The runtime"), not that of a compiled function (section 4). They take their arguments in `x0` onwards and give their result in `x0`. They keep `x19` to `x23`, `x25`, `x28`, `x29` and `sp`, change only `x0` to `x17`, `x24` and the flags, and do not allocate. The table of routines in `qir.lisp` lists them with that contract. P8 allocates their registers without `x19` to `x22` and `x29`, and P9 gives each the label of its name as well as `(:fn NAME)`. P4's entry `EXPAND-PROGRAM` calls them with `:rt` in the slow paths of `EQUAL`, `LENGTH` and `CHAR`, so P6 and P8 treat those calls as calls of routines that do not allocate. Values may then stay in `x19` to `x22` across such a call. A call from one of these functions to another, such as the comparison of two CARs in `rt-qir:EQUAL`, is a `:call`. The hand-written routines stay in `runtime.lisp`, where the runtime itself calls them.
+They obey the contract of a routine (`compiler/README.md`, "The runtime"), not that of a compiled function (section 4). They take their arguments in `x0` onwards and give their result in `x0`. They keep `x19` to `x23`, `x25`, `x28`, `x29` and `sp`, change only `x0` to `x17`, `x24` and the flags, and do not allocate. The table of routines in `qir.lisp` lists them with that contract. P8 allocates their registers without `x19` to `x22` and `x29`, and P9 gives each the label of its name as well as `(:fn NAME)`. P4's entry `EXPAND-PROGRAM` calls them with `:rt` in the slow paths of `EQUAL`, `LENGTH` and `CHAR`, so P6 and P8 treat those calls as calls of routines that do not allocate. Values may then stay in `x19` to `x22` across such a call. A call from one of these functions to another, such as the comparison of two CARs in `rt-qir:EQUAL`, is a `:call`. The hand-written routines stay in `runtime.lisp`, where the runtime itself calls them. On x86-64 these functions take their arguments in `rax`, `rdi` and onwards and give their result in `rax`, keep `rbx`, `rbp`, `r12` to `r15` and `rsp`, change only the volatile set and the word at `[r15 - 136]`, and P8 allocates their registers without `rbx` and `rbp`.
 
 `rt-qir:EQUAL` decides the cases that need no traversal itself. It follows the CDRs of two lists in a loop and decides each pair of different CARs that are atoms. Two objects with headers go to `rt-qir:EQUAL-ATOM`, which compares strings and integers byte by byte and decides symbols, and which gives fractions, complex rationals and vectors to the hand-written routine. At the first pair of CARs that are both conses, the rest of the two lists goes to the hand-written routine, which keeps its pending comparisons on the value stack. No function among them calls itself, directly or not. P9 therefore leaves out their checks of the machine stack, and their frames, tens of bytes, use the margin below `x23` as the routines do. A comparison stops only where the routine's would. `rt-qir:EQUAL` under 4,193,277 live recursive frames succeeds and fails at the same depths as the hand-written routine.
 

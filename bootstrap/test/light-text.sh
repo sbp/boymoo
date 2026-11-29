@@ -66,8 +66,9 @@ files() {
   elif [ "$component" = compiler ]
   then
     echo compiler/package.lsp
-    for book in a64 read index qir abi isel rega emit proofs/rega-check data resolve \
-      simplify lower expand rt-qir opt sha256 macos linux runtime compile
+    for book in a64 read index qir abi isel rega emit x64-emit proofs/rega-check data \
+      resolve simplify lower expand rt-qir opt sha256 macos linux runtime x64 \
+      x64-runtime-memory x64-runtime-numbers x64-runtime-primitives x64-runtime compile
     do
       echo "compiler/$book.lisp"
     done

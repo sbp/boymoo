@@ -75,9 +75,9 @@ def jobs(ctx):
         + ['build/bootstrap/core.%s' % t for t in TARGETS]
         + ['build/bootstrap/core-to-native.%s' % k
            for k in ('light', 'core', 'macos')],
-        # core.native's heap of 2 GiB, which the interpreted run of the
-        # many-pass compiler fills to 1,817 MB, and its stack.
-        cpu=1, mem=2600, est=450, timeout=1800))
+        # core.native's heap of 3 GiB, most of which the interpreted run of
+        # the many-pass compiler fills, and its stack.
+        cpu=1, mem=3600, est=500, timeout=1800))
 
     # The tests of core.native, on the macOS one.
     for name in ('programs', 'features', 'text'):

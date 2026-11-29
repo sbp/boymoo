@@ -268,6 +268,26 @@ def jobs(ctx):
         tools=['cc'],
         cpu=1, mem=300, est=3, timeout=300))
 
+    # The x64 assembler against clang: the books a64 and x64 certified in
+    # build/compiler/x64, then compiler/test-x64.sh, which runs them in ACL2.
+    out.append(Job(
+        'compiler.x64',
+        ['sh', 'compiler/build.sh', '-d', 'build/compiler/x64', 'a64', 'x64'],
+        'build',
+        inputs=['compiler/a64.lisp', 'compiler/x64.lisp'] + COMPILER_BUILD,
+        deps=['runner.build', 'export.certify'],
+        outputs=['build/compiler/x64/acl2'],
+        tools=['acl2'],
+        cpu=1, mem=1000, est=20, timeout=900))
+    out.append(Job(
+        'compiler.x64.test',
+        ['sh', 'compiler/test-x64.sh'],
+        'check',
+        inputs=['compiler/test-x64.sh', 'checks/version.lsp'],
+        deps=['compiler.x64'],
+        tools=['acl2', 'cc'],
+        cpu=1, mem=1000, est=10, timeout=300))
+
     # The canonicaliser's and the forms tool's tests, each comparing the
     # compiled tool with the tool on the reference runner.
     for i in range(1, CANONICALISER_SLICES + 1):

@@ -1,6 +1,6 @@
 # The prover
 
-The prover of `PLAN.md`, step 6, written in ACL2 Core. It reads a library and the statements of a book, as text, and writes a proof file in the formats of `spec/formats.md`, which the two checkers judge. It is in twelve parts, each certified by ACL2 in the order of its `ORDER`: the shared books and the first set of tactics, T1, in this directory; ten more sets of tactics, in `t2/`, `t3/`, `t4/`, `b1/`, `b2/`, `h1/`, `h2/`, `h3/`, `h4/` and `l1/`; and the driver, in `driver/`, which gives each statement to the sets in turn. `DETAILS.md`, "The prover", gives the commands. [The rules of the books](CONVENTIONS.md) · [Failures](FAILURES.md) · [The entry functions of a set](OPEN.md)
+The prover of `PLAN.md`, step 6, written in ACL2 Light (the subset of ACL2 that the header of `bootstrap/light-to-core.core` defines, whose definitions are ACL2 Core once ACL2 has expanded their macros). It reads a library and the statements of a book, as text, and writes a proof file in the formats of `spec/formats.md`, which the two checkers judge. It is in twelve parts, each certified by ACL2 in the order of its `ORDER`: the shared books and the first set of tactics, T1, in this directory; ten more sets of tactics, in `t2/`, `t3/`, `t4/`, `b1/`, `b2/`, `h1/`, `h2/`, `h3/`, `h4/` and `l1/`; and the driver, in `driver/`, which gives each statement to the sets in turn. `DETAILS.md`, "The prover", gives the commands. [The rules of the books](CONVENTIONS.md) · [Failures](FAILURES.md) · [The entry functions of a set](OPEN.md)
 
 ## Executable driver
 

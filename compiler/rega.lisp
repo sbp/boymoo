@@ -10,9 +10,12 @@
 ; blocks. A register that is live across a call of a compiled function
 ; lives in a slot of the machine stack, since such a call may change
 ; every register; one that is live across a call of a routine of the
-; runtime may live only in x19 to x22 or x29, which the routines keep.
-; Other registers get x0 to x15, x19 to x22 or x29, or a slot of the
-; machine stack when all are taken. x16 and x17 are kept for P9.
+; runtime may live only in a register that the routines keep. Other
+; registers get any register of the target that P8 may assign, or a slot
+; of the machine stack when all are taken. The target's registers are a
+; parameter (*REGA-A64*, below, and *REGA-X64*): on aarch64, the routines
+; keep x19 to x22 and x29, P8 assigns those and x0 to x15, and x16 and
+; x17 are kept for P9.
 
 ; The registers that MIR instructions define and use, by number.
 
@@ -174,19 +177,36 @@
         (rega-walk (reverse-onto (cadr b) nil) (- last 1) end-live ivals cross)
         (rega-blocks (cdr blocks) (+ last 1) live-table ivals cross)))))
 
+; The registers of a target, as P8 uses them: a list (POOL KEPT CONS
+; ARGUMENTS RESULT). POOL lists the registers that P8 may assign, in
+; order of preference; KEPT those of POOL that every routine of the
+; runtime keeps; CONS those of POOL other than the registers in which an
+; inline cons takes its arguments and gives its result; ARGUMENTS the
+; registers of the arguments of a call and of the parameters, in order;
+; RESULT the register of a result. The registers that the target's P9
+; keeps for itself are in none of these lists.
+
+(defun rega-target-pool (target) (car target))
+(defun rega-target-kept (target) (cadr target))
+(defun rega-target-cons (target) (caddr target))
+(defun rega-target-arguments (target) (cadddr target))
+(defun rega-target-result (target) (car (cddddr target)))
+
 ; Hints: for each virtual register, a list of registers it would best
 ; be in, first those of the virtual registers it is copied to or from,
 ; written (:V . M), then the argument registers of the calls it is
-; passed to, x0 for a result, and xI for the I-th parameter.
+; passed to, the result register for a result, and the I-th argument
+; register for the I-th parameter.
 (defun rega-hint (x h tree)
   (if (qtemp-p x)
       (ntab-put (cdr x) (append (ntab-get (cdr x) tree) (list h)) tree)
     tree))
 
-(defun rega-hint-args (args r tree)
-  (if (or (atom args) (< 7 r))
+; The I-th of ARGS is hinted the I-th of the registers REGS.
+(defun rega-hint-args (args regs tree)
+  (if (or (atom args) (atom regs))
       tree
-    (rega-hint-args (cdr args) (+ r 1) (rega-hint (car args) r tree))))
+    (rega-hint-args (cdr args) (cdr regs) (rega-hint (car args) (car regs) tree))))
 
 (defun rega-hint-copies (insts tree)
   (if (atom insts)
@@ -199,14 +219,15 @@
                       (rega-hint (cadr inst) (cons :v (cdaddr inst)) tree))
          tree)))))
 
-(defun rega-hint-insts (insts tree)
+(defun rega-hint-insts (insts target tree)
   (if (atom insts)
       tree
     (let ((inst (car insts)))
       (rega-hint-insts
-       (cdr insts)
+       (cdr insts) target
        (if (member (car inst) '(:call :rt))
-           (rega-hint (cadddr inst) 0 (rega-hint-args (caddr inst) 0 tree))
+           (rega-hint (cadddr inst) (rega-target-result target)
+                      (rega-hint-args (caddr inst) (rega-target-arguments target) tree))
          tree)))))
 
 (defun rega-hints-copies (blocks tree)
@@ -214,17 +235,17 @@
       tree
     (rega-hints-copies (cdr blocks) (rega-hint-copies (cadr (car blocks)) tree))))
 
-(defun rega-hints (blocks tree)
+(defun rega-hints (blocks target tree)
   (if (atom blocks)
       tree
     (let* ((b (car blocks))
            (term (caddr b))
-           (tree (rega-hint-insts (cadr b) tree))
+           (tree (rega-hint-insts (cadr b) target tree))
            (tree (case (car term)
-                   (:ret (rega-hint (cadr term) 0 tree))
-                   (:tail (rega-hint-args (caddr term) 0 tree))
+                   (:ret (rega-hint (cadr term) (rega-target-result target) tree))
+                   (:tail (rega-hint-args (caddr term) (rega-target-arguments target) tree))
                    (otherwise tree))))
-      (rega-hints (cdr blocks) tree))))
+      (rega-hints (cdr blocks) target tree))))
 
 ; The intervals as a list of (FROM TO N), in order of FROM.
 
@@ -273,6 +294,22 @@
 ; stores and loads only on the cons's slow path.
 (defconst *rega-cons-registers*
   '(9 10 11 12 13 14 15 8 7 6 5 4 3 2 19 20 21 22 29))
+
+; The registers of aarch64 (REGA-TARGET-POOL, above): the arguments and
+; parameters in x0 to x7, a result in x0.
+(defconst *rega-a64*
+  (list *rega-registers* *rega-kept-registers* *rega-cons-registers*
+        '(0 1 2 3 4 5 6 7) 0))
+
+; The registers of x86-64, numbered as the processor encodes them
+; (x64-emit.lisp): P8 assigns rcx, r9, r8, rdx, rsi, rdi, rax, rbx and
+; rbp, in that order of preference; the routines keep rbx and rbp; an
+; inline cons takes its arguments in rax and rdi and gives its result in
+; rax; the arguments and parameters are in rax, rdi, rsi, rdx, r8 and
+; r9, a result in rax. rsp and r12 to r15 hold the machine state, and
+; r10 and r11 are kept for P9.
+(defconst *rega-x64*
+  '((1 9 8 2 6 7 0 3 5) (3 5) (1 9 8 2 6 3 5) (0 7 6 2 8 9) 0))
 
 ; The registers around each cons get the kind :CONS, unless they cross a
 ; call already.
@@ -367,8 +404,9 @@
         (rega-pick (cdr hints) pool free homes)))))
 
 ; Assigns homes: a table from each register number to (:X . R) or
-; (:M . K), K a slot of the machine stack. NEXT is the next new slot.
-(defun rega-scan (ivals cross hints active free mactive mfree homes next)
+; (:M . K), K a slot of the machine stack. NEXT is the next new slot, and
+; TARGET gives the registers (REGA-TARGET-POOL).
+(defun rega-scan (ivals cross hints target active free mactive mfree homes next)
   (if (atom ivals)
       (mv homes next)
     (let* ((iv (car ivals))
@@ -381,14 +419,14 @@
         (mv-let (mactive mfree)
           (rega-mexpire mactive from mfree)
           (let* ((pool (case kind
-                         (:rt *rega-kept-registers*)
-                         (:cons *rega-cons-registers*)
-                         (otherwise *rega-registers*)))
+                         (:rt (rega-target-kept target))
+                         (:cons (rega-target-cons target))
+                         (otherwise (rega-target-pool target))))
                  (r (and (not (eq kind :call))
                          (or (rega-pick (ntab-get n hints) pool free homes)
                              (rega-first-free pool free)))))
             (if r
-                (rega-scan (cdr ivals) cross hints
+                (rega-scan (cdr ivals) cross hints target
                            (rega-insert-active (list to n r) active)
                            (rega-remove r free)
                            mactive mfree
@@ -400,7 +438,7 @@
                 ; A register put out of its register takes a new slot: one
                 ; free again now may have been in use since it began.
                 (if (and victim (< to (car victim)))
-                    (rega-scan (cdr ivals) cross hints
+                    (rega-scan (cdr ivals) cross hints target
                                (rega-insert-active (list to n (caddr victim))
                                                    (rega-remove-active victim active))
                                free
@@ -409,7 +447,7 @@
                                (ntab-put n (cons :x (caddr victim))
                                          (ntab-put (cadr victim) (cons :m next) homes))
                                (+ next 1))
-                  (rega-scan (cdr ivals) cross hints active free
+                  (rega-scan (cdr ivals) cross hints target active free
                              (rega-insert-active (list to n slot) mactive) rest
                              (ntab-put n (cons :m slot) homes) after))))))))))
 
@@ -450,10 +488,11 @@
       (cons (list (car b) (rega-insts (cadr b) homes) (rega-fields (caddr b) homes))
             (rega-rewrite (cdr blocks) homes)))))
 
-(defun rega-param-hints (params r tree)
-  (if (or (atom params) (< 7 r))
+; The I-th parameter is hinted the I-th of the registers REGS.
+(defun rega-param-hints (params regs tree)
+  (if (or (atom params) (atom regs))
       tree
-    (rega-param-hints (cdr params) (+ r 1) (rega-hint (car params) r tree))))
+    (rega-param-hints (cdr params) (cdr regs) (rega-hint (car params) (car regs) tree))))
 
 ; The assignment for one function: (HOMES NSPILL LIVE), where HOMES is
 ; the table from each register number to its home, NSPILL the number of
@@ -599,10 +638,6 @@
     (rega-alias-hint-table (cdr ns) hints alias
                            (ntab-put (car ns) (rega-alias-hints (ntab-get (car ns) hints) alias) acc))))
 
-; The assignment for one function: (HOMES NSPILL LIVE), where HOMES is
-; the table from each register number to its home, NSPILL the number of
-; slots of the machine stack, and LIVE the table from each label to the
-; registers live on entry to its block.
 ; A runtime function written in QIR (qir.lisp, *qir-routines*), whose
 ; name begins "rt-qir:", keeps the registers that routines keep, as the
 ; code that calls it with :rt relies on: it is allocated without them.
@@ -617,12 +652,16 @@
        (qir-routine name)
        t))
 
-(defun rega-pool (name)
+(defun rega-pool (name target)
   (if (rega-rt-qir-p name)
-      (rega-remove-all *rega-kept-registers* *rega-registers*)
-    *rega-registers*))
+      (rega-remove-all (rega-target-kept target) (rega-target-pool target))
+    (rega-target-pool target)))
 
-(defun rega-allocation (mfn)
+; The assignment for one function, with the registers of TARGET:
+; (HOMES NSPILL LIVE), where HOMES is the table from each register number
+; to its home, NSPILL the number of slots of the machine stack, and LIVE
+; the table from each label to the registers live on entry to its block.
+(defun rega-allocation-for (mfn target)
   (let* ((params (caddr mfn))
          (blocks (car (cddddr mfn)))
          (live (mir-liveness blocks))
@@ -642,7 +681,11 @@
           ; homes are those of the registers. (Their intervals are rebuilt
           ; all the same: the order of the keys of the rebuilt tree decides
           ; between intervals that begin together.)
-          (let* ((hints (rega-hints blocks (rega-hints-copies blocks (rega-param-hints params 0 nil))))
+          (let* ((hints (rega-hints blocks target
+                                    (rega-hints-copies
+                                     blocks
+                                     (rega-param-hints params (rega-target-arguments target)
+                                                       nil))))
                  (givals (rega-join-ivals keys ivals alias nil))
                  (ghints (if alias (rega-join-hints keys hints alias nil) hints))
                  (ghints (if alias
@@ -650,8 +693,12 @@
                            ghints))
                  (list (rega-sort (rega-interval-list (rega-tree-keys givals nil) givals nil) 64)))
             (mv-let (homes nspill)
-              (rega-scan list cross ghints nil (rega-pool (cadr mfn)) nil nil nil 0)
+              (rega-scan list cross ghints target nil (rega-pool (cadr mfn) target) nil nil nil 0)
               (list (if alias (rega-member-homes keys homes alias nil) homes) nspill live))))))))
+
+; The assignment for aarch64.
+(defun rega-allocation (mfn)
+  (rega-allocation-for mfn *rega-a64*))
 
 ; The pass for one function: (:MFN NAME HOMES NSLOTS BLOCKS NSPILL),
 ; where HOMES are the homes of the parameters, in order, and every

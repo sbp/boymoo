@@ -51,13 +51,13 @@ end
 # The reader, linker and evaluator use the same stack at different times.
 # Equality uses its own stack because evaluation calls it.
 const heap_base = 0x00200000
-const heap_limit = 0x80200000
-const stack_base = 0x80200000
-const stack_limit = 0xa0200000
-const equal_base = 0xa0200000
-const equal_limit = 0xb0200000
-const input_base = 0xb0200000
-const input_limit = 0xb8200000
+const heap_limit = 0xc0200000
+const stack_base = 0xc0200000
+const stack_limit = 0xe0200000
+const equal_base = 0xe0200000
+const equal_limit = 0xf0200000
+const input_base = 0xf0200000
+const input_limit = 0xf8200000
 
 # == Values ==
 # Fixnums and boxed integers, and cons cells in a monotonic heap. The low bit identifies

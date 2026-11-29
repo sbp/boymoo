@@ -42,9 +42,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 if [ $# -eq 0 ]; then
-    set -- a64 read index data sha256 macos linux runtime qir rt-qir resolve \
-        simplify lower expand opt abi isel rega \
-        proofs/rega-check emit compile
+    set -- a64 x64 read index data sha256 macos linux runtime \
+        x64-runtime-memory x64-runtime-numbers x64-runtime-primitives x64-runtime \
+        qir rt-qir resolve simplify lower expand opt abi isel rega \
+        proofs/rega-check emit x64-emit compile
     export_it=1
 fi
 

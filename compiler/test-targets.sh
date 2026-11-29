@@ -6,9 +6,11 @@ export LC_ALL=C
 # package statements of the ground theory are picked out by the
 # canonicaliser, with the runner that RUNNER names, if it is set. With
 # --macos it runs only the macOS executable, and runs no docker command;
-# otherwise it runs the Linux executable too, through docker, when docker
-# reaches Colima. It keeps its files in a new directory under
-# build/compiler, or under BOYMOO_SCRATCH if that is set.
+# otherwise it runs the two Linux executables too, for aarch64 and for
+# x86-64 ((target x64)), through docker, when docker reaches Colima; the
+# x86-64 one runs under Colima's emulation of x86-64. It keeps its files in
+# a new directory under build/compiler, or under BOYMOO_SCRATCH if that is
+# set.
 macos_only=
 if [ "${1-}" = --macos ]
 then
@@ -34,10 +36,12 @@ mkdir -p "$work"
 dir=$(mktemp -d "${work%/}/targets.XXXXXX")
 export TMPDIR="$PWD/$dir"
 image=
-# The container that runs the Linux executable has a name, so that every
+x64_image=
+# Each container that runs a Linux executable has a name, so that every
 # way out of the script can stop it; its processor time is capped by the
 # kernel, and it keeps no log.
 container=
+x64_container=
 container_name=boymoo-compiler-test-targets-$$
 
 cleanup() {
@@ -46,7 +50,14 @@ cleanup() {
     then
         docker kill "$container" > /dev/null 2>&1 || true
     fi
+    if [ -n "$x64_container" ]
+    then
+        docker kill "$x64_container" > /dev/null 2>&1 || true
+    fi
     if [ -n "$image" ] && ! timeout 10 docker image rm "$image" > /dev/null; then
+        status=1
+    fi
+    if [ -n "$x64_image" ] && ! timeout 10 docker image rm "$x64_image" > /dev/null; then
         status=1
     fi
     rm -rf "$dir"
@@ -95,17 +106,24 @@ check_header() {
     }
     function elf(    i) {
         if (sprintf("%08x", le(0, 4)) != "464c457f" || le(4, 4) != 65794 || le(8, 8) ||
-            le(16, 2) != 2 || le(18, 2) != 183 || le(20, 4) != 1 ||
+            le(16, 2) != 2 || le(18, 2) != (target == "x64" ? 62 : 183) || le(20, 4) != 1 ||
             le(32, 8) != 64 || le(40, 8) || le(48, 4) ||
             le(52, 2) != 64 || le(54, 2) != 56 || le(56, 2) != 1 ||
             le(58, 2) || le(60, 2) || le(62, 2))
-            fail("Invalid aarch64 ELF64 header.")
+            fail(target == "x64" ? "Invalid x86-64 ELF64 header." : "Invalid aarch64 ELF64 header.")
         if (le(64, 4) != 1 || le(68, 4) != 5 || le(72, 8) ||
             le(80, 8) != base || le(88, 8) != base || le(96, 8) != size ||
             le(104, 8) != size || le(112, 8) != 65536)
             fail("Invalid ELF load segment.")
         for (i = 120; i < 4096; i++)
             if (byte[i]) fail("Invalid ELF header padding.")
+        if (target == "x64") {
+            # os:main begins with a call of rt:start, e8 and a rel32.
+            if (entry_offset < 4096 || entry_offset + 5 > size || opcode != 232)
+                fail("Expected an ELF entry with a CALL instruction.")
+            printf "Verified the x86-64 ELF64 header and RX load segment (%d bytes, entry 0x%x).\n", size, base + entry_offset
+            return
+        }
         if (entry_offset < 4096 || entry_offset % 4 ||
             entry_offset + 4 > size || branch != 37)
             fail("Expected an aligned ELF entry with a BL instruction.")
@@ -115,10 +133,12 @@ check_header() {
     {
         for (i = 1; i <= NF; i++) {
             if (size < 4096) byte[size + 0] = $i + 0
-            if (target == "Linux" && size == 32)
+            if (target != "macOS" && size == 32)
                 entry_offset = le(24, 8) - base
             if (target == "Linux" && size == entry_offset + 3)
                 branch = int($i / 4)
+            if (target == "x64" && size == entry_offset)
+                opcode = $i + 0
             size++
         }
     }
@@ -170,12 +190,15 @@ check_run() {
         '(entry ACL2::ECHO-INPUT)'
 } > "$dir/echo.program"
 { printf '(target linux)\n'; cat "$dir/echo.program"; } > "$dir/linux.program"
+{ printf '(target x64)\n'; cat "$dir/echo.program"; } > "$dir/x64.program"
 
 timeout 10 "$compiler" < "$dir/echo.program" > "$dir/macos"
 timeout 10 "$compiler" < "$dir/linux.program" > "$dir/linux"
-chmod +x "$dir/macos" "$dir/linux"
+timeout 10 "$compiler" < "$dir/x64.program" > "$dir/x64"
+chmod +x "$dir/macos" "$dir/linux" "$dir/x64"
 check_header macOS "$dir/macos"
 check_header Linux "$dir/linux"
+check_header x64 "$dir/x64"
 
 codesign -v --strict "$dir/macos"
 printf '%s\n' 'codesign verified the embedded Mach-O signature.'
@@ -196,3 +219,9 @@ image=$(timeout 15 docker import --platform linux/arm64 "$dir/linux.tar")
 container=$container_name
 check_run Linux docker run --rm -i --name "$container" --log-driver none --ulimit cpu=10 \
   --platform linux/arm64 --pull=never --network none --read-only "$image" ./linux
+
+tar -cf "$dir/x64.tar" -C "$dir" x64
+x64_image=$(timeout 15 docker import --platform linux/amd64 "$dir/x64.tar")
+x64_container=$container_name-x64
+check_run 'x86-64 Linux' docker run --rm -i --init --name "$x64_container" --log-driver none --ulimit cpu=10 \
+  --platform linux/amd64 --pull=never --network none --read-only "$x64_image" ./x64

@@ -9,11 +9,16 @@
 # Usage, from the root of the repository: sh bootstrap/run.sh [native]
 #
 # native is the target that core.native is written for: rv64, a64, x64, macos
-# or wasm, by default macos. The inputs are in bootstrap/, among them
-# alpha.native for each target. Every output goes into build/bootstrap/. The
-# first two runs use the alpha interpreter for this machine, by default
-# bootstrap/alpha.macos, and ALPHA may name another command to use instead.
-# The last two runs are made only where core.native runs here, for macos.
+# or wasm, by default the target of this machine: macos on macOS for arm64,
+# x64 on Linux for x86-64, a64 on Linux for aarch64. The inputs are in
+# bootstrap/, among them alpha.native for each target. Every output goes
+# into build/bootstrap/. The first two runs use the alpha interpreter for
+# this machine, bootstrap/alpha.macos, alpha.x64 or alpha.a64 as above,
+# copied into build/bootstrap/ and made executable there, and ALPHA may name
+# another command to use instead. The last two runs are made
+# only where core.native runs here, that is, where native is the target of
+# this machine; the many-pass compiler has no target rv64 or wasm, so they
+# are not made for those.
 #
 # Each run takes its program and its inputs on standard input. alpha reads
 # its program, a zero byte, then the program's input. gamma-to-native reads a
@@ -40,18 +45,64 @@
 # status 1. In the fourth run, core-to-native.core with the entry statement
 # (entry BOYMOO-COMPILER::COMPILE-TEXT) after it is the program text, and
 # the same again is the rest of the input, which the many-pass compiler
-# compiles. Each of the last two runs writes its output
+# compiles, followed by the target statement (target x64) for x64 or
+# (target linux) for a64, so that core-to-native.native is an executable for
+# the target that core.native is written for. Each of the last two runs writes its output
 # under a name of its own and renames it when the run ends, so that the
 # output of the run before stays usable while a run goes on. Where
 # LIGHT_TO_CORE or COMPILER_SOURCES names no file or directory, the script
 # says so on standard error and makes only the first two runs.
 
 set -eu
-native=${1:-macos}
-ALPHA=${ALPHA:-bootstrap/alpha.macos}
+case "$(uname -s) $(uname -m)" in
+  "Darwin arm64")
+    here=macos
+    ;;
+  "Linux x86_64")
+    here=x64
+    ;;
+  "Linux aarch64")
+    here=a64
+    ;;
+  *)
+    here=none
+    ;;
+esac
+native=${1:-$here}
+if [ "$native" = none ]
+then
+  echo "bootstrap/run.sh: this machine has no target of its own; name one: rv64, a64, x64, macos or wasm" >&2
+  exit 1
+fi
+case "$native" in
+  macos)
+    target=
+    ;;
+  x64)
+    target='(target x64)'
+    ;;
+  a64)
+    target='(target linux)'
+    ;;
+  *)
+    target=none
+    ;;
+esac
 in=bootstrap
 out=build/bootstrap
 mkdir -p "$out"
+
+if [ -z "${ALPHA-}" ]
+then
+  if [ "$here" = none ]
+  then
+    echo "bootstrap/run.sh: this machine has no seed; ALPHA must name an alpha interpreter" >&2
+    exit 1
+  fi
+  cp "$in/alpha.$here" "$out/alpha.$here"
+  chmod +x "$out/alpha.$here"
+  ALPHA=$out/alpha.$here
+fi
 
 {
   cat "$in/beta-to-alpha.alpha"
@@ -68,7 +119,7 @@ chmod +x "$out/core.$native"
 
 light=${LIGHT_TO_CORE:-$in/light-to-core.core}
 sources=${COMPILER_SOURCES:-compiler}
-if [ "$native" != macos ]
+if [ "$native" != "$here" ] || [ "$target" = none ]
 then
   exit 0
 fi
@@ -79,9 +130,10 @@ then
 fi
 
 for book in package.lsp a64.lisp read.lisp index.lisp qir.lisp abi.lisp isel.lisp \
-  rega.lisp emit.lisp proofs/rega-check.lisp data.lisp resolve.lisp simplify.lisp \
-  lower.lisp expand.lisp rt-qir.lisp opt.lisp sha256.lisp macos.lisp linux.lisp \
-  runtime.lisp compile.lisp
+  rega.lisp emit.lisp x64-emit.lisp proofs/rega-check.lisp data.lisp resolve.lisp \
+  simplify.lisp lower.lisp expand.lisp rt-qir.lisp opt.lisp sha256.lisp macos.lisp \
+  linux.lisp runtime.lisp x64.lisp x64-runtime-memory.lisp x64-runtime-numbers.lisp \
+  x64-runtime-primitives.lisp x64-runtime.lisp compile.lisp
 do
   cat "$sources/$book"
   printf '\n'
@@ -102,6 +154,10 @@ mv "$out/core-to-native.core.$$" "$out/core-to-native.core"
   printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
   cat "$out/core-to-native.core"
   printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  if [ -n "$target" ]
+  then
+    printf '%s\n' "$target"
+  fi
 } | "$out/core.$native" > "$out/core-to-native.$native.$$"
 chmod +x "$out/core-to-native.$native.$$"
 mv "$out/core-to-native.$native.$$" "$out/core-to-native.$native"

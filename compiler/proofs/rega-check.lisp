@@ -102,3 +102,62 @@
       (if (rega-allocation-valid-p function allocation)
           (cons (rega-apply function allocation) (rega-validated-program (cdr functions)))
         (compiler-error "Register assignment failed validation: ~x0." (cadr function))))))
+
+; Other targets. The checks above name the registers of aarch64 only in
+; REGA-HOME-P (*REGA-REGISTERS*) and REGA-SURVIVING-HOME-P
+; (*REGA-KEPT-REGISTERS*), and otherwise only compare homes for equality.
+; An assignment made with the registers of another target (rega.lisp,
+; REGA-TARGET-POOL) is checked by the same functions on its homes renamed
+; by a one-to-one map of registers: the target's kept registers go to
+; those of *REGA-KEPT-REGISTERS*, in order, its other registers of the
+; pool to the registers of *REGA-REGISTERS* that are not kept, in order,
+; and every other register R to R + 64, outside *REGA-REGISTERS*. Each
+; check then gives what it would give with the target's pool and kept
+; registers in place of aarch64's; a target with more registers than
+; aarch64 of either kind fails the check. The assignment applied is the
+; one before renaming.
+
+(defun rega-index-of (x xs i)
+  (cond ((atom xs) nil)
+        ((equal x (car xs)) i)
+        (t (rega-index-of x (cdr xs) (+ 1 i)))))
+
+(defun rega-element (i xs)
+  (cond ((atom xs) nil)
+        ((zp i) (car xs))
+        (t (rega-element (- i 1) (cdr xs)))))
+
+(defun rega-renamed-register (r target)
+  (let* ((kept (rega-target-kept target))
+         (k (rega-index-of r kept 0))
+         (o (rega-index-of r (rega-remove-all kept (rega-target-pool target)) 0)))
+    (cond (k (rega-element k *rega-kept-registers*))
+          (o (rega-element o (rega-remove-all *rega-kept-registers* *rega-registers*)))
+          (t (+ 64 (nfix r))))))
+
+(defun rega-renamed-home (home target)
+  (if (and (consp home) (eq (car home) :x))
+      (cons :x (rega-renamed-register (cdr home) target))
+    home))
+
+(defun rega-renamed-homes (keys homes target acc)
+  (if (atom keys)
+      acc
+    (rega-renamed-homes (cdr keys) homes target
+                        (ntab-put (car keys) (rega-renamed-home (ntab-get (car keys) homes) target)
+                                  acc))))
+
+(defun rega-allocation-valid-for-p (function allocation target)
+  (let ((homes (car allocation)))
+    (rega-validate function (rega-renamed-homes (rega-tree-keys homes nil) homes target nil)
+                   (cadr allocation) (caddr allocation))))
+
+; REGA-VALIDATED-PROGRAM for the registers of TARGET.
+(defun rega-validated-program-for (functions target)
+  (if (endp functions)
+      nil
+    (let* ((function (car functions))
+           (allocation (rega-allocation-for function target)))
+      (if (rega-allocation-valid-for-p function allocation target)
+          (cons (rega-apply function allocation) (rega-validated-program-for (cdr functions) target))
+        (compiler-error "Register assignment failed validation: ~x0." (cadr function))))))

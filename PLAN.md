@@ -1,6 +1,6 @@
 # Plan
 
-This is the order of the work on Boymoo, what each step gains, and how each is judged finished. [`README.md`](README.md) says what Boymoo is for, and [`DETAILS.md`](DETAILS.md) what is in the repository and how to run it. ACL2 Core is the language that [`spec/language.md`](spec/language.md) defines.
+This is the order of the work on Boymoo, what each step gains, and how each is judged finished. [`README.md`](README.md) says what Boymoo is for, and [`DETAILS.md`](DETAILS.md) what is in the repository and how to run it. ACL2 Core is the language that [`spec/language.md`](spec/language.md) defines. The checker, the prover and the compiler are written in ACL2 Light: books in the subset of ACL2 that the header of `bootstrap/light-to-core.core` defines, whose definitions are ACL2 Core once ACL2 has expanded their macros.
 
 A step is finished when its test passes by one documented command, with the date and the result recorded where the claim is made.
 
@@ -11,11 +11,11 @@ A step is finished when its test passes by one documented command, with the date
 | 1 | The specification | Written; under review |
 | 2 | The exporter, inside ACL2 | Written; its test passes |
 | 3 | The reference runner, in C | Written; its test passes |
-| 4 | The checker, in ACL2 Core, and a second checker beside it | Written; its test passes |
+| 4 | The checker, in ACL2 Light, and a second checker beside it | Written; its test passes |
 | 4b | The exporter, proved | Proved; its test passes |
 | 5 | Review: testing against ACL2, then the system on its own source | Written; its tests pass, but for three accepted proofs of the cases that ACL2 refuses to be given |
 | 6 | The prover | Finished for a set of three books; its tests pass |
-| 7 | The compiler, in ACL2 Core | Written, for aarch64 on macOS and Linux; its tests pass |
+| 7 | The compiler, in ACL2 Light | Written, for aarch64 on macOS and Linux and for x86-64 on Linux; its tests pass |
 | 8 | Larger proof steps | Not begun |
 | 9 | Programs that act on the system, through POSIX | Not begun |
 
@@ -53,7 +53,7 @@ It takes each statement from ACL2's world, after ACL2 has processed the book: th
 
 **What it is.** A small program in C that reads program text in the format and computes the value of a term, by the definition of value in `spec/language.md`, section 4: the seven kinds of data with integers of any size, the 32 primitive functions, and calls of defined functions. It runs an attachment in place of a function that has one, and stops at a call of a function that has neither a definition nor an attachment, as ACL2 does.
 
-**What it gains.** The durable base: a checker written in ACL2 Core can be run with nothing but a C compiler, and later with no C compiler at all (step 7). It is not trusted for any proof; it is trusted to compute, and it is small enough to read.
+**What it gains.** The durable base: a checker written in ACL2 Light, whose definitions are ACL2 Core, can be run with nothing but a C compiler, and later with no C compiler at all (step 7). It is not trusted for any proof; it is trusted to compute, and it is small enough to read.
 
 **Finished when** it gives ACL2's value on the calls of `checks/expected/facts.txt` that ACL2 Core computes and on a set of programs taken from ACL2's library, compared with ACL2 by one command; and when its size in lines is recorded.
 
@@ -102,7 +102,7 @@ It takes each statement from ACL2's world, after ACL2 has processed the book: th
 
 ### 4. The checker, and a second checker
 
-**What it is.** The checker of `spec/logic.md`, written in ACL2 Core, so that the runner of step 3 runs it and it can later check itself. Beside it, a second checker written from the specification alone, in another language and without sight of the first.
+**What it is.** The checker of `spec/logic.md`, written in ACL2 Light so that its definitions are ACL2 Core, which the runner of step 3 runs, and so that it can later check itself. Beside it, a second checker written from the specification alone, in another language and without sight of the first.
 
 **What it gains.** Every book gets at least a provisional verdict: with the library given and every proof skipped, the verdict says how much remains to be proved, and it already confirms that the statements are well formed, that every name is new and every symbol exists. Two checkers that agree are the test of the specification's first claim.
 
@@ -248,7 +248,7 @@ The theorems are about the entries of the core (`export/README.md`): `bx-library
 
 **Finished**, for a set of books, when the verdict on each is `accepted`: nothing skipped, nothing assumed and nothing given, the library's own statements being proved too. The library's proofs are the fourth input of a checker, which reads them beside the library (`spec/formats.md`, sections 5 and 7).
 
-**Where it stands.** The prover is written, in ACL2 Core, in `prover/`: 458 ACL2 books of 250,946 lines (`find prover -name '*.lisp' | wc -l` and `find prover -name '*.lisp' | xargs cat | wc -l`, 2026-11-25), in the shared books, eleven sets of tactics (T1, T2, T3, T4, B1, B2, H1, H2, H3, H4 and L1) and the driver, which gives each statement to the sets in turn and writes the proof file (`DETAILS.md`, "The prover"). On 2026-11-25 ACL2 certified every book: `sh prover/build-all.sh` ended with `All prover books are built.`
+**Where it stands.** The prover is written, in ACL2 Light, in `prover/`: 458 ACL2 books of 250,946 lines (`find prover -name '*.lisp' | wc -l` and `find prover -name '*.lisp' | xargs cat | wc -l`, 2026-11-25), in the shared books, eleven sets of tactics (T1, T2, T3, T4, B1, B2, H1, H2, H3, H4 and L1) and the driver, which gives each statement to the sets in turn and writes the proof file (`DETAILS.md`, "The prover"). On 2026-11-25 ACL2 certified every book: `sh prover/build-all.sh` ended with `All prover books are built.`
 
 - **Its tests.** The twelve tables, `prover/expected.tsv`, `prover/SET/expected.tsv` for each of the ten other sets and `prover/driver/expected.tsv`, hold 52 inputs: `spec/example`, single statements of the library and exported books. `sh prover/test.sh`, `sh prover/SET/test.sh` and `sh prover/driver/test.sh` have the driver write a proof file for each input, and the checker in ACL2 Core and the second checker judge it (`DETAILS.md`, "The prover"). `sh prover/test-all.sh` runs all twelve. Run on 2026-11-25, after the build above and `sh review/termination/run.sh`, it ended with `All prover tests passed.`, each test having ended with `All driver tests passed.` or `All tests of prover/.../expected.tsv passed.`: on every input, with all eleven sets for the driver and with the one set for the others, the two checkers gave the same verdict, and the verdict and the number of obligations proved were the table's.
 - **The test, in one command.** `sh prover/books.sh -f sorting/how-many arithmetic-5/lib/basic-ops/distributivity std/strings/strsplit`, run on 2026-11-25, proved the library and then the three books, and ended with `All 3 books accepted by both checkers.`, in 3,201 seconds of elapsed time. The two bullets below say what each part did.
@@ -259,7 +259,7 @@ The theorems are about the entries of the core (`export/README.md`): `bx-library
 
 ### 7. The compiler
 
-**What it is.** A compiler from ACL2 Core to machine code, written in ACL2 Core. The reference runner runs it once to compile itself.
+**What it is.** A compiler from ACL2 Core to machine code, written in ACL2 Light. The reference runner runs it once to compile itself.
 
 **What it gains.** Speed, and a stack with no C compiler under it: the checker, compiled by a compiler that the checker's own logic can reason about.
 
@@ -267,7 +267,7 @@ The theorems are about the entries of the core (`export/README.md`): `bx-library
 
 **Finished when** the compiled compiler, compiling its own source, gives its own bytes again; and the compiled checker gives the verdict of the runner's checker on every input of step 4, in a recorded fraction of the time.
 
-**Where it stands.** The compiler is in `compiler/`, written in ACL2 Core and certified by ACL2. It writes an executable for aarch64, for macOS or for Linux, every byte of it, with no assembler, linker or library, and its executables compute every number of ACL2 (`compiler/README.md`). It is 21 ACL2 books of 13,181 lines (`ls compiler/*.lisp compiler/proofs/rega-check.lisp | grep -v -e checker-entry -e prover-entry | xargs cat | wc -l`, 2026-11-28): it lowers each definition through a series of passes over intermediate languages, in SSA form in the middle, after the published compilers QBE and Chez Scheme (`compiler/DESIGN.md`). The reference runner compiles it. Beside it are the entries of the compiled checker and the compiled prover's driver, `compiler/checker-entry.lisp` and `compiler/prover-entry.lisp`, the proofs of `compiler/proofs/`, and, in `compiler/model/`, models in ACL2 of ACL2 Core and of the A64 machine (`compiler/model/README.md`).
+**Where it stands.** The compiler is in `compiler/`, written in ACL2 Light and certified by ACL2. It writes an executable for aarch64, for macOS or for Linux, or for x86-64, for Linux, every byte of it, with no assembler, linker or library, and its executables compute every number of ACL2 (`compiler/README.md`). It is 27 ACL2 books of 19,071 lines (`ls compiler/*.lisp compiler/proofs/rega-check.lisp | grep -v -e checker-entry -e prover-entry | xargs cat | wc -l`, 2026-11-29): it lowers each definition through a series of passes over intermediate languages, in SSA form in the middle, after the published compilers QBE and Chez Scheme (`compiler/DESIGN.md`). The reference runner compiles it. Beside it are the entries of the compiled checker and the compiled prover's driver, `compiler/checker-entry.lisp` and `compiler/prover-entry.lisp`, the proofs of `compiler/proofs/`, and, in `compiler/model/`, models in ACL2 of ACL2 Core and of the A64 machine (`compiler/model/README.md`).
 
 - **The compiler, compiled by itself.** `sh compiler/bootstrap.sh`, run on 2026-11-28, had the reference runner compile the compiler in 65.06 seconds of elapsed time, holding at most 104,174 KB by its own count, and the result compile the same input in 2.12 seconds to the same 1,816,448 bytes (`compiler/README.md`, "Results").
 - **The tests.** On 2026-11-28, `sh compiler/test-a64.sh` printed `A64 assembler agrees with the system assembler on 304 bytes.`, `sh compiler/test-numbers.sh` printed `Numeric primitives and jets agree on 16281 bytes of results.`, and `sh compiler/test-front.sh`, with the compiled compiler and with `--reference`, and `sh compiler/test-symbols.sh`, with `build/compiler/compiler-2` and on the reference runner, passed. On 2026-11-27, `sh compiler/test-targets.sh`, which ran the Linux executable in Colima, `sh compiler/model/core-test.sh` and `sh compiler/model/a64-test.sh` passed (`compiler/README.md`, "Results"; `compiler/model/README.md`), and `PROVER_TEST_JOBS=1 sh prover/test-all.sh --compare`, with the prover that the compiler writes, printed `All prover tests passed.`
