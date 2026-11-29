@@ -51,6 +51,7 @@ TEXTS = [
     'canonicaliser/canonicaliser.core', 'forms/forms.core',
     'forms/test/*.txt', 'canonicaliser/test/accept',
     'canonicaliser/test/reject', 'checker/cases', 'checker-js/cases',
+    'bootstrap/light-to-core.core',
 ]
 
 # The texts of the repository that checks/acl2-reads.lsp reads for the
@@ -62,6 +63,7 @@ READS_TEXTS = [
     'canonicaliser/canonicaliser.core', 'compiler/test-symbols.txt',
     'compiler/bench/*.program', 'canonicaliser/test/accept',
     'canonicaliser/test/reject', 'checker/cases', 'checker-js/cases',
+    'bootstrap/light-to-core.core',
 ]
 
 # What checks/acl2-reads.lsp loads.

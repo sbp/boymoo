@@ -273,8 +273,7 @@
 (defun l1-warrant-append-source (left right)
   ;; The accumulated proof text can occupy a large part of the heap.
   (prog2$ (if (> (+ (length left) (length right)) 2000000)
-              #+sbcl (gc$ :full t)
-              #-sbcl (gc$)
+              (gc$)
             nil)
           (string-append left right)))
 

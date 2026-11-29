@@ -1,0 +1,2539 @@
+(A compiler from Gamma to an executable for one of five targets, written in Beta. After its own text it reads a zero byte, a target name, rv64, a64, x64, macos or wasm, a line feed, and the Gamma program, and it writes the executable to standard output.)
+
+(== Calls and returns ==)
+(A stack of return positions in the top 1,024 array words, with both of its bounds checked, which every call and return of the notation uses.)
+(The top 1024 array cells are the compiler's return stack. Each holds a source position.)
+return_sp = 1047552
+call_push = (
+    + 1048575 < return_sp ? invalid
+    return_sp : return_link + 1
+    1 ? call_target
+)
+call_pop = (
+    + return_sp % 1047552 ? invalid
+    return_sp - 1
+    resume_at = return_sp @
+    1 ? resume_at
+)
+
+(== ELF64 ==)
+(The header and the one program header of an executable for Linux, which the RV64, A64 and x86-64 targets share.)
+(Write ELF64 with one executable load segment. All fields are little endian.)
+le = (
+    le_loop = ()
+    field .
+    field / 8
+    width - 1 ? le_loop
+    return
+)
+elf_image = (
+    127 .
+    69 .
+    76 .
+    70 .
+    2 .
+    1 .
+    1 .
+    field = 0
+    width = 9
+    call le
+    field = 2 ; (ET_EXEC.)
+    width = 2
+    call le
+    field = machine
+    width = 2
+    call le
+    field = 1 ; (ELF version.)
+    width = 4
+    call le
+    field = 65656 ; (Entry at the image base plus the two headers.)
+    width = 8
+    call le
+    field = 64 ; (Program-header offset.)
+    width = 8
+    call le
+    field = 0 ; (Section-header offset and flags.)
+    width = 12
+    call le
+    field = 64 ; (ELF header size.)
+    width = 2
+    call le
+    field = 56 ; (Program-header size.)
+    width = 2
+    call le
+    field = 1 ; (One program header.)
+    width = 2
+    call le
+    field = 0 ; (The three section-table fields.)
+    width = 6
+    call le
+    field = 1 ; (PT_LOAD.)
+    width = 4
+    call le
+    field = 5 ; (Read and execute.)
+    width = 4
+    call le
+    field = 0 ; (File offset.)
+    width = 8
+    call le
+    field = 65536 ; (Virtual address.)
+    width = 8
+    call le
+    field = 65536 ; (Physical address.)
+    width = 8
+    call le
+    size = count * 4 + 120
+    field = size
+    width = 8
+    call le
+    field = size
+    width = 8
+    call le
+    field = 4096 ; (Segment alignment.)
+    width = 8
+    call le
+    offset = 0
+    image_loop = ()
+    field = offset @
+    width = 4
+    call le
+    offset + 1
+    + offset < count ? image_loop
+    return
+)
+
+(== The RV64 back end ==)
+(The instructions that each construct of Gamma becomes on RISC-V, RV64I with Zmmul, for Linux, written as assembly rows.)
+(Instruction selection for RV64 Linux.)
+rv64_backend = (
+    machine = 243
+    enter = (
+        | addi sp,sp,-160
+        | sd ra,152(sp)
+        | sd s0,144(sp)
+        | addi s0,sp,0
+        | sd a0,0(s0)
+        return
+    )
+    push_value = (
+        | addi sp,sp,-16
+        | sd a0,0(sp)
+        return
+    )
+    leave = (
+        | ld ra,152(s0)
+        | ld t0,144(s0)
+        | addi sp,s0,160
+        | addi s0,t0,0
+        | jalr zero,0(ra)
+        return
+    )
+    exit_process = (
+        | addi a7,zero,93
+        | ecall
+        return
+    )
+    skip_branch = | bne a0,zero,+8
+    load_base = | ld a0,0(s0)
+    store_base = | sd a0,0(s0)
+    zero_base = | sd zero,0(s0)
+    zero_value = | addi a0,zero,0
+    digit_base = | ori a0,a0,0
+    shift_byte = | slli a0,a0,8
+    (Local slots are eight bytes apart. The I immediate starts at bit 20.)
+    local_load = (
+        imm_11_0 = slot * 8
+        insn = imm_11_0 * 0x00100000 + load_base
+        count : insn + 1
+        return
+    )
+    (Place the low and high parts of the S immediate on either side of rs1.)
+    local_store = (
+        displacement = slot * 8
+        imm_4_0 = displacement & 0x1f * 0x80
+        imm_11_5 = displacement / 5 & 0x7f * 0x02000000
+        insn = imm_11_5 + imm_4_0 + store_op
+        count : insn + 1
+        return
+    )
+    digit_scale = 0x00100000
+    adjust_sp = | addi sp,sp,0
+    combine = (
+        | ld a1,0(sp)
+        | addi sp,sp,16
+        + operator % 43 ? (
+            | add a0,a1,a0
+        )
+        + operator % 45 ? (
+            | sub a0,a1,a0
+        )
+        + operator % 42 ? (
+            | mul a0,a1,a0
+        )
+        + operator % 38 ? (
+            | and a0,a1,a0
+        )
+        + operator % 94 ? (
+            | xor a0,a1,a0
+        )
+        + operator % 60 ? (
+            | slt a0,a1,a0
+        )
+        + operator % 61 ? (
+            | xor a0,a1,a0
+            | sltiu a0,a0,1
+        )
+        + operator % 62 ? (
+            | srl a0,a1,a0
+        )
+        + operator % 91 ? (
+            | sll a0,a1,a0
+        )
+        + operator % 126 ? (
+            | or a0,a1,a0
+        )
+        + operator % 93 ? (
+            | slt a0,a0,a1
+        )
+        + operator % 123 ? (
+            | slt a0,a0,a1
+            | xori a0,a0,1
+        )
+        + operator % 124 ? (
+            | slt a0,a1,a0
+            | xori a0,a0,1
+        )
+        + operator % 125 ? (
+            | xor a0,a1,a0
+            | sltu a0,zero,a0
+        )
+        return
+    )
+    negative = (
+        | sub a0,zero,a0
+        return
+    )
+    patch = (
+        delta = target - site * 4
+        imm_19_12 = delta & 0x000ff000
+        imm_20 = delta / 20 & 1 * 0x80000000
+        imm_10_1 = delta / 1 & 0x3ff * 0x00200000
+        imm_11 = delta / 11 & 1 * 0x00100000
+        rd = linking * 0x80
+        insn = imm_20 + imm_10_1 + imm_11 + imm_19_12 + rd + 0x6f
+        site : insn
+        return
+    )
+    save_address = push_value
+    heap_setup = (
+        (The three GiB arena begins at s1.)
+        | addi a0,zero,0
+        | addi a1,zero,3
+        | slli a1,a1,30
+        | addi a2,zero,3
+        | addi a3,zero,34
+        | addi a4,zero,-1
+        | addi a5,zero,0
+        | addi a7,zero,222
+        | ecall
+        | bge a0,zero,+16
+        | addi a0,zero,1
+        | addi a7,zero,93
+        | ecall
+        | addi s1,a0,0
+        return
+    )
+    load_octet = (
+        (An octet address uses the low 32 bits.)
+        | slli a0,a0,32
+        | srli a0,a0,32
+        | add a0,s1,a0
+        | lbu a0,0(a0)
+        return
+    )
+    load_word = (
+        (A word address also clears its low three bits.)
+        | slli a0,a0,32
+        | srli a0,a0,35
+        | slli a0,a0,3
+        | add a0,s1,a0
+        | ld a0,0(a0)
+        return
+    )
+    store_octet = (
+        (Keep the low 32 address bits.)
+        | ld a1,0(sp)
+        | addi sp,sp,16
+        | slli a1,a1,32
+        | srli a1,a1,32
+        | add a1,s1,a1
+        | sb a0,0(a1)
+        return
+    )
+    store_word = (
+        (Keep the low 32 address bits and align to a word.)
+        | ld a1,0(sp)
+        | addi sp,sp,16
+        | slli a1,a1,32
+        | srli a1,a1,35
+        | slli a1,a1,3
+        | add a1,s1,a1
+        | sd a0,0(a1)
+        return
+    )
+    input_byte = (
+        | addi sp,sp,-16
+        | addi a0,zero,0
+        | addi a1,sp,0
+        | addi a2,zero,1
+        | addi a7,zero,63
+        | ecall
+        | bge a0,zero,+16
+        | addi a0,zero,1
+        | addi a7,zero,93
+        | ecall
+        | beq a0,zero,+12
+        | lbu a0,0(sp)
+        | jal zero,+8
+        | addi a0,zero,-1
+        | addi sp,sp,16
+        return
+    )
+    write_byte = (
+        | addi sp,sp,-16
+        | sd a0,0(sp)
+        insn = output_fd * digit_scale + zero_value
+        count : insn + 1 ; (addi a0,zero,fd)
+        | addi a1,sp,0
+        | addi a2,zero,1
+        | addi a7,zero,64
+        | ecall
+        | beq a0,a2,+16
+        | addi a0,zero,1
+        | addi a7,zero,93
+        | ecall
+        | addi sp,sp,16
+        return
+    )
+    arg_base = 20
+    arg_stride = 2
+    cleanup_args = (
+        insn = nargs - 1 * 16 * digit_scale + adjust_sp
+        count : insn + 1 ; (Release the preceding arguments saved by the caller.)
+        return
+    )
+    initialize_literals = (
+        | auipc t0,0
+        | addi t0,t0,56
+        | lwu t1,0(t0)
+        | addi t0,t0,4
+        | lui t2,16
+        | add t2,t2,s1
+        | beq t1,zero,+28
+        | lbu t3,0(t0)
+        | sb t3,0(t2)
+        | addi t0,t0,1
+        | addi t2,t2,1
+        | addi t1,t1,-1
+        | bne t1,zero,-20
+        | jalr zero,0(ra)
+        return
+    )
+    return
+)
+
+(== The A64 back end ==)
+(The instructions that each construct of Gamma becomes on 64-bit ARM, for Linux and, with the macOS section below, for macOS.)
+(Instruction selection for A64 Linux.)
+a64_backend = (
+    machine = 183
+    enter = (
+        count : 0xd10283ff + 1 ; (sub sp,sp,#160)
+        count : 0xf9004ffe + 1 ; (str x30,[sp,#152])
+        count : 0xf9004bfd + 1 ; (str x29,[sp,#144])
+        count : 0x910003fd + 1 ; (mov x29,sp)
+        count : 0xf90003a0 + 1 ; (str x0,[x29])
+        return
+    )
+    push_value = (
+        count : 0xf81f0fe0 + 1 ; (str x0,[sp,#-16]!)
+        return
+    )
+    leave = (
+        count : 0xf9404fbe + 1 ; (ldr x30,[x29,#152])
+        count : 0xf9404ba1 + 1 ; (ldr x1,[x29,#144])
+        count : 0x910283bf + 1 ; (add sp,x29,#160)
+        count : 0xaa0103fd + 1 ; (mov x29,x1)
+        count : 0xd65f03c0 + 1 ; (ret)
+        return
+    )
+    exit_process = (
+        count : 0xd2800ba8 + 1 ; (mov x8,#93)
+        count : 0xd4000001 + 1 ; (svc #0)
+        return
+    )
+    skip_branch = 0xb5000040 ; (cbnz x0,+8)
+    load_base = 0xf94003a0 ; (ldr x0,[x29])
+    store_base = 0xf90003a0 ; (str x0,[x29])
+    zero_base = 0xf90003bf ; (str xzr,[x29])
+    zero_value = 0xd2800000 ; (mov x0,#0)
+    digit_base = 0x91000000 ; (add x0,x0,#0)
+    shift_byte = 0xd378dc00 ; (lsl x0,x0,#8)
+    local_load = (
+        insn = slot * 0x00000400 + load_base
+        count : insn + 1
+        return
+    )
+    local_store = (
+        insn = slot * 0x00000400 + store_op
+        count : insn + 1
+        return
+    )
+    digit_scale = 0x00000400
+    combine = (
+        count : 0xf84107e1 + 1 ; (ldr x1,[sp],#16)
+        + operator % 43 ? (
+            count : 0x8b000020 + 1 ; (add x0,x1,x0)
+        )
+        + operator % 45 ? (
+            count : 0xcb000020 + 1 ; (sub x0,x1,x0)
+        )
+        + operator % 42 ? (
+            count : 0x9b007c20 + 1 ; (mul x0,x1,x0)
+        )
+        + operator % 38 ? (
+            count : 0x8a000020 + 1 ; (and x0,x1,x0)
+        )
+        + operator % 94 ? (
+            count : 0xca000020 + 1 ; (eor x0,x1,x0)
+        )
+        + operator % 60 ? (
+            count : 0xeb00003f + 1 ; (cmp x1,x0)
+            count : 0x9a9fa7e0 + 1 ; (cset x0,lt)
+        )
+        + operator % 61 ? (
+            count : 0xeb00003f + 1 ; (cmp x1,x0)
+            count : 0x9a9f17e0 + 1 ; (cset x0,eq)
+        )
+        + operator % 62 ? (
+            count : 0x9ac02420 + 1 ; (lsr x0,x1,x0)
+        )
+        + operator % 91 ? (
+            count : 0x9ac02020 + 1 ; (lsl x0,x1,x0)
+        )
+        + operator % 126 ? (
+            count : 0xaa000020 + 1 ; (orr x0,x1,x0)
+        )
+        + operator % 93 ? (
+            count : 0xeb00003f + 1 : 0x9a9fd7e0 + 1 ; (cmp x1,x0. cset x0,gt)
+        )
+        + operator % 123 ? (
+            count : 0xeb00003f + 1 : 0x9a9fc7e0 + 1 ; (cmp x1,x0. cset x0,le)
+        )
+        + operator % 124 ? (
+            count : 0xeb00003f + 1 : 0x9a9fb7e0 + 1 ; (cmp x1,x0. cset x0,ge)
+        )
+        + operator % 125 ? (
+            count : 0xeb00003f + 1 : 0x9a9f07e0 + 1 ; (cmp x1,x0. cset x0,ne)
+        )
+        return
+    )
+    negative = (
+        count : 0xcb0003e0 + 1 ; (neg x0,x0)
+        return
+    )
+    patch = (
+        insn = target - site & 0x03ffffff + 0x14000000
+        part = linking * 0x80000000
+        insn + part
+        site : insn
+        return
+    )
+    save_address = push_value
+    heap_setup = (
+        (The three GiB arena begins at x28.)
+        count : 0xd2800000 + 1 ; (mov x0,#0)
+        count : 0xd2b80001 + 1 ; (mov x1,#3221225472)
+        count : 0xd2800062 + 1 ; (mov x2,#3)
+        count : 0xd2800443 + 1 ; (mov x3,#34)
+        count : 0x92800004 + 1 ; (mov x4,#-1)
+        count : 0xd2800005 + 1 ; (mov x5,#0)
+        count : 0xd2801bc8 + 1 ; (mov x8,#222)
+        count : 0xd4000001 + 1 ; (svc #0)
+        count : 0xb6f80080 + 1 ; (tbz x0,#63,1f)
+        count : 0xd2800020 + 1 ; (mov x0,#1)
+        count : 0xd2800ba8 + 1 ; (mov x8,#93)
+        count : 0xd4000001 + 1 ; (svc #0)
+        count : 0xaa0003fc + 1 ; (1: mov x28,x0)
+        return
+    )
+    load_octet = (
+        count : 0x92407c00 + 1 ; (and x0,x0,#0xffffffff)
+        count : 0x38606b80 + 1 ; (ldrb w0,[x28,x0])
+        return
+    )
+    load_word = (
+        count : 0x927d7000 + 1 ; (and x0,x0,#0xfffffff8)
+        count : 0xf8606b80 + 1 ; (ldr x0,[x28,x0])
+        return
+    )
+    store_octet = (
+        count : 0xf84107e1 + 1 ; (ldr x1,[sp],#16)
+        count : 0x92407c21 + 1 ; (and x1,x1,#0xffffffff)
+        count : 0x38216b80 + 1 ; (strb w0,[x28,x1])
+        return
+    )
+    store_word = (
+        count : 0xf84107e1 + 1 ; (ldr x1,[sp],#16)
+        count : 0x927d7021 + 1 ; (and x1,x1,#0xfffffff8)
+        count : 0xf8216b80 + 1 ; (str x0,[x28,x1])
+        return
+    )
+    input_byte = (
+        count : 0xd10043ff + 1 ; (sub sp,sp,#16)
+        count : 0xd2800000 + 1 ; (mov x0,#0)
+        count : 0x910003e1 + 1 ; (mov x1,sp)
+        count : 0xd2800022 + 1 ; (mov x2,#1)
+        count : 0xd28007e8 + 1 ; (mov x8,#63)
+        count : 0xd4000001 + 1 ; (svc #0)
+        count : 0xb6f80080 + 1 ; (tbz x0,#63,1f)
+        count : 0xd2800020 + 1 ; (mov x0,#1)
+        count : 0xd2800ba8 + 1 ; (mov x8,#93)
+        count : 0xd4000001 + 1 ; (svc #0)
+        count : 0xb4000060 + 1 ; (1: cbz x0,2f)
+        count : 0x394003e0 + 1 ; (ldrb w0,[sp])
+        count : 0x14000002 + 1 ; (b 3f)
+        count : 0x92800000 + 1 ; (2: mov x0,#-1)
+        count : 0x910043ff + 1 ; (3: add sp,sp,#16)
+        return
+    )
+    write_byte = (
+        count : 0xf81f0fe0 + 1 ; (str x0,[sp,#-16]!)
+        count : 0x910003e1 + 1 ; (mov x1,sp)
+        insn = output_fd * 32 + 0xd2800000
+        count : insn + 1 ; (mov x0,fd)
+        count : 0xd2800022 + 1 ; (mov x2,#1)
+        count : 0xd2800808 + 1 ; (mov x8,#64)
+        count : 0xd4000001 + 1 ; (svc #0)
+        count : 0xf100041f + 1 ; (cmp x0,#1)
+        count : 0x54000080 + 1 ; (b.eq 1f)
+        count : 0xd2800020 + 1 ; (2: mov x0,#1)
+        count : 0xd2800ba8 + 1 ; (mov x8,#93)
+        count : 0xd4000001 + 1 ; (svc #0)
+        count : 0x910043ff + 1 ; (1: add sp,sp,#16)
+        return
+    )
+    arg_base = 20
+    arg_stride = 2
+    cleanup_args = (
+        insn = nargs - 1 * 0x00004000 + 0x910003ff
+        count : insn + 1 ; (Release the preceding arguments saved by the caller.)
+        return
+    )
+    initialize_literals = (
+        count : 0x10000121 + 1 ; (adr x1,Lpool)
+        count : 0xb8404422 + 1 ; (ldr w2,[x1],#4)
+        count : 0x91404383 + 1 ; (add x3,x28,#16,lsl #12)
+        count : 0x340000a2 + 1 ; (cbz w2,2f)
+        count : 0x38401424 + 1 ; (1: ldrb w4,[x1],#1)
+        count : 0x38001464 + 1 ; (strb w4,[x3],#1)
+        count : 0x71000442 + 1 ; (subs w2,w2,#1)
+        count : 0x54ffffa1 + 1 ; (b.ne 1b)
+        count : 0xd65f03c0 + 1 ; (2: ret)
+        return
+    )
+    return
+)
+
+(== The x86-64 back end ==)
+(The instructions that each construct of Gamma becomes on x86-64 for Linux, listed as bytes in address order.)
+(Fixed x86-64 bytes appear in address order. Four bytes occupy one code cell.)
+x64_backend = (
+    machine = 62
+    enter = (
+        (push rbp. mov rbp,rsp. sub rsp,128. mov [rbp-8],rax. xor ecx,ecx)
+        bytes 55 48 89 e5  48 81 ec 80  00 00 00 48  89 45 f8 31  c9 90 90 90
+        return
+    )
+    push_value = (
+        (push rax)
+        bytes 50 90 90 90
+        return
+    )
+    leave = (
+        (leave. ret)
+        bytes c9 c3 90 90
+        return
+    )
+    exit_process = (
+        (mov edi,eax. mov eax,60. syscall)
+        bytes 89 c7 b8 3c  00 00 00 0f  05 90 90 90
+        return
+    )
+    negative = (
+        (neg rax)
+        bytes 48 f7 d8 90
+        return
+    )
+    zero_value = 0x9090c031 ; (xor eax,eax)
+    digit_base = 0x9090000c ; (or al,0)
+    shift_byte = 0x08e0c148 ; (shl rax,8)
+    digit_scale = 0x00000100
+    load_base = 0x00458b48 ; (mov rax,[rbp+0]. The high byte holds the displacement.)
+    store_base = 0x00458948 ; (mov [rbp+0],rax. The high byte holds the displacement.)
+    zero_base = 0x004d8948 ; (mov [rbp+0],rcx. The high byte holds the displacement.)
+    local_load = (
+        disp = 0 - slot - 1 * 8 * 0x01000000
+        insn = load_base + disp
+        count : insn + 1
+        return
+    )
+    local_store = (
+        disp = 0 - slot - 1 * 8 * 0x01000000
+        insn = store_op + disp
+        count : insn + 1
+        return
+    )
+    combine = (
+        (pop rcx)
+        bytes 59 90 90 90
+        + operator % 43 ? (
+            (add rax,rcx)
+            bytes 48 01 c8 90
+        )
+        + operator % 45 ? (
+            (sub rcx,rax. mov rax,rcx)
+            bytes 48 29 c1 48  89 c8 90 90
+        )
+        + operator % 42 ? (
+            (imul rax,rcx)
+            bytes 48 0f af c1
+        )
+        + operator % 38 ? (
+            (and rax,rcx)
+            bytes 48 21 c8 90
+        )
+        + operator % 94 ? (
+            (xor rax,rcx)
+            bytes 48 31 c8 90
+        )
+        + operator % 60 ? (
+            (cmp rcx,rax. setl al. movzx eax,al)
+            bytes 48 39 c1 0f  9c c0 0f b6  c0 90 90 90
+        )
+        + operator % 61 ? (
+            (cmp rcx,rax. sete al. movzx eax,al)
+            bytes 48 39 c1 0f  94 c0 0f b6  c0 90 90 90
+        )
+        + operator % 62 ? (
+            (xchg rax,rcx. shr rax,cl)
+            bytes 48 91 48 d3  e8 90 90 90
+        )
+        + operator % 91 ? (
+            (xchg rax,rcx. shl rax,cl)
+            bytes 48 91 48 d3  e0 90 90 90
+        )
+        + operator % 126 ? (
+            (or rax,rcx)
+            bytes 48 09 c8 90
+        )
+        + operator % 93 ? (
+            (cmp rcx,rax. setg al. movzx eax,al)
+            bytes 48 39 c1 0f  9f c0 0f b6  c0 90 90 90
+        )
+        + operator % 123 ? (
+            (cmp rcx,rax. setle al. movzx eax,al)
+            bytes 48 39 c1 0f  9e c0 0f b6  c0 90 90 90
+        )
+        + operator % 124 ? (
+            (cmp rcx,rax. setge al. movzx eax,al)
+            bytes 48 39 c1 0f  9d c0 0f b6  c0 90 90 90
+        )
+        + operator % 125 ? (
+            (cmp rcx,rax. setne al. movzx eax,al)
+            bytes 48 39 c1 0f  95 c0 0f b6  c0 90 90 90
+        )
+        return
+    )
+    reserve_jump = (
+        prefix = 0xe9909090 ; (Three no-ops followed by JMP rel32.)
+        linking ? (
+            prefix = 0xe8909090 ; (Three no-ops followed by CALL rel32.)
+        )
+        count : prefix + 1
+        site = count
+        count : 0 + 1
+        return
+    )
+    guard = (
+        (test rax,rax. nop. nop. nop. jnz past the eight-byte jump)
+        bytes 48 85 c0 90  90 90 75 08
+        linking = 0
+        call reserve_jump
+        return
+    )
+    patch = (
+        delta = target - site - 1 * 4
+        site : delta
+        return
+    )
+    save_address = push_value
+    heap_setup = (
+        (The three GiB arena begins at r15.)
+        (xor edi,edi. mov esi,3221225472. mov edx,3. mov r10d,34. mov r8,-1. xor r9d,r9d. mov eax,9. syscall. test rax,rax. jns 1f. mov edi,1. mov eax,60. syscall. 1: mov r15,rax.)
+        bytes 31 ff be 00  00 00 c0 ba  03 00 00 00  41 ba 22 00
+        bytes 00 00 49 c7  c0 ff ff ff  ff 45 31 c9  b8 09 00 00
+        bytes 00 0f 05 48  85 c0 79 0c  bf 01 00 00  00 b8 3c 00
+        bytes 00 00 0f 05  49 89 c7 90
+        return
+    )
+    load_octet = (
+        (and eax,0xffffffff. movzx eax,byte ptr [r15+rax].)
+        bytes 25 ff ff ff  ff 41 0f b6  04 07 90 90
+        return
+    )
+    load_word = (
+        (and eax,0xfffffff8. mov rax,[r15+rax].)
+        bytes 25 f8 ff ff  ff 49 8b 04  07 90 90 90
+        return
+    )
+    store_octet = (
+        (pop rcx. and ecx,0xffffffff. mov [r15+rcx],al.)
+        bytes 59 81 e1 ff  ff ff ff 41  88 04 0f 90
+        return
+    )
+    store_word = (
+        (pop rcx. and ecx,0xfffffff8. mov [r15+rcx],rax.)
+        bytes 59 81 e1 f8  ff ff ff 49  89 04 0f 90
+        return
+    )
+    input_byte = (
+        (sub rsp,8. xor edi,edi. mov rsi,rsp. mov edx,1. xor eax,eax. syscall. test rax,rax. jns 1f. mov edi,1. mov eax,60. syscall. 1: test eax,eax. jz 2f. movzx eax,byte ptr [rsp]. jmp 3f. 2: mov rax,-1. 3: add rsp,8.)
+        bytes 48 83 ec 08  31 ff 48 89  e6 ba 01 00  00 00 31 c0
+        bytes 0f 05 48 85  c0 79 0c bf  01 00 00 00  b8 3c 00 00
+        bytes 00 0f 05 85  c0 74 06 0f  b6 04 24 eb  07 48 c7 c0
+        bytes ff ff ff ff  48 83 c4 08
+        return
+    )
+    write_byte = (
+        (push rax. mov edi,fd. mov edx,1. mov rsi,rsp. mov eax,1. syscall. cmp rax,1. je 1f. mov edi,1. mov eax,60. syscall. 1: pop rax.)
+        insn = output_fd * 0x00010000 + 0x0000bf50
+        count : insn + 1
+        bytes 00 00 ba 01  00 00 00 48  89 e6 b8 01
+        bytes 00 00 00 0f  05 48 83 f8  01 74 0c bf  01 00 00 00
+        bytes b8 3c 00 00  00 0f 05 58
+        return
+    )
+    arg_base = 0 - 3
+    arg_stride = 0 - 1
+    cleanup_args = (
+        insn = nargs - 1 * 0x08000000 + 0x00c48348
+        count : insn + 1 ; (Release the preceding arguments saved by the caller.)
+        return
+    )
+    initialize_literals = (
+        (lea rsi,[rip+pool]. mov ecx,[rsi]. add rsi,4. lea rdi,[r15+65536]. cld. rep movsb. ret.)
+        bytes 48 8d 35 11  00 00 00 8b  0e 48 83 c6  04 49 8d bf  00 00 01 00  fc f3 a4 c3
+        return
+    )
+    return
+)
+
+(== SHA-256 ==)
+(The hash of a run of bytes, which the macOS code signature takes of every page of the executable.)
+(SHA-256 hashes hash_length bytes in array cells beginning at hash_input.)
+(The eight result words start at digest. All arithmetic is modulo two to the power 32.)
+round_constants = 190000
+schedule = 190128
+digest = 190228
+constants = round_constants
+constants : 0x428a2f98 + 1 : 0x71374491 + 1 : 0xb5c0fbcf + 1 : 0xe9b5dba5 + 1
+constants : 0x3956c25b + 1 : 0x59f111f1 + 1 : 0x923f82a4 + 1 : 0xab1c5ed5 + 1
+constants : 0xd807aa98 + 1 : 0x12835b01 + 1 : 0x243185be + 1 : 0x550c7dc3 + 1
+constants : 0x72be5d74 + 1 : 0x80deb1fe + 1 : 0x9bdc06a7 + 1 : 0xc19bf174 + 1
+constants : 0xe49b69c1 + 1 : 0xefbe4786 + 1 : 0x0fc19dc6 + 1 : 0x240ca1cc + 1
+constants : 0x2de92c6f + 1 : 0x4a7484aa + 1 : 0x5cb0a9dc + 1 : 0x76f988da + 1
+constants : 0x983e5152 + 1 : 0xa831c66d + 1 : 0xb00327c8 + 1 : 0xbf597fc7 + 1
+constants : 0xc6e00bf3 + 1 : 0xd5a79147 + 1 : 0x06ca6351 + 1 : 0x14292967 + 1
+constants : 0x27b70a85 + 1 : 0x2e1b2138 + 1 : 0x4d2c6dfc + 1 : 0x53380d13 + 1
+constants : 0x650a7354 + 1 : 0x766a0abb + 1 : 0x81c2c92e + 1 : 0x92722c85 + 1
+constants : 0xa2bfe8a1 + 1 : 0xa81a664b + 1 : 0xc24b8b70 + 1 : 0xc76c51a3 + 1
+constants : 0xd192e819 + 1 : 0xd6990624 + 1 : 0xf40e3585 + 1 : 0x106aa070 + 1
+constants : 0x19a4c116 + 1 : 0x1e376c08 + 1 : 0x2748774c + 1 : 0x34b0bcb5 + 1
+constants : 0x391c0cb3 + 1 : 0x4ed8aa4a + 1 : 0x5b9cca4f + 1 : 0x682e6ff3 + 1
+constants : 0x748f82ee + 1 : 0x78a5636f + 1 : 0x84c87814 + 1 : 0x8cc70208 + 1
+constants : 0x90befffa + 1 : 0xa4506ceb + 1 : 0xbef9a3f7 + 1 : 0xc67178f2 + 1
+
+sha256 = (
+    cell = digest
+    cell : 0x6a09e667 + 1 : 0xbb67ae85 + 1 : 0x3c6ef372 + 1 : 0xa54ff53a + 1
+    cell : 0x510e527f + 1 : 0x9b05688c + 1 : 0x1f83d9ab + 1 : 0x5be0cd19
+    padded = hash_length + 72 & 0xffffffc0
+    bits = hash_length * 8
+    hash_i = 0
+    hash_block = ()
+    round = 0
+    load_message = ()
+    message = 0
+    left = 4
+    load_octet = ()
+    octet = 0
+    + hash_i < hash_length ? (
+        octet = hash_input + hash_i @
+    )
+    + hash_i % hash_length ? (
+        octet = 128
+    )
+    from_end = padded - hash_i
+    + from_end < 5 ? (
+        shift = from_end - 1 * 8
+        octet = bits / shift & 255
+    )
+    message * 256 + octet
+    hash_i + 1
+    left - 1 ? load_octet
+    cell = schedule + round : message
+    round + 1
+    + round < 16 ? load_message
+
+    extend = ()
+    x = schedule + round - 15 @
+    s0 = x / 7
+    term = x * 0x02000000
+    s0 $ term
+    term = x / 18
+    s0 $ term
+    term = x * 16384
+    s0 $ term
+    term = x / 3
+    s0 $ term
+    x = schedule + round - 2 @
+    s1 = x / 17
+    term = x * 32768
+    s1 $ term
+    term = x / 19
+    s1 $ term
+    term = x * 8192
+    s1 $ term
+    term = x / 10
+    s1 $ term
+    message = schedule + round - 16 @ + s0
+    term = schedule + round - 7 @
+    message + term + s1
+    cell = schedule + round : message
+    round + 1
+    + round < 64 ? extend
+
+    a = digest @
+    b = digest + 1 @
+    c = digest + 2 @
+    d = digest + 3 @
+    e = digest + 4 @
+    f = digest + 5 @
+    g = digest + 6 @
+    h = digest + 7 @
+    round = 0
+    compress = ()
+    sum1 = e / 6
+    term = e * 0x04000000
+    sum1 $ term
+    term = e / 11
+    sum1 $ term
+    term = e * 0x00200000
+    sum1 $ term
+    term = e / 25
+    sum1 $ term
+    term = e * 128
+    sum1 $ term
+    choose = f $ g & e $ g
+    t1 = round_constants + round @ + h + sum1 + choose
+    term = schedule + round @
+    t1 + term
+    sum0 = a / 2
+    term = a * 0x40000000
+    sum0 $ term
+    term = a / 13
+    sum0 $ term
+    term = a * 0x00080000
+    sum0 $ term
+    term = a / 22
+    sum0 $ term
+    term = a * 1024
+    sum0 $ term
+    majority = a $ b & c
+    term = a & b
+    majority $ term
+    t2 = sum0 + majority
+    h = g
+    g = f
+    f = e
+    e = d + t1
+    d = c
+    c = b
+    b = a
+    a = t1 + t2
+    round + 1
+    + round < 64 ? compress
+    cell = digest
+    total = cell @ + a
+    cell : total + 1
+    total = cell @ + b
+    cell : total + 1
+    total = cell @ + c
+    cell : total + 1
+    total = cell @ + d
+    cell : total + 1
+    total = cell @ + e
+    cell : total + 1
+    total = cell @ + f
+    cell : total + 1
+    total = cell @ + g
+    cell : total + 1
+    total = cell @ + h
+    cell : total
+    + hash_i < padded ? hash_block
+    return
+)
+
+(== The macOS target ==)
+(The system routines of macOS on A64, the Mach-O header and load commands, and the ad hoc code signature without which macOS runs no executable.)
+(The Mach-O writer builds its read-only image in one byte per array cell.)
+header_words = 350000
+image_bytes = 400000
+mac_system = (
+    image_writer = macho_image
+    exit_process = (
+        count : 0xd2800030 + 1 ; (mov x16,#1)
+        count : 0xd4001001 + 1 ; (svc #128)
+        return
+    )
+    heap_setup = (
+        (The three GiB arena begins at x28.)
+        count : 0xd2800000 + 1 ; (mov x0,#0)
+        count : 0xd2b80001 + 1 ; (mov x1,#3221225472)
+        count : 0xd2800062 + 1 ; (mov x2,#3)
+        count : 0xd2820043 + 1 ; (mov x3,#4098)
+        count : 0x92800004 + 1 ; (mov x4,#-1)
+        count : 0xd2800005 + 1 ; (mov x5,#0)
+        count : 0xd28018b0 + 1 ; (mov x16,#197)
+        count : 0xd4001001 + 1 ; (svc #128)
+        count : 0x54000083 + 1 ; (b.cc 1f)
+        count : 0xd2800020 + 1 ; (mov x0,#1)
+        count : 0xd2800030 + 1 ; (mov x16,#1)
+        count : 0xd4001001 + 1 ; (svc #128)
+        count : 0xaa0003fc + 1 ; (1: mov x28,x0)
+        return
+    )
+    input_byte = (
+        count : 0xd10043ff + 1 ; (sub sp,sp,#16)
+        count : 0xd2800000 + 1 ; (mov x0,#0)
+        count : 0x910003e1 + 1 ; (mov x1,sp)
+        count : 0xd2800022 + 1 ; (mov x2,#1)
+        count : 0xd2800070 + 1 ; (mov x16,#3)
+        count : 0xd4001001 + 1 ; (svc #128)
+        count : 0x54000083 + 1 ; (b.cc 1f)
+        count : 0xd2800020 + 1 ; (mov x0,#1)
+        count : 0xd2800030 + 1 ; (mov x16,#1)
+        count : 0xd4001001 + 1 ; (svc #128)
+        count : 0xb4000060 + 1 ; (1: cbz x0,2f)
+        count : 0x394003e0 + 1 ; (ldrb w0,[sp])
+        count : 0x14000002 + 1 ; (b 3f)
+        count : 0x92800000 + 1 ; (2: mov x0,#-1)
+        count : 0x910043ff + 1 ; (3: add sp,sp,#16)
+        return
+    )
+    write_byte = (
+        count : 0xf81f0fe0 + 1 ; (str x0,[sp,#-16]!)
+        count : 0x910003e1 + 1 ; (mov x1,sp)
+        insn = output_fd * 32 + 0xd2800000
+        count : insn + 1 ; (mov x0,fd)
+        count : 0xd2800022 + 1 ; (mov x2,#1)
+        count : 0xd2800090 + 1 ; (mov x16,#4)
+        count : 0xd4001001 + 1 ; (svc #128)
+        count : 0x54000062 + 1 ; (b.cs 2f)
+        count : 0xf100041f + 1 ; (cmp x0,#1)
+        count : 0x54000080 + 1 ; (b.eq 1f)
+        count : 0xd2800020 + 1 ; (2: mov x0,#1)
+        count : 0xd2800030 + 1 ; (mov x16,#1)
+        count : 0xd4001001 + 1 ; (svc #128)
+        count : 0x910043ff + 1 ; (1: add sp,sp,#16)
+        return
+    )
+    return
+)
+
+(Write a sixteen-byte segment name as four padded little-endian words.)
+name_words = (
+    groups = 4
+    name_group = ()
+    packed_name = 0
+    factor = 1
+    chars = 4
+    name_char = ()
+    ch = name_ptr "
+    + ch - 41 ? (
+        part = ch * factor
+        packed_name + part
+        name_ptr + 1
+    )
+    factor * 0x00000100
+    chars - 1 ? name_char
+    out : packed_name + 1
+    groups - 1 ? name_group
+    return
+)
+segment = (
+    out : 25 + 1 : 72 + 1 ; (LC_SEGMENT_64.)
+    call name_words
+    out : vm_low + 1 : vm_high + 1 : space_low + 1 : space_high + 1
+    out : file_off + 1 : 0 + 1 : file_bytes + 1 : 0 + 1
+    out : protection + 1 : protection + 1 : 0 + 1 : 0 + 1
+    return
+)
+copy_little = (
+    copy_little_word = ()
+    packed_word = word_ptr @
+    bytes_left = 4
+    copy_little_byte = ()
+    oct = packed_word & 255
+    byte_ptr : oct + 1
+    packed_word / 8
+    bytes_left - 1 ? copy_little_byte
+    word_ptr + 1
+    + word_ptr < word_end ? copy_little_word
+    return
+)
+macho_image = (
+    text_size = count * 4 + 0x00001000 + 0x00003fff & 0xffffc000
+    slots = text_size / 12
+    directory_size = slots * 32 + 92
+    blob_size = directory_size + 20
+    sig_size = blob_size + 15 & 0xfffffff0
+    out = header_words
+    out : 0xfeedfacf + 1 : 0x0100000c + 1 : 0 + 1 : 2 + 1
+    out : 7 + 1 : 0x00000150 + 1 : 0x00200085 + 1 : 0 + 1
+    name_ptr = (__PAGEZERO)
+    vm_low = 0
+    vm_high = 0
+    space_low = 0
+    space_high = 1
+    file_off = 0
+    file_bytes = 0
+    protection = 0
+    call segment
+    name_ptr = (__TEXT)
+    vm_high = 1
+    space_low = text_size
+    space_high = 0
+    file_bytes = text_size
+    protection = 5
+    call segment
+    name_ptr = (__LINKEDIT)
+    vm_low = text_size
+    space_low = sig_size + 0x00003fff & 0xffffc000
+    file_off = text_size
+    file_bytes = sig_size
+    protection = 1
+    call segment
+    out : 0x80000022 + 1 : 48 + 1 ; (LC_DYLD_INFO_ONLY with empty streams.)
+    out + 10
+    out : 14 + 1 : 32 + 1 : 12 + 1 ; (LC_LOAD_DYLINKER and its name offset.)
+    name_ptr = ( usr/lib/dyld)
+    name_start = out
+    call name_words
+    fix_name = name_start @ + 15 ; (Replace the leading space by ASCII slash.)
+    name_start : fix_name
+    out + 1
+    out : 0x80000028 + 1 : 24 + 1 : 0x00001000 + 1 : 0 + 1 : 0 + 1 : 0 + 1
+    out : 29 + 1 : 16 + 1 : text_size + 1 : sig_size + 1
+    word_ptr = header_words
+    word_end = out
+    byte_ptr = image_bytes
+    call copy_little
+    word_ptr = 0
+    word_end = count
+    byte_ptr = image_bytes + 0x00001000
+    call copy_little
+
+    (The SuperBlob and its CodeDirectory use big-endian integers.)
+    out = header_words
+    out : 0xfade0cc0 + 1 : blob_size + 1 : 1 + 1 : 0 + 1 : 20 + 1
+    out : 0xfade0c02 + 1 : directory_size + 1 : 0x00020400 + 1 : 0x00020002 + 1
+    out : 92 + 1 : 88 + 1 : 0 + 1 : slots + 1 : text_size + 1
+    out : 0x2002000c + 1 : 0 + 1
+    zeros = 7
+    zero_field = ()
+    out : 0 + 1
+    zeros - 1 ? zero_field
+    out : 0 + 1 : text_size + 1 : 0 + 1 : 1 + 1
+    out : 0x6d696c00 + 1 ; (The identifier mil and its zero terminator.)
+    page = 0
+    hash_page = ()
+    hash_input = page * 0x00001000 + image_bytes
+    hash_length = 0x00001000
+    call sha256
+    read_hash = digest
+    hash_words = 8
+    copy_hash = ()
+    packed_word = read_hash @
+    out : packed_word + 1
+    read_hash + 1
+    hash_words - 1 ? copy_hash
+    page + 1
+    + page < slots ? hash_page
+    byte_ptr = image_bytes
+    byte_end = image_bytes + text_size
+    print_image = ()
+    oct = byte_ptr @ .
+    byte_ptr + 1
+    + byte_ptr < byte_end ? print_image
+    word_ptr = header_words
+    print_signature = ()
+    packed_word = word_ptr @
+    + packed_word / 24 .
+    + packed_word / 16 .
+    + packed_word / 8 .
+    packed_word .
+    word_ptr + 1
+    + word_ptr < out ? print_signature
+    padding = sig_size - blob_size
+    padding ? (
+        pad_signature = ()
+        0 .
+        padding - 1 ? pad_signature
+    )
+    return
+)
+
+(== The WebAssembly back end ==)
+(The instructions that each construct of Gamma becomes on the WebAssembly value stack, and the writer of the module and its sections.)
+(WebAssembly uses the value stack for expressions and sixteen i64 locals per procedure.)
+wasm_backend = (
+    machine = 1
+    wasm_mode = 1
+    image_writer = wasm_image
+    body_starts = 220000
+    sections = 230000
+    wasm_functions = 6
+    cursor_slot = body_starts + 3 : count
+    (The start function declares no locals.)
+    octets 00
+    zero_base = 1
+    store_base = 2
+    clear_value = (
+        (i64.const 0.)
+        octets 42 00
+        return
+    )
+    shift_value = (
+        (i64.const 8, i64.shl.)
+        octets 42 08 86
+        return
+    )
+    insert_digit = (
+        (i64.const with a signed LEB128 immediate.)
+        octets 42
+        + digit < 64 ? (
+            count : digit + 1 : 0x84 + 1 ; (i64.or.)
+            return
+        )
+        digit_low = digit & 127 + 128
+        digit_high = digit / 7
+        count : digit_low + 1 : digit_high + 1 : 0x84 + 1
+        return
+    )
+    reserve_jump = (
+        (call followed by the function index.)
+        octets 10
+        site = count
+        octets 00 00
+        return
+    )
+    patch = (
+        group_lo = target & 127 + 128
+        group_hi = target / 7
+        fix_cursor = site : group_lo + 1 : group_hi
+        return
+    )
+    enter = (
+        + 1023 < wasm_functions ? (
+            ! invalid
+        )
+        entry = wasm_functions + 1
+        addr : entry
+        cursor_slot = body_starts + wasm_functions : count
+        sig = 4
+        + 1 < nargs ? (
+            sig = nargs + 4
+        )
+        type_slot = body_starts + 2048 + wasm_functions : sig
+        wasm_functions + 1
+        spare = 16 - nargs
+        count : 0x01 + 1 : spare + 1 : 0x7e + 1 ; (One group of i64 locals.)
+        return
+    )
+    push_value = (
+        return
+    )
+    local_load = (
+        count : 0x20 + 1 : slot + 1 ; (local.get.)
+        return
+    )
+    local_store = (
+        + store_op % store_base ? (
+            count : 0x21 + 1 : slot + 1 ; (local.set.)
+        )
+        return
+    )
+    combine = (
+        wasm_op = wasm_operators + operator @
+        count : wasm_op + 1
+        widen = comparison + operator @
+        widen ? (
+            (i64.extend_i32_u widens a comparison.)
+            octets ad
+        )
+        return
+    )
+    negative = (
+        (i64.const -1, i64.mul.)
+        octets 42 7f 7e
+        return
+    )
+    write_byte = (
+        count : 0x41 + 1 : output_fd + 1 : 0x10 + 1 : 0x04 + 1 ; (Pass the descriptor and call the byte-output helper.)
+        return
+    )
+    leave = (
+        (return.)
+        octets 0f
+        return
+    )
+    guard = (
+        tag = control_sp - 2 @
+        (i64.eqz.)
+        octets 50
+        + tag % kw_if ? (
+            (i32.eqz, if with no result.)
+            octets 45 04 40
+        )
+        + tag % kw_while ? (
+            (br_if out of the enclosing block.)
+            octets 0d 01
+        )
+        site = 0
+        return
+    )
+    exit_process = (
+        (Wrap the result, call proc_exit, end.)
+        octets a7 10 01 0b
+        cursor_slot = body_starts + 4 : count
+        (The output helper declares no locals.)
+        octets 00
+        octets 41 0c 20 00 3c 00 00
+        (i32.const 12, local.get 0, i64.store8.)
+        octets 20 01 41 00 41 01 41 08
+        (fd_write with the iovec at zero and the result at eight.)
+        octets 10 00
+        octets 04 40 41 01 10 01 0b
+        (An error exits with status one.)
+        octets 41 08 28 02 00 45
+        octets 04 40 41 01 10 01 0b
+        (A zero count on a one-byte write exits with status one.)
+        (End the output helper.)
+        octets 0b
+        cursor_slot = body_starts + 5 : count
+        (The input helper declares no locals.)
+        octets 00
+        octets 41 00 41 00 41 01 41 08
+        (fd_read.)
+        octets 10 02
+        octets 04 40 41 01 10 01 0b
+        octets 41 08 28 02 00
+        (If the count is positive, return the byte.)
+        octets 04 7e
+        octets 41 0c 31 00 00
+        (Otherwise return minus one.)
+        octets 05 42 7f 0b 0b
+        return
+    )
+    cleanup_args = (
+        return
+    )
+    wasm_exit = (
+        (Wrap the status, call proc_exit, unreachable.)
+        octets a7 10 01 00
+        return
+    )
+    heap_setup = (
+        return
+    )
+    input_byte = (
+        octets 10 05
+        return
+    )
+    address_mask = (
+        (Wrap to the low 32 bits, aligned to a word for word access.)
+        octets a7
+        aligned ? (
+            (i32.const -8, i32.and.)
+            octets 41 78 71
+        )
+        return
+    )
+    save_address = (
+        aligned = wide_store
+        call address_mask
+        return
+    )
+    load_word = (
+        aligned = 1
+        call address_mask
+        (i64.load at offset 65536.)
+        octets 29 03 80 80 04
+        return
+    )
+    load_octet = (
+        aligned = 0
+        call address_mask
+        (i64.load8_u.)
+        octets 31 00 80 80 04
+        return
+    )
+    store_word = (
+        (i64.store.)
+        octets 37 03 80 80 04
+        return
+    )
+    store_octet = (
+        (i64.store8.)
+        octets 3c 00 80 80 04
+        return
+    )
+    wasm_operators = 184000
+    location = wasm_operators + 43 : 0x7c ; (i64.add.)
+    location = wasm_operators + 45 : 0x7d ; (i64.sub.)
+    location = wasm_operators + 42 : 0x7e ; (i64.mul.)
+    location = wasm_operators + 38 : 0x83 ; (i64.and.)
+    location = wasm_operators + 94 : 0x85 ; (i64.xor.)
+    location = wasm_operators + 60 : 0x53 ; (i64.lt_s.)
+    location = wasm_operators + 61 : 0x51 ; (i64.eq.)
+    location = wasm_operators + 62 : 0x88 ; (i64.shr_u.)
+    location = wasm_operators + 91 : 0x86 ; (i64.shl.)
+    location = wasm_operators + 126 : 0x84 ; (i64.or.)
+    location = wasm_operators + 93 : 0x55 ; (i64.gt_s.)
+    location = wasm_operators + 123 : 0x57 ; (i64.le_s.)
+    location = wasm_operators + 124 : 0x59 ; (i64.ge_s.)
+    location = wasm_operators + 125 : 0x52 ; (i64.ne.)
+    comparison = 184256
+    location = comparison + 60 : 1
+    location = comparison + 61 : 1
+    location = comparison + 93 : 1
+    location = comparison + 123 : 1
+    location = comparison + 124 : 1
+    location = comparison + 125 : 1
+    return
+)
+append_uleb = (
+    emit_group = ()
+    oct = number & 127
+    number / 7
+    number ? (
+        oct + 128
+    )
+    out : oct + 1
+    number ? emit_group
+    return
+)
+section_name = (
+    p = spelling
+    count_chars = ()
+    byte = p "
+    + byte % 41 ? counted
+    p + 1
+    1 ? count_chars
+)
+counted = (
+    number = p - spelling
+    call append_uleb
+    copy_chars = ()
+    byte = spelling "
+    + byte % 41 ? (
+        return
+    )
+    out : byte + 1
+    spelling + 1
+    1 ? copy_chars
+)
+write_section = (
+    section_id .
+    number = out - sections
+    (Append the length after the body so its bytes can be printed first.)
+    end_body = out
+    call append_uleb
+    p = end_body
+    print_length = ()
+    + p @ .
+    p + 1
+    + p < out ? print_length
+    p = sections
+    print_body = ()
+    + p @ .
+    p + 1
+    + p < end_body ? print_body
+    out = sections
+    return
+)
+wasm_image = (
+    0 .
+    97 .
+    115 .
+    109 .
+    1 .
+    0 .
+    0 .
+    0 .
+    out = sections
+    section_id = 1
+    out : 13 + 1
+    out : 96 + 1 : 4 + 1 : 127 + 1 : 127 + 1 : 127 + 1 : 127 + 1 : 1 + 1 : 127 + 1
+    out : 96 + 1 : 1 + 1 : 127 + 1 : 0 + 1 ; (proc_exit.)
+    out : 96 + 1 : 0 + 1 : 0 + 1 ; (Start.)
+    out : 96 + 1 : 2 + 1 : 126 + 1 : 127 + 1 : 0 + 1 ; (Write a byte on the given descriptor.)
+    out : 96 + 1 : 1 + 1 : 126 + 1 : 1 + 1 : 126 + 1 ; (A Gamma procedure.)
+    out : 96 + 1 : 0 + 1 : 1 + 1 : 126 + 1 ; (Read a byte.)
+    parameters = 2
+    extra_type = ()
+    out : 96 + 1 : parameters + 1
+    left = parameters
+    param_type = ()
+    out : 126 + 1
+    left - 1 ? param_type
+    out : 1 + 1 : 126 + 1
+    parameters + 1
+    + parameters < 9 ? extra_type
+    call write_section
+    section_id = 2
+    out : 3 + 1
+    module_name = (wasi_snapshot_preview1)
+    spelling = module_name
+    call section_name
+    spelling = (fd_write)
+    call section_name
+    out : 0 + 1 : 0 + 1
+    spelling = module_name
+    call section_name
+    spelling = (proc_exit)
+    call section_name
+    out : 0 + 1 : 1 + 1
+    spelling = module_name
+    call section_name
+    spelling = (fd_read)
+    call section_name
+    out : 0 + 1 : 0 + 1
+    call write_section
+    section_id = 3
+    defined = wasm_functions - 3
+    number = defined
+    call append_uleb
+    out : 2 + 1 : 3 + 1 : 5 + 1
+    fn = 6
+    declare_type = ()
+    sig = body_starts + 2048 + fn @
+    out : sig + 1
+    fn + 1
+    + fn < wasm_functions ? declare_type
+    call write_section
+    section_id = 5
+    out : 1 + 1 : 0 + 1 : 129 + 1 : 128 + 1 : 3 + 1 ; (Three GiB above the first WASI page.)
+    call write_section
+    section_id = 7
+    out : 2 + 1
+    spelling = (memory)
+    call section_name
+    out : 2 + 1 : 0 + 1
+    spelling = (_start)
+    call section_name
+    out : 0 + 1 : 3 + 1
+    call write_section
+    section_id = 10
+    number = defined
+    call append_uleb
+    cursor_slot = body_starts + wasm_functions : count
+    fn = 3
+    write_function = ()
+    begin = body_starts + fn @
+    endpos = body_starts + fn + 1 @
+    number = endpos - begin
+    call append_uleb
+    append_code = ()
+    oct = begin @
+    out : oct + 1
+    begin + 1
+    + begin < endpos ? append_code
+    fn + 1
+    + fn < wasm_functions ? write_function
+    call write_section
+    section_id = 11
+    segments = 1
+    static_end ? (
+        segments = 2
+    )
+    out : segments + 1 : 0 + 1 : 0x41 + 1 : 0 + 1 : 0x0b + 1 : 8 + 1
+    out : 12 + 1 : 0 + 1 : 0 + 1 : 0 + 1 : 1 + 1 : 0 + 1 : 0 + 1 : 0 + 1
+    static_end ? (
+        out : 0 + 1 : 0x41 + 1 : 0x80 + 1 : 0x80 + 1 : 0x08 + 1 : 0x0b + 1
+        number = static_end
+        call append_uleb
+        i = 0
+        wasm_literal_byte = ()
+        oct = static_pool + i @
+        out : oct + 1
+        i + 1
+        + i < static_end ? wasm_literal_byte
+    )
+    call write_section
+    return
+)
+
+(== The compiler ==)
+(It finds the target name after the zero byte and chooses the back end, then reads the Gamma program token by token, keeps its names, compiles its expressions, statements and procedures through the chosen back end, fixes up calls of procedures defined later, and writes the executable.)
+(A word of generated code occupies one array cell. Names are eight-cell records.)
+names = 120000
+next_name = names
+buckets = 160000
+op_base = 170000
+control_base = 171000
+fix_base = 172000
+fix_end = fix_base
+priority = 182000
+static_pool = 600000
+limbs = 183000
+limit_limbs = limbs + 4
+invalid = 0
+
+(Intern the source slice at spelling. Each bucket chains exact spellings.)
+intern = (
+    bucket = hash & 4095 + buckets
+    record = bucket @
+    search_name = ()
+    record ? (
+        n = record + 1 @
+        + n % length ? (
+            at = record @
+            i = 0
+            compare_char = ()
+            a = at + i "
+            b = spelling + i "
+            + a - b ? different_name
+            i + 1
+            + i < length ? compare_char
+            token = record
+            return
+        )
+        1 ? different_name
+    )
+    token = next_name
+    next_name + 8
+    + 152768 < next_name ? (
+        ! invalid
+    )
+    token : spelling
+    locate = token + 1 : length
+    locate = token + 2
+    record = bucket @
+    locate : record
+    bucket : token
+    return
+)
+different_name = (
+    record = record + 2 @
+    1 ? search_name
+)
+
+(Read a source token. Digits accumulate in four little-endian sixteen-bit limbs.)
+lex = (
+    + 100000 < count ? (
+        ! invalid
+    )
+    + 170128 < op_sp ? (
+        ! invalid
+    )
+    + 171384 < control_sp ? (
+        ! invalid
+    )
+    token_start = ()
+    ch = pos "
+    + ch % 32 ? (
+        pos + 1
+        1 ? token_start
+    )
+    + ch % 9 ? (
+        pos + 1
+        1 ? token_start
+    )
+    + ch % 13 ? (
+        pos + 1
+        1 ? token_start
+    )
+    + ch % 35 ? (
+        skip_comment = ()
+        pos + 1
+        ch = pos "
+        + ch % 0 ? token_start
+        + ch - 10 ? skip_comment
+        1 ? token_start
+    )
+    + ch % 34 ? string_token
+    spelling = pos
+    first_digit = ch - 48
+    + first_digit / 31 % 0 ? (
+        + first_digit < 10 ? decimal_token
+    )
+    + 96 < ch ? (
+        + ch < 123 ? name_token
+    )
+    + 126 < ch ? invalid
+    + ch % 91 ? invalid
+    + ch % 93 ? invalid
+    + ch % 123 ? invalid
+    + ch % 125 ? invalid
+    + ch % 126 ? invalid
+    token = ch
+    pos + 1
+    after = pos "
+    + ch % 60 ? (
+        + after % 60 ? (
+            token = 91
+            pos + 1
+        )
+        + after % 61 ? (
+            token = 123
+            pos + 1
+        )
+    )
+    + ch % 62 ? (
+        token = 93
+        + after % 62 ? (
+            token = 62
+            pos + 1
+        )
+        + after % 61 ? (
+            token = 124
+            pos + 1
+        )
+    )
+    + ch % 61 ? (
+        token = 129
+        + after % 61 ? (
+            token = 61
+            pos + 1
+        )
+    )
+    + ch % 33 ? (
+        + after % 61 ? (
+            token = 125
+            pos + 1
+        )
+    )
+    + ch % 124 ? (
+        token = 126
+    )
+    return
+)
+decimal_token = (
+    place = limbs
+    place : 0 + 1 : 0 + 1 : 0 + 1 : 0
+    radix = 10
+    + ch % 48 ? (
+        after = pos + 1 "
+        + after % 120 ? (
+            radix = 16
+            pos + 2
+            ch = pos "
+        )
+    )
+    digits = 0
+    decimal_digit = ()
+    carry = ch - 48
+    + 9 < carry ? (
+        + radix % 16 ? (
+            + 64 < ch ? (
+                upper_ch = ch & 223
+                + 64 < upper_ch ? (
+                    + upper_ch < 71 ? (
+                        carry = upper_ch - 55
+                    )
+                )
+            )
+        )
+    )
+    + carry < 0 ? number_end
+    + carry < radix % 0 ? number_end
+    + 57 < ch ? (
+        + ch < 65 ? number_end
+    )
+    digits + 1
+    place = limbs
+    limit = limbs + 4
+    decimal_limb = ()
+    wide = place @ * radix + carry
+    low = wide & 65535
+    place : low + 1
+    carry = wide / 16
+    + place < limit ? decimal_limb
+    carry ? (
+        ! invalid
+    )
+    pos + 1
+    ch = pos "
+    1 ? decimal_digit
+)
+number_end = (
+    + digits % 0 ? (
+        ! invalid
+    )
+    token = 128
+    return
+)
+hex_digit = (
+    digit = ch - 48
+    + 47 < ch ? (
+        + ch < 58 ? (
+            return
+        )
+    )
+    digit = ch & 223 - 55
+    + digit < 10 ? (
+        ! invalid
+    )
+    + 15 < digit ? (
+        ! invalid
+    )
+    return
+)
+string_token = (
+    string_start = static_end
+    static_end + 8
+    pos + 1
+    string_loop = ()
+    ch = pos "
+    pos + 1
+    + ch % 34 ? string_end
+    + ch < 32 ? (
+        ! invalid
+    )
+    + 126 < ch ? (
+        ! invalid
+    )
+    + ch % 92 ? (
+        ch = pos "
+        pos + 1
+        + ch % 110 ? (
+            ch = 10
+            1 ? string_byte
+        )
+        + ch % 34 ? string_byte
+        + ch % 92 ? string_byte
+        + ch - 120 ? (
+            ! invalid
+        )
+        ch = pos "
+        call hex_digit
+        high = digit * 16
+        ch = pos + 1 "
+        call hex_digit
+        ch = high + digit
+        pos + 2
+    )
+    1 ? string_byte
+)
+string_byte = (
+    + 131071 < static_end ? (
+        ! invalid
+    )
+    ptr = static_pool + static_end : ch
+    static_end + 1
+    1 ? string_loop
+)
+string_end = (
+    size = static_end - string_start - 8
+    ptr = static_pool + string_start
+    left = 4
+    string_size = ()
+    oct = size & 255
+    ptr : oct + 1
+    size / 8
+    left - 1 ? string_size
+    static_end + 8 & 4294967288
+    + 131072 < static_end ? (
+        ! invalid
+    )
+    literal_address = string_start + 65544
+    low = literal_address & 65535
+    high = literal_address / 16
+    place = limbs : low + 1 : high + 1 : 0 + 1 : 0
+    token = 128
+    return
+)
+
+name_token = (
+    hash = 0
+    name_byte = ()
+    hash * 41 + ch
+    pos + 1
+    ch = pos "
+    + 96 < ch ? (
+        + ch < 123 ? name_byte
+    )
+    + 47 < ch ? (
+        + ch < 58 ? name_byte
+    )
+    + ch % 95 ? name_byte
+    length = pos - spelling
+    call intern
+    return
+)
+
+(Emit a constant from its significant bytes, most significant first.)
+clear_value = (
+    count : zero_value + 1
+    return
+)
+shift_value = (
+    count : shift_byte + 1
+    return
+)
+insert_digit = (
+    insn = digit * digit_scale + digit_base
+    count : insn + 1
+    return
+)
+constant = (
+    call clear_value
+    started = 0
+    byte_index = 8
+    constant_byte = ()
+    byte_index - 1
+    limb = byte_index / 1 + limbs @
+    shift = byte_index & 1 * 8
+    digit = limb / shift & 255
+    started ? (
+        call shift_value
+    )
+    digit ? (
+        call insert_digit
+        started = 1
+    )
+    byte_index ? constant_byte
+    return
+)
+reserve_jump = (
+    site = count
+    count : 0 + 1
+    return
+)
+guard = (
+    count : skip_branch + 1
+    linking = 0
+    call reserve_jump
+    return
+)
+arity_check = (
+    arity_cell = callee + 6
+    previous_arity = arity_cell @
+    previous_arity ? (
+        + previous_arity - nargs ? (
+            ! invalid
+        )
+    )
+    arity_cell : nargs
+    return
+)
+remember_call = (
+    call arity_check
+    + 180190 < fix_end ? (
+        ! invalid
+    )
+    linking = 1
+    call reserve_jump
+    fix_end : site + 1 : callee + 1
+    return
+)
+
+(Expressions use an explicit operator stack. Parentheses and calls delimit reductions.)
+expression = (
+    op_sp = op_base
+    1 ? operand
+)
+operand = (
+    + token % 45 ? (
+        op_sp : 256 + 1
+        call lex
+        1 ? operand
+    )
+    + token % 40 ? (
+        op_sp : 40 + 1
+        call lex
+        1 ? operand
+    )
+    + token % 128 ? (
+        call constant
+        call lex
+        1 ? after_operand
+    )
+    + token < names ? (
+        ! invalid
+    )
+    symbol = token
+    call lex
+    + token % 40 ? (
+        arity_cell = op_sp + 512 : 1
+        op_sp : symbol + 1
+        call lex
+        1 ? operand
+    )
+    global_cell = symbol + 7 @
+    global_cell ? (
+        + global_cell / 31 ? (
+            pos_const = global_cell & 2147483647
+            place = limbs
+            copy_literal = ()
+            part = pos_const @
+            place : part + 1
+            pos_const + 1
+            + place < limit_limbs ? copy_literal
+            call constant
+            1 ? after_operand
+        )
+        call global_address
+        call load_word
+        1 ? after_operand
+    )
+    declared = symbol + 4 @
+    + declared - epoch ? (
+        ! invalid
+    )
+    slot = symbol + 5 @
+    call local_load
+    1 ? after_operand
+)
+after_operand = (
+    incoming = 0
+    + token % 44 ? reduce
+    + token % 41 ? reduce
+    + token % 10 ? reduce
+    + token % 0 ? reduce
+    + 127 < token ? (
+        ! invalid
+    )
+    incoming = priority + token @
+    + incoming % 0 ? (
+        ! invalid
+    )
+    1 ? reduce
+)
+reduce = (
+    + op_sp % op_base ? accept_operator
+    operator = op_sp - 1 @
+    + operator % 40 ? accept_operator
+    + operator < names % 0 ? accept_operator
+    + operator % 256 ? (
+        op_sp - 1
+        call negative
+        1 ? reduce
+    )
+    level = priority + operator @
+    + level < incoming ? accept_operator
+    op_sp - 1
+    call combine
+    1 ? reduce
+)
+accept_operator = (
+    incoming ? (
+        op_sp : token + 1
+        call push_value
+        call lex
+        1 ? operand
+    )
+    + token % 44 ? (
+        + op_sp - op_base ? (
+            marker = op_sp - 1 @
+            + marker < names ? (
+                ! invalid
+            )
+            arity_cell = op_sp + 511
+            nargs = arity_cell @ + 1
+            + 8 < nargs ? (
+                ! invalid
+            )
+            arity_cell : nargs
+            call push_value
+            call lex
+            1 ? operand
+        )
+    )
+    + token % 41 ? (
+        + op_sp % op_base ? (
+            ! invalid
+        )
+        op_sp - 1
+        marker = op_sp @
+        + marker - 40 ? (
+            nargs = op_sp + 512 @
+            + marker % kw_byte ? (
+                + nargs - 1 ? (
+                    ! invalid
+                )
+                call load_octet
+                1 ? closed_group
+            )
+            + marker % kw_word ? (
+                + nargs - 1 ? (
+                    ! invalid
+                )
+                call load_word
+                1 ? closed_group
+            )
+            callee = marker
+            call remember_call
+            + 1 < nargs ? (
+                call cleanup_args
+            )
+        )
+        call lex
+        1 ? after_operand
+    )
+    + op_sp - op_base ? (
+        ! invalid
+    )
+    return
+)
+
+closed_group = (
+    call lex
+    1 ? after_operand
+)
+
+(Bind one lexical local. Offset zero in each native frame holds its argument.)
+local = (
+    addr = lhs + 4
+    declared = addr @
+    + declared - epoch ? (
+        + locals % 16 ? (
+            ! invalid
+        )
+        addr : epoch
+        addr + 1 : locals
+        locals + 1
+    )
+    slot = lhs + 5 @
+    return
+)
+line_end = (
+    + token % 10 ? (
+        return
+    )
+    + token % 0 ? (
+        return
+    )
+    ! invalid
+)
+
+(Every control record holds its kind, loop head and pending forward branch.)
+statement = (
+    + token % 0 ? finish
+    + token % 10 ? new_line
+    + token % kw_const ? constant_declaration
+    + token % kw_global ? (
+        epoch ? (
+            ! invalid
+        )
+        call lex
+        + token < first_user ? (
+            ! invalid
+        )
+        used = token + 7 @
+        used ? (
+            ! invalid
+        )
+        used = token + 6 @
+        used ? (
+            ! invalid
+        )
+        used = token + 4 @
+        used ? (
+            ! invalid
+        )
+        + 8191 < globals ? (
+            ! invalid
+        )
+        global_cell = globals * 8 + 1
+        addr = token + 7 : global_cell
+        globals + 1
+        call lex
+        1 ? done_line
+    )
+    + token % kw_proc ? (
+        epoch ? (
+            ! invalid
+        )
+        call lex
+        + token < first_user ? (
+            + token - kw_main ? (
+                ! invalid
+            )
+        )
+        epoch = token
+        global_cell = epoch + 7 @
+        global_cell ? (
+            ! invalid
+        )
+        repeated = epoch + 3 @
+        repeated ? (
+            ! invalid
+        )
+        locals = 0
+        formal = ()
+        call lex
+        + token < first_user ? (
+            ! invalid
+        )
+        global_cell = token + 7 @
+        global_cell ? (
+            ! invalid
+        )
+        exists = token + 4 @
+        + exists % epoch ? (
+            ! invalid
+        )
+        lhs = token
+        call local
+        call lex
+        + token % 44 ? formal
+        nargs = locals
+        + 8 < nargs ? (
+            ! invalid
+        )
+        callee = epoch
+        call arity_check
+        entry = count + 1
+        addr = epoch + 3 : entry
+        call enter
+        wasm_mode ? done_line
+        + 1 < nargs ? (
+            store_op = store_base
+            slot = nargs - 1
+            call local_store
+            formal_index = 0
+            copy_argument = ()
+            slot = nargs - 2 - formal_index * arg_stride + arg_base
+            call local_load
+            slot = formal_index
+            call local_store
+            formal_index + 1
+            last = nargs - 1
+            + formal_index < last ? copy_argument
+        )
+        (A patched jump skips the zero stores for unused local slots.)
+        linking = 0
+        call reserve_jump
+        clear_site = site
+        clear_table = count
+        store_op = zero_base
+        slot = 15
+        clear_slot = ()
+        call local_store
+        + nargs < slot ? (
+            slot - 1
+            1 ? clear_slot
+        )
+        1 ? done_line
+    )
+    + epoch % 0 ? (
+        ! invalid
+    )
+    + token % kw_if ? open_control
+    + token % kw_while ? open_control
+    + token % kw_else ? (
+        + control_sp % control_base ? (
+            ! invalid
+        )
+        tag = control_sp - 3 @
+        + tag - kw_if ? (
+            ! invalid
+        )
+        addr = control_sp - 3 : kw_else
+        wasm_mode ? (
+            octets 05
+            call lex
+            1 ? done_line
+        )
+        addr = control_sp - 1
+        prior_site = addr @
+        linking = 0
+        call reserve_jump
+        addr : site
+        site = prior_site
+        target = count
+        call patch
+        call lex
+        1 ? done_line
+    )
+    + token % kw_end ? (
+        + control_sp % control_base ? (
+            + wasm_mode % 0 ? (
+                site = clear_site
+                target = 16 - locals + clear_table
+                linking = 0
+                call patch
+            )
+            call clear_value
+            call leave
+            wasm_mode ? (
+                octets 0b
+            )
+            epoch = 0
+            call lex
+            1 ? done_line
+        )
+        control_sp - 3
+        tag = control_sp @
+        wasm_mode ? (
+            + tag % kw_while ? (
+                octets 0c 00 0b
+            )
+            octets 0b
+            call lex
+            1 ? done_line
+        )
+        linking = 0
+        + tag % kw_while ? (
+            call reserve_jump
+            target = control_sp + 1 @
+            call patch
+        )
+        site = control_sp + 2 @
+        target = count
+        call patch
+        call lex
+        1 ? done_line
+    )
+    + token % kw_store ? store_statement
+    + token % kw_poke ? store_statement
+    + token % kw_get ? (
+        call lex
+        + token < first_user ? (
+            ! invalid
+        )
+        lhs = token
+        call begin_assignment
+        call input_byte
+        call end_assignment
+        call lex
+        1 ? done_line
+    )
+    + token % kw_put ? emit_statement
+    + token % kw_err ? emit_statement
+    + token % kw_stop ? (
+        call lex
+        call expression
+        call terminate
+        1 ? done_line
+    )
+    + token % kw_return ? (
+        call lex
+        call expression
+        call leave
+        1 ? done_line
+    )
+    + token < first_user ? (
+        ! invalid
+    )
+    lhs = token
+    call begin_assignment
+    call lex
+    + token - 129 ? (
+        ! invalid
+    )
+    call lex
+    call expression
+    call end_assignment
+    1 ? done_line
+)
+emit_statement = (
+    output_fd = token % kw_err + 1
+    call lex
+    call expression
+    call write_byte
+    1 ? done_line
+)
+global_address = (
+    immediate = global_cell - 1
+    place = limbs : immediate + 1 : 0 + 1 : 0 + 1 : 0
+    call constant
+    return
+)
+begin_assignment = (
+    global_cell = lhs + 7 @
+    global_cell ? (
+        + global_cell / 31 ? (
+            ! invalid
+        )
+        call global_address
+        wide_store = 1
+        call save_address
+    )
+    return
+)
+end_assignment = (
+    global_cell = lhs + 7 @
+    global_cell ? (
+        call store_word
+        return
+    )
+    call local
+    store_op = store_base
+    call local_store
+    return
+)
+
+constant_declaration = (
+    epoch ? (
+        ! invalid
+    )
+    call lex
+    + token < first_user ? (
+        ! invalid
+    )
+    lhs = token
+    used = lhs + 4 @
+    used ? (
+        ! invalid
+    )
+    used = lhs + 6 @
+    used ? (
+        ! invalid
+    )
+    used = lhs + 7 @
+    used ? (
+        ! invalid
+    )
+    call lex
+    + token - 129 ? (
+        ! invalid
+    )
+    call lex
+    + token - 128 ? (
+        ! invalid
+    )
+    pos_const = lhs - names / 1 + 900000
+    tagged_const = pos_const + 2147483648
+    addr = lhs + 7 : tagged_const
+    place = limbs
+    save_literal = ()
+    part = place @
+    pos_const : part + 1
+    place + 1
+    + place < limit_limbs ? save_literal
+    call lex
+    1 ? done_line
+)
+
+store_statement = (
+    wide_store = token % kw_store
+    call lex
+    call expression
+    + token - 44 ? (
+        ! invalid
+    )
+    call save_address
+    call lex
+    call expression
+    write_mem = store_octet
+    wide_store ? (
+        write_mem = store_word
+    )
+    call write_mem
+    1 ? done_line
+)
+
+open_control = (
+    control_sp : token + 1 : count + 1
+    wasm_mode ? (
+        + token % kw_while ? (
+            octets 02 40 03 40
+        )
+    )
+    call lex
+    call expression
+    call guard
+    control_sp : site + 1
+    1 ? done_line
+)
+done_line = (
+    call line_end
+    + token % 0 ? finish
+    1 ? new_line
+)
+new_line = (
+    call lex
+    1 ? statement
+)
+finish = (
+    epoch ? (
+        ! invalid
+    )
+    fix = fix_base
+    resolve = ()
+    site = fix @
+    addr = fix + 1 @ + 3
+    target = addr @
+    + target % 0 ? (
+        ! invalid
+    )
+    target - 1
+    linking = 1
+    call patch
+    fix + 2
+    + fix < fix_end ? resolve
+    + wasm_mode % 0 ? (
+        site = init_site
+        target = count
+        linking = 1
+        call patch
+        call initialize_literals
+        count : static_end + 1
+        static_end ? (
+            i = 0
+            pack_pool = ()
+            ptr = static_pool + i
+            byte_a = ptr @
+            byte_b = ptr + 1 @ * 256
+            byte_c = ptr + 2 @ * 65536
+            byte_d = ptr + 3 @ * 16777216
+            packed = byte_a + byte_b + byte_c + byte_d
+            count : packed + 1
+            i + 4
+            + i < static_end ? pack_pool
+        )
+        + 119999 < count ? (
+            ! invalid
+        )
+    )
+    call image_writer
+    return
+)
+
+(Install keywords using the same interner as the input program.)
+pos = (proc if else while end put return main rv64 a64 macos x64 wasm byte word get poke store global stop const err)
+call lex
+kw_proc = token
+call lex
+kw_if = token
+call lex
+kw_else = token
+call lex
+kw_while = token
+call lex
+kw_end = token
+call lex
+kw_put = token
+call lex
+kw_return = token
+call lex
+kw_main = token
+call lex
+kw_rv = token
+call lex
+kw_arm = token
+call lex
+kw_mac = token
+call lex
+kw_x64 = token
+call lex
+kw_wasm = token
+call lex
+kw_byte = token
+call lex
+kw_word = token
+call lex
+kw_get = token
+call lex
+kw_poke = token
+call lex
+kw_store = token
+call lex
+kw_global = token
+call lex
+kw_stop = token
+call lex
+kw_const = token
+call lex
+kw_err = token
+first_user = next_name
+addr = priority + 126 : 1
+addr = priority + 94 : 2
+addr = priority + 38 : 3
+addr = priority + 61 : 4
+addr = priority + 125 : 4
+addr = priority + 60 : 5
+addr = priority + 93 : 5
+addr = priority + 123 : 5
+addr = priority + 124 : 5
+addr = priority + 91 : 6
+addr = priority + 62 : 6
+addr = priority + 43 : 7
+addr = priority + 45 : 7
+addr = priority + 42 : 8
+compile = (
+    find_data = ()
+    pos + 1
+    ch = pos "
+    ch ? find_data
+    pos + 1
+    call lex
+    + token % kw_x64 ? (
+        call x64_backend
+    )
+    image_writer = elf_image
+    + token % kw_wasm ? (
+        call wasm_backend
+    )
+    + token % kw_mac ? (
+        call a64_backend
+        call mac_system
+    )
+    + token % kw_rv ? (
+        call rv64_backend
+    )
+    + token % kw_arm ? (
+        call a64_backend
+    )
+    terminate = exit_process
+    wasm_mode ? (
+        terminate = wasm_exit
+    )
+    + machine % 0 ? (
+        ! invalid
+    )
+    call lex
+    + token - 10 ? (
+        ! invalid
+    )
+    call heap_setup
+    + wasm_mode % 0 ? (
+        linking = 1
+        call reserve_jump
+        init_site = site
+    )
+    call clear_value
+    callee = kw_main
+    nargs = 1
+    call remember_call
+    call exit_process
+    control_sp = control_base
+    1 ? new_line
+)
+pos = ()
+call compile

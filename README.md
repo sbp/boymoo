@@ -4,15 +4,15 @@
 
 ACL2 is a proof assistant in the [Boyer-Moore family](https://en.wikipedia.org/wiki/Nqthm), written in Common Lisp. It allows you to state mathematical conjectures, which can include properties of computer programs, and then assists you in writing a proof.
 
-Unlike many other well known proof assistants, ACL2 does not produce a [machine checkable version](https://en.wikipedia.org/wiki/De_Bruijn_criterion) of the proof. Boymoo provides a way to make proofs of ACL2 theorems checkable, and the Boymoo checker itself is written in a subset of ACL2 called ACL2 Core.
+Unlike many other well known proof assistants, ACL2 does not produce a [machine checkable version](https://en.wikipedia.org/wiki/De_Bruijn_criterion) of the proof. Boymoo provides a way to make proofs of ACL2 theorems checkable, and the Boymoo checker itself is written in a subset of ACL2 called ACL2 Light.
 
-The advantages of Boymoo, therefore, are that it provides an independent second opinion on whether ACL2 theorems are correct, and that it does so in a way which can be checked automatically by a machine. In addition, it has an entirely independent runtime written in just a couple of thousand lines of ISO C99 instead of Common Lisp, and a compiler written in ACL2 Core targeting aarch64.
+The advantages of Boymoo, therefore, are that it provides an independent second opinion on whether ACL2 theorems are correct, and that it does so in a way which can be checked automatically by a machine. In addition, it has an entirely independent runtime written in just a couple of thousand lines of ISO C99 instead of Common Lisp, and a compiler written in ACL2 Light targeting aarch64.
 
 ## Terminology
 
-The main components of Boymoo are written in ACL2, ACL2 Core, C, and JavaScript. ACL2 is the normal language that people write when using the ACL2 system, but internally everything is expressed in a set of events, primitives, and some builtins, which together constitute a subset of ACL2 which is referred to here as ACL2 Core.
+The main components of Boymoo are written in ACL2, ACL2 Light, C, JavaScript, and some _ad hoc_ bootstrapping languages. ACL2 is the normal language that people write when using the ACL2 system, but internally everything is expressed in a set of events, primitives, and some builtins, which when combined with macros constitute a subset of ACL2 which is referred to here as ACL2 Light.
 
-In ACL2, theorems are grouped together in what in most languages are called packages or modules, but in ACL2 are called [books](https://www.cs.utexas.edu/~moore/acl2/v8-7/combined-manual/?topic=ACL2____BOOKS). Books are written in ACL2, not ACL2 Core, but the language that Boymoo implements is ACL2 Core alone. This is reflected in the components.
+In ACL2, theorems are grouped together in what in most languages are called packages or modules, but in ACL2 are called [books](https://www.cs.utexas.edu/~moore/acl2/v8-7/combined-manual/?topic=ACL2____BOOKS). Books are written in ACL2, not ACL2 Light, but the language that Boymoo implements is ACL2 Light alone. This is reflected in the components.
 
 ## Components
 
@@ -20,24 +20,25 @@ There are several components in Boymoo, listed below with the language in which 
 
 Completed:
 
-* Book exporter (**ACL2**): converts ACL2 books to ACL2 Core.
-* Bootstrap runner (**C**): small, and about 10x slower than ACL2 using SBCL.
-* Fast runner (**C**): large, and compiles to C, but faster than the Bootstrap runner. Only intended for development and testing.
-* Checker (**ACL2 Core**): checks proofs of ACL2 Core.
-* Independent checker (**JavaScript**): checks proofs of ACL2 Core.
-* Prover (**ACL2 Core**): assists with building proofs of ACL2 Core conjectures.
-* Compiler for aarch64 (**ACL2 Core**): compiles an ACL2 Core program into machine code, supporting Linux and macOS, through many passes over intermediate languages.
+* Book exporter (**ACL2**): converts ACL2 books to ACL2 Light.
+* Slow runner (**C**): small, and about 10x slower than ACL2 using SBCL. Only intended for development and testing.
+* Fast runner (**C**): large, and compiles to C, but faster than the slow runner. Only intended for development and testing.
+* Checker (**ACL2 Light**): checks proofs of ACL2 Light.
+* Independent checker (**JavaScript**): checks proofs of ACL2 Light.
+* Prover (**ACL2 Light**): assists with building proofs of ACL2 Light conjectures.
+* Compiler for aarch64 (**ACL2 Light**): compiles an ACL2 Light program into machine code, supporting Linux and macOS, through many passes over intermediate languages.
+* Bootstrapper for aarch64 (**Alpha, Beta, Gamma, ACL2 Light**): creates an ACL2 Light compiler to native code from a small binary seed with around 500 bytes of machine code excluding headers and a set of _ad hoc_ bootstrap programs.
 
 Yet to do:
 
-* Compiler for other architectures (**ACL2 Core**): compiles an ACL2 Core program into machine code, adding potential support for WASM, RV64I + Zmmul, and x64.
-* POSIX interface (**ACL2 Core, C**): potential way to drive I/O and devices using ACL2 Core programs.
+* Compiler for other architectures (**ACL2 Light**): compiles an ACL2 Light program into machine code, adding potential support for WASM, RV64I + Zmmul, and x64.
+* POSIX interface (**ACL2 Light, C**): potential way to drive I/O and devices using ACL2 Light programs.
 
-The components that are implemented in ACL2 or ACL2 Core can have proofs written to prove certain correctness properties about them. These are in varying states of completion; see the rest of the repository for details.
+The components that are implemented in ACL2 or ACL2 Light can have proofs written to prove certain correctness properties about them. These are in varying states of completion; see the rest of the repository for details.
 
 ## Limitations
 
-Because the book exporter is written in ACL2, not in ACL2 Core, it requires ACL2 and Common Lisp to run it. The book exporter is a way to bridge existing definitions and theorems written in ACL2 with Boymoo, by converting them to ACL2 Core format.
+Because the book exporter is written in ACL2, not in ACL2 Light, it requires ACL2 and Common Lisp to run it. The book exporter is a way to bridge existing definitions and theorems written in ACL2 with Boymoo, by converting them to ACL2 Light format.
 
 ## Status
 

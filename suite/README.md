@@ -26,7 +26,8 @@ Each file `suite/jobs/AREA.py` defines a function `jobs(ctx)` that returns the j
 - `checker/test.sh`, `checker/proofs/guards.sh` and `checker-js/test.sh`, with the stress test and the oracle of `checker-js/README.md`;
 - `review/termination/run.sh`, `review/self/run.sh` and `review/steps/run.sh`;
 - `prover/test-all.sh`, after `prover/build-all.sh` and `compiler/build-prover.sh`;
-- the compiler's proofs (`compiler/proofs/certify.sh` and `certify-sets.sh`), its bootstrap, `compiler/test-front.sh` compiled and with `--reference`, `test-symbols.sh`, `test-numbers.sh`, `test-a64.sh`, `test-checker.sh`, the macOS part of `test-targets.sh`, and `compiler/model/core-test.sh` and `a64-test.sh`.
+- the compiler's proofs (`compiler/proofs/certify.sh` and `certify-sets.sh`), its bootstrap, `compiler/test-front.sh` compiled and with `--reference`, `test-symbols.sh`, `test-numbers.sh`, `test-a64.sh`, `test-checker.sh`, the macOS part of `test-targets.sh`, and `compiler/model/core-test.sh` and `a64-test.sh`;
+- the bootstrap, `bootstrap/run.sh` for each of its five targets, the tests of its macOS `core.native` (`bootstrap/test/programs.py`, `features.py` and `text.py`), the tests of `bootstrap/light-to-core.core` (`bootstrap/test/light-test.sh` and the prover's comparison of `light-run.sh`) and its end-to-end check (`bootstrap/test/light-bootstrap.sh`).
 
 Work that several scripts repeat is done once, but every distinct comparison is made: every case by the checker on the reference runner, by the compiled checker, by `checker-js` and by the checker's functions inside ACL2, against its `verdict.txt`; every book of `export/books.txt` by the compiled checker and by `checker-js`, and the books of `checker/runner-books.txt` also by the checker on the reference runner, which must all agree; and the skips of every book written by `checker/skips.py`, `checker-js/skips.js` and the forms tool, which must have the same canonical text. Long scripts run in slices: each slice is a job, so that the slices run at once and a change reruns only the slices it touches.
 
@@ -35,6 +36,7 @@ Work that several scripts repeat is done once, but every distinct comparison is 
 The suite leaves out, and nothing it runs replaces:
 
 - the Linux run of `compiler/test-targets.sh`, which needs docker;
+- the runs of the bootstrap's `core.native` for its targets other than macOS, which need Linux, an emulator or a WebAssembly runtime;
 - the prover's run on the library (`prover/library.sh`);
 - `prover/books.sh` with `-f`;
 - the benchmarks (`runner/bench.sh`, `runner/prelude.sh`, `compiler/bench/`);

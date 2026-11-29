@@ -12,7 +12,8 @@
 # The texts are every file of the repository in the format: spec/ground.txt,
 # spec/example/, checks/expected/, compiler/bench/*.program,
 # compiler/test-symbols.txt, the sources of the canonicaliser and the forms
-# tool and their test texts, and the inputs of every case of checker/cases
+# tool and their test texts, bootstrap/light-to-core.core, and the inputs
+# of every case of checker/cases
 # and checker-js/cases, where a case's library, library's proofs,
 # statements and proofs are given together, in that order.  It prints a
 # line for each text on which the two differ, and a last line with the
@@ -105,7 +106,7 @@ both() {
 
 for f in spec/ground.txt spec/example/statements.txt checks/expected/facts.txt \
   checks/expected/edge.txt compiler/bench/*.program compiler/test-symbols.txt \
-  canonicaliser/package.core
+  canonicaliser/package.core bootstrap/light-to-core.core
 do
   both "$f"
 done

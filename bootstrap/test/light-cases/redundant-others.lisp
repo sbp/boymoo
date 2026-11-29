@@ -1,0 +1,6 @@
+(in-package "ACL2")
+(defconst *three* 3)
+(defconst *three* (+ 1 2))
+(defmacro same-macro (x) x)
+(defmacro same-macro (x) x)
+(defun uses-three (x) (cons *three* (same-macro x)))

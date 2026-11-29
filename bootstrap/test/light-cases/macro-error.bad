@@ -1,0 +1,3 @@
+(in-package "ACL2")
+(defmacro fails-on-expansion (x) (if (symbolp x) (hard-error (quote fails-on-expansion) "a symbol" nil) x))
+(defun uses-it (y) (fails-on-expansion y))

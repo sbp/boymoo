@@ -40,6 +40,7 @@
 ;   - spec/ground.txt; spec/example/statements.txt and proofs.txt;
 ;     checks/expected/facts.txt; checks/expected/edge.txt;
 ;     canonicaliser/package.core and canonicaliser.core;
+;     bootstrap/light-to-core.core;
 ;     compiler/test-symbols.txt; each file of compiler/bench/; and each
 ;     text NAME.txt of canonicaliser/test/accept/ and
 ;     canonicaliser/test/reject/, after NAME.p as context if there is one;
@@ -551,6 +552,7 @@
                           (list nil (list "canonicaliser/package.core"
                                           "canonicaliser/canonicaliser.core")
                                 nil)
+                          (list nil (list "bootstrap/light-to-core.core") nil)
                           (list nil (list "compiler/test-symbols.txt") nil))
                     singles
                     cases)

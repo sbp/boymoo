@@ -1,0 +1,2 @@
+(in-package "ACL2")
+(defun vals-mv-let-bad (a) (mv-let (x y) (cons a a) (mv y x)))

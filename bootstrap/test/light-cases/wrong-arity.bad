@@ -1,0 +1,3 @@
+(in-package "ACL2")
+(defconst *c* (car (quote (1 . 2))))
+(defun f (x) (if x *c* (cons *c*)))

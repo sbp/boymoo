@@ -1,0 +1,4 @@
+(in-package "ACL2")
+(mutual-recursion
+ (defun vals-f-bad (n) (if (zp n) (mv n n) (vals-g-bad (- n 1))))
+ (defun vals-g-bad (n) (if (zp n) n (vals-f-bad n))))

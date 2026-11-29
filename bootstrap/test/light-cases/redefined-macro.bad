@@ -1,0 +1,3 @@
+(in-package "ACL2")
+(defmacro other-macro (x) x)
+(defmacro other-macro (y) y)

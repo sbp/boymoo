@@ -1,0 +1,54 @@
+# The bootstrap
+
+The bootstrap builds the compiler of `compiler/`, which turns ACL2 Core program text into an executable, from a seed for each target. It needs neither ACL2, nor Common Lisp, nor a C compiler: each run reads only files of this directory, the sources of `compiler/` and the outputs of the runs before it. Paths are given from the root of the repository.
+
+## The runs
+
+In the notation `RUNNER PROGRAM INPUT... > OUTPUT`, where `x-to-y.z` is a compiler from x to y written in z, `x.y` is program x written in language y, and `native` stands for a target:
+
+```
+alpha.native beta-to-alpha.alpha gamma-to-native.beta > gamma-to-native.alpha
+alpha.native gamma-to-native.alpha native core.gamma > core.native
+core.native light-to-core.core core-to-native.light > core-to-native.core
+core.native core-to-native.core core-to-native.core > core-to-native.native
+```
+
+The languages are Alpha, which the seed interprets; Beta, which is Alpha with a notation for assembly rows, hexadecimal words, bytes, calls and returns; Gamma, a procedural language; ACL2 Core (`spec/language.md`); and ACL2 Light, the dialect of ACL2 in which Boymoo's components are written, which the header of `light-to-core.core` defines. `core-to-native` is the many-pass compiler of `compiler/`: `core-to-native.light` is its source, `compiler/package.lsp` and its books joined in the order in which ACL2 includes them, and the last run is `core.native` interpreting it as it compiles its own program text.
+
+| File | What it is |
+|---|---|
+| `alpha.rv64`, `alpha.a64`, `alpha.x64`, `alpha.macos`, `alpha.wasm` | The seed for each target: an interpreter of Alpha, which reads a program, a zero byte, and the program's input. |
+| `beta-to-alpha.alpha` | A compiler from Beta to Alpha, in Alpha. |
+| `gamma-to-native.beta` | A compiler from Gamma to an executable for one of the five targets, in Beta. |
+| `core.gamma` | An interpreter of ACL2 Core, in Gamma: it reads program text ending with an entry statement `(entry F)`, gives the rest of its input to `F` as a string, and writes the value. |
+| `light-to-core.core` | A compiler from ACL2 Light to ACL2 Core, written in ACL2 Core. Its header defines ACL2 Light, its input and its output. |
+| `run.sh` | The script that makes the runs. |
+| `test/` | The tests below. |
+
+## Running it
+
+From the root of the repository:
+
+```
+sh bootstrap/run.sh [native]
+```
+
+`native` is `rv64`, `a64`, `x64`, `macos` or `wasm`, `macos` unless it is given. Every output goes into `build/bootstrap/`. The first two runs use the seed for this machine, `bootstrap/alpha.macos`, unless `ALPHA` names another command; the last two are made only for `macos`, where `core.native` runs here. `LIGHT_TO_CORE` may name another text of `light-to-core.core`, and `COMPILER_SOURCES` another directory of the compiler's books. The header of `run.sh` says the rest.
+
+`core.native` holds integers of any size, characters, strings, symbols and conses; a fraction or a complex rational stops it with status 4. Its heap is 2 GiB and is never reclaimed, and its stack 512 MiB; when either is exhausted it stops with status 3. The last run, the largest, fits: `run.sh` completes. Run from the root on 2026-11-29, `time sh bootstrap/run.sh macos` took 409 s, nearly all of it the last two runs, which `core.native` interprets.
+
+## The tests
+
+| Command | What it checks |
+|---|---|
+| `python3 bootstrap/test/programs.py build/bootstrap/core.macos build/runner/boymoo-run spec/ground.txt` | `core.native` on three programs with expected outputs, on 247 numeric programs and on 21 reader cases, against the reference runner. |
+| `python3 bootstrap/test/features.py build/bootstrap/core.macos build/runner/boymoo-run spec/ground.txt` | Lambdas, `mbe`, `attach` forms and repeated `define` forms, and package operations, against the reference runner. |
+| `python3 bootstrap/test/text.py build/bootstrap/core.macos build/runner/boymoo-run spec/ground.txt` | How `core.native` reads program text (`spec/formats.md`, sections 1 and 2), against the reference runner where the case allows. |
+| `sh bootstrap/test/light-test.sh .` | `light-to-core.core` compiled by the bootstrap's compiler, with a check of the names it defines; its cases in `test/light-cases/`; its copies of ACL2's definitions and constants against ACL2's own; and its output for the checker and the many-pass compiler against what the exporter wrote for them. |
+| `sh bootstrap/test/light-run.sh . prover` | Its output for the prover against the exporter's, compared by what the prover's entry reaches. |
+| `sh bootstrap/test/light-bootstrap.sh build/compiler/compiler-2` | The bootstrap's `core-to-native.macos`, given its own program text, writes `compiler-1`, which writes `compiler-2`, byte for byte the compiler that `compiler/bootstrap.sh` makes from ACL2's export. |
+| `sh bootstrap/test/light-test-all.sh .` | All of `light-test.sh`, the prover's comparison, `run.sh macos` and `light-bootstrap.sh`, in order. |
+
+Run from the root on 2026-11-29, after `sh bootstrap/run.sh macos`, the three tests of `core.native`, `light-test.sh` and `light-bootstrap.sh` passed.
+
+The tests of `core.native` take a command that runs it, so that a `core.native` for another target can be given under an emulator. The tests of `light-to-core.core` need the builds of the exporter, the checker, the many-pass compiler and the prover (`build/export/`, `build/checker/`, `build/compiler/`, `build/prover/`) and the compiled canonicaliser and forms tool, which the commit suite makes before it runs them (`suite/jobs/bootstrap.py`), and `acl2` for the constants. Their working files go into `build/light-to-core/`. `light-expect.sh` writes the expected output of a case from ACL2's own export of it, and `light-interpret.sh` runs `light-to-core.core` interpreted by `core.native` beside the compiled one.

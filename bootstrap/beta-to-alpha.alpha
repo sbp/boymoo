@@ -1,0 +1,532 @@
+(Normalize the compiler after a zero. Hex words become decimal. Call and return use checked records.)
+(An RV64 assembly row starts with a vertical bar. After an equals sign it defines one word.)
+(The templates below follow RV64 field positions. The letters d, a and b mean rd, rs1 and rs2.)
+(RV field weights. The suffix is the least significant bit of the destination lane.)
+bit_7 = 128
+bit_8 = bit_7 * 2
+bit_12 = bit_8 * 16
+bit_15 = bit_12 * 8
+bit_20 = bit_15 * 32
+bit_21 = bit_20 * 2
+bit_25 = bit_21 * 16
+bit_31 = bit_25 * 64
+instructions = (addi 00000013 d,a,i
+ori 00006013 d,a,i
+xori 00004013 d,a,i
+sltiu 00003013 d,a,i
+slli 00001013 d,a,h
+srli 00005013 d,a,h
+add 00000033 d,a,b
+sub 40000033 d,a,b
+mul 02000033 d,a,b
+and 00007033 d,a,b
+xor 00004033 d,a,b
+or 00006033 d,a,b
+sll 00001033 d,a,b
+srl 00005033 d,a,b
+slt 00002033 d,a,b
+sltu 00003033 d,a,b
+ld 00003003 d,i(a)
+lwu 00006003 d,i(a)
+lbu 00004003 d,i(a)
+sd 00003023 b,s(a)
+sb 00000023 b,s(a)
+beq 00000063 a,b,c
+bne 00001063 a,b,c
+bge 00005063 a,b,c
+lui 00000037 d,u
+auipc 00000017 d,u
+jal 0000006f d,j
+jalr 00000067 d,i(a)
+ecall 00000073
+)
+registers = (zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6 )
+skip_space = (
+    space_loop = ()
+    + pos " - 32 ? space_done
+    pos + 1
+    1 ? space_loop
+)
+space_done = (
+    ! space_back
+)
+(Compare the whole input name to each table spelling. Return its ordinal and its suffix.)
+lookup = (
+    ordinal = 0
+    candidate = ()
+    + table " 0 % 41 ? invalid
+    scan = table
+    input = pos
+    compare = ()
+    x = scan "
+    + x % 32 ? end_name
+    y = input "
+    + x - y ? mismatch
+    scan + 1
+    input + 1
+    1 ? compare
+)
+end_name = (
+    y = input "
+    + y % 32 ? matched
+    + y % 10 ? matched
+    + y % 44 ? matched
+    + y % 41 ? matched
+    1 ? mismatch
+)
+mismatch = (
+    x = table "
+    table + 1
+    + x - separator ? mismatch
+    ordinal + 1
+    1 ? candidate
+)
+matched = (
+    info = scan + 1
+    pos = input
+    ! lookup_back
+)
+(Hexadecimal digits are checked. The caller supplies the starting byte; the maximum is eight digits.)
+hexadecimal = (
+    value = 0
+    digits = 0
+    hex_loop = ()
+    ch = at "
+    digit = ch - 48
+    + digit < 0 ? hex_end
+    + 9 < digit ? (
+        digit = ch & 223 - 55
+        + digit < 10 ? hex_end
+        + 15 < digit ? hex_end
+    )
+    digits + 1
+    + 8 < digits ? invalid
+    value * 16 + digit
+    at + 1
+    1 ? hex_loop
+)
+hex_end = (
+    + digits % 0 ? invalid
+    ! hex_back
+)
+number = (
+    sign = pos " 0 % 45
+    + pos " 0 % 43 ? (
+        pos + 1
+    )
+    pos + sign
+    + pos " 0 % 48 ? (
+        + pos + 1 " 0 % 120 ? (
+            at = pos + 2
+            hex_back ! hexadecimal
+            pos = at
+            1 ? number_end
+        )
+    )
+    value = 0
+    digits = 0
+    decimal_loop = ()
+    digit = pos " - 48
+    + digit < 0 ? number_end
+    + 9 < digit ? number_end
+    digits + 1
+    + 9 < digits ? invalid
+    value * 10 + digit
+    pos + 1
+    1 ? decimal_loop
+)
+number_end = (
+    + digits % 0 ? invalid
+    sign ? (
+        negative = 0 - value
+        value = negative
+    )
+    ! number_back
+)
+(Write unsigned decimal. Adding the top bit flips it, so a signed comparison compares unsigned words.)
+0 : 1000000000 + 1 : 100000000 + 1 : 10000000 + 1 : 1000000 + 1 : 100000
+5 : 10000 + 1 : 1000 + 1 : 100 + 1 : 10 + 1 : 1
+decimal = (
+    place = 0
+    printed = 0
+    place_loop = ()
+    divisor = place @
+    biased_divisor = divisor + bit_31
+    digit = 0
+    subtract = ()
+    biased = value + bit_31
+    + biased < biased_divisor ? print_digit
+    value - divisor
+    digit + 1
+    1 ? subtract
+)
+print_digit = (
+    + printed + digit ? write_digit
+    + place - 9 ? next_place
+    1 ? write_digit
+)
+write_digit = (
+    + digit + 48 .
+    printed = 1
+    1 ? next_place
+)
+next_place = (
+    place + 1
+    + place < 10 ? place_loop
+    ! decimal_back
+)
+(Helper for emitting fixed pieces of Alpha syntax.)
+write_text = (
+    text_byte = ()
+    ch = ptr "
+    + ch % 41 ? text_end
+    ch .
+    ptr + 1
+    1 ? text_byte
+)
+text_end = (
+    ! text_back
+)
+read_instruction = (
+    space_back ! skip_space
+    table = instructions
+    separator = 10
+    lookup_back ! lookup
+    at = info
+    hex_back ! hexadecimal
+    + digits - 8 ? invalid
+    bits = value
+    pattern = at
+    + pattern " 0 % 32 ? (
+        pattern + 1
+    )
+    field_loop = ()
+    space_back ! skip_space
+    field = pattern "
+    + field % 10 ? instruction_end
+    pattern + 1
+    + field % 100 ? register_field
+    + field % 97 ? register_field
+    + field % 98 ? register_field
+    + field < 97 ? punctuation
+    number_back ! number
+    + field % 104 ? shift_field
+    + field % 117 ? upper_field
+    + field % 106 ? jump_field
+    + field % 99 ? branch_field
+    + value < lower_i ? invalid
+    + 2047 < value ? invalid
+    + field % 115 ? store_field
+    part = value * bit_20
+    1 ? include_field
+)
+register_field = (
+    table = registers
+    separator = 32
+    lookup_back ! lookup
+    part = ordinal * bit_7
+    + field % 97 ? (
+        part = ordinal * bit_15
+    )
+    + field % 98 ? (
+        part = ordinal * bit_20
+    )
+    1 ? include_field
+)
+punctuation = (
+    + pos " - field ? invalid
+    pos + 1
+    1 ? field_loop
+)
+shift_field = (
+    + value / 6 ? invalid
+    part = value * bit_20
+    1 ? include_field
+)
+upper_field = (
+    + value / 20 ? invalid
+    part = value * bit_12
+    1 ? include_field
+)
+(S puts imm 11..5 at bit 25 and imm 4..0 at bit 7.)
+store_field = (
+    part = value / 5 & 127 * bit_25
+    low = value & 31 * bit_7
+    part + low
+    1 ? include_field
+)
+(J puts imm 20, 10..1, 11, 19..12 at bits 31, 21, 20, 12.)
+jump_field = (
+    + value & 1 ? invalid
+    + value < lower_jump ? invalid
+    + 1048574 < value ? invalid
+    part = value / 12 & 255 * bit_12
+    lane = value / 20 & 1 * bit_31
+    part + lane
+    lane = value / 1 & 1023 * bit_21
+    part + lane
+    lane = value / 11 & 1 * bit_20
+    part + lane
+    1 ? include_field
+)
+(B puts imm 12, 10..5, 4..1, 11 at bits 31, 25, 8, 7.)
+branch_field = (
+    + value & 1 ? invalid
+    + value < lower_branch ? invalid
+    + 4094 < value ? invalid
+    part = value / 12 & 1 * bit_31
+    lane = value / 5 & 63 * bit_25
+    part + lane
+    lane = value / 1 & 15 * bit_8
+    part + lane
+    lane = value / 11 & 1 * bit_7
+    part + lane
+    1 ? include_field
+)
+include_field = (
+    bits + part
+    1 ? field_loop
+)
+instruction_end = (
+    + pos " - 10 ? invalid
+    ! instruction_back
+)
+(Recognize the literal spelling of a statement keyword at the first nonspace.)
+starts = (
+    after = pos
+    same = 0
+    start_byte = ()
+    test = prefix "
+    + test % 41 ? start_yes
+    + after " - test ? start_done
+    after + 1
+    prefix + 1
+    1 ? start_byte
+)
+start_yes = (
+    same = 1
+    1 ? start_done
+)
+start_done = (
+    ! match_back
+)
+call_site = (
+    pos = after
+    space_back ! skip_space
+    ptr = (call_target = )
+    text_back ! write_text
+    ch = pos "
+    + ch < 97 ? invalid
+    + 122 < ch ? invalid
+    call_byte = ()
+    ch = pos "
+    + ch % 10 ? call_end
+    + ch % 32 ? call_space
+    + ch % 95 ? call_part
+    + ch < 48 ? invalid
+    + ch < 58 ? call_part
+    + ch < 97 ? invalid
+    + 122 < ch ? invalid
+    call_part = ()
+    ch .
+    pos + 1
+    1 ? call_byte
+)
+call_space = (
+    space_back ! skip_space
+    + pos " - 10 ? invalid
+    1 ? call_end
+)
+call_end = (
+    ptr = (
+return_link ! call_push)
+    text_back ! write_text
+    1 ? next
+)
+return_site = (
+    suffix = after "
+    + suffix % 10 ? return_end
+    + suffix - 32 ? copy_source
+    pos = after
+    space_back ! skip_space
+    + pos " - 10 ? invalid
+    after = pos
+    1 ? return_end
+)
+return_end = (
+    ptr = (1 ? call_pop)
+    text_back ! write_text
+    pos = after
+    1 ? next
+)
+(Pack address-order x86 bytes four per cell, or write one WebAssembly octet per cell.)
+byte_listing = (
+    pos = after
+    lanes = 0
+    group = 0
+    scale = 1
+    another_byte = ()
+    at = pos
+    hex_back ! hexadecimal
+    + digits - 2 ? invalid
+    group_part = value * scale
+    group + group_part
+    scale * 256
+    lanes + 1
+    + lanes - group_width ? byte_delimiter
+    ptr = (count : )
+    text_back ! write_text
+    value = group
+    decimal_back ! decimal
+    ptr = ( + 1)
+    text_back ! write_text
+    lanes = 0
+    scale = 1
+    group = 0
+    1 ? byte_delimiter
+)
+byte_delimiter = (
+    pos = at
+    ch = pos "
+    + ch % 10 ? listing_end
+    + ch - 32 ? invalid
+    space_back ! skip_space
+    lanes ? another_byte
+    + pos " 0 % 10 ? listing_end
+    + 10 .
+    1 ? another_byte
+)
+listing_end = (
+    lanes ? invalid
+    1 ? next
+)
+(A balanced quotation on one physical line is literal text, including instruction-like tokens.)
+quotation = (
+    probe = pos
+    depth = 0
+    inspect = ()
+    peek = probe "
+    probe + 1
+    + peek % 10 ? copy_source
+    + peek % 0 ? copy_source
+    + peek % 40 ? (
+        depth + 1
+    )
+    + peek % 41 ? (
+        depth - 1
+    )
+    depth ? inspect
+    copy_quoted = ()
+    + pos " .
+    pos + 1
+    + pos - probe ? copy_quoted
+    prior = 41
+    first = 0
+    boundary = 0
+    1 ? next
+)
+lower_i = 0 - 2048
+lower_branch = 0 - 4096
+lower_jump = 0 - 1048576
+expand = (
+    seek = ()
+    pos + 1
+    + pos " 0 ? seek
+    pos + 1
+    first_pos = pos
+    check_source = ()
+    ch = pos "
+    + ch % 0 ? checked_source
+    + ch - 10 ? (
+        + ch < 32 ? invalid
+        + 126 < ch ? invalid
+    )
+    pos + 1
+    1 ? check_source
+)
+checked_source = (
+    pos = first_pos
+    boundary = 1
+    first = 1
+    next = ()
+    ch = pos "
+    + ch % 0 ? (
+        ! done
+    )
+    + ch % 40 ? quotation
+    boundary ? (
+        + ch % 124 ? assembly
+        + ch % 48 ? (
+            + pos + 1 " 0 % 120 ? hex_word
+        )
+    )
+    first ? (
+        + ch % 98 ? (
+            prefix = (bytes )
+            match_back ! starts
+            group_width = 4
+            same ? byte_listing
+        )
+        + ch % 111 ? (
+            prefix = (octets )
+            match_back ! starts
+            group_width = 1
+            same ? byte_listing
+        )
+        + ch % 99 ? (
+            prefix = (call )
+            match_back ! starts
+            same ? call_site
+        )
+        + ch % 114 ? (
+            prefix = (return)
+            match_back ! starts
+            same ? return_site
+        )
+    )
+    1 ? copy_source
+)
+copy_source = (
+    ch .
+    boundary = ch < 33
+    + ch % 10 ? (
+        first = 1
+    )
+    + 32 < ch ? (
+        prior = ch
+        first = 0
+    )
+    pos + 1
+    1 ? next
+)
+hex_word = (
+    at = pos + 2
+    hex_back ! hexadecimal
+    + 32 < ch ? invalid
+    decimal_back ! decimal
+    pos = at
+    prior = 48
+    first = 0
+    boundary = 0
+    1 ? next
+)
+assembly = (
+    + first % 0 ? (
+        + prior - 61 ? invalid
+    )
+    pos + 1
+    instruction_back ! read_instruction
+    first ? (
+        ptr = (count : )
+        text_back ! write_text
+    )
+    value = bits
+    decimal_back ! decimal
+    first ? (
+        ptr = ( + 1)
+        text_back ! write_text
+    )
+    1 ? next
+)
+pos = ()
+done ! expand

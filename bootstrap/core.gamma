@@ -1,0 +1,2143 @@
+# An interpreter of ACL2 Core, written in Gamma. It reads program text from standard input:
+# package, hidden-package, in-package, define and attach statements, then an entry statement
+# (entry F), which names a function F. Program text is ACL2 Core text as spec/formats.md
+# gives it: a string, a part of a symbol between bars or a character holds any byte, and
+# every other byte is a line feed or from 32 to 126; whitespace is a run of spaces, line
+# feeds and comments, each comment running from ; to the end of its line; and a statement
+# ends where its outermost parenthesis closes. A symbol written without its package is read
+# against the current package, which the statement (in-package "NAME") sets for the
+# statements after it; NAME must be a package that a package statement before it declares,
+# since the interpreter knows only the packages of its input. Before the first in-package
+# statement there is no current package, and such a symbol is an error. The program text
+# ends with the line on which the entry statement ends: after the entry statement's closing
+# parenthesis only spaces and at most one comment stand, then a line feed. The rest of the
+# input begins after that line feed, or is empty where the input ends before one, and the
+# interpreter gives it to F as a string. It writes the value, which must be a string, to
+# standard output. It exits with status 0 when it has written the value, 1 where there is
+# no value, 2 where the input is not program text that it reads, 3 where memory runs out,
+# and 4 where a value falls outside the data that it holds.
+
+# == Messages ==
+# The text of every stop, and the routine that writes it to standard error and stops with its status.
+# Termination messages for guest errors.
+const bad_input = "core: the input is not program text that core reads"
+const no_entry = "core: the input has no entry statement"
+const bad_term = "core: the program is not ACL2 Core"
+const unbound = "core: a variable that is not a formal"
+const wrong_arity = "core: a call with the wrong number of arguments"
+const no_function = "no value: a call of a function that has no definition"
+const no_string = "no value: the value is not a string"
+const no_memory = "core: memory exhausted"
+const no_stack = "core: stack exhausted"
+const domain = "core: a number that is not an integer"
+const unsupported = "core: a primitive that needs the tables of packages"
+const no_package = "no value: the package has no visible declaration"
+const hidden_symbol = "no value: a symbol belongs to a hidden package"
+const cycle = "no value: a cycle of attachments"
+
+# Writes the message and stops with status.
+proc fail status, message
+    i = 0
+    while i < word(message - 8)
+        err byte(message + i)
+        i = i + 1
+    end
+    err 10
+    stop status
+end
+
+# == Memory ==
+# The interpreter's arena separates the heap, its explicit stacks and the input.
+# The reader, linker and evaluator use the same stack at different times.
+# Equality uses its own stack because evaluation calls it.
+const heap_base = 0x00200000
+const heap_limit = 0x80200000
+const stack_base = 0x80200000
+const stack_limit = 0xa0200000
+const equal_base = 0xa0200000
+const equal_limit = 0xb0200000
+const input_base = 0xb0200000
+const input_limit = 0xb8200000
+
+# == Values ==
+# Fixnums and boxed integers, and cons cells in a monotonic heap. The low bit identifies
+# a fixnum. A boxed integer has tag 3, its sign in bit 8 and its limb count above that.
+# Its magnitude is in base 2^32, least significant limb first, one limb per word.
+global free
+global nil
+const sign_mask = 0x8000000000000000
+const limb_mask = 0xffffffff
+
+# The address of a new block on the heap.
+proc alloc bytes
+    if (bytes < 0) | (bytes > heap_limit - free)
+        return fail(3, no_memory)
+    end
+    address = free
+    free = free + bytes
+    return address
+end
+
+# The signed machine word encoded by a fixnum.
+proc fixnum v
+    return (v >> 1) | (v & sign_mask)
+end
+
+# Whether v is an immediate or boxed integer.
+proc integerp v
+    return (v & 1) | (tag(v) == 3)
+end
+
+# Whether the fixed value of v is negative.
+proc integer_negative v
+    if v & 1
+        return v < 0
+    end
+    if tag(v) == 3
+        return (word(v) >> 8) & 1
+    end
+    return 0
+end
+
+# The number of limbs of the magnitude after the integer fix.
+proc integer_size v
+    if v & 1
+        n = fixnum(v)
+        if n < 0
+            n = -n
+        end
+        if n >> 32
+            return 2
+        end
+        return n != 0
+    end
+    if tag(v) == 3
+        return word(v) >> 9
+    end
+    return 0
+end
+
+# Limb i of the magnitude after the integer fix, with zero extension.
+proc integer_limb v, i
+    if v & 1
+        if i > 1
+            return 0
+        end
+        n = fixnum(v)
+        if n < 0
+            n = -n
+        end
+        return (n >> (i * 32)) & limb_mask
+    end
+    if tag(v) == 3
+        if i < (word(v) >> 9)
+            return word(v + (i + 1) * 8)
+        end
+    end
+    return 0
+end
+
+# A workspace for n limbs at the free end of the heap. No guest object refers
+# to the workspace until integer_finish publishes a normalized result.
+proc integer_space n
+    if ((n * 8 + 31) & -16) > (heap_limit - free)
+        return fail(3, no_memory)
+    end
+    return free + 8
+end
+
+# The normalized value of the n limbs of p. Clear any workspace words beyond
+# the published result, so storage past free still begins filled with zeros.
+proc integer_finish p, n, negative
+    last = p + n * 8
+    while (n != 0) & (word(p + n * 8) == 0)
+        n = n - 1
+    end
+    result = p
+    if n <= 2
+        low = 0
+        high = 0
+        if n
+            low = word(p + 8)
+        end
+        if n == 2
+            high = word(p + 16)
+        end
+        if (high < 0x40000000) | ((high == 0x40000000) & (low == 0) & negative)
+            value = (high << 32) | low
+            if negative
+                value = -value
+            end
+            result = value * 2 + 1
+        end
+    end
+    if result == p
+        claimed = alloc((n * 8 + 31) & -16)
+        store p, (n << 9) | (negative << 8) | 3
+    end
+    clear_at = free
+    while clear_at <= last
+        store clear_at, 0
+        clear_at = clear_at + 8
+    end
+    return result
+end
+
+# The guest integer for a signed machine word.
+proc make_integer n
+    if (n >= -4611686018427387904) & (n <= 4611686018427387903)
+        return n * 2 + 1
+    end
+    negative = n < 0
+    if negative
+        n = -n
+    end
+    p = integer_space(2)
+    store p + 8, n & limb_mask
+    store p + 16, n >> 32
+    return integer_finish(p, 2, negative)
+end
+
+# The order of the magnitudes, given their limb counts.
+proc magnitude_order a, b, na, nb
+    if na != nb
+        return (na > nb) - (na < nb)
+    end
+    while na
+        na = na - 1
+        x = integer_limb(a, na)
+        y = integer_limb(b, na)
+        if x != y
+            return (x > y) - (x < y)
+        end
+    end
+    return 0
+end
+
+# Whether the fixed value of a is less than that of b.
+proc integer_less a, b
+    if a & b & 1
+        return a < b
+    end
+    sa = integer_negative(a)
+    sb = integer_negative(b)
+    if sa != sb
+        return sa
+    end
+    order = magnitude_order(a, b, integer_size(a), integer_size(b))
+    return (order < 0) ^ (sa & (order != 0))
+end
+
+# The negative of the fixed value of a.
+proc integer_negate a
+    if a & 1
+        return make_integer(-fixnum(a))
+    end
+    n = integer_size(a)
+    if n == 0
+        return 1
+    end
+    p = integer_space(n)
+    i = 0
+    while i < n
+        store p + (i + 1) * 8, integer_limb(a, i)
+        i = i + 1
+    end
+    return integer_finish(p, n, 1 ^ integer_negative(a))
+end
+
+# The signed sum of two magnitudes of at most n limbs each.
+proc magnitude_add a, b, n, negative
+    p = integer_space(n + 1)
+    i = 0
+    carry = 0
+    while i < n
+        sum = integer_limb(a, i) + integer_limb(b, i) + carry
+        i = i + 1
+        store p + i * 8, sum & limb_mask
+        carry = sum >> 32
+    end
+    store p + (n + 1) * 8, carry
+    return integer_finish(p, n + 1, negative)
+end
+
+# The signed difference of two magnitudes when the first is at least the second.
+proc magnitude_subtract a, b, n, negative
+    p = integer_space(n)
+    i = 0
+    borrow = 0
+    while i < n
+        diff = integer_limb(a, i) - integer_limb(b, i) - borrow
+        i = i + 1
+        store p + i * 8, diff & limb_mask
+        borrow = diff < 0
+    end
+    return integer_finish(p, n, negative)
+end
+
+# Adds the fixed arguments, reversing the sign of b when subtract is set.
+proc integer_add a, b, subtract
+    if a & b & 1
+        if subtract
+            return make_integer(fixnum(a) - fixnum(b))
+        end
+        left = a - 1
+        result = left + b
+        if ((left ^ result) & (b ^ result)) >= 0
+            return result
+        end
+        return make_integer(fixnum(a) + fixnum(b))
+    end
+    na = integer_size(a)
+    nb = integer_size(b)
+    if na == 0
+        if nb == 0
+            return 1
+        end
+        if subtract
+            return integer_negate(b)
+        end
+        return b
+    end
+    if nb == 0
+        return a
+    end
+    sa = integer_negative(a)
+    sb = integer_negative(b) ^ subtract
+    if sa == sb
+        n = na
+        if nb > n
+            n = nb
+        end
+        return magnitude_add(a, b, n, sa)
+    end
+    order = magnitude_order(a, b, na, nb)
+    if order == 0
+        return 1
+    end
+    if order < 0
+        return magnitude_subtract(b, a, nb, sb)
+    end
+    return magnitude_subtract(a, b, na, sa)
+end
+
+# The magnitude as a machine word, capped at one past the given limit.
+proc magnitude_bounded value, limit
+    if integer_size(value) > 2
+        return limit + 1
+    end
+    high = integer_limb(value, 1)
+    if high > (limit >> 32)
+        return limit + 1
+    end
+    n = (high << 32) | integer_limb(value, 0)
+    if n > limit
+        return limit + 1
+    end
+    return n
+end
+
+# What zp leaves of the value, capped at one past the given limit.
+proc natural_bounded value, limit
+    if value & 1
+        n = fixnum(value)
+        if n < 0
+            return 0
+        end
+        if n > limit
+            return limit + 1
+        end
+        return n
+    end
+    if integer_negative(value)
+        return 0
+    end
+    return magnitude_bounded(value, limit)
+end
+
+# The cons of a and b.
+proc cons a, b
+    p = alloc(16)
+    store p, a
+    store p + 8, b
+    return p
+end
+
+# The first item of a cons, or NIL for an atom.
+proc car p
+    if p & 15
+        return nil
+    end
+    return word(p)
+end
+
+# The second item of a cons, or NIL for an atom.
+proc cdr p
+    if p & 15
+        return nil
+    end
+    return word(p + 8)
+end
+
+# == Reading ==
+# The reader of program text: whitespace and comments, strings, numbers, characters, symbols, lists, and the forms of statements.
+# Data are read from immutable input bytes. Every byte of a string, of a part between bars and of a character is one of its characters.
+global truth
+global quote_symbol
+global if_symbol
+global cursor
+global input_end
+global form_word
+global form_word_size
+
+# Whether the n bytes at a equal the n bytes at b.
+proc identical a, b, n
+    i = 0
+    while i < n
+        if byte(a + i) != byte(b + i)
+            return 0
+        end
+        i = i + 1
+    end
+    return 1
+end
+
+# The low byte of the boxed header, or zero for an unboxed value.
+proc tag object
+    if (object & 15) == 8
+        return word(object) & 255
+    end
+    return 0
+end
+
+# The end of the comment that begins at at: the next line feed, which is not part of
+# the comment, or the end of the input. Every byte of a comment is from 32 to 126.
+proc comment_end at
+    at = at + 1
+    while (at < input_end) & (byte(at) != 10)
+        ch = byte(at)
+        if (ch < 32) | (ch > 126)
+            return fail(2, bad_input)
+        end
+        at = at + 1
+    end
+    return at
+end
+
+# Skips a run of spaces, line feeds and comments, and gives the number of its bytes.
+proc whitespace unused
+    first = cursor
+    while 1
+        ch = byte(cursor)
+        if (ch == 32) | (ch == 10)
+            cursor = cursor + 1
+        else
+            if ch != 59
+                return cursor - first
+            end
+            cursor = comment_end(cursor)
+        end
+    end
+end
+
+# Whether whitespace begins with the byte ch.
+proc separator ch
+    return (ch == 32) | (ch == 10) | (ch == 59)
+end
+
+# A new string of n zero bytes.
+proc string_space n
+    if (n < 0) | (n > heap_limit - free)
+        return fail(3, no_memory)
+    end
+    p = alloc((n + 31) & -16) + 8
+    store p, (n << 8) + 1
+    return p
+end
+
+# A string: ", its characters, and ". The characters " and backslash are written after a
+# backslash, and every other character, any byte, is written as itself.
+proc read_string unused
+    cursor = cursor + 1
+    first = cursor
+    size = 0
+    while byte(cursor) != 34
+        if cursor >= input_end
+            return fail(2, bad_input)
+        end
+        if byte(cursor) == 92
+            cursor = cursor + 1
+            if (byte(cursor) != 34) & (byte(cursor) != 92)
+                return fail(2, bad_input)
+            end
+        end
+        cursor = cursor + 1
+        size = size + 1
+    end
+    cursor = cursor + 1
+    p = string_space(size)
+    i = 0
+    while i < size
+        if byte(first) == 92
+            first = first + 1
+        end
+        poke p + 8 + i, byte(first)
+        first = first + 1
+        i = i + 1
+    end
+    return p
+end
+
+# 1 where the bytes from first to endpos are the text of 0; 2 where they are the text of
+# another integer, a digit from 1 to 9 and further digits, perhaps after a minus sign;
+# and 0 where they are neither.
+proc integer_kind first, endpos
+    negative = byte(first) == 45
+    first = first + negative
+    if first >= endpos
+        return 0
+    end
+    if byte(first) == 48
+        if (first + 1 == endpos) & (negative == 0)
+            return 1
+        end
+        return 0
+    end
+    while first < endpos
+        if (byte(first) < 48) | (byte(first) > 57)
+            return 0
+        end
+        first = first + 1
+    end
+    return 2
+end
+
+# Whether the numerator and positive denominator have no common factor but 1.
+proc coprime a, b
+    if integer_negative(a)
+        a = integer_negate(a)
+    end
+    if ((integer_limb(a, 0) | integer_limb(b, 0)) & 1) == 0
+        return 0
+    end
+    while (integer_limb(a, 0) & 1) == 0
+        a = ash(a, -1)
+    end
+    while b != 1
+        while (integer_limb(b, 0) & 1) == 0
+            b = ash(b, -1)
+        end
+        if integer_less(b, a)
+            t = a
+            a = b
+            b = t
+        end
+        b = integer_add(b, a, 1)
+    end
+    return a == 3
+end
+
+# integer_kind for the bytes from first to endpos, or 3 where they are the text of a
+# fraction: an integer other than 0, a slash, and a number greater than 1, with no
+# common factor.
+proc rational_kind first, endpos
+    slash = first
+    while (slash < endpos) & (byte(slash) != 47)
+        slash = slash + 1
+    end
+    kind = integer_kind(first, slash)
+    if slash == endpos
+        return kind
+    end
+    if (kind != 2) | (byte(slash + 1) == 45)
+        return 0
+    end
+    if integer_kind(slash + 1, endpos) != 2
+        return 0
+    end
+    below = number(slash + 1, endpos)
+    if below == 3
+        return 0
+    end
+    if coprime(number(first, slash), below) == 0
+        return 0
+    end
+    return 3
+end
+
+# The value of an integer whose text integer_kind has accepted.
+proc number first, endpos
+    negative = byte(first) == 45
+    first = first + negative
+    digits = endpos - first
+    if digits <= 18
+        value = 0
+        while first < endpos
+            value = value * 10 + byte(first) - 48
+            first = first + 1
+        end
+        if negative
+            value = -value
+        end
+        return make_integer(value)
+    end
+    # Eight decimal digits fit in a limb. Take the text in groups of up to
+    # nine, multiplying the current magnitude by the group's decimal radix.
+    p = integer_space((digits >> 3) + 1)
+    n = 0
+    while first < endpos
+        stop_at = first + 9
+        if stop_at > endpos
+            stop_at = endpos
+        end
+        scale = 1
+        group = 0
+        while first < stop_at
+            scale = scale * 10
+            group = group * 10 + byte(first) - 48
+            first = first + 1
+        end
+        n = decimal_group(p, n, scale, group)
+    end
+    return integer_finish(p, n, negative)
+end
+
+# The new limb count after multiplying the workspace by scale and adding carry.
+proc decimal_group p, n, scale, carry
+    i = 1
+    while i <= n
+        address = p + i * 8
+        sum = word(address) * scale + carry
+        store address, sum & limb_mask
+        carry = sum >> 32
+        i = i + 1
+    end
+    if carry
+        n = n + 1
+        store p + n * 8, carry
+    end
+    return n
+end
+
+# Whether the run of plain characters from first to endpos, which is not the text of a
+# number, holds a digit and begins with a digit, +, -, ., ^ or _, or is made only of
+# dots. Such a run is not read: Common Lisp counts every potential number among the
+# first, and ACL2 reads some of them as numbers and refuses the rest, and it refuses
+# the second. So 007, -0, 2/4, 1., 1E2, _1 and .. are errors, while -, *X*, A.B and
+# /= are symbols. A dot that stands alone between whitespace in a list is the dot of a
+# dotted list, which datum reads before it can be an atom.
+proc number_like first, endpos
+    dots = 1
+    digits = 0
+    at = first
+    while at < endpos
+        ch = byte(at)
+        if ch != 46
+            dots = 0
+        end
+        if (ch >= 48) & (ch <= 57)
+            digits = 1
+        end
+        at = at + 1
+    end
+    ch = byte(first)
+    lead = ((ch >= 48) & (ch <= 57)) | (ch == 43) | (ch == 45) | (ch == 46) | (ch == 94) | (ch == 95)
+    return dots | (digits & lead)
+end
+
+# The text of a complex rational, #C(, a rational, one space, a rational other than 0,
+# and ), is checked; the interpreter holds no complex rational, so the run then stops.
+proc complex_number unused
+    if byte(cursor + 2) != 40
+        return fail(2, bad_input)
+    end
+    first = cursor + 3
+    space = plain_end(first)
+    if (byte(space) != 32) | (rational_kind(first, space) == 0)
+        return fail(2, bad_input)
+    end
+    close = plain_end(space + 1)
+    if (byte(close) != 41) | (rational_kind(space + 1, close) < 2)
+        return fail(2, bad_input)
+    end
+    return fail(4, domain)
+end
+
+# The datum beginning at the input cursor.
+proc datum unused
+    # Each unfinished list keeps its head and its last pair in the evaluation stack.
+    # Reading finishes before evaluation starts. A low bit marks a pending dotted tail.
+    # Whitespace separates the elements of a list and stands on both sides of its dot,
+    # but never after ( or before ).
+    sp = stack_base
+    need_item = 1
+    while 1
+        if need_item
+            if byte(cursor) == 40
+                cursor = cursor + 1
+                if sp == stack_limit
+                    return fail(3, no_stack)
+                end
+                store sp, 0
+                store sp + 8, 0
+                sp = sp + 16
+            else
+                item = read_atom(0)
+                need_item = 0
+            end
+        else
+            if sp == stack_base
+                return item
+            end
+            frame = sp - 16
+            head = word(frame)
+            last = word(frame + 8)
+            if last & 1
+                # What follows the dot is an atom other than COMMON-LISP::NIL.
+                if ((item & 15) == 0) | (item == nil)
+                    return fail(2, bad_input)
+                end
+                store last - 1 + 8, item
+            else
+                pair = cons(item, nil)
+                if head == 0
+                    head = pair
+                    store frame, head
+                else
+                    store last + 8, pair
+                end
+                if whitespace(0)
+                    if byte(cursor) == 41
+                        return fail(2, bad_input)
+                    end
+                    if (byte(cursor) == 46) & separator(byte(cursor + 1))
+                        cursor = cursor + 1
+                        gap = whitespace(0)
+                        pair = pair + 1
+                    end
+                    store frame + 8, pair
+                    need_item = 1
+                end
+            end
+            if need_item == 0
+                item = close_list(head)
+                sp = frame
+            end
+        end
+    end
+end
+
+# The atom beginning at the input cursor.
+proc read_atom unused
+    ch = byte(cursor)
+    if ch == 34
+        return read_string(0)
+    end
+    if ch == 35
+        marker = byte(cursor + 1)
+        if marker == 67
+            return complex_number(0)
+        end
+        # A character: #, a backslash, and the character itself, any byte, after which the
+        # atom ends: a space, a line feed, a comment or ) follows.
+        if marker != 92
+            return fail(2, bad_input)
+        end
+        after = byte(cursor + 3)
+        if (cursor + 3 >= input_end) | ((separator(after) == 0) & (after != 41))
+            return fail(2, bad_input)
+        end
+        v = byte(cursor + 2)
+        cursor = cursor + 3
+        return v * 8 + 4
+    end
+    first = cursor
+    cursor = part_end(first)
+    if byte(cursor) == 58
+        if byte(cursor + 1) != 58
+            return fail(2, bad_input)
+        end
+        cursor = part_end(cursor + 2)
+        return intern(first, cursor - first)
+    end
+    if byte(first) != 124
+        # A run of plain characters is a number if it is the text of one, an error if it
+        # is number_like, and otherwise a symbol written without its package.
+        kind = rational_kind(first, cursor)
+        if kind == 3
+            return fail(4, domain)
+        end
+        if kind
+            return number(first, cursor)
+        end
+        if number_like(first, cursor)
+            return fail(2, bad_input)
+        end
+    end
+    return bare(first, cursor)
+end
+
+# The list that ends at the closing parenthesis at the cursor.
+proc close_list head
+    if byte(cursor) != 41
+        return fail(2, bad_input)
+    end
+    cursor = cursor + 1
+    return head
+end
+
+# A form: (, a word of lower-case letters and hyphens, data each after whitespace, and ).
+# It gives the list of the data, and keeps the place and size of the word.
+proc read_form unused
+    if byte(cursor) != 40
+        return fail(2, bad_input)
+    end
+    cursor = cursor + 1
+    form_word = cursor
+    ch = byte(cursor)
+    while ((ch >= 97) & (ch <= 122)) | (ch == 45)
+        cursor = cursor + 1
+        ch = byte(cursor)
+    end
+    form_word_size = cursor - form_word
+    if form_word_size == 0
+        return fail(2, bad_input)
+    end
+    head = nil
+    tail = nil
+    while 1
+        gap = whitespace(0)
+        if byte(cursor) == 41
+            if gap
+                return fail(2, bad_input)
+            end
+            cursor = cursor + 1
+            return head
+        end
+        if gap == 0
+            return fail(2, bad_input)
+        end
+        next = cons(datum(0), nil)
+        if head == nil
+            head = next
+        else
+            store tail + 8, next
+        end
+        tail = next
+    end
+end
+
+# Whether the word of the form just read is text.
+proc is_word text
+    if form_word_size != word(text - 8)
+        return 0
+    end
+    return identical(form_word, text, form_word_size)
+end
+
+# The end of the line on which the entry statement ends: spaces, at most one comment,
+# and a line feed, or the end of the input. The rest of the input begins there.
+proc entry_line_end unused
+    while byte(cursor) == 32
+        cursor = cursor + 1
+    end
+    if byte(cursor) == 59
+        cursor = comment_end(cursor)
+    end
+    if cursor == input_end
+        return cursor
+    end
+    if byte(cursor) != 10
+        return fail(2, bad_input)
+    end
+    cursor = cursor + 1
+    return cursor
+end
+
+# == Symbols and packages ==
+# The two symbol parts are byte strings. A package import occupies a symbol-table entry.
+# A package record holds its name, its ordered list of imports, whether it is visible, and
+# a pointer to the next package record. A bare symbol uses the current package's imports.
+global packages
+global current_package
+global acl2_witness
+const spellings = 1081344
+const symbols = 1048576
+const plain_codes = 1114112
+
+# The rolling hash of size bytes at source, beginning with initial.
+proc bytes_hash source, size, initial
+    h = initial
+    i = 0
+    while i < size
+        h = h * 41 + byte(source + i)
+        i = i + 1
+    end
+    return h
+end
+
+# Whether a and b are strings with the same bytes.
+proc same_string a, b
+    if word(a) != word(b)
+        return 0
+    end
+    return identical(a + 8, b + 8, word(a) >> 8)
+end
+
+# The end of the run of plain characters that begins at first.
+proc plain_end first
+    while byte(plain_codes + byte(first))
+        first = first + 1
+    end
+    return first
+end
+
+# The end of the part of a symbol that begins at first: a run of plain characters, or a
+# part between bars. Between bars the characters | and backslash are written after a
+# backslash, and every other character, any byte, is written as itself. A part between
+# bars is not one that can be written as itself.
+proc part_end first
+    i = first
+    if byte(i) == 124
+        i = i + 1
+        plain = 1
+        while byte(i) != 124
+            if i >= input_end
+                return fail(2, bad_input)
+            end
+            ch = byte(i)
+            if ch == 92
+                i = i + 1
+                ch = byte(i)
+                if (ch != 124) & (ch != 92)
+                    return fail(2, bad_input)
+                end
+            end
+            if byte(plain_codes + ch) == 0
+                plain = 0
+            end
+            i = i + 1
+        end
+        if plain & (i > first + 1)
+            return fail(2, bad_input)
+        end
+        return i + 1
+    end
+    i = plain_end(first)
+    if i == first
+        return fail(2, bad_input)
+    end
+    return i
+end
+
+# The string of the name written from first to limit, with any escapes decoded.
+proc decoded first, limit
+    if byte(first) == 124
+        first = first + 1
+        limit = limit - 1
+    end
+    n = 0
+    at = first
+    while at < limit
+        at = at + 1 + (byte(at) == 92)
+        n = n + 1
+    end
+    s = string_space(n)
+    i = 0
+    while first < limit
+        first = first + (byte(first) == 92)
+        poke s + 8 + i, byte(first)
+        first = first + 1
+        i = i + 1
+    end
+    return s
+end
+
+# The symbol named name visible in pkg, installing an import when given one.
+proc intern_pair pkg, name, imported
+    h = bytes_hash(pkg + 8, word(pkg) >> 8, 0)
+    h = bytes_hash(name + 8, word(name) >> 8, h)
+    slot = symbols + (h & 4095) * 8
+    entry = word(slot)
+    while entry
+        if same_string(word(entry + 8), name)
+            if same_string(word(entry + 16), pkg)
+                target = entry
+                if tag(entry) == 4
+                    target = word(entry + 24)
+                end
+                if imported
+                    return fail(2, bad_input)
+                end
+                return target
+            end
+        end
+        entry = word(entry + 40)
+    end
+    entry = alloc(80) + 8
+    store entry, 2
+    store entry + 8, name
+    store entry + 16, pkg
+    store entry + 40, word(slot)
+    store slot, entry
+    if imported
+        store entry, 4
+        store entry + 24, imported
+        return imported
+    end
+    return entry
+end
+
+# The symbol at first with the given spelling length, including its package.
+proc intern first, length
+    h = bytes_hash(first, length, 0)
+    slot = spellings + (h & 4095) * 8
+    p = word(slot)
+    while p
+        if word(p + 8) == length
+            if identical(first, word(p), length)
+                return word(p + 16)
+            end
+        end
+        p = word(p + 24)
+    end
+    split = part_end(first)
+    pkg = decoded(first, split)
+    name = decoded(split + 2, first + length)
+    symbol = intern_pair(pkg, name, 0)
+    # A symbol written with its package P exists only where P imports no symbol of its
+    # name; the symbol that P imports is written with its own package.
+    if same_string(word(symbol + 16), pkg) == 0
+        return fail(2, bad_input)
+    end
+    p = alloc(32)
+    store p, first
+    store p + 8, length
+    store p + 16, symbol
+    store p + 24, word(slot)
+    store slot, p
+    return symbol
+end
+
+# The package or the name of a symbol, selected by package.
+proc symbol_part symbol, package
+    if package
+        return word(symbol + 16)
+    end
+    return word(symbol + 8)
+end
+
+# The record of the declared package named name, or zero.
+proc package_record name
+    record = packages
+    while record
+        if same_string(word(record), name)
+            return record
+        end
+        record = word(record + 24)
+    end
+    return 0
+end
+
+# The record after declaring pkg or making its declaration visible.
+proc declare_package pkg, imports, visible
+    if tag(pkg) != 1
+        return fail(2, bad_input)
+    end
+    if word(pkg) >> 8 == 0
+        return fail(2, bad_input)
+    end
+    record = package_record(pkg)
+    if record
+        if equal_value(word(record + 8), imports) == 0
+            return fail(2, bad_input)
+        end
+        if visible
+            store record + 16, 1
+        end
+        return record
+    end
+    rest = imports
+    while (rest & 15) == 0
+        s = car(rest)
+        if tag(s) != 2
+            return fail(2, bad_input)
+        end
+        name = word(s + 8)
+        if same_string(name, word(acl2_witness + 8))
+            return fail(2, bad_input)
+        end
+        target = intern_pair(pkg, name, s)
+        rest = cdr(rest)
+    end
+    if rest != nil
+        return fail(2, bad_input)
+    end
+    record = alloc(32)
+    store record, pkg
+    store record + 8, imports
+    store record + 16, visible
+    store record + 24, packages
+    packages = record
+    return record
+end
+
+# The visible declaration named pkg, or no value.
+proc visible_package pkg
+    record = package_record(pkg)
+    if record == 0
+        return fail(1, no_package)
+    end
+    if word(record + 16) == 0
+        return fail(1, no_package)
+    end
+    return record
+end
+
+# The symbol named name in the declared home package of symbol.
+proc intern_import name, symbol
+    pkg = word(symbol + 16)
+    if package_record(pkg) == 0
+        return fail(4, unsupported)
+    end
+    return intern_pair(pkg, name, 0)
+end
+
+# The symbol written without its package from first to limit: the symbol of that name
+# that the current package imports, if it imports one, and otherwise the symbol of that
+# name in the current package. Where there is no current package, it is an error.
+proc bare first, limit
+    if current_package == 0
+        return fail(2, bad_input)
+    end
+    return intern_pair(current_package, decoded(first, limit), 0)
+end
+
+# Zero after filling the table of character codes allowed in bare name parts.
+proc install_plain_codes unused
+    codes = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+*/<=>!?$%&_^~.@"
+    i = 0
+    while i < word(codes - 8)
+        poke plain_codes + byte(codes + i), 1
+        i = i + 1
+    end
+    return 0
+end
+
+# == Native functions ==
+# The primitives and the five functions of the prelude that the interpreter computes itself, apart from the six called most often, which evaluation applies directly.
+# Primitive operations over guest values. Numeric arguments use the integer fix.
+global list_symbol
+global empty_string
+
+# T if n is nonzero, and NIL otherwise.
+proc boolean n
+    if n
+        return truth
+    end
+    return nil
+end
+
+# The character's code, or zero for any other value.
+proc character_code value
+    if (value & 7) == 4
+        return value >> 3
+    end
+    return 0
+end
+
+# The signed machine word shifted right by count bits with sign extension.
+proc signed_shift value, count
+    if value < 0
+        return -1 ^ ((-1 ^ value) >> count)
+    end
+    return value >> count
+end
+
+# The signed value with count low zero bits inserted in its magnitude.
+proc shift_left value, count, size
+    whole = count >> 5
+    part = count & 31
+    n = size + (part != 0)
+    p = integer_space(whole + n)
+    i = 1
+    while i <= whole
+        store p + i * 8, 0
+        i = i + 1
+    end
+    carry = 0
+    i = 0
+    while i < n
+        limb = integer_limb(value, i)
+        shifted = (limb << part) | carry
+        i = i + 1
+        store p + (whole + i) * 8, shifted & limb_mask
+        carry = limb >> (32 - part)
+    end
+    return integer_finish(p, whole + n, integer_negative(value))
+end
+
+# Whether the right shift discards any nonzero bit of the magnitude.
+proc discarded_bits value, whole, part
+    i = 0
+    while i < whole
+        if integer_limb(value, i)
+            return 1
+        end
+        i = i + 1
+    end
+    return (integer_limb(value, whole) & ((1 << part) - 1)) != 0
+end
+
+# The value shifted right with sign extension. Round a negative result
+# down by adding one to its magnitude if nonzero bits are discarded.
+proc shift_right value, count, size
+    negative = integer_negative(value)
+    whole = count >> 5
+    if whole >= size
+        return 1 - 2 * negative
+    end
+    part = count & 31
+    carry = 0
+    if negative
+        carry = discarded_bits(value, whole, part)
+    end
+    n = size - whole
+    p = integer_space(n + 1)
+    i = 0
+    while i < n
+        low = integer_limb(value, i + whole) >> part
+        high = integer_limb(value, i + whole + 1) << (32 - part)
+        digit = ((low | high) & limb_mask) + carry
+        i = i + 1
+        store p + i * 8, digit & limb_mask
+        carry = digit >> 32
+    end
+    store p + (n + 1) * 8, carry
+    return integer_finish(p, n + 1, negative)
+end
+
+# Arithmetic shift of the fixed arguments.
+proc ash value, count
+    if value & count & 1
+        x = fixnum(value)
+        c = fixnum(count)
+        if c < 0
+            if c < -63
+                c = -63
+            end
+            return make_integer(signed_shift(x, -c))
+        end
+        if c < 63
+            shifted = x << c
+            if signed_shift(shifted, c) == x
+                return make_integer(shifted)
+            end
+        end
+    end
+    size = integer_size(value)
+    if size == 0
+        return 1
+    end
+    if integer_size(count) == 0
+        return value
+    end
+    if integer_negative(count)
+        return shift_right(value, magnitude_bounded(count, size * 32), size)
+    end
+    bits = (heap_limit - free) << 2
+    amount = magnitude_bounded(count, bits)
+    if amount > bits
+        return fail(3, no_memory)
+    end
+    return shift_left(value, amount, size)
+end
+
+# Zero after adding digit times b's n limbs at offset in the workspace.
+proc multiply_row p, offset, digit, b, n
+    # A product plus its carry and accumulated limb fits in an unsigned word.
+    j = 0
+    carry = 0
+    while j < n
+        address = p + (offset + j + 1) * 8
+        sum = digit * integer_limb(b, j) + word(address) + carry
+        store address, sum & limb_mask
+        carry = sum >> 32
+        j = j + 1
+    end
+    store p + (offset + n + 1) * 8, carry
+    return 0
+end
+
+# Schoolbook multiplication of unsigned limbs, with the result sign.
+proc product a, b
+    if a & b & 1
+        x = fixnum(a)
+        y = fixnum(b)
+        if ((x >= -2147483648) & (x <= 2147483647)) & ((y >= -2147483648) & (y <= 2147483647))
+            return make_integer(x * y)
+        end
+    end
+    na = integer_size(a)
+    nb = integer_size(b)
+    if (na == 0) | (nb == 0)
+        return 1
+    end
+    if (a == 3) | (b == 3)
+        if a == 3
+            return b
+        end
+        return a
+    end
+    if (a == -1) | (b == -1)
+        if a == -1
+            return integer_negate(b)
+        end
+        return integer_negate(a)
+    end
+    p = integer_space(na + nb)
+    i = 0
+    while i < na
+        ignored = multiply_row(p, i, integer_limb(a, i), b, nb)
+        i = i + 1
+    end
+    return integer_finish(p, na + nb, integer_negative(a) ^ integer_negative(b))
+end
+
+# XOR of the fixed arguments as sign-extended two's-complement digits.
+# Each negative operand and result converts with a complement and a carry.
+proc integer_logxor a, b
+    if a & b & 1
+        return (a ^ b) | 1
+    end
+    n = integer_size(a)
+    m = integer_size(b)
+    if n < m
+        n = m
+    end
+    n = n + 1
+    p = integer_space(n)
+    sa = integer_negative(a)
+    sb = integer_negative(b)
+    sign = sa ^ sb
+    ca = sa
+    cb = sb
+    carry = sign
+    i = 0
+    while i < n
+        da = (integer_limb(a, i) ^ (-sa & limb_mask)) + ca
+        db = (integer_limb(b, i) ^ (-sb & limb_mask)) + cb
+        z = (((da ^ db) & limb_mask) ^ (-sign & limb_mask)) + carry
+        ca = da >> 32
+        cb = db >> 32
+        carry = z >> 32
+        i = i + 1
+        store p + i * 8, z & limb_mask
+    end
+    return integer_finish(p, n, sign)
+end
+
+# Whether a and b denote the same datum.
+proc equal_value a, b
+    sp = equal_base
+    while 1
+        if a != b
+            if ((a | b) & 15) == 0
+                if sp >= equal_limit
+                    return fail(3, no_stack)
+                end
+                store sp, cdr(a)
+                store sp + 8, cdr(b)
+                sp = sp + 16
+                a = car(a)
+                b = car(b)
+            else
+                kind = tag(a)
+                if (kind == 0) | (kind != tag(b))
+                    return 0
+                end
+                if kind == 1
+                    if word(a) != word(b)
+                        return 0
+                    end
+                    if identical(a + 8, b + 8, word(a) >> 8) == 0
+                        return 0
+                    end
+                else
+                    if kind != 3
+                        return 0
+                    end
+                    if word(a) != word(b)
+                        return 0
+                    end
+                    if identical(a + 8, b + 8, (word(a) >> 9) * 8) == 0
+                        return 0
+                    end
+                end
+                a = b
+            end
+        else
+            if sp == equal_base
+                return 1
+            end
+            sp = sp - 16
+            a = word(sp)
+            b = word(sp + 8)
+        end
+    end
+end
+
+# The length as a machine word, with nonstrings taken as lists.
+proc sequence_length value
+    if tag(value) == 1
+        return word(value) >> 8
+    end
+    n = 0
+    while (value & 15) == 0
+        n = n + 1
+        value = cdr(value)
+    end
+    return n
+end
+
+# The character at the fixed index, or NIL where no character stands.
+proc character_at seq, index
+    if tag(seq) != 1
+        return nil
+    end
+    n = word(seq) >> 8
+    at = natural_bounded(index, n)
+    if at >= n
+        return nil
+    end
+    return byte(seq + 8 + at) * 8 + 4
+end
+
+# The conversion of a string to a list of characters or a list to a string.
+proc coerce_value seq, kind
+    if kind == list_symbol
+        head = nil
+        if tag(seq) == 1
+            n = word(seq) >> 8
+            while n
+                n = n - 1
+                head = cons(byte(seq + 8 + n) * 8 + 4, head)
+            end
+        end
+        return head
+    end
+    n = sequence_length_list(seq)
+    result = string_space(n)
+    i = 0
+    while i < n
+        poke result + 8 + i, character_code(car(seq))
+        seq = cdr(seq)
+        i = i + 1
+    end
+    return result
+end
+
+# The number of conses in the cdr chain of seq.
+proc sequence_length_list seq
+    n = 0
+    while (seq & 15) == 0
+        seq = cdr(seq)
+        n = n + 1
+    end
+    return n
+end
+
+# The selected string or list, padded with zero characters or NILs.
+proc subsequence seq, first, last
+    if last == nil
+        last = make_integer(sequence_length(seq))
+    end
+    count = natural_bounded(integer_add(last, first, 1), heap_limit - free)
+    at = natural_bounded(first, heap_limit)
+    if tag(seq) == 1
+        if count <= 0
+            return empty_string
+        end
+        result = string_space(count)
+        n = sequence_length(seq)
+        i = 0
+        while (i < count) & (at < n)
+            poke result + 8 + i, byte(seq + 8 + at)
+            i = i + 1
+            at = at + 1
+        end
+        return result
+    end
+    if count > ((heap_limit - free) >> 4)
+        return fail(3, no_memory)
+    end
+    while (at > 0) & ((seq & 15) == 0)
+        seq = cdr(seq)
+        at = at - 1
+    end
+    head = nil
+    tail = nil
+    while count > 0
+        next = cons(car(seq), nil)
+        if head == nil
+            head = next
+        else
+            store tail + 8, next
+        end
+        tail = next
+        seq = cdr(seq)
+        count = count - 1
+    end
+    return head
+end
+
+# The value of a call of the primitive or prelude function named by opcode.
+proc other_native opcode, a, b, c
+    if opcode == 7
+        return boolean(equal_value(a, b))
+    end
+    if opcode == 8
+        return integer_negate(a)
+    end
+    if (opcode == 9) | (opcode == 19) | (opcode == 20)
+        return boolean(integerp(a))
+    end
+    if opcode == 10
+        return boolean(tag(a) == 2)
+    end
+    if opcode == 11
+        return boolean(tag(a) == 1)
+    end
+    if opcode == 12
+        return boolean((a & 7) == 4)
+    end
+    if opcode == 13
+        return make_integer(character_code(a))
+    end
+    if opcode == 14
+        code = natural_bounded(a, 255)
+        if code > 255
+            code = 0
+        end
+        return code * 8 + 4
+    end
+    if opcode == 15
+        return character_at(a, b)
+    end
+    if opcode == 16
+        return make_integer(sequence_length(a))
+    end
+    if opcode == 17
+        return product(a, b)
+    end
+    if opcode == 18
+        return coerce_value(a, b)
+    end
+    if opcode == 21
+        return subsequence(a, b, c)
+    end
+    if opcode == 22
+        return ash(a, b)
+    end
+    if opcode == 23
+        return integer_logxor(a, b)
+    end
+    if (opcode == 24) | (opcode == 32)
+        if tag(a) != 2
+            return empty_string
+        end
+        if opcode == 32
+            record = package_record(symbol_part(a, 1))
+            if record
+                if word(record + 16) == 0
+                    return fail(1, hidden_symbol)
+                end
+            end
+        end
+        return symbol_part(a, opcode == 32)
+    end
+    if (opcode == 25) | (opcode == 36)
+        return nil
+    end
+    if opcode == 26
+        if (a == 3) | (a == -1) | (a == 1)
+            return a
+        end
+        if integerp(a)
+            return fail(4, domain)
+        end
+        return 1
+    end
+    if (opcode == 27) | (opcode == 29)
+        if integerp(a)
+            return a
+        end
+        return make_integer(0)
+    end
+    if opcode == 28
+        return make_integer(1)
+    end
+    if opcode == 30
+        return make_integer(0)
+    end
+    if opcode == 31
+        if integer_size(b)
+            return fail(4, domain)
+        end
+        if integerp(a)
+            return a
+        end
+        return 1
+    end
+    if opcode == 33
+        if (tag(a) != 1) | (tag(b) != 2)
+            return nil
+        end
+        return intern_import(a, b)
+    end
+    if opcode == 34
+        if tag(a) != 1
+            return nil
+        end
+        record = visible_package(a)
+        return word(record + 8)
+    end
+    if opcode == 35
+        if tag(a) != 1
+            return acl2_witness
+        end
+        record = visible_package(a)
+        return intern_pair(word(record), word(acl2_witness + 8), 0)
+    end
+    return fail(4, unsupported)
+end
+
+# == Evaluation ==
+# Linking each definition with its lambdas, mbe forms and calls; following attachments; the evaluator, whose frames live on a stack of its own; the statements of program text; and the main routine, which reads the input form by form.
+# Frames hold an environment, a callee and a left-to-right argument vector.
+const wait_if = 1
+const wait_arg = 2
+const wait_body = 3
+global return_last_symbol
+global mbe_symbol
+global pending
+global attachments
+
+# The length of a proper list, in a position where other data are invalid.
+proc list_size list
+    n = 0
+    while list != nil
+        if list & 15
+            return fail(2, bad_input)
+        end
+        n = n + 1
+        list = cdr(list)
+    end
+    return n
+end
+
+# The environment offset of term in formals, encoded with its low bit set.
+proc formal_slot term, formals
+    if tag(term) != 2
+        return fail(2, bad_term)
+    end
+    slot = 1
+    while formals != nil
+        if car(formals) == term
+            return slot
+        end
+        formals = cdr(formals)
+        slot = slot + 8
+    end
+    return fail(2, unbound)
+end
+
+# Whether the term is (RETURN-LAST 'MBE1-RAW X Y), the form in which ACL2 writes an mbe.
+proc mbe_form term
+    if term & 15
+        return 0
+    end
+    if car(term) != return_last_symbol
+        return 0
+    end
+    q = car(cdr(term))
+    if q & 15
+        return 0
+    end
+    if (car(q) != quote_symbol) | (car(cdr(q)) != mbe_symbol) | (cdr(cdr(q)) != nil)
+        return 0
+    end
+    rest = cdr(cdr(cdr(term)))
+    if rest & 15
+        return 0
+    end
+    return cdr(rest) == nil
+end
+
+# A lambda application is a call of a new function whose formals are the lambda's,
+# because the body of a lambda has no other variable. The record has a symbol's
+# layout: body at 24, arity at 32, no native code at 48, defined at 56, and no
+# attachment at 64. Its body is linked after the body that holds it.
+proc lambda_function form
+    record = alloc(80) + 8
+    store record, 2
+    store record + 8, empty_string
+    store record + 16, empty_string
+    store record + 32, list_size(car(cdr(form)))
+    store record + 56, 1
+    pending = cons(cons(record, form), pending)
+    return record
+end
+
+# The term with its calls and formal slots linked for evaluation.
+proc link_term term, formals
+    # Rewrite the arguments in place. Suspended sibling lists share the idle evaluation stack.
+    root = term
+    target = 0
+    siblings = nil
+    sp = stack_base
+    while 1
+        while mbe_form(term)
+            # The value of an mbe is its last argument; the other half is never evaluated.
+            term = car(cdr(cdr(cdr(term))))
+        end
+        linked = term
+        children = nil
+        if term & 15
+            linked = formal_slot(term, formals)
+        else
+            fn = car(term)
+            args = cdr(term)
+            if fn == quote_symbol
+                if args & 15
+                    return fail(2, bad_term)
+                end
+            else
+                if fn & 15
+                    if tag(fn) != 2
+                        return fail(2, bad_term)
+                    end
+                end
+                n = list_size(args)
+                if (fn & 15) == 0
+                    store term, cons(lambda_function(fn), n)
+                else
+                    if fn == if_symbol
+                        if n < 3
+                            # Zero marks a malformed IF in case execution reaches it.
+                            store term, 0
+                        end
+                    else
+                        store term, cons(fn, n)
+                    end
+                end
+                children = args
+            end
+        end
+        if target
+            store target, linked
+        else
+            root = linked
+        end
+        if children != nil
+            if siblings != nil
+                if sp == stack_limit
+                    return fail(3, no_stack)
+                end
+                store sp, siblings
+                sp = sp + 8
+            end
+            siblings = children
+        end
+        if siblings == nil
+            if sp == stack_base
+                return root
+            end
+            sp = sp - 8
+            siblings = word(sp)
+        end
+        target = siblings
+        term = car(target)
+        siblings = cdr(target)
+    end
+end
+
+# Zero after linking and installing a definition or recognizing a native.
+proc definition given
+    if list_size(given) != 3
+        return fail(2, bad_input)
+    end
+    fn = car(given)
+    args = car(cdr(given))
+    if tag(fn) != 2
+        return fail(2, bad_input)
+    end
+    if word(fn + 48)
+        return 0
+    end
+    n = list_size(args)
+    store fn + 24, link_term(car(cdr(cdr(given))), args)
+    store fn + 32, n
+    store fn + 48, 0
+    store fn + 56, 1
+    while pending != nil
+        item = car(pending)
+        pending = cdr(pending)
+        form = cdr(item)
+        store car(item) + 24, link_term(car(cdr(cdr(form))), car(cdr(form)))
+    end
+    return 0
+end
+
+# The end of the chain of attachments from a function. A chain longer than the
+# number of attachments is a cycle, which has no value.
+proc attached fn
+    hops = 0
+    while word(fn + 64)
+        fn = word(fn + 64)
+        hops = hops + 1
+        if hops > attachments
+            return fail(1, cycle)
+        end
+    end
+    return fn
+end
+
+# The symbol written by the string constant text.
+proc named text
+    return intern(text, word(text - 8))
+end
+
+# The function symbol with its opcode and arity installed.
+proc native name, opcode, arity
+    s = named(name)
+    store s + 48, opcode
+    store s + 32, arity
+    store s + 56, 1
+    return s
+end
+
+# The value of a native call with arguments in the vector at args.
+proc apply_native opcode, args
+    a = word(args)
+    b = word(args + 8)
+    if opcode == 1
+        return car(a)
+    end
+    if opcode == 2
+        return cdr(a)
+    end
+    if opcode == 3
+        return cons(a, b)
+    end
+    if opcode == 4
+        if (a & 15) == 0
+            return truth
+        end
+        return nil
+    end
+    if opcode == 5
+        return integer_add(a, b, 0)
+    end
+    if opcode == 6
+        if a & b & 1
+            return boolean(a < b)
+        end
+        return boolean(integer_less(a, b))
+    end
+    return other_native(opcode, a, b, word(args + 16))
+end
+
+# The value of a linked term in the given environment.
+proc evaluate term, env
+    sp = stack_base
+    top = 0
+    mode = 0
+    while 1
+        if mode == 0
+            if term & 1
+                value = word(env + term - 1)
+                mode = 1
+            else
+                fn = word(term)
+                if fn == 0
+                    return fail(2, bad_term)
+                end
+                args = word(term + 8)
+                if fn == quote_symbol
+                    value = word(args)
+                    mode = 1
+                else
+                    frame = sp
+                    count = 0
+                    if fn != if_symbol
+                        count = word(fn + 8)
+                        fn = word(fn)
+                    end
+                    sp = sp + 64 + count * 8
+                    if sp > stack_limit
+                        return fail(3, no_stack)
+                    end
+                    store frame + 40, top
+                    top = frame
+                    store frame + 8, env
+                    if fn == if_symbol
+                        store frame, wait_if
+                        store frame + 16, word(word(args + 8))
+                        store frame + 24, word(word(word(args + 8) + 8))
+                        term = word(args)
+                    else
+                        store frame, wait_arg
+                        store frame + 16, fn
+                        store frame + 24, args
+                        store frame + 32, 0
+                        mode = 2
+                    end
+                end
+            end
+        end
+        if mode == 2
+            frame = top
+            args = word(frame + 24)
+            fn = word(frame + 16)
+            n = word(frame + 32)
+            if args == nil
+                if word(fn + 64)
+                    fn = attached(fn)
+                end
+                if word(fn + 56) == 0
+                    return fail(1, no_function)
+                end
+                if n != word(fn + 32)
+                    return fail(2, wrong_arity)
+                end
+                opcode = word(fn + 48)
+                if opcode
+                    value = apply_native(opcode, frame + 64)
+                    sp = frame
+                    top = word(frame + 40)
+                    mode = 1
+                else
+                    store frame, wait_body
+                    term = word(fn + 24)
+                    env = frame + 64
+                    mode = 0
+                end
+            else
+                term = word(args)
+                env = word(frame + 8)
+                store frame + 24, word(args + 8)
+                mode = 0
+            end
+        end
+        if mode == 1
+            if sp == stack_base
+                return value
+            end
+            frame = top
+            kind = word(frame)
+            if kind == wait_if
+                sp = frame
+                top = word(frame + 40)
+                env = word(frame + 8)
+                term = word(frame + 16)
+                if value == nil
+                    term = word(frame + 24)
+                end
+                mode = 0
+            else
+                if kind == wait_arg
+                    n = word(frame + 32)
+                    store frame + 64 + n * 8, value
+                    store frame + 32, n + 1
+                    mode = 2
+                else
+                    sp = frame
+                    top = word(frame + 40)
+                end
+            end
+        end
+    end
+end
+
+# The rest of the input as a string.
+proc raw_input unused
+    n = input_end - cursor
+    arg = string_space(n)
+    i = 0
+    while i < n
+        poke arg + 8 + i, byte(cursor + i)
+        i = i + 1
+    end
+    return arg
+end
+
+# Zero after running the entry on arg and writing its string result.
+proc entry fn, arg
+    quoted = cons(quote_symbol, cons(arg, nil))
+    value = evaluate(cons(cons(fn, 1), cons(quoted, nil)), 0)
+    if tag(value) != 1
+        return fail(1, no_string)
+    end
+    n = word(value) >> 8
+    i = 0
+    while i < n
+        put byte(value + 8 + i)
+        i = i + 1
+    end
+    return 0
+end
+
+# The package record or name from a package statement, and zero from a definition or attachment.
+proc statement data
+    # A package, hidden-package, in-package, attach or define statement, with its data.
+    if is_word("package") | is_word("hidden-package")
+        if list_size(data) != 2
+            return fail(2, bad_input)
+        end
+        return declare_package(car(data), car(cdr(data)), is_word("package"))
+    end
+    if is_word("in-package")
+        # The current package for the statements that follow: one that a package statement
+        # has declared, not one that only a hidden-package statement has.
+        if list_size(data) != 1
+            return fail(2, bad_input)
+        end
+        pkg = car(data)
+        if tag(pkg) != 1
+            return fail(2, bad_input)
+        end
+        record = package_record(pkg)
+        if record == 0
+            return fail(2, bad_input)
+        end
+        if word(record + 16) == 0
+            return fail(2, bad_input)
+        end
+        current_package = word(record)
+        return current_package
+    end
+    if is_word("attach")
+        if list_size(data) != 2
+            return fail(2, bad_input)
+        end
+        f = car(data)
+        g = car(cdr(data))
+        if (tag(f) != 2) | (tag(g) != 2)
+            return fail(2, bad_input)
+        end
+        if word(f + 48)
+            return fail(2, bad_input)
+        end
+        # A later attachment of the same function replaces an earlier one.
+        store f + 64, g
+        attachments = attachments + 1
+        return 0
+    end
+    if is_word("define") == 0
+        return fail(2, bad_input)
+    end
+    # The ruler-extenders come first and are not used; one or more definitions follow.
+    if list_size(data) < 2
+        return fail(2, bad_input)
+    end
+    data = cdr(data)
+    while data != nil
+        def = definition(car(data))
+        data = cdr(data)
+    end
+    return 0
+end
+
+# Zero after reading program text and running its entry on the rest of the input.
+proc main unused
+    free = heap_base
+    installed = install_plain_codes(0)
+    nil = named("COMMON-LISP::NIL")
+    packages = 0
+    acl2_witness = named("ACL2::ACL2-PKG-WITNESS")
+    truth = named("COMMON-LISP::T")
+    quote_symbol = named("COMMON-LISP::QUOTE")
+    if_symbol = named("COMMON-LISP::IF")
+    return_last_symbol = named("ACL2::RETURN-LAST")
+    mbe_symbol = named("ACL2::MBE1-RAW")
+    pending = nil
+    s = native("COMMON-LISP::CAR", 1, 1)
+    s = native("COMMON-LISP::CDR", 2, 1)
+    s = native("COMMON-LISP::CONS", 3, 2)
+    s = native("COMMON-LISP::CONSP", 4, 1)
+    s = native("ACL2::BINARY-+", 5, 2)
+    s = native("COMMON-LISP::<", 6, 2)
+    empty_string = string_space(0)
+    list_symbol = named("COMMON-LISP::LIST")
+    s = native("COMMON-LISP::EQUAL", 7, 2)
+    s = native("ACL2::UNARY--", 8, 1)
+    s = native("COMMON-LISP::INTEGERP", 9, 1)
+    s = native("COMMON-LISP::SYMBOLP", 10, 1)
+    s = native("COMMON-LISP::STRINGP", 11, 1)
+    s = native("COMMON-LISP::CHARACTERP", 12, 1)
+    s = native("COMMON-LISP::CHAR-CODE", 13, 1)
+    s = native("COMMON-LISP::CODE-CHAR", 14, 1)
+    s = native("COMMON-LISP::CHAR", 15, 2)
+    s = native("COMMON-LISP::LENGTH", 16, 1)
+    s = native("ACL2::BINARY-*", 17, 2)
+    s = native("COMMON-LISP::COERCE", 18, 2)
+    s = native("ACL2::ACL2-NUMBERP", 19, 1)
+    s = native("COMMON-LISP::RATIONALP", 20, 1)
+    s = native("COMMON-LISP::SUBSEQ", 21, 3)
+    s = native("COMMON-LISP::ASH", 22, 2)
+    s = native("ACL2::BINARY-LOGXOR", 23, 2)
+    s = native("COMMON-LISP::SYMBOL-NAME", 24, 1)
+    s = native("ACL2::COMPLEX-RATIONALP", 25, 1)
+    s = native("ACL2::UNARY-/", 26, 1)
+    s = native("COMMON-LISP::NUMERATOR", 27, 1)
+    s = native("COMMON-LISP::DENOMINATOR", 28, 1)
+    s = native("COMMON-LISP::REALPART", 29, 1)
+    s = native("COMMON-LISP::IMAGPART", 30, 1)
+    s = native("COMMON-LISP::COMPLEX", 31, 2)
+    s = native("ACL2::SYMBOL-PACKAGE-NAME", 32, 1)
+    s = native("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL", 33, 2)
+    s = native("ACL2::PKG-IMPORTS", 34, 1)
+    s = native("ACL2::PKG-WITNESS", 35, 1)
+    s = native("ACL2::BAD-ATOM<=", 36, 2)
+    input_end = input_base
+    get ch
+    while ch != -1
+        if input_end >= input_limit
+            return fail(3, no_memory)
+        end
+        poke input_end, ch
+        input_end = input_end + 1
+        get ch
+    end
+    cursor = input_base
+    current_package = 0
+    separated = 1
+    while 1
+        # Whitespace may stand before the first form, and at least one byte of it stands
+        # between two forms.
+        if whitespace(0)
+            separated = 1
+        end
+        if cursor == input_end
+            return fail(2, no_entry)
+        end
+        if separated == 0
+            return fail(2, bad_input)
+        end
+        data = read_form(0)
+        separated = 0
+        if is_word("entry")
+            if list_size(data) != 1
+                return fail(2, bad_input)
+            end
+            fn = car(data)
+            if tag(fn) != 2
+                return fail(2, bad_input)
+            end
+            cursor = entry_line_end(0)
+            return entry(fn, raw_input(0))
+        end
+        done = statement(data)
+    end
+end

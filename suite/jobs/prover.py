@@ -159,8 +159,11 @@ def jobs(ctx):
         outputs=['build/compiler/prover', 'build/compiler/prover-build']
         + ['build/prover/driver/acl2/prover-entry.%s' % k
            for k in ('lisp', 'cert', 'fasl', 'port')],
-        # The jobs after it read the executable alone.
-        shared=['build/compiler/prover'],
+        # The jobs after it read the executable, and bootstrap.light the
+        # program text and the entry's statements that it compiled.
+        shared=['build/compiler/prover',
+                'build/compiler/prover-build/program',
+                'build/compiler/prover-build/entry.statements'],
         tools=['acl2'],
         cpu=1, mem=3400, est=90, timeout=1200))
 

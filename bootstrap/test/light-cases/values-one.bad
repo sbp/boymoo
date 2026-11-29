@@ -1,0 +1,3 @@
+(in-package "ACL2")
+(defun vals-two (a b) (mv a b))
+(defun vals-one-bad (a) (car (vals-two a a)))

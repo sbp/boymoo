@@ -1,0 +1,27 @@
+; An entry for the test bootstrap/test/light-library.sh: compiled with the
+; forms of light-to-core.core in place of its entry, it writes the copies
+; of ACL2's definitions and constants that light-to-core holds, as ACL2 Core
+; text, so that the test can compare them with ACL2's own.
+
+(in-package "BOYMOO-LIGHT")
+
+; The forms (constant NAME VALUE) of the constants CONSTS, each
+; (NAME . VALUE), onto OUT, a list of characters in reverse order.
+(define NIL
+  (LIBRARY-TEST-CONSTANTS (CONSTS OUT)
+    (IF (CONSP CONSTS)
+        (LIBRARY-TEST-CONSTANTS (CDR CONSTS)
+                                (WR-FORM (QUOTE "constant") (LIST2 (CAR (CAR CONSTS)) (CDR (CAR CONSTS))) OUT))
+      OUT)))
+
+; The entry: INPUT is "builtins", "library" or "constants", and the value is
+; the define forms of LB-BUILTINS, those of LB-LIBRARY, or the constant
+; forms of LB-CONSTANTS.
+(define NIL
+  (LIBRARY-TEST-TEXT (INPUT)
+    (WR-FINISH
+     (IF (EQUAL INPUT (QUOTE "constants"))
+         (LIBRARY-TEST-CONSTANTS (LB-CONSTANTS) (QUOTE NIL))
+       (IF (EQUAL INPUT (QUOTE "builtins"))
+           (MAIN-DEFINES (LB-BUILTINS) (QUOTE NIL))
+         (MAIN-DEFINES (LB-LIBRARY) (QUOTE NIL)))))))

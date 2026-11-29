@@ -1,0 +1,354 @@
+; A check of the names that light-to-core.core defines.
+;
+; It is program text, compiled after the package statements of
+; light-to-core.core, which declare the package BOYMOO-LIGHT, with the
+; statement (entry BOYMOO-LIGHT::NAMES-CHECK) (bootstrap/test/light-build.sh
+; does so). Its input is the text of light-to-core.core. Its value is the empty string when no function is
+; defined twice and every function that a define form after an in-package
+; statement defines is a symbol of BOYMOO-LIGHT, and otherwise one line for
+; each name that breaks a rule, saying which rule. (The builtins, whose
+; define forms stand before the first in-package statement and write every
+; symbol with its package, are thus the only functions of other packages.)
+;
+; It reads the text as ACL2 Core text (spec/formats.md, sections 1 and 2):
+; whitespace is spaces, line feeds and comments, each from ; to the end of its
+; line; a string and a part between bars end at the first " or | that no
+; backslash escapes; a character is #\ and one byte. A bare symbol is the one
+; that the current package imports, or else the one of that package, which
+; INTERN-IN-PACKAGE-OF-SYMBOL finds from the package's witness; the statement
+; (in-package "NAME") sets the current package. CS is always the list of the
+; characters that remain to be read.
+
+(in-package "BOYMOO-LIGHT")
+
+; == Characters ==
+
+; T if C is a space or a line feed.
+(define NIL
+  (NAMES-SPACEP (C)
+    (IF (EQUAL (CHAR-CODE C) (QUOTE 32))
+        (QUOTE T)
+      (EQUAL (CHAR-CODE C) (QUOTE 10)))))
+
+; T if C ends an atom: whitespace, a parenthesis, a semicolon or a quotation
+; mark.
+(define NIL
+  (NAMES-DELIMITERP (C)
+    (IF (NAMES-SPACEP C)
+        (QUOTE T)
+      (IF (EQUAL C (QUOTE #\())
+          (QUOTE T)
+        (IF (EQUAL C (QUOTE #\)))
+            (QUOTE T)
+          (IF (EQUAL C (QUOTE #\;))
+              (QUOTE T)
+            (EQUAL C (QUOTE #\"))))))))
+
+; The list XS reversed onto ACC.
+(define NIL
+  (NAMES-REVAPPEND (XS ACC)
+    (IF (CONSP XS)
+        (NAMES-REVAPPEND (CDR XS) (CONS (CAR XS) ACC))
+      ACC)))
+
+; == Skipping ==
+
+; CS after the first line feed in it.
+(define NIL
+  (NAMES-SKIP-LINE (CS)
+    (IF (CONSP CS)
+        (IF (EQUAL (CHAR-CODE (CAR CS)) (QUOTE 10))
+            (CDR CS)
+          (NAMES-SKIP-LINE (CDR CS)))
+      CS)))
+
+; CS after the whitespace and comments at its start.
+(define NIL
+  (NAMES-SKIP-SPACE (CS)
+    (IF (CONSP CS)
+        (IF (NAMES-SPACEP (CAR CS))
+            (NAMES-SKIP-SPACE (CDR CS))
+          (IF (EQUAL (CAR CS) (QUOTE #\;))
+              (NAMES-SKIP-SPACE (NAMES-SKIP-LINE (CDR CS)))
+            CS))
+      CS)))
+
+; CS after the delimiter D that closes a string or a part between bars, CS
+; being what follows the delimiter that opens it.
+(define NIL
+  (NAMES-SKIP-QUOTED (CS D)
+    (IF (CONSP CS)
+        (IF (EQUAL (CAR CS) D)
+            (CDR CS)
+          (IF (EQUAL (CAR CS) (QUOTE #\\))
+              (NAMES-SKIP-QUOTED (CDR (CDR CS)) D)
+            (NAMES-SKIP-QUOTED (CDR CS) D)))
+      CS)))
+
+; The characters of the atom at the start of CS, a symbol or a number, in
+; reverse order onto ACC, consed onto the rest of CS. NAMES-ATOM-BARS does
+; the same within a part between bars.
+(define NIL
+  (NAMES-ATOM (CS ACC)
+    (IF (CONSP CS)
+        (IF (NAMES-DELIMITERP (CAR CS))
+            (CONS ACC CS)
+          (IF (EQUAL (CAR CS) (QUOTE #\|))
+              (NAMES-ATOM-BARS (CDR CS) (CONS (CAR CS) ACC))
+            (NAMES-ATOM (CDR CS) (CONS (CAR CS) ACC))))
+      (CONS ACC CS)))
+  (NAMES-ATOM-BARS (CS ACC)
+    (IF (CONSP CS)
+        (IF (EQUAL (CAR CS) (QUOTE #\|))
+            (NAMES-ATOM (CDR CS) (CONS (CAR CS) ACC))
+          (IF (IF (EQUAL (CAR CS) (QUOTE #\\)) (CONSP (CDR CS)) (QUOTE NIL))
+              (NAMES-ATOM-BARS (CDR (CDR CS)) (CONS (CAR (CDR CS)) (CONS (CAR CS) ACC)))
+            (NAMES-ATOM-BARS (CDR CS) (CONS (CAR CS) ACC))))
+      (CONS ACC CS))))
+
+; CS after the datum at its start, after any whitespace before it; and
+; NAMES-SKIP-REST, CS after the rest of a list whose opening parenthesis has
+; been read.
+(define NIL
+  (NAMES-SKIP-DATUM (CS)
+    ((LAMBDA (CS)
+       (IF (CONSP CS)
+           (IF (EQUAL (CAR CS) (QUOTE #\())
+               (NAMES-SKIP-REST (CDR CS))
+             (IF (EQUAL (CAR CS) (QUOTE #\"))
+                 (NAMES-SKIP-QUOTED (CDR CS) (QUOTE #\"))
+               (IF (EQUAL (CAR CS) (QUOTE #\#))
+                   (CDR (CDR (CDR CS)))
+                 ((LAMBDA (REST CS)
+                    (IF (EQUAL REST CS) (CDR CS) REST))
+                  (CDR (NAMES-ATOM CS (QUOTE NIL)))
+                  CS))))
+         CS))
+     (NAMES-SKIP-SPACE CS)))
+  (NAMES-SKIP-REST (CS)
+    ((LAMBDA (CS)
+       (IF (CONSP CS)
+           (IF (EQUAL (CAR CS) (QUOTE #\)))
+               (CDR CS)
+             (NAMES-SKIP-REST (NAMES-SKIP-DATUM CS)))
+         CS))
+     (NAMES-SKIP-SPACE CS))))
+
+; == Symbols ==
+
+; The characters of a symbol's part, in order, as the string they write:
+; a plain character as itself, and between bars each character after any
+; backslash that escapes it. INSIDE says whether a bar has opened.
+(define NIL
+  (NAMES-UNBAR (CHARS INSIDE ACC)
+    (IF (CONSP CHARS)
+        (IF (EQUAL (CAR CHARS) (QUOTE #\|))
+            (NAMES-UNBAR (CDR CHARS) (IF INSIDE (QUOTE NIL) (QUOTE T)) ACC)
+          (IF (IF INSIDE (IF (EQUAL (CAR CHARS) (QUOTE #\\)) (CONSP (CDR CHARS)) (QUOTE NIL)) (QUOTE NIL))
+              (NAMES-UNBAR (CDR (CDR CHARS)) INSIDE (CONS (CAR (CDR CHARS)) ACC))
+            (NAMES-UNBAR (CDR CHARS) INSIDE (CONS (CAR CHARS) ACC))))
+      (COERCE (NAMES-REVAPPEND ACC (QUOTE NIL)) (QUOTE STRING)))))
+
+; The characters of the atom CHARS, in order, split at a :: outside bars:
+; (PACKAGE-PART . NAME-PART), each in order, or NIL if there is no such ::.
+; ACC is the characters before CHARS in reverse order, and INSIDE says
+; whether a bar has opened.
+(define NIL
+  (NAMES-SPLIT (CHARS INSIDE ACC)
+    (IF (CONSP CHARS)
+        (IF (IF INSIDE
+                (QUOTE NIL)
+              (IF (EQUAL (CAR CHARS) (QUOTE #\:))
+                  (IF (CONSP (CDR CHARS)) (EQUAL (CAR (CDR CHARS)) (QUOTE #\:)) (QUOTE NIL))
+                (QUOTE NIL)))
+            (CONS (NAMES-REVAPPEND ACC (QUOTE NIL)) (CDR (CDR CHARS)))
+          (IF (EQUAL (CAR CHARS) (QUOTE #\|))
+              (NAMES-SPLIT (CDR CHARS) (IF INSIDE (QUOTE NIL) (QUOTE T)) (CONS (CAR CHARS) ACC))
+            (IF (IF INSIDE (IF (EQUAL (CAR CHARS) (QUOTE #\\)) (CONSP (CDR CHARS)) (QUOTE NIL)) (QUOTE NIL))
+                (NAMES-SPLIT (CDR (CDR CHARS)) INSIDE (CONS (CAR (CDR CHARS)) (CONS (CAR CHARS) ACC)))
+              (NAMES-SPLIT (CDR CHARS) INSIDE (CONS (CAR CHARS) ACC)))))
+      (QUOTE NIL))))
+
+; The symbol that the atom CHARS, in order, writes when PKG is the name of
+; the current package, or NIL if there is none yet; or a string, a message,
+; if a package written before :: imports a symbol of the name after it, so
+; that the text is no symbol, or if the symbol is bare and there is no
+; current package.
+(define NIL
+  (NAMES-SYMBOL (CHARS PKG)
+    ((LAMBDA (SPLIT CHARS PKG)
+       (IF (CONSP SPLIT)
+           ((LAMBDA (PACKAGE NAME)
+              ((LAMBDA (SYMBOL PACKAGE NAME)
+                 (IF (EQUAL (SYMBOL-PACKAGE-NAME SYMBOL) PACKAGE)
+                     SYMBOL
+                   (NAMES-CONCATENATE
+                    (CONS PACKAGE (CONS (QUOTE "::") (CONS NAME (CONS (QUOTE " is no symbol: its package imports a symbol of its name") (QUOTE NIL))))))))
+               (INTERN-IN-PACKAGE-OF-SYMBOL NAME (PKG-WITNESS PACKAGE))
+               PACKAGE
+               NAME))
+            (NAMES-UNBAR (CAR SPLIT) (QUOTE NIL) (QUOTE NIL))
+            (NAMES-UNBAR (CDR SPLIT) (QUOTE NIL) (QUOTE NIL)))
+         (IF PKG
+             (INTERN-IN-PACKAGE-OF-SYMBOL (NAMES-UNBAR CHARS (QUOTE NIL) (QUOTE NIL)) (PKG-WITNESS PKG))
+           (NAMES-CONCATENATE
+            (CONS (QUOTE "a bare symbol before any in-package statement: ")
+                  (CONS (NAMES-UNBAR CHARS (QUOTE NIL) (QUOTE NIL)) (QUOTE NIL)))))))
+     (NAMES-SPLIT CHARS (QUOTE NIL) (QUOTE NIL))
+     CHARS
+     PKG)))
+
+; == Messages ==
+
+; The characters of the strings STRINGS, in order, reversed onto ACC.
+(define NIL
+  (NAMES-CHARS (STRINGS ACC)
+    (IF (CONSP STRINGS)
+        (NAMES-CHARS (CDR STRINGS) (NAMES-REVAPPEND (COERCE (CAR STRINGS) (QUOTE LIST)) ACC))
+      ACC)))
+
+; The strings STRINGS joined into one.
+(define NIL
+  (NAMES-CONCATENATE (STRINGS)
+    (COERCE (NAMES-REVAPPEND (NAMES-CHARS STRINGS (QUOTE NIL)) (QUOTE NIL)) (QUOTE STRING))))
+
+; The text PACKAGE::NAME of the symbol SYMBOL, for a message.
+(define NIL
+  (NAMES-TEXT (SYMBOL)
+    (NAMES-CONCATENATE
+     (CONS (SYMBOL-PACKAGE-NAME SYMBOL) (CONS (QUOTE "::") (CONS (SYMBOL-NAME SYMBOL) (QUOTE NIL)))))))
+
+; T if X is an element of XS.
+(define NIL
+  (NAMES-MEMBERP (X XS)
+    (IF (CONSP XS)
+        (IF (EQUAL X (CAR XS)) (QUOTE T) (NAMES-MEMBERP X (CDR XS)))
+      (QUOTE NIL))))
+
+; The messages MSGS, a list of strings in reverse order, with those about
+; the function that the atom CHARS names, when SEEN holds the functions
+; defined before it and PKG is the current package, or NIL before the first
+; in-package statement.
+(define NIL
+  (NAMES-MESSAGES (CHARS PKG SEEN MSGS)
+    ((LAMBDA (SYMBOL SEEN MSGS PKG)
+       (IF (STRINGP SYMBOL)
+           (CONS SYMBOL MSGS)
+         ((LAMBDA (MSGS SYMBOL PKG)
+            (IF (IF (EQUAL PKG (QUOTE NIL)) (QUOTE T) (EQUAL (SYMBOL-PACKAGE-NAME SYMBOL) (QUOTE "BOYMOO-LIGHT")))
+                MSGS
+              (CONS (NAMES-CONCATENATE (CONS (QUOTE "not a symbol of BOYMOO-LIGHT: ") (CONS (NAMES-TEXT SYMBOL) (QUOTE NIL))))
+                    MSGS)))
+          (IF (NAMES-MEMBERP SYMBOL SEEN)
+              (CONS (NAMES-CONCATENATE (CONS (QUOTE "defined twice: ") (CONS (NAMES-TEXT SYMBOL) (QUOTE NIL))))
+                    MSGS)
+            MSGS)
+          SYMBOL
+          PKG)))
+     (NAMES-SYMBOL CHARS PKG)
+     SEEN
+     MSGS
+     PKG)))
+
+; == Forms ==
+
+; The string at the start of CS, after its opening quotation mark, read onto
+; ACC, consed onto the rest of CS.
+(define NIL
+  (NAMES-STRING (CS ACC)
+    (IF (CONSP CS)
+        (IF (EQUAL (CAR CS) (QUOTE #\"))
+            (CONS (COERCE (NAMES-REVAPPEND ACC (QUOTE NIL)) (QUOTE STRING)) (CDR CS))
+          (IF (IF (EQUAL (CAR CS) (QUOTE #\\)) (CONSP (CDR CS)) (QUOTE NIL))
+              (NAMES-STRING (CDR (CDR CS)) (CONS (CAR (CDR CS)) ACC))
+            (NAMES-STRING (CDR CS) (CONS (CAR CS) ACC))))
+      (CONS (COERCE (NAMES-REVAPPEND ACC (QUOTE NIL)) (QUOTE STRING)) CS))))
+
+; The definitions of a define form, from CS after its ruler-extenders, to
+; its closing parenthesis: (CS SEEN . MSGS), with CS after the form, SEEN
+; with the functions it defines and MSGS with the messages about them. A
+; definition whose name is the word define means that a closing parenthesis
+; is missing, and the check stops there, with CS NIL.
+(define NIL
+  (NAMES-DEFINITIONS (CS PKG SEEN MSGS)
+    ((LAMBDA (CS PKG SEEN MSGS)
+       (IF (CONSP CS)
+           (IF (EQUAL (CAR CS) (QUOTE #\())
+               ((LAMBDA (ATOM PKG SEEN MSGS)
+                  ((LAMBDA (CHARS CS PKG SEEN MSGS)
+                     (IF (EQUAL CHARS (COERCE (QUOTE "define") (QUOTE LIST)))
+                         (CONS (QUOTE NIL)
+                               (CONS SEEN
+                                     (CONS (QUOTE "a define form inside a define form: a closing parenthesis is missing before it")
+                                           MSGS)))
+                       (NAMES-DEFINITIONS (NAMES-SKIP-REST CS)
+                                          PKG
+                                          (CONS (NAMES-SYMBOL CHARS PKG) SEEN)
+                                          (NAMES-MESSAGES CHARS PKG SEEN MSGS))))
+                   (NAMES-REVAPPEND (CAR ATOM) (QUOTE NIL))
+                   (CDR ATOM)
+                   PKG
+                   SEEN
+                   MSGS))
+                (NAMES-ATOM (NAMES-SKIP-SPACE (CDR CS)) (QUOTE NIL))
+                PKG
+                SEEN
+                MSGS)
+             (CONS (NAMES-SKIP-REST CS) (CONS SEEN MSGS)))
+         (CONS CS (CONS SEEN (CONS (QUOTE "the text ends inside a define form") MSGS)))))
+     (NAMES-SKIP-SPACE CS)
+     PKG
+     SEEN
+     MSGS)))
+
+; The messages, in reverse order onto MSGS, about the forms of CS, PKG being
+; the name of the current package and SEEN the functions defined so far.
+(define NIL
+  (NAMES-FORMS (CS PKG SEEN MSGS)
+    ((LAMBDA (CS PKG SEEN MSGS)
+       (IF (CONSP CS)
+           (IF (EQUAL (CAR CS) (QUOTE #\())
+               ((LAMBDA (ATOM PKG SEEN MSGS)
+                  ((LAMBDA (WORD CS PKG SEEN MSGS)
+                     (IF (EQUAL WORD (QUOTE "in-package"))
+                         ((LAMBDA (NAME SEEN MSGS)
+                            (NAMES-FORMS (NAMES-SKIP-REST (CDR NAME)) (CAR NAME) SEEN MSGS))
+                          (NAMES-STRING (CDR (NAMES-SKIP-SPACE CS)) (QUOTE NIL))
+                          SEEN
+                          MSGS)
+                       (IF (EQUAL WORD (QUOTE "define"))
+                           ((LAMBDA (RESULT PKG)
+                              (NAMES-FORMS (CAR RESULT) PKG (CAR (CDR RESULT)) (CDR (CDR RESULT))))
+                            (NAMES-DEFINITIONS (NAMES-SKIP-DATUM CS) PKG SEEN MSGS)
+                            PKG)
+                         (NAMES-FORMS (NAMES-SKIP-REST CS) PKG SEEN MSGS))))
+                   (COERCE (NAMES-REVAPPEND (CAR ATOM) (QUOTE NIL)) (QUOTE STRING))
+                   (CDR ATOM)
+                   PKG
+                   SEEN
+                   MSGS))
+                (NAMES-ATOM (NAMES-SKIP-SPACE (CDR CS)) (QUOTE NIL))
+                PKG
+                SEEN
+                MSGS)
+             (CONS (QUOTE "a form that is not a list") MSGS))
+         MSGS))
+     (NAMES-SKIP-SPACE CS)
+     PKG
+     SEEN
+     MSGS)))
+
+; The messages MSGS, a list of strings in reverse order, as one string of
+; lines, onto ACC.
+(define NIL
+  (NAMES-LINES (MSGS ACC)
+    (IF (CONSP MSGS)
+        (NAMES-LINES (CDR MSGS) (CONS (CAR MSGS) (CONS (COERCE (CONS (CODE-CHAR (QUOTE 10)) (QUOTE NIL)) (QUOTE STRING)) ACC)))
+      (NAMES-CONCATENATE ACC))))
+
+; The entry: the messages about the text INPUT, as lines, or the empty
+; string if there are none.
+(define NIL
+  (NAMES-CHECK (INPUT)
+    (NAMES-LINES (NAMES-FORMS (COERCE INPUT (QUOTE LIST)) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL))
+                 (QUOTE NIL))))

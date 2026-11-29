@@ -1,0 +1,3 @@
+(in-package "ACL2")
+(defun f (x) x)
+(frobnicate x)

@@ -1,0 +1,8 @@
+(in-package "ACL2")
+
+(defun join-texts (left right)
+  (prog2$ (if (> (+ (length left) (length right)) 2000000)
+              #+sbcl (gc$ :full t)
+              #-sbcl (gc$)
+            nil)
+          (string-append left right)))
