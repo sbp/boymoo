@@ -12,8 +12,10 @@
 ;   - it reads the local events of each book from the book's source, for
 ;     the prover's aids, and hands the core the directory of ACL2's books
 ;     and the directory in which ACL2 runs, by which books are named;
-;   - it prints each form with BM-FORM of checks/canon.lisp and writes the
-;     files.
+;   - it writes the files: each begins with the statement
+;     (in-package "ACL2"), and each form after it is printed with
+;     BM-FORM-IN of checks/canon.lisp, which writes bare every symbol that
+;     can be read bare in the package ACL2.
 ;
 ; The shell is in program mode. EC-CALL checks a core entry's guard
 ; before running its guard-verified Lisp code.
@@ -139,9 +141,17 @@
 
 ;;; Writing
 
+; The package that every file written is read in.  It is declared by the
+; ground theory and is not hidden, so that an in-package statement may
+; name it at the start of every text (spec/formats.md, section 2).
+
+(defconst *bx-text-package* "ACL2")
+
+; The text of each form (WORD ARGS) of FORMS, read in that package.
+
 (defun bx-text-forms (forms)
   (cond ((endp forms) nil)
-        (t (cons (bm-form (car (car forms)) (cadr (car forms)))
+        (t (cons (bm-form-in *bx-text-package* (car (car forms)) (cadr (car forms)))
                  (bx-text-forms (cdr forms))))))
 
 (defun bx-write-forms (forms chan state)
@@ -150,15 +160,20 @@
                    (newline chan state)
                    (bx-write-forms (cdr forms) chan state)))))
 
-; Writes FORMS, each (WORD ARGS), to the file FILE: the text of each form,
-; followed by a line feed, which is canonical text.
+; Writes FORMS, each (WORD ARGS), to the file FILE: the statement
+; (in-package "ACL2"), then the text of each form, each followed by a line
+; feed.  The text is not canonical text, since a symbol is written bare
+; wherever it can be; the canonicaliser gives the canonical text of the
+; same forms (spec/formats.md, section 2).
 
 (defun bx-write-file (forms file state)
   (mv-let (chan state)
     (open-output-channel file :character state)
     (cond ((null chan)
            (prog2$ (er hard 'bx-write-file "Cannot write ~x0" file) state))
-          (t (pprogn (bx-write-forms (bx-text-forms forms) chan state)
+          (t (pprogn (bx-write-forms (cons (bm-form "in-package" (list *bx-text-package*))
+                                           (bx-text-forms forms))
+                                     chan state)
                      (close-output-channel chan state))))))
 
 ;;; The two entries

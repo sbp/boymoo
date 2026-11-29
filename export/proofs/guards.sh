@@ -151,7 +151,7 @@ LISP
             printf '  (guards-check-certificate "%s/%s.lisp" state)\n' "$dir" "$book"
         done
         echo '  (guards-test-result "certificates" t))'
-        printf '(let ((missing (guards-unverified-functions (quote (%s bm-form)) (w state))))\n' "$functions"
+        printf '(let ((missing (guards-unverified-functions (quote (%s bm-form bm-form-in)) (w state))))\n' "$functions"
         echo '  (if missing'
         echo '      (er soft (quote guards) "Unverified functions ~x0." missing)'
         echo '    (guards-test-result "core-guards" t)))'

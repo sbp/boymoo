@@ -13,7 +13,8 @@
 # with a skipped proof, an added axiom or a trust tag, and tests the
 # hypotheses of its theorems on ACL2's worlds:
 #
-#     round-trip    the printer and the checker's reader
+#     round-trip    the printer, in canonical text and with bare
+#                   symbols, and the checker's reader of forms and texts
 #     guards        the guards of the core, verified, and the guards of
 #                   its three entry functions evaluated on ACL2's worlds
 #     structure     completeness without repeats, and order
@@ -23,7 +24,9 @@
 # No set needs another's books.  The guards set certifies its books
 # afresh each time (export/certify.sh --fresh-guards).  The commit suite
 # does not run this script: it runs the five sets as jobs of their own,
-# and the tests of faithful in two parts (suite/jobs/proofs.py).
+# the tests of faithful in two parts, and the two tests of round-trip
+# that read exported files in a job of their own, after the exports
+# (suite/jobs/proofs.py).
 #
 # It prints one line for each set and a last line that says whether all
 # passed, and exits with status 0 only then.  What each set printed is

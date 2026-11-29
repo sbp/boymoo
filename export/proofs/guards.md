@@ -58,7 +58,8 @@ unrelated to export to have arbitrary values.
 Run `sh export/proofs/guards.sh` from the repository root. It certifies
 the guard books, checks the certificate annotations for skipped proofs,
 added axioms and trust tags, and checks the guard verification status
-of every function defined in the core and of `bm-form`. It certifies the
+of every function defined in the core and of `bm-form` and `bm-form-in`,
+the printer's functions by which the shell prints. It certifies the
 books afresh in `build/export/acl2/` with `export/certify.sh
 --fresh-guards`. In the commit suite (`suite/jobs/proofs.py`) the job
 `export.certify` certifies them there with the same command, from

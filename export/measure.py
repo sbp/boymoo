@@ -184,6 +184,7 @@ def describe(prefix, name, fs, texts, rb_forms):
     for k, v in [("statements", nstatements), ("bytes", sum(len(t) for t in texts)),
                  ("prefix", pre),
                  ("common", common), ("package-bytes", pk), ("gzip", gz),
+                 ("written", size(st)),
                  ("program", size(prefix + ".program")),
                  ("aids", size(prefix + ".aids"))]:
         part[k] = v
@@ -355,8 +356,9 @@ def main(argv):
                " it includes: %d (%s)"
                % (totals.get("statements", 0),
                   ", ".join("%s %d" % (k, totals.get(k, 0)) for k in KINDS)))
-    out.append("bytes of the books: statements %d, program %d, aids %d"
-               % (totals.get("bytes", 0), totals.get("program", 0),
+    out.append("bytes of the books as written: statements %d, program %d,"
+               " aids %d"
+               % (totals.get("written", 0), totals.get("program", 0),
                   totals.get("aids", 0)))
     for name, why in failed:
         out.append("not exported: %s: %s" % (name, why))

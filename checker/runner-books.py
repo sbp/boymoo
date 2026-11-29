@@ -11,7 +11,7 @@ build/export/books.list names, build/export/books/BOOK.statements, with
 checks/reader.py and the packages of spec/ground.txt, the library and the
 book, and measures each book:
 
-    bytes        the size of its statements, in bytes
+    bytes        the size of the canonical text of its statements, in bytes
     statements   the number of its statements
     packages     its package and hidden-package statements
     hidden       its hidden-package statements
@@ -85,7 +85,7 @@ def measure(path, base):
     packages = {name: [hidden, imports] for name, (hidden, imports) in base.items()}
     forms = reader.forms(data, packages)
     m = dict((c, 0) for c in COLUMNS)
-    m["bytes"] = len(data)
+    m["bytes"] = len(reader.canonical(forms))
     m["statements"] = len(forms)
     homes = set()
     for word, args in forms:

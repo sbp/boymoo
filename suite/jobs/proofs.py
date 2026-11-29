@@ -12,6 +12,11 @@
 # build/export/acl2/, where export/book.sh includes them, with the command
 # that export/proofs/guards.sh would run, and that set tests them there.
 #
+# The round-trip set is a build that certifies its books into its own
+# scratch directory and runs its tests, all but two, and a check that runs
+# those two, which read the exported library and one exported book, on the
+# build's books, after the jobs that export them.
+#
 # The test session of the faithful set is split into two parts that run
 # as jobs of their own, after one build job that certifies the set's books
 # into its own scratch directory, which the parts read. Each part admits
@@ -65,17 +70,38 @@ def jobs(ctx):
     Job = ctx.Job
     out = []
 
-    # export/proofs: round trip, guards and structure, one job each.
+    # export/proofs: the round trip, a build that certifies its books into
+    # its own scratch directory and runs every test but the two that read
+    # exported files, and a check that runs those two on its books after
+    # the exports, so that the build does not wait for them.
+    script = 'export/proofs/round-trip.sh'
+    round_trip = 'proofs.export.round-trip'
+    round_trip_dir = scratch(round_trip)
     out.append(Job(
-        'proofs.export.round-trip',
-        ['sh', 'export/proofs/round-trip.sh'],
-        'check',
+        round_trip,
+        ['sh', script, '--without-exports'],
+        'build',
         inputs=EXPORT_CERTIFY + [
-            'export/proofs/round-trip.sh', 'export/proofs/round-trip*.lisp',
-            'export/proofs/round-trip-tests.lsp', 'checker/package.lsp',
-            'checker/base.lisp', 'checker/read.lisp'],
+            script, 'export/proofs/round-trip*.lisp',
+            'export/proofs/round-trip-tests.lsp',
+            'export/proofs/round-trip-bare-tests.lsp', 'checker/package.lsp']
+        + ['checker/%s.lisp' % b
+           for b in ('base', 'read', 'terms', 'rules', 'admit', 'check')],
+        outputs=[round_trip_dir],
         tools=ACL2,
-        cpu=1, mem=1200, est=10, timeout=1800))
+        cpu=1, mem=2400, est=35, timeout=1800))
+    out.append(Job(
+        round_trip + '.exports',
+        ['sh', script, '-d', round_trip_dir, '--exports'],
+        'check',
+        inputs=[script, 'export/proofs/round-trip-bare-tests.lsp',
+                'checks/version.lsp', 'build/export/library.statements',
+                'build/export/books/std/strings/pretty.statements'],
+        deps=[round_trip, 'export.library', 'export.books'],
+        tools=ACL2,
+        cpu=1, mem=2400, est=5, timeout=900))
+
+    # export/proofs: guards and structure, one job each.
     out.append(Job(
         'proofs.export.guards',
         ['sh', 'export/proofs/guards.sh'],
