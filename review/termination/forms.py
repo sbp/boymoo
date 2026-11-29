@@ -1,6 +1,17 @@
-"""Two readings of texts for review/termination/run.sh, whose summary only a
+"""Readings of texts for review/termination/run.sh, whose summary only a
 person reads. Each reads whole texts with checks/reader.py, so it is right for
 any layout of the format of spec/formats.md. From the root of the repository:
+
+    python3 -B review/termination/forms.py books DIR LIST AIDS DEFINES
+
+reads spec/ground.txt and build/export/library.statements once, and then, for
+each book named in LIST, one name to a line, whose report DIR/books/BOOK.txt
+review/termination/one.sh wrote, does what the two commands below do for it:
+it writes the line "BOOK same" or "BOOK different" to AIDS when
+DIR/books/BOOK.measures and the book's statements exist, comparing the aids
+build/export/books/BOOK.aids with those measures, and the lines of "defines"
+for the report to DEFINES. A book whose texts cannot be read gets the line
+"BOOK unreadable" in AIDS, and the reason on standard error.
 
     python3 -B review/termination/forms.py aids AIDS MEASURES STATEMENTS
 
@@ -21,19 +32,27 @@ force in STATEMENTS.
 """
 
 import hashlib
+import os
 import sys
+import traceback
 
 sys.path.insert(0, "checks")
 import reader
 
 
-def read(path, *earlier):
-    texts = []
-    for name in earlier:
-        with open(name, "rb") as source:
-            texts.append(source.read())
+def text(path):
     with open(path, "rb") as source:
-        return reader.forms(source.read(), reader.packages_of(*texts))
+        return source.read()
+
+
+def read(path, *earlier):
+    return reader.forms(text(path), reader.packages_of(*(text(name) for name in earlier)))
+
+
+def copy(packages):
+    """A table of packages that reader.forms may extend without changing
+    PACKAGES: it replaces the entry of a package, or the flag of one."""
+    return {name: list(entry) for name, entry in packages.items()}
 
 
 def measures(forms, kept):
@@ -41,28 +60,74 @@ def measures(forms, kept):
             for word, args in forms if word == b"measure"}
 
 
-def aids(aids_path, measures_path, statements_path):
-    earlier = ("spec/ground.txt", "build/export/library.statements", statements_path)
-    given = measures(read(aids_path, *earlier), 3)
-    world = measures(read(measures_path, *earlier), 3)
-    print("same" if given == world else "different")
+def same(given, world):
+    return "same" if measures(given, 3) == measures(world, 3) else "different"
 
 
-def defines(report_path, statements_path):
-    forms = read(statements_path, "spec/ground.txt", "build/export/library.statements")
+def define_lines(report_path, forms, out):
     with open(report_path) as report:
         for line in report:
             words = line.split()
             if len(words) >= 3 and words[0] == "define" and words[1] == "book":
-                text = reader.canonical([forms[int(words[2]) - 1]])
-                print(" ".join(words[4:9]) + "\t" + hashlib.sha256(text).hexdigest())
+                digest = hashlib.sha256(reader.canonical([forms[int(words[2]) - 1]])).hexdigest()
+                out.write(" ".join(words[4:9]) + "\t" + digest + "\n")
+
+
+def aids(aids_path, measures_path, statements_path):
+    earlier = ("spec/ground.txt", "build/export/library.statements", statements_path)
+    print(same(read(aids_path, *earlier), read(measures_path, *earlier)))
+
+
+def defines(report_path, statements_path):
+    forms = read(statements_path, "spec/ground.txt", "build/export/library.statements")
+    define_lines(report_path, forms, sys.stdout)
+
+
+def books(directory, list_path, aids_path, defines_path):
+    with open(list_path) as names:
+        names = [line.strip() for line in names if line.strip()]
+    library = reader.packages_of(text("spec/ground.txt"), text("build/export/library.statements")) \
+        if names else None
+    with open(aids_path, "w") as aids_out, open(defines_path, "w") as defines_out:
+        for name in names:
+            report = f"{directory}/books/{name}.txt"
+            if not os.path.isfile(report):
+                continue
+            statements = f"build/export/books/{name}.statements"
+            world = f"{directory}/books/{name}.measures"
+            compare = os.path.isfile(statements) and os.path.isfile(world)
+            try:
+                packages = copy(library)
+                forms = reader.forms(text(statements), packages)
+            except Exception:
+                print(f"review/termination/forms.py: {name}", file=sys.stderr)
+                traceback.print_exc()
+                if compare:
+                    aids_out.write(f"{name} unreadable\n")
+                continue
+            try:
+                define_lines(report, forms, defines_out)
+            except Exception:
+                print(f"review/termination/forms.py: {name}", file=sys.stderr)
+                traceback.print_exc()
+            if compare:
+                try:
+                    verdict = same(reader.forms(text(f"build/export/books/{name}.aids"), copy(packages)),
+                                   reader.forms(text(world), copy(packages)))
+                except Exception:
+                    print(f"review/termination/forms.py: {name}", file=sys.stderr)
+                    traceback.print_exc()
+                    verdict = "unreadable"
+                aids_out.write(f"{name} {verdict}\n")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "aids":
+    if len(sys.argv) == 6 and sys.argv[1] == "books":
+        books(*sys.argv[2:])
+    elif len(sys.argv) == 5 and sys.argv[1] == "aids":
         aids(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) == 4 and sys.argv[1] == "defines":
         defines(sys.argv[2], sys.argv[3])
     else:
-        sys.exit("usage: python3 -B review/termination/forms.py aids AIDS MEASURES"
-                 " STATEMENTS | defines REPORT STATEMENTS")
+        sys.exit("usage: python3 -B review/termination/forms.py books DIR LIST AIDS DEFINES"
+                 " | aids AIDS MEASURES STATEMENTS | defines REPORT STATEMENTS")

@@ -503,40 +503,61 @@
                                   "default"))
                    (tt-measure-forms (cdr fns) wrld))))))
 
+; Writes to the file PATH the checker's world after the ground theory and
+; build/export/library.statements (BOYMOO::LIBRARY-WORLD), with ACL2's
+; serialize-write, for TT-RUN to read for each book.
+(defun tt-write-world (path state)
+  (mv-let (ground state) (tt-file-string "spec/ground.txt" state)
+    (mv-let (library state)
+      (tt-file-string "build/export/library.statements" state)
+      (pprogn (serialize-write path (boymoo::library-world ground library)
+                               :verbosep nil)
+              (value t)))))
+
 ; The comparison for the functions with a justification in the part of
 ; the world (w state) between HI and its tail OLD: for the library, those
 ; of the ground theory and of build/export/library.statements, when BOOK is
-; NIL; for a book, those of the statements BOOK.  It writes OUT.txt, a
-; line for each definition, and OUT.measures.
-(defun tt-run (hi old book out state)
+; NIL; for a book, those of the statements BOOK.  For a book, WORLD is NIL,
+; or a file that TT-WRITE-WORLD wrote, whose world it reads in place of
+; admitting the library again.  It writes OUT.txt, a line for each
+; definition, and OUT.measures.
+(defun tt-run (hi old book world out state)
   (let* ((wrld (w state))
          (fns (tt-justified hi old nil))
          (given (tt-given fns nil nil wrld))
          (fnmap (tt-fn-map fns nil)))
     (mv-let (ground state) (tt-file-string "spec/ground.txt" state)
       (mv-let (library state)
-        (tt-file-string "build/export/library.statements" state)
+        (if (and book world)
+            (mv nil state)
+          (tt-file-string "build/export/library.statements" state))
         (mv-let (stmts state)
           (if book (tt-file-string book state) (mv nil state))
-          (let ((recs (boymoo::all-records ground library stmts given)))
-            (mv-let (chan state)
-              (open-output-channel (concatenate 'string out ".txt")
-                                   :character state)
-              (if (stringp recs)
-                  (pprogn (tt-line (list "error " recs) chan state)
-                          (close-output-channel chan state)
-                          (value nil))
-                (mv-let (done state)
-                  (tt-report "ground" (car recs) fnmap nil wrld chan state)
+          (mv-let (kept state)
+            (if (and book world)
+                (serialize-read world :verbosep nil)
+              (mv nil state))
+            (let ((recs (if (and book world)
+                            (boymoo::book-records kept stmts given)
+                          (boymoo::all-records ground library stmts given))))
+              (mv-let (chan state)
+                (open-output-channel (concatenate 'string out ".txt")
+                                     :character state)
+                (if (stringp recs)
+                    (pprogn (tt-line (list "error " recs) chan state)
+                            (close-output-channel chan state)
+                            (value nil))
                   (mv-let (done state)
-                    (tt-report "library" (cadr recs) fnmap done wrld chan state)
+                    (tt-report "ground" (car recs) fnmap nil wrld chan state)
                     (mv-let (done state)
-                      (tt-report "book" (caddr recs) fnmap done wrld chan state)
-                      (pprogn
-                       (tt-uncovered fns done chan state wrld)
-                       (tt-line (list "functions " (tt-text (len fns))) chan state)
-                       (close-output-channel chan state)
-                       (tt-write-file (tt-measure-forms fns wrld)
-                                      (concatenate 'string out ".measures")
-                                      state)
-                       (value t)))))))))))))
+                      (tt-report "library" (cadr recs) fnmap done wrld chan state)
+                      (mv-let (done state)
+                        (tt-report "book" (caddr recs) fnmap done wrld chan state)
+                        (pprogn
+                         (tt-uncovered fns done chan state wrld)
+                         (tt-line (list "functions " (tt-text (len fns))) chan state)
+                         (close-output-channel chan state)
+                         (tt-write-file (tt-measure-forms fns wrld)
+                                        (concatenate 'string out ".measures")
+                                        state)
+                         (value t))))))))))))))

@@ -19,6 +19,11 @@
 # runner's prelude (-j), which computes length and char itself.
 #
 # With RUNNER set in the environment, it uses that runner.
+#
+# Under the commit suite (suite/README.md), which sets BOYMOO_SUITE, the
+# suite builds the runner and the checker first, so this script runs
+# neither make nor checker/build.sh's build, and writes its temporary
+# files under BOYMOO_SCRATCH in place of build/checker.
 
 if [ $# -ne 3 ] && [ $# -ne 4 ]; then
     echo "usage: sh checker/check.sh LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]" >&2
@@ -33,11 +38,18 @@ done
 
 if [ -z "$RUNNER" ]; then
     RUNNER=build/runner/boymoo-run
-    make -s -f runner/Makefile > /dev/null || exit 2
+    if [ -z "${BOYMOO_SUITE-}" ]
+    then
+      make -s -f runner/Makefile > /dev/null || exit 2
+    fi
 fi
 sh checker/build.sh || exit 2
 
 tmp=build/checker/tmp.$$
+if [ -n "${BOYMOO_SUITE-}" ] && [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  tmp=${BOYMOO_SCRATCH%/}/check.$$
+fi
 mkdir -p "$tmp" || exit 2
 trap 'rm -rf "$tmp"' 0
 . checker/quote.sh

@@ -4,9 +4,19 @@ export LC_ALL=C
 # The compiler is the compiled compiler named as the argument, or the
 # many-pass compiler, build/compiler/compiler-2, if none is named. The
 # package statements of the ground theory are picked out by the
-# canonicaliser, with the runner that RUNNER names, if it is set.
+# canonicaliser, with the runner that RUNNER names, if it is set. With
+# --macos it runs only the macOS executable, and runs no docker command;
+# otherwise it runs the Linux executable too, through docker, when docker
+# reaches Colima. It keeps its files in a new directory under
+# build/compiler, or under BOYMOO_SCRATCH if that is set.
+macos_only=
+if [ "${1-}" = --macos ]
+then
+  macos_only=1
+  shift
+fi
 if [ "$#" -gt 1 ]; then
-    printf '%s\n' 'Usage: sh compiler/test-targets.sh [COMPILER]' >&2
+    printf '%s\n' 'Usage: sh compiler/test-targets.sh [--macos] [COMPILER]' >&2
     exit 2
 fi
 compiler=${1:-build/compiler/compiler-2}
@@ -19,7 +29,9 @@ if [ ! -x "$compiler" ]; then
     fi
     exit 2
 fi
-dir=$(mktemp -d build/compiler/targets.XXXXXX)
+work=${BOYMOO_SCRATCH:-build/compiler}
+mkdir -p "$work"
+dir=$(mktemp -d "${work%/}/targets.XXXXXX")
 export TMPDIR="$PWD/$dir"
 image=
 # The container that runs the Linux executable has a name, so that every
@@ -170,6 +182,11 @@ printf '%s\n' 'codesign verified the embedded Mach-O signature.'
 printf 'ACL2 Core\000\377\n' > "$dir/input"
 check_run macOS timeout 5 "$dir/macos"
 
+if [ -n "$macos_only" ]
+then
+  printf '%s\n' 'Linux execution left out, as --macos asks.'
+  exit 0
+fi
 if ! colima_reachable; then
     printf '%s\n' 'Linux execution skipped because Docker could not reach Colima through its current context.'
     exit 0

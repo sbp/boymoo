@@ -11,7 +11,8 @@
 # statements, the aids, the names of the sets that --sets gives, separated
 # by commas, and the decimal rank limit that --ranks gives.  An absent field
 # is empty (prover/README.md, "Executable driver").  The exit status is that
-# of the driver: 0 when it wrote the proof text.
+# of the driver: 0 when it wrote the proof text.  Its working files go to
+# build/prover/driver/, or to BOYMOO_SCRATCH when that is set.
 
 set -eu
 export LC_ALL=C
@@ -94,6 +95,10 @@ then
 fi
 
 work=build/prover/driver
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  work=${BOYMOO_SCRATCH%/}
+fi
 scratch=$work/prove.$$
 mkdir -p "$work"
 mkdir "$scratch"

@@ -1,13 +1,23 @@
 #!/bin/sh
-# Run from the repository root.
+# Run from the repository root.  The output goes to build/self/, or to
+# BOYMOO_SCRATCH when that is set.  Under the commit suite
+# (suite/README.md), which sets BOYMOO_SUITE and builds the checker and the
+# runner first, the script builds neither.
 set -eu
 
 out=build/self
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  out=${BOYMOO_SCRATCH%/}
+fi
 mkdir -p "$out" build/export
 : > "$out/empty"
 
-sh checker/build.sh
-make -s -f runner/Makefile
+if [ -z "${BOYMOO_SUITE-}" ]
+then
+  sh checker/build.sh
+  make -s -f runner/Makefile
+fi
 
 statements=build/checker/checker.statements
 library=build/checker/library.statements

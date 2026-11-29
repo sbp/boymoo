@@ -7,11 +7,20 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 
+# With no argument, the compiler on the reference runner compiles the
+# program, after sh compiler/build.sh, which this script runs except under
+# BOYMOO_SUITE: the suite of suite/README.md sets that, and its job
+# compiler.build runs it. With an argument, the compiled compiler that it
+# names compiles the program. With RUNNER set in the
+# environment, the reference runner is that runner in place of
+# build/runner/boymoo-run. It keeps its files in a new directory under
+# build/compiler, or under BOYMOO_SCRATCH if that is set.
 runner=${RUNNER:-build/runner/boymoo-run}
 export RUNNER="$runner"
 
-mkdir -p build/compiler
-dir=$(mktemp -d build/compiler/symbols.XXXXXX)
+work=${BOYMOO_SCRATCH:-build/compiler}
+mkdir -p "$work"
+dir=$(mktemp -d "${work%/}/symbols.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 source=compiler/test-symbols.txt
@@ -26,7 +35,10 @@ sh canonicaliser/canonicalise.sh -w define "$source" > "$dir/program"
 if [ "$#" -eq 1 ]; then
     "$1" < "$dir/input" > "$dir/executable"
 else
-    sh compiler/build.sh
+    if [ -z "${BOYMOO_SUITE-}" ]
+    then
+      sh compiler/build.sh
+    fi
     sh compiler/compile.sh "$dir/input" > "$dir/executable"
 fi
 chmod +x "$dir/executable"

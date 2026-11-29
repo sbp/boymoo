@@ -1,0 +1,45 @@
+# The books of export/books.txt on which the tests run the checker on the
+# reference runner, one name on each line; text after # is a comment.  The
+# compiled checker and the JavaScript checker check every book, and the
+# reference runner checks every case; these books give the checker on the
+# reference runner, the trusted path, large and varied real inputs:
+# the largest statements, many packages, hidden packages and imports from
+# many packages, choose, constrain and axiom statements, many mbe terms,
+# large quoted constants, deep nesting, strings and characters with line
+# feeds and other raw bytes, symbols between bars and long integers.
+#
+# python3 checker/runner-books.py, run on 2026-11-29 after sh export/run.sh,
+# measured each exported book and chose these, a few for each measurement
+# in turn, the largest first, as the comment at its head says; the comment
+# after each name gives the measurement for which it was chosen and its
+# value.  It writes the lines below exactly, and
+# python3 checker/runner-books.py -t writes every measurement of every book.
+
+std/strings/pretty                               # bytes 2323064
+std/util/defmapping-tests-utils                  # bytes 2070610
+std/strings/top                                  # bytes 1938061
+kestrel/utilities/error-checking/top             # bytes 1823827
+std/basic/top                                    # statements 1997
+std/strings/letter-digit-uscore-chars            # statements 1818
+std/stobjs/tests/clone                           # statements 1789
+system/doc/acl2-doc                              # packages 31
+kestrel/crypto/primes/baby-jubjub-subgroup-prime # packages 20
+build/outer                                      # hidden 1
+misc/hidden-defpkg-checks/top                    # hidden 1
+kestrel/crypto/primes/secp256k1-field-prime      # homes 11
+kestrel/number-theory/portcullis                 # homes 8
+clause-processors/witness-cp                     # choose 9
+centaur/bitops/equal-by-logbitp                  # choose 9
+tools/top                                        # constrain 21
+std/basic/organize-symbols-by-pkg                # constrain 21
+misc/dft-ex                                      # axiom 6
+centaur/fty/fty-list                             # mbe 331
+centaur/fty/fty-sum                              # mbe 320
+system/apply/apply-prim                          # quoted 8702
+projects/apply/apply                             # quoted 8702
+system/pseudo-good-worldp                        # depth 79
+ihs/logops-lemmas                                # depth 71
+std/strings/dec-digit-char-listp                 # raw 330
+kestrel/event-macros/screen-printing             # raw 330
+arithmetic-5/top                                 # bars 355
+projects/numbers/pratt                           # digits 71

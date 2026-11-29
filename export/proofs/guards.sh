@@ -1,20 +1,51 @@
 #!/bin/sh
 # Certify the guard books and check their entry guards on ACL2 worlds.
 # Run from the root of the repository.
+#
+# The books are certified afresh in build/export/acl2 (export/certify.sh
+# --fresh-guards), where export/book.sh includes them. Under the commit
+# suite (BOYMOO_SUITE set), the suite's job export.certify certifies them
+# there with the same command, and this script certifies nothing: it has
+# export/certify.sh confirm that each certificate is that of the present
+# source, and writes its own files in the job's scratch directory,
+# BOYMOO_SCRATCH. The tests then run on those certificates, which ACL2
+# includes only if they are valid.
 
 dir=build/export/acl2
 books='guards-events guards-data guards-terms guards-items guards-report guards-lines guards'
 tests='certificates core-guards startup hidden-packages choice alist-equivalence abstract-stobjs axiom'
 log=$dir/guards-tests.out
+certify=--fresh-guards
+limit=300
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  scratch=${BOYMOO_SCRATCH:?}
+  scratch=${scratch%/}
+  log=$scratch/guards-tests.out
+  certify=--guards
+  limit=1800
+fi
 failed=0
 
-if ! sh export/certify.sh --fresh-guards; then
+# Outside the suite it certifies afresh in DIR, holding its lock
+# (export/lock.sh), under which export/certify.sh goes on.
+if [ -z "${BOYMOO_SUITE-}" ]
+then
+  . export/lock.sh
+  lock_directory "$dir"
+fi
+
+if ! sh export/certify.sh "$certify"; then
     failed=1
 fi
 for book in $books; do
-    if [ -f "$dir/$book.cert" ]; then
+    if [ -f "$dir/$book.cert" ] && [ -f "$dir/$book.out" ]
+    then
         seconds=$(awk '/^Time:/ {seconds=$2} END {print seconds}' "$dir/$book.out")
         echo "$book ok ($seconds s)"
+    elif [ -f "$dir/$book.cert" ]
+    then
+        echo "$book ok"
     else
         echo "$book failed (see $dir/$book.out)"
         failed=1
@@ -26,9 +57,15 @@ done
 if [ "$failed" -eq 0 ]
 then
   . export/ground-fns.sh
-  if ! ground_fns
+  if [ -n "${BOYMOO_SUITE-}" ]
   then
-    echo 'ground functions failed (see build/export/ground-fns.lsp.log)'
+    ground_fns "$scratch/ground-fns.lsp" "$dir/canon"
+  else
+    ground_fns
+  fi
+  if [ "$?" -ne 0 ]
+  then
+    echo "ground functions failed (see $ground_fns_file.log)"
     failed=1
   fi
 fi
@@ -118,7 +155,7 @@ LISP
         echo '  (if missing'
         echo '      (er soft (quote guards) "Unverified functions ~x0." missing)'
         echo '    (guards-test-result "core-guards" t)))'
-        echo '(ld "build/export/ground-fns.lsp")'
+        printf '(ld "%s")\n' "$ground_fns_file"
         echo '(assign guards-ground-fns (@ bx-ground-fns))'
         # Translation uses the live world. The predicates take each
         # saved world as data, including the world before any book.
@@ -133,7 +170,7 @@ LISP
         done
         echo '    (value :guard-tests-ok)))'
         echo '(good-bye)'
-    } | timeout -k 5 300 acl2 > "$log" 2>&1
+    } | timeout -k 5 "$limit" acl2 > "$log" 2>&1
     if [ "$?" -ne 0 ] || grep -Eq 'ACL2 Error|HARD ACL2 ERROR|ABORTING from raw Lisp' "$log"; then
         failed=1
     fi

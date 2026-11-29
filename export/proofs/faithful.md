@@ -8,6 +8,25 @@ counterexamples in `export/proofs/faithful-tests.lsp`,
 `export/proofs/faithful-outcome-tests.lsp` and
 `export/proofs/faithful-counterexamples.lsp`.
 
+The tests can also run in parts, each in a session of its own:
+
+```sh
+sh export/proofs/faithful.sh -d DIR --books
+sh export/proofs/faithful.sh -d DIR --part PART
+```
+
+The first certifies the books in `DIR`; the second runs, on those
+books, the tests of one part. Part `1` holds the world tests of the
+initial world and of the worlds with `misc/defpun` and
+`std/alists/alist-equiv`, and part `2` the four other world tests and the
+seventeen other tests, so that the two take about equal time in the
+single session. Each session admits every event of the three files in
+the same order and evaluates only the tests it selects, through
+`faithful-run`, so each test sees the same world as in the single
+session. The commit suite (`suite/jobs/proofs.py`) runs the two parts as
+separate jobs. On 2026-11-29, `sh test.sh --only proofs.export.faithful`
+passed them: the books in 30 seconds, part `1` in 241 and part `2` in 305.
+
 The proofs concern the data returned by `bx-library-forms` and
 `bx-book-export-forms`. The predicates read ACL2's properties directly
 and specify the transformations of those properties. For every

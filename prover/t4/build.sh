@@ -18,8 +18,16 @@ if [ ! -s "$t4_shared.cert" ] || [ ! -f "$t4_shared.lisp" ]; then
     exit 2
 fi
 
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$t4_acl2" "$t4_exports" || exit 2
 lock=$t4_work/build.lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/t4.lock
+fi
 if ! mkdir "$lock"; then
     echo "prover/t4/build.sh: could not acquire $lock" >&2
     exit 2

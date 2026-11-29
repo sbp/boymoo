@@ -118,6 +118,11 @@ tags and added axioms forbidden. Run from the root of the repository.
 sh export/proofs/well-formed.sh
 ```
 
+In the commit suite (`suite/jobs/proofs.py`) the script certifies the
+books and runs the tests in the job's own scratch directory, and allows
+each run of ACL2 1,800 seconds instead of 300. On 2026-11-29,
+`sh test.sh --only proofs.export.well-formed` passed it in 200 seconds.
+
 Four tests exercise constraint name search and output.
 
 - `CONSTRAINT-IMPORTED-NAME` exports an encapsulate in a package that

@@ -1,18 +1,38 @@
 #!/bin/sh
-# Run from the root of the repository.
+# Run from the root of the repository. Each run certifies the model in a
+# new directory under build/compiler/core, or, under the commit suite
+# (BOYMOO_SUITE set), in the job's own scratch directory, BOYMOO_SCRATCH.
 set -eu
 
-mkdir -p build/compiler/core
-dir=build/compiler/core/test.$(date +%Y%m%d%H%M%S).$$
-mkdir "$dir"
-TMPDIR=$(pwd -P)/$dir
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  dir=${BOYMOO_SCRATCH:?}
+  dir=${dir%/}/core-test
+  mkdir -p "$dir"
+else
+  mkdir -p build/compiler/core
+  dir=build/compiler/core/test.$(date +%Y%m%d%H%M%S).$$
+  mkdir "$dir"
+fi
+case $dir in
+  /*)
+    TMPDIR=$dir
+    ;;
+  *)
+    TMPDIR=$(pwd -P)/$dir
+    ;;
+esac
 export TMPDIR
 
 # The reference runner is the one that RUNNER names, or else
-# build/runner/boymoo-run, built here.
+# build/runner/boymoo-run, built here, or under the commit suite built
+# by the suite's job runner.build.
 if [ -n "${RUNNER-}" ]
 then
   runner=$RUNNER
+elif [ -n "${BOYMOO_SUITE-}" ]
+then
+  runner=build/runner/boymoo-run
 else
   make -f runner/Makefile > "$dir/make.out"
   runner=build/runner/boymoo-run

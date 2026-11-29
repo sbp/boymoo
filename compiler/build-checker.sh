@@ -16,6 +16,12 @@
 # first runs sh compiler/bootstrap.sh when that executable is missing or
 # older than a book of the compiler. With COMPILER set to another compiled
 # compiler, that executable compiles the input as it stands.
+#
+# Under the commit suite (suite/README.md), which sets BOYMOO_SUITE, the
+# suite's jobs checker.build and compiler.bootstrap build the checker and
+# the compiler first, so this script runs neither checker/build.sh's build
+# nor compiler/bootstrap.sh, and writes its working files under
+# BOYMOO_SCRATCH in place of build/compiler/checker-test.
 set -eu
 
 compiler=${COMPILER-}
@@ -29,13 +35,34 @@ fi
 
 export LC_ALL=C
 work=build/compiler/checker-test
+if [ -n "${BOYMOO_SUITE-}" ] && [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  work=${BOYMOO_SCRATCH%/}
+fi
+# No other script writes build/checker/ while this one does: it holds the
+# directory's lock (export/lock.sh), under which checker/build.sh goes on.
+. export/lock.sh
+lock_directory build/checker
+
 acl=build/checker/acl2
 book=$acl/checker-entry
 exported=build/export/books/$book
 mkdir -p "$work/tmp"
-export TMPDIR="$PWD/$work/tmp"
+case $work in
+  /*)
+    TMPDIR=$work/tmp
+    ;;
+  *)
+    TMPDIR=$PWD/$work/tmp
+    ;;
+esac
+export TMPDIR
 
 sh checker/build.sh
+if [ -z "$compiler" ] && [ -n "${BOYMOO_SUITE-}" ]
+then
+  compiler=build/compiler/compiler-2
+fi
 if [ -z "$compiler" ]; then
     compiler=build/compiler/compiler-2
     stale=
@@ -85,3 +112,4 @@ sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$
 time -p "$compiler" < "$work/checker.input" > "$work/checker"
 chmod +x "$work/checker"
 mv "$work/checker" build/compiler/checker
+unlock_directory build/checker

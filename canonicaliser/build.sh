@@ -17,6 +17,12 @@
 # since this script builds the compiled canonicaliser itself.  Each
 # executable is written under a temporary name and then renamed.  It prints
 # nothing unless something fails, and then it exits with status 1.
+#
+# Under BOYMOO_SUITE, which the suite of suite/README.md sets, its job
+# tools.compiled runs it only when an input has changed, so it builds the
+# executable every time, and it never runs the bootstrap: it fails if
+# build/compiler/compiler-2, which the job compiler.bootstrap builds, is
+# missing.
 
 if [ $# -ne 1 ]
 then
@@ -40,13 +46,18 @@ else
 fi
 compiler=build/compiler/compiler-2
 
+if [ ! -x "$compiler" ] && [ -n "$BOYMOO_SUITE" ]
+then
+  echo "canonicaliser/build.sh: $compiler is missing; under BOYMOO_SUITE the job compiler.bootstrap builds it" >&2
+  exit 1
+fi
 if [ ! -x "$compiler" ]
 then
   sh compiler/bootstrap.sh > /dev/null || exit 1
 fi
 
 stale=0
-if [ ! -x "$out" ] || [ "$compiler" -nt "$out" ] || [ spec/ground.txt -nt "$out" ]
+if [ -n "$BOYMOO_SUITE" ] || [ ! -x "$out" ] || [ "$compiler" -nt "$out" ] || [ spec/ground.txt -nt "$out" ]
 then
   stale=1
 fi
@@ -62,8 +73,12 @@ then
   exit 0
 fi
 
+# No two runs build one tool at once: each holds the lock of its
+# directory (export/lock.sh).
 dir=$(dirname "$out")
 mkdir -p "$dir" || exit 1
+. export/lock.sh
+lock_directory "$dir"
 input=$out.input.$$
 trap 'rm -f "$input" "$out.tmp.$$"' 0
 {
@@ -83,3 +98,4 @@ then
 fi
 chmod +x "$out.tmp.$$"
 mv "$out.tmp.$$" "$out"
+unlock_directory "$dir"

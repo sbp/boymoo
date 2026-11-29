@@ -1,8 +1,17 @@
 #!/bin/sh
-# Run from the repository root with ACL2 on PATH.
+# Run from the repository root with ACL2 on PATH. It certifies the books
+# in build/compiler/proofs, each when it or a book it depends on has
+# changed. Under the commit suite (BOYMOO_SUITE set) it certifies them in
+# the job's own scratch directory, BOYMOO_SCRATCH, which the suite empties
+# first, so every book is certified afresh.
 set -eu
 
 dir=build/compiler/proofs
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  dir=${BOYMOO_SCRATCH:?}
+  dir=${dir%/}
+fi
 sources=compiler/proofs
 compiler_books='a64 read index data resolve simplify qir rt-qir lower expand opt abi isel rega emit runtime'
 set -- values l1 l1-well-formed word-ops heap qir-semantics word-properties rt-semantics rt-length-list \
@@ -14,7 +23,14 @@ acl=$dir/acl2
 model=$dir/compiler/model
 proofs=$acl/proofs
 mkdir -p "$model" "$proofs"
-TMPDIR=$(pwd -P)/$dir/tmp
+case $dir in
+  /*)
+    TMPDIR=$dir/tmp
+    ;;
+  *)
+    TMPDIR=$(pwd -P)/$dir/tmp
+    ;;
+esac
 export TMPDIR
 
 copy() {

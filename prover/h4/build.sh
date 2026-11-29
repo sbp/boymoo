@@ -18,8 +18,16 @@ for dependency in "$h4_shared/descent.cert" prover/package.lsp \
     [ -s "$dependency" ] || fail "missing $dependency"
 done
 
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$h4_books" "$h4_exports"
 lock=$h4_work/building
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/h4.lock
+fi
 mkdir "$lock" || fail 'an H4 build is already in progress'
 trap 'rm -rf "$lock"' 0
 trap 'exit 1' HUP INT TERM

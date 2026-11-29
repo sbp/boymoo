@@ -18,8 +18,16 @@ if [ ! -s "$h2_shared.cert" ] || [ ! -f "$h2_shared.lisp" ]; then
     exit 2
 fi
 
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$h2_acl2" "$h2_exports" "$h2_work/tmp" || exit 2
 lock=$h2_work/build.lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/h2.lock
+fi
 if ! mkdir "$lock" 2>/dev/null; then
     echo "prover/h2/build.sh: could not acquire $lock" >&2
     exit 2

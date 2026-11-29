@@ -1,4 +1,10 @@
-"""Generate and certify the books of steps from the repository root."""
+"""Generate and certify the books of steps from the repository root.
+
+The books and logs go to build/steps/, or to BOYMOO_SCRATCH when that is set.
+The proofs of the checker's own source are read from build/self/, or from
+the directory that REVIEW_SELF names, where sh review/self/run.sh wrote them;
+with REVIEW_SELF set, missing proofs are an error, and review/self/run.sh is
+never run from here."""
 
 import os
 from collections import Counter
@@ -15,7 +21,8 @@ sys.path.insert(0, "checks")
 import reader
 
 
-BUILD = Path("build/steps")
+BUILD = Path(os.environ.get("BOYMOO_SCRATCH") or "build/steps")
+SELF = Path(os.environ.get("REVIEW_SELF") or "build/self")
 TOOLS = BUILD / "tools"
 EMPTY = BUILD / "empty"
 VERSION = '(ld "checks/version.lsp")'
@@ -120,14 +127,18 @@ def specimens():
 def self_input():
     library = Path("build/checker/library.statements")
     statements = Path("build/checker/checker.statements")
-    proofs = Path("build/self/checker.proofs")
-    library_proofs = Path("build/self/library/checker.proofs")
+    proofs = SELF / "checker.proofs"
+    library_proofs = SELF / "library" / "checker.proofs"
     if not all(path.is_file() and path.stat().st_size
                for path in (library, statements, proofs, library_proofs)):
+        if os.environ.get("REVIEW_SELF"):
+            raise RuntimeError(f"The proofs of the checker's source are missing from {SELF}.")
         log = BUILD / "self-build.log"
+        # review/self/run.sh writes to build/self/ when BOYMOO_SCRATCH is unset.
+        environment = {k: v for k, v in os.environ.items() if k != "BOYMOO_SCRATCH"}
         with log.open("wb") as stream:
             result = subprocess.run(["sh", "review/self/run.sh"], stdout=stream,
-                                    stderr=subprocess.STDOUT)
+                                    stderr=subprocess.STDOUT, env=environment)
         if result.returncode:
             raise RuntimeError(f"Could not build the checker's source proof. See {log}.")
     return Case("self", [library, statements, proofs, library_proofs], "accepted")

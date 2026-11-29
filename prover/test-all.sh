@@ -6,10 +6,10 @@
 #     sh prover/test-all.sh
 #
 # The driver's test runs first, then the tests of the eleven sets,
-# PROVER_TEST_JOBS (3) at a time.  Each test runs the compiled driver,
-# build/compiler/prover, and writes its output to build/prover/test-SET.log,
-# and its last line is printed.  It ends with "All prover tests passed." or
-# "Some prover tests failed."
+# PROVER_TEST_JOBS (3) at a time, the longest first.  Each test runs the
+# compiled driver, build/compiler/prover, and writes its output to
+# build/prover/test-SET.log, and its last line is printed.  It ends with
+# "All prover tests passed." or "Some prover tests failed."
 
 set -u
 jobs=${PROVER_TEST_JOBS:-3}
@@ -27,7 +27,7 @@ mkdir -p "$logs" || exit 2
 status=0
 sh prover/driver/test.sh > "$logs/test-driver.log" 2>&1 || status=1
 echo "driver: $(tail -1 "$logs/test-driver.log")"
-printf '%s\n' t1 t2 t3 t4 b1 b2 h1 h2 h3 h4 l1 \
+printf '%s\n' h2 t1 t4 t2 b2 h4 b1 h1 t3 h3 l1 \
   | xargs -P "$jobs" -n 1 sh -c '
       logs=$1 set=$2
       case $set in

@@ -18,6 +18,14 @@ another compiled compiler to compile it with that one. The executable is
 `build/compiler/prover` either way. See `compiler/README.md` for the exit
 statuses and the memory of the executables that the compiler writes.
 
+`sh prover/build-all.sh` certifies and exports T1 with `sh prover/build.sh`,
+then the ten other sets with their own `build.sh`, `PROVER_BUILD_JOBS` at a
+time (4 by default), and then the driver with `sh prover/driver/build.sh`.
+The sets start in the order of the time each takes to certify from
+nothing, longest first, so that H2, the longest, never waits for a free
+slot. Each build certifies a book again only when the book, the package or
+a book before it has changed.
+
 ```sh
 sh prover/driver/prove.sh [--sets A,B] [--ranks N] [--checked] LIBRARY STATEMENTS [AIDS]
 ```
@@ -39,11 +47,30 @@ input of its table, and has the compiled checker in ACL2 Core
 `build/compiler/prover` and the compiled checker, `build/compiler/checker`,
 which `sh compiler/build-checker.sh` writes. Each test writes its output to
 `build/prover/test-SET.log`. `PROVER_TEST_JOBS` sets the number of
-concurrent table tests, 3 by default.
+concurrent table tests, 3 by default; the longest, H2's, starts first.
 
-On 2026-11-28, after `sh prover/build-all.sh` (419 seconds, `All prover
-books are built.`) and `sh compiler/build-prover.sh`, `sh prover/test-all.sh`
-printed `All prover tests passed.` in 160 seconds.
+The commit suite (`sh test.sh`, `suite/README.md`) runs the same work as
+jobs: `prover.build` runs `sh prover/build-all.sh`, `prover.compiled` runs
+`sh compiler/build-prover.sh`, and each of the twelve tables is a job of its
+own, `prover.test.driver`, `prover.test.t1` and `prover.test.SET` for the
+ten other sets. The suite gives each job a directory of its own in
+`BOYMOO_SCRATCH`; with that variable set, the builds hold their lock
+directories there, and `prover/driver/test.sh` and `prover/driver/prove.sh`
+write their working files there, in place of `build/prover/`. The suite
+also sets `BOYMOO_SUITE`, and with it `sh compiler/build-prover.sh` neither
+builds the driver nor bootstraps the compiler, which the jobs
+`prover.build` and `compiler.bootstrap` have done. H2's table, whose rows
+take longest, runs as one job for each row, `prover.test.h2.N`, with
+`sh prover/driver/test.sh --sets H2 --row N prover/h2/expected.tsv`.
+
+On 2026-11-29, after `touch build/prover/acl2/package.lsp`, which puts
+every book out of date, `sh test.sh --jobs 4 --only prover.` ran
+`sh prover/build-all.sh` as the job `prover.build`: it certified and
+exported all 458 books and printed `All prover books are built.` in 267
+seconds, while other work kept the machine's eight cores busy. Its four
+ACL2 processes held at most 2,775 MB together, sampled once a second. On
+2026-11-28, after `sh prover/build-all.sh` and `sh compiler/build-prover.sh`,
+`sh prover/test-all.sh` printed `All prover tests passed.` in 160 seconds.
 
 `compiler/README.md`, "Results", gives the time and memory of the compiled
 prover on five books.

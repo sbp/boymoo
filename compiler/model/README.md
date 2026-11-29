@@ -75,8 +75,10 @@ Run this command from the repository root.
 sh compiler/model/core-test.sh
 ```
 
-The command certifies the book and compares its values and stops with
-those of `build/runner/boymoo-run -j`, or of the runner that `RUNNER`
+The command certifies the book, in a new directory under
+`build/compiler/core/`, or in the job's own scratch directory in the
+commit suite (`suite/jobs/proofs.py`), and compares its values and stops
+with those of `build/runner/boymoo-run -j`, or of the runner that `RUNNER`
 names. The runner reads its own values and the model's, each file as the
 elements of one list, and compares the two lists as data, so that no
 file is read a line at a time. The test passes small program text
@@ -183,7 +185,12 @@ case. It writes the final general-purpose registers other than X18,
 SP, NZCV, the capture address and the test buffer to standard output
 with `sys:write`. ACL2 uses the reported code and buffer bases to
 compare those values with the model. The certificates, executable and
-logs are in `build/compiler/a64-model/`.
+logs are in a new directory under `build/compiler/a64-model/`. Each run
+of ACL2 and of the runner may take 10 seconds, the export 15 and the
+executable 5. In the commit suite (`suite/jobs/proofs.py`), where other
+jobs run beside it, the command works in the job's own scratch
+directory, writes the export there, and allows 300 seconds for each run
+of ACL2, of the export and of the runner, and 60 for the executable.
 
 On 2026-11-28, `sh compiler/model/a64-test.sh` certified the three
 books with ACL2 8.7, printed `A64 model checks passed.` and printed

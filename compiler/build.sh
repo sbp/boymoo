@@ -15,7 +15,13 @@
 # library.statements. With no BOOK, every book of the compiler is built
 # in order.
 #
-# Several builds can run at once when each has its own DIR.
+# Several builds can run at once when each has its own DIR. Each file it
+# writes into DIR is written under a new name and then renamed, so that a
+# program reading the file never sees part of it.
+#
+# Under BOYMOO_SUITE, which the suite of suite/README.md sets, the suite
+# runs it only when an input has changed, so with -x it exports the last
+# book every time.
 #
 # It runs before any compiled canonicaliser or forms tool can exist, so it
 # sets TOOLS_ON_RUNNER, by which canonicaliser/canonicalise.sh and
@@ -41,6 +47,11 @@ if [ $# -eq 0 ]; then
         proofs/rega-check emit compile
     export_it=1
 fi
+
+# No other script writes DIR while this one does: it holds the
+# directory's lock (export/lock.sh) to its end.
+. export/lock.sh
+lock_directory "$dir"
 
 acl=$dir/acl2
 mkdir -p "$acl" "$dir/tmp"
@@ -80,10 +91,11 @@ done
 [ "$export_it" -eq 1 ] || exit 0
 
 # An export is written again when the book or the exporter's printer,
-# build/export/acl2/canon, is newer than it.
+# build/export/acl2/canon, is newer than it, and every time under
+# BOYMOO_SUITE.
 out=build/export/books/$acl/$top
-if [ "$stale" -eq 1 ] || [ ! -s "$out.program" ] || [ "$acl/$top.cert" -nt "$out.program" ] ||
-  [ build/export/acl2/canon.cert -nt "$out.program" ]
+if [ -n "${BOYMOO_SUITE-}" ] || [ "$stale" -eq 1 ] || [ ! -s "$out.program" ] ||
+  [ "$acl/$top.cert" -nt "$out.program" ] || [ build/export/acl2/canon.cert -nt "$out.program" ]
 then
   sh export/book.sh "$acl/$top"
 fi
@@ -93,11 +105,14 @@ then
     echo "compiler/build.sh: the export failed; see $out.log" >&2
     exit 1
 fi
-cp "$out.statements" "$dir/compiler.statements"
-cp "$out.program" "$dir/compiler.program"
+cp "$out.statements" "$dir/compiler.statements.tmp"
+mv "$dir/compiler.statements.tmp" "$dir/compiler.statements"
+cp "$out.program" "$dir/compiler.program.tmp"
+mv "$dir/compiler.program.tmp" "$dir/compiler.program"
 # The canonicaliser and checker/library.sh read the forms of each text,
 # whatever their layout.
-sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program"
+sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program.tmp"
+mv "$dir/ground.program.tmp" "$dir/ground.program"
 
 # With no definition, a call of hard-error or throw-nonexec-error stops,
 # as in ACL2. The statements given to checker/library.sh define the two
@@ -109,7 +124,9 @@ lib=$dir/library.statements
     '(define COMMON-LISP::NIL (ACL2::HARD-ERROR (ACL2::CTX ACL2::STR ACL2::ALIST) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))' \
     '(define COMMON-LISP::NIL (ACL2::THROW-NONEXEC-ERROR (ACL2::FN ACL2::ACTUALS) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))'
   cat "$out.statements"
-} > "$dir/library-needs.statements"
+} > "$dir/library-needs.statements.tmp"
+mv "$dir/library-needs.statements.tmp" "$dir/library-needs.statements"
 sh checker/library.sh spec/ground.txt "$dir/library-needs.statements" \
   build/export/library.statements "$lib.tmp"
 mv "$lib.tmp" "$lib"
+unlock_directory "$dir"

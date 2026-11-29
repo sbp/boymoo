@@ -8,20 +8,31 @@
 # distributed books, given relative to ACL2's directory of books (for
 # example std/lists/append), or a book of this repository certified into
 # build/ (a name that begins with build/).  It writes, for a book, the
-# files build/export/books/NAME.statements, .program, .aids, .notes,
-# .readback and .log, and for the library build/export/library.* in the
-# same way.  It runs export/certify.sh first, and writes
-# build/export/ground-fns.lsp, the functions that the ground theory
-# defines, from spec/ground.txt (export/ground-fns.sh), when it is missing
-# or older than spec/ground.txt.
+# files DIR/NAME.statements, .program, .aids, .notes, .readback and .log,
+# where DIR is the directory EXPORT_BOOKS_DIR, build/export/books unless
+# that is set; and for the library the files PREFIX.statements and so on,
+# where PREFIX is EXPORT_LIBRARY, build/export/library unless that is set.
+# It runs export/certify.sh first, and writes build/export/ground-fns.lsp,
+# the functions that the ground theory defines, from spec/ground.txt
+# (export/ground-fns.sh), when it is missing or older than spec/ground.txt.
+# Under BOYMOO_SUITE, which the commit suite (suite/README.md) sets, it
+# does not run export/certify.sh, since the suite's job export.certify
+# certifies those books before any job that exports; ACL2 refuses to
+# include a book of the exporter that has no certificate, so that a run
+# fails rather than export with an uncertified one.
 # Under any version of ACL2 but the one that checks/version.lsp names, it
-# stops at once with status 3.
+# stops at once with status 3.  While it writes a book's files it holds
+# that book's lock (export/lock.sh), so that two runs never export one book
+# at once.
 
 name=$1
 
 # The printer, core and guard proofs, certified into
 # build/export/acl2/ if they are not already.
-sh export/certify.sh --guards || exit $?
+if [ -z "$BOYMOO_SUITE" ]
+then
+  sh export/certify.sh --guards || exit $?
+fi
 
 # The functions that the ground theory defines, which the library leaves
 # out, read from spec/ground.txt by ACL2's own reader (export/ground-fns.sh).
@@ -29,9 +40,21 @@ sh export/certify.sh --guards || exit $?
 ground_fns || exit 1
 
 case $name in
-    :library) out=build/export/library ;;
-    *) out=build/export/books/$name ;;
+  :library)
+    out=${EXPORT_LIBRARY:-build/export/library}
+    lock=$out
+    ;;
+  *)
+    books=${EXPORT_BOOKS_DIR:-build/export/books}
+    out=${books%/}/$name
+    lock=${books%/}.locks/$name
+    ;;
 esac
+
+# No two runs export one book at once: each holds the book's lock
+# (export/lock.sh), kept beside the directory of books, not in it.
+. export/lock.sh
+lock_directory "$lock"
 mkdir -p "$(dirname "$out")"
 rm -f "$out.statements" "$out.program" "$out.aids" "$out.notes" \
       "$out.readback" "$out.log"
@@ -52,11 +75,14 @@ esac
     echo '(assign bx-boot-hi (max-absolute-event-number (w state)))'
     echo "$include"
     echo '(assign bx-hi (max-absolute-event-number (w state)))'
-    echo '(ld "build/export/ground-fns.lsp")'
-    echo '(include-book "build/export/acl2/canon")'
-    echo '(include-book "build/export/acl2/guards")'
+    echo "(ld \"$ground_fns_file\")"
+    echo '(include-book "build/export/acl2/canon" :uncertified-okp nil)'
+    echo '(include-book "build/export/acl2/guards" :uncertified-okp nil)'
     echo '(ld "export/export.lsp")'
-    echo '(set-inhibit-output-lst nil)'
+    # From here ACL2 prints errors, warnings and events, but no summaries,
+    # whose times differ from run to run, so that two runs on the same
+    # input write the same log.
+    echo "(set-inhibit-output-lst '(summary))"
     echo '(set-guard-checking t)'
     case $name in
         :library)
@@ -82,7 +108,9 @@ status=$?
 # one it names.
 if [ $status -eq 3 ]; then
     echo "export/book.sh stopped: $(sed -n 's/^version: //p' "$out.log")" >&2
+    unlock_directory "$lock"
     exit 3
 fi
 if [ $status -ne 0 ]; then echo "(exit $status)" >> "$out.log"; fi
+unlock_directory "$lock"
 exit 0

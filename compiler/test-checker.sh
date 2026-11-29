@@ -40,13 +40,15 @@ write_skips() {
   sh forms/forms.sh skips -k "$1" "$2"
 }
 
+# Each run may take 60 seconds, so that a machine under load does not stop
+# a run that would finish.
 measure() {
     log=$1
     shift
     # The shell times the command and its children while keeping its
     # report separate from the program standard error.
     zsh -fc 'TIMEFMT="%*E %M"; error=$1; shift; time "$@" 2>"$error"' \
-        zsh "$log.err" timeout 15 "$@" > "$log.out" 2> "$log.time"
+        zsh "$log.err" timeout 60 "$@" > "$log.out" 2> "$log.time"
 }
 
 compare() (

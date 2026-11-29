@@ -3,7 +3,7 @@
 # repository, after sh compiler/build-prover.sh and
 # sh compiler/build-checker.sh:
 #
-#     sh prover/driver/test.sh [--sets A,B] [--record] [TABLE]
+#     sh prover/driver/test.sh [--sets A,B] [--record] [--row N] [TABLE]
 #
 # TABLE (prover/driver/expected.tsv if none is named) has a line of headings and
 # then a line for each input: the input, the number of its obligations that the
@@ -20,6 +20,11 @@
 # that the driver writes with no rank tried (--ranks 0): one entry for each
 # statement that has obligations. With --record nothing is compared with the
 # table: its first column is read, and the table that was observed is printed.
+# With --row N only the Nth input of the table is tested, the inputs being
+# independent of each other, so that the rows of one table can be tested at
+# once by separate runs.
+# Its working files, and the table observed for the driver's own table, go
+# to build/prover/driver/, or to BOYMOO_SCRATCH when that is set.
 
 set -eu
 export LC_ALL=C
@@ -29,6 +34,7 @@ exported=build/export
 expected=prover/driver/expected.tsv
 sets=T1,H4,H3,B2,T3,B1,T2,T4,L1,H2,H1
 record=0
+row=
 tab=$(printf '\t')
 
 fail() {
@@ -37,7 +43,7 @@ fail() {
 }
 
 usage() {
-  printf '%s\n' 'usage: sh prover/driver/test.sh [--sets A,B] [--record] [TABLE]' >&2
+  printf '%s\n' 'usage: sh prover/driver/test.sh [--sets A,B] [--record] [--row N] [TABLE]' >&2
   exit 2
 }
 
@@ -51,6 +57,14 @@ do
     --record)
       record=1
       shift ;;
+    --row)
+      [ "$#" -ge 2 ] || usage
+      case $2 in
+        ''|0*|*[!0-9]*)
+          usage ;;
+      esac
+      row=$2
+      shift 2 ;;
     -*)
       usage ;;
     *)
@@ -63,6 +77,10 @@ done
 [ -x build/compiler/prover ] || fail 'no build/compiler/prover: run sh compiler/build-prover.sh first'
 [ -x build/compiler/checker ] || fail 'no build/compiler/checker: run sh compiler/build-checker.sh first'
 
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  work=${BOYMOO_SCRATCH%/}
+fi
 mkdir -p "$work"
 scratch=$work/test.$$
 mkdir "$scratch"
@@ -151,8 +169,14 @@ observed_result() {
 {
   IFS= read -r header
   printf '%s\n' "$header" > "$scratch/results.tsv"
+  n=0
   while IFS="$tab" read -r input proved obligations verdict
   do
+    n=$((n + 1))
+    if [ -n "$row" ] && [ "$n" -ne "$row" ]
+    then
+      continue
+    fi
     case_inputs "$input"
     sh prover/driver/prove.sh --sets "$sets" "$library" "$statements" "$aids" > "$scratch/proofs" ||
       fail "could not prove $input"
@@ -174,11 +198,18 @@ observed_result() {
       fail "$input gave $observed"
     printf '%s\t%s\n' "$input" "$observed" >> "$scratch/results.tsv"
   done
+  if [ -n "$row" ] && [ "$n" -lt "$row" ]
+  then
+    fail "$expected has no row $row"
+  fi
 } < "$expected"
 cat "$scratch/results.tsv"
 if [ "$record" -eq 0 ]
 then
-  if [ "$expected" = prover/driver/expected.tsv ]
+  if [ -n "$row" ]
+  then
+    printf 'All tests of %s, row %s, passed.\n' "$expected" "$row"
+  elif [ "$expected" = prover/driver/expected.tsv ]
   then
     mv "$scratch/results.tsv" "$work/test.tsv"
     printf '%s\n' 'All driver tests passed.'

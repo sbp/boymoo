@@ -65,8 +65,11 @@ const layouts = [
     ["", statements.join("\n") + "\n", proofs.join("\n") + "\n"],
     ["; An empty library.\n", laidOut(statements.join(" ")), laidOut(proofs.join(" "))]
 ];
-fs.mkdirSync("build", {recursive: true});
-const scratch = fs.mkdtempSync("build/checker-js-stress-");
+// Temporary files go under build/, or under BOYMOO_SCRATCH, which the commit
+// suite (suite/README.md) sets.
+const base = (process.env.BOYMOO_SCRATCH || "build").replace(/\/$/, "");
+fs.mkdirSync(base, {recursive: true});
+const scratch = fs.mkdtempSync(base + "/checker-js-stress-");
 try {
     const files = ["library", "statements", "proofs"].map(name => scratch + "/" + name);
     for (const texts of layouts) {

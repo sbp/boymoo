@@ -4,6 +4,8 @@ Run `sh export/proofs/structure.sh` from the repository root with ACL2 8.7.
 The script certifies the proof books and reloads their certificates with
 skipped proofs, added axioms and trust tags disallowed. It also checks
 the hypotheses on ACL2 worlds and runs the examples described here.
+It works in `build/export/acl2/`, or, in the commit suite
+(`suite/jobs/proofs.py`), in the job's own scratch directory.
 
 ## Shared constraint roots
 

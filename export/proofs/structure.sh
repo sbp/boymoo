@@ -1,8 +1,22 @@
 #!/bin/sh
 # Run from the repository root with ACL2 8.7 and the tools in DETAILS.md.
 # Certify the proof books and test their hypotheses with actual worlds.
+# The books, logs and test data are in build/export/acl2, or, under the
+# commit suite (BOYMOO_SUITE set), in the directory acl2 of the job's own
+# scratch directory, BOYMOO_SCRATCH.
 
 dir=build/export/acl2
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  dir=${BOYMOO_SCRATCH:?}
+  dir=${dir%/}/acl2
+fi
+
+# No other script writes DIR while this one does: it holds the
+# directory's lock (export/lock.sh), under which the export/certify.sh
+# it runs goes on.
+. export/lock.sh
+lock_directory "$dir"
 proofs=export/proofs
 books='structure-spec structure-events structure-enclosure structure-walk structure-items
 structure-held-items structure-order structure-counts structure-coverage structure-ground-filter
@@ -21,7 +35,7 @@ fail() {
     exit 1
 }
 
-sh export/certify.sh || fail 'exporter prerequisites'
+sh export/certify.sh -d "$dir" || fail 'exporter prerequisites'
 for book in $books; do
     cp "$proofs/$book.lisp" "$dir/$book.lisp" || fail "$book copy"
     if [ -f "$dir/$book.cert" ]; then
@@ -43,7 +57,7 @@ done
 # reader reads the text (export/proofs/structure-ground-spec.lsp).
 rm -f "$dir/structure-ground.lsp"
 {
-  echo '(include-book "build/export/acl2/canon")'
+  echo "(include-book \"$dir/canon\")"
   echo '(ld "export/proofs/structure-ground-spec.lsp")'
   echo "(structure-write-ground-spec \"$dir/structure-ground.lsp\" state)"
   echo '(good-bye)'

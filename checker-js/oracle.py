@@ -2,6 +2,7 @@
 
 from fractions import Fraction
 from pathlib import Path
+import os
 import random
 import subprocess
 import sys
@@ -243,8 +244,11 @@ def main():
     engine = sys.argv[1] if len(sys.argv) == 2 else "node"
     acl2, refusals, packages = acl2_values()
     numeric = numeric_values()
-    Path("build").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="checker-js-oracle-", dir="build") as directory:
+    # Temporary files go under build/, or under BOYMOO_SCRATCH, which the
+    # commit suite (suite/README.md) sets.
+    base = os.environ.get("BOYMOO_SCRATCH") or "build"
+    Path(base).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="checker-js-oracle-", dir=base) as directory:
         check(engine, directory, packages, acl2, b"accepted")
         for term in refusals:
             check(engine, directory, packages, [(term, NIL)], b"rejected proofs 2")

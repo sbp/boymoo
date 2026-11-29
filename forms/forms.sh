@@ -31,6 +31,12 @@
 # then builds with runner/Makefile, with the limit of memory
 # RUNNER_MEGABYTES in megabytes (its -m) if that is set.  The two give the
 # same output.
+#
+# Under BOYMOO_SUITE, which the suite of suite/README.md sets, it builds
+# neither the executable nor the runner, which the suite's jobs
+# tools.compiled and runner.build build, and fails if the one it needs is
+# missing.  It keeps its temporary files in the directory BOYMOO_SCRATCH
+# if that is set.
 
 usage() {
   echo "usage: sh forms/forms.sh [-p FILE]... OPERATION ..." >&2
@@ -40,8 +46,9 @@ usage() {
   exit 2
 }
 
-mkdir -p build/forms || exit 2
-work=build/forms/run.$$
+work=${BOYMOO_SCRATCH:-build/forms}
+mkdir -p "$work" || exit 2
+work=$work/run.$$
 trap 'rm -f "$work".*' 0
 : > "$work.roles"
 : > "$work.paths"
@@ -148,9 +155,23 @@ failure() {
   exit 1
 }
 
+# Fails, under BOYMOO_SUITE, if the executable $1 is missing.
+needs() {
+  if [ ! -x "$1" ]
+  then
+    echo "forms/forms.sh: $1 is missing; under BOYMOO_SUITE the job $2 builds it" >&2
+    exit 2
+  fi
+}
+
 if [ -z "$TOOLS_ON_RUNNER" ]
 then
-  sh canonicaliser/build.sh forms || exit 2
+  if [ -n "$BOYMOO_SUITE" ]
+  then
+    needs build/forms/forms tools.compiled
+  else
+    sh canonicaliser/build.sh forms || exit 2
+  fi
   . compiler/frame.sh
   printf '%s' "$operation" > "$work.operation"
   printf '%s' "$first" > "$work.first"
@@ -197,7 +218,12 @@ fi
 if [ -z "$RUNNER" ]
 then
   RUNNER=build/runner/boymoo-run
-  make -s -f runner/Makefile > /dev/null || exit 2
+  if [ -n "$BOYMOO_SUITE" ]
+  then
+    needs "$RUNNER" runner.build
+  else
+    make -s -f runner/Makefile > /dev/null || exit 2
+  fi
 fi
 memory=
 if [ -n "$RUNNER_MEGABYTES" ]

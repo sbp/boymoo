@@ -7,8 +7,30 @@
 ;   acl2 < checks/acl2-reads.lsp
 ;
 ; It ends ACL2 with exit status 0 if no text disagrees, as below, and at
-; least one agrees; otherwise with status 1.  It writes
-; build/acl2-reads.txt, and its scratch files into build/acl2-reads/.
+; least one agrees; otherwise with status 1.  It writes OUT.txt, and its
+; scratch files into the directory OUT/.
+;
+; Three settings choose what it reads and where it writes.  Each is a
+; state global that the forms before this script may assign; if none
+; does, the setting has the default given:
+;
+;   bm-reads-out     OUT above; "build/acl2-reads".
+;   bm-reads-part    which groups, below: :texts, those of the texts of the
+;                    repository; :library, that of the exporter's library;
+;                    :books, those of the exporter's books; or :all, every
+;                    group; :all.
+;   bm-reads-shard   (K N), with 0 < K <= N, to take only the groups of the
+;                    part numbered I, counting from 1, for which I - K is a
+;                    multiple of N, so that N runs with K from 1 to N take
+;                    each group once; or NIL, for every group of the part;
+;                    NIL.
+;
+; For example, checks/run.sh runs the second of four shares of the groups
+; of the books by
+;
+;   { echo '(assign bm-reads-part :books)'
+;     echo "(assign bm-reads-shard '(2 4))"
+;     cat checks/acl2-reads.lsp; } | acl2
 ;
 ; The texts come in groups.  A group is a list of files, read in order, in
 ; which the package and hidden-package statements of each file are in
@@ -30,7 +52,12 @@
 ;     and .readback, after the package and hidden-package statements of
 ;     the library as context, which ACL2 reads from
 ;     build/export/library.statements and the printer writes into
-;     build/acl2-reads/library-packages.txt.
+;     OUT/library-packages.txt.
+;
+; The first two kinds are the part :texts, the library's group the part
+; :library, and the books' groups the part :books.  A part with no group
+; that agrees fails, so that the part :library or :books fails when the
+; exporter has not written its files.
 ;
 ; For each group, ACL2 reads its files with checks/acl2-read.lsp, and the
 ; printer of the formats (checks/canon.lisp) writes what it read as
@@ -57,11 +84,11 @@
 ; for a reason that makes it no form of ACL2 Core.  Such a text is counted
 ; apart, as not-core, and named in the log, with the form and the reason.
 ;
-; The canonicaliser runs on the reference runner.  This script writes
-; every run it needs into the shell script build/acl2-reads/run.sh and
-; runs that once; running it from ACL2 needs a trust tag.
+; This script writes every run of the canonicaliser that it needs into
+; the shell script OUT/run.sh and runs that once; running it from ACL2
+; needs a trust tag.
 ;
-; build/acl2-reads.txt holds these forms:
+; OUT.txt holds these forms:
 ;
 ;   (agree N)               N texts that both read as the same data
 ;   (refused N)             N texts that the canonicaliser refuses
@@ -85,14 +112,53 @@
 
 (assign bm-reads-status 1)
 
+; The settings, as constants.
+
+(make-event
+ (list 'defconst '*bm-reads-out*
+       (if (boundp-global 'bm-reads-out state)
+           (f-get-global 'bm-reads-out state)
+         "build/acl2-reads")))
+
+(make-event
+ (list 'defconst '*bm-reads-part*
+       (if (boundp-global 'bm-reads-part state)
+           (f-get-global 'bm-reads-part state)
+         :all)))
+
+(make-event
+ (list 'defconst '*bm-reads-shard*
+       (list 'quote
+             (if (boundp-global 'bm-reads-shard state)
+                 (f-get-global 'bm-reads-shard state)
+               nil))))
+
+; The file of OUT/ named NAME.
+
+(defun bm-out-file (name)
+  (concatenate 'string *bm-reads-out* "/" name))
+
 ;;; ACL2's reading
+
+; The strings TEXTS, a list of N strings, one after another.  The halves
+; are joined in turn, so that each byte is copied about log2(N) times;
+; ACL2's STRING-APPEND-LST copies the rest of the list once for each
+; string, which takes time and memory that grow with the square of the
+; number of strings.
+
+(defun bm-append-all (texts n)
+  (cond ((endp texts) "")
+        ((endp (cdr texts)) (car texts))
+        (t (let ((h (floor n 2)))
+             (string-append (bm-append-all (take h texts) h)
+                            (bm-append-all (nthcdr h texts) (- n h)))))))
 
 ; The canonical text of FORMS, each (WORD . DATA), each followed by a line
 ; feed; and the list of the lengths of those texts.
 
 (defun bm-forms-text (forms texts lengths)
   (cond ((endp forms)
-         (mv (string-append-lst (reverse texts)) (reverse lengths)))
+         (mv (bm-append-all (reverse texts) (len texts)) (reverse lengths)))
         (t (let ((s (concatenate 'string
                                  (bm-form (car (car forms)) (cdr (car forms)))
                                  (coerce (list #\Newline) 'string))))
@@ -228,7 +294,7 @@
 ; the extension EXT.
 
 (defun bm-scratch (k i ext)
-  (concatenate 'string "build/acl2-reads/"
+  (concatenate 'string *bm-reads-out* "/"
                (coerce (explode-nonnegative-integer k 10 nil) 'string)
                (if i
                    (concatenate 'string "-"
@@ -465,68 +531,109 @@
                                  acc)
                                state))))))
 
-(defun bm-all-groups (state)
+; The groups of the texts of the repository.
+
+(defun bm-text-groups (state)
   (let ((singles (bm-shell-lines "ls compiler/bench/*.program canonicaliser/test/accept/*.txt canonicaliser/test/reject/*.txt"
-                                 "build/acl2-reads/singles.list" state))
+                                 (bm-out-file "singles.list") state))
         (dirs (bm-shell-lines "ls -d checker/cases/*/ checker-js/cases/*/"
-                              "build/acl2-reads/cases.list" state))
-        (packages "build/acl2-reads/library-packages.txt"))
+                              (bm-out-file "cases.list") state)))
     (mv-let (singles state)
       (bm-single-groups singles nil state)
       (mv-let (cases state)
         (bm-case-groups dirs nil state)
-        (mv-let (library state)
-          (bm-existing (list "build/export/library.statements"
-                             "build/export/library.program"
-                             "build/export/library.notes"
-                             "build/export/library.readback")
-                       nil state)
-          (mv-let (written state)
-            (if (equal (take 2 library) (list "build/export/library.statements"
-                                              "build/export/library.program"))
-                (bm-write-library-packages packages state)
-              (mv nil state))
-            (mv-let (books state)
-              (if written
-                  (bm-book-groups (bm-shell-lines "cat build/export/books.list 2> /dev/null"
-                                                  "build/acl2-reads/books.list" state)
-                                  packages nil state)
-                (mv nil state))
-              (mv (append (list (list nil (list "spec/ground.txt") nil)
-                                (list nil (list "spec/example/statements.txt"
-                                                "spec/example/proofs.txt")
-                                      nil)
-                                (list nil (list "checks/expected/facts.txt") nil)
-                                (list nil (list "checks/expected/edge.txt") nil)
-                                (list nil (list "canonicaliser/package.core"
-                                                "canonicaliser/canonicaliser.core")
-                                      nil)
-                                (list nil (list "compiler/test-symbols.txt") nil))
-                          singles
-                          cases
-                          (if library (list (list nil library nil)) nil)
-                          books)
-                  state))))))))
+        (mv (append (list (list nil (list "spec/ground.txt") nil)
+                          (list nil (list "spec/example/statements.txt"
+                                          "spec/example/proofs.txt")
+                                nil)
+                          (list nil (list "checks/expected/facts.txt") nil)
+                          (list nil (list "checks/expected/edge.txt") nil)
+                          (list nil (list "canonicaliser/package.core"
+                                          "canonicaliser/canonicaliser.core")
+                                nil)
+                          (list nil (list "compiler/test-symbols.txt") nil))
+                    singles
+                    cases)
+            state)))))
+
+; The groups of the exporter's files that the part PART takes, :library or
+; :books or both (:all), of those that the exporter has written.
+
+(defun bm-export-groups (part state)
+  (let ((packages (bm-out-file "library-packages.txt")))
+    (mv-let (library state)
+      (bm-existing (list "build/export/library.statements"
+                         "build/export/library.program"
+                         "build/export/library.notes"
+                         "build/export/library.readback")
+                   nil state)
+      (mv-let (written state)
+        (if (and (member-eq part '(:all :books))
+                 (equal (take 2 library) (list "build/export/library.statements"
+                                               "build/export/library.program")))
+            (bm-write-library-packages packages state)
+          (mv nil state))
+        (mv-let (books state)
+          (if written
+              (bm-book-groups (bm-shell-lines "cat build/export/books.list 2> /dev/null"
+                                              (bm-out-file "books.list") state)
+                              packages nil state)
+            (mv nil state))
+          (mv (append (if (and library (member-eq part '(:all :library)))
+                          (list (list nil library nil))
+                        nil)
+                      books)
+              state))))))
+
+; The groups of GROUPS, numbered from I, that the shard SHARD, (K N) or
+; NIL, takes.
+
+(defun bm-shard-groups (groups shard i)
+  (cond ((endp groups) nil)
+        ((or (null shard)
+             (equal (mod (- i (car shard)) (cadr shard)) 0))
+         (cons (car groups) (bm-shard-groups (cdr groups) shard (+ i 1))))
+        (t (bm-shard-groups (cdr groups) shard (+ i 1)))))
+
+; The groups that the settings choose.
+
+(defun bm-all-groups (state)
+  (mv-let (texts state)
+    (if (member-eq *bm-reads-part* '(:all :texts))
+        (bm-text-groups state)
+      (mv nil state))
+    (mv-let (exports state)
+      (if (member-eq *bm-reads-part* '(:all :library :books))
+          (bm-export-groups *bm-reads-part* state)
+        (mv nil state))
+      (mv (bm-shard-groups (append texts exports) *bm-reads-shard* 1)
+          state))))
 
 ;;; The check
 
 (defun bm-acl2-reads (state)
   (prog2$
-   (sys-call "sh" (list "-c" "rm -rf build/acl2-reads && mkdir -p build/acl2-reads"))
+   (sys-call "sh" (list "-c" (concatenate 'string
+                                          "rm -rf '" *bm-reads-out*
+                                          "' '" *bm-reads-out* ".txt"
+                                          "' && mkdir -p '" *bm-reads-out* "'")))
    (mv-let (groups state)
      (bm-all-groups state)
      (pprogn
       (bm-write-file (append (list "#!/bin/sh"
                                    "# Written by checks/acl2-reads.lsp."
                                    ""
-                                   "make -s -f runner/Makefile > /dev/null || exit 2"
+                                   "if [ -z \"$BOYMOO_SUITE\" ]"
+                                   "then"
+                                   "  make -s -f runner/Makefile > /dev/null || exit 2"
+                                   "fi"
                                    "RUNNER=build/runner/boymoo-run"
                                    "export RUNNER"
                                    "")
                              (bm-group-runs groups 1))
-                     "build/acl2-reads/run.sh" state)
+                     (bm-out-file "run.sh") state)
       (prog2$
-       (sys-call "sh" (list "build/acl2-reads/run.sh"))
+       (sys-call "sh" (list (bm-out-file "run.sh")))
        (mv-let (agree refused not-core bad)
          (bm-groups groups 1 0 0 0 nil state)
          (pprogn
@@ -534,7 +641,7 @@
                                        (bm-form "refused" (list refused))
                                        (bm-form "not-core" (list not-core)))
                                  bad)
-                         "build/acl2-reads.txt" state)
+                         (concatenate 'string *bm-reads-out* ".txt") state)
           (f-put-global 'bm-reads-status
                         (if (and (null bad) (< 0 agree)) 0 1)
                         state)

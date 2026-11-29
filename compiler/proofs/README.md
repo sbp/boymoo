@@ -4,7 +4,11 @@ From the repository root, run `sh compiler/proofs/certify.sh` with ACL2 on
 `PATH`. The command stages the compiler books, the Core and machine
 models, and the proof books in `build/compiler/proofs`. Its logs and
 certificates stay there. Proof book certification uses
-`:skip-proofs-okp nil`, `:defaxioms-okp nil` and `:ttags nil`.
+`:skip-proofs-okp nil`, `:defaxioms-okp nil` and `:ttags nil`. A book is
+certified again when it, the version file or a book it may depend on has
+changed. In the commit suite (`suite/jobs/proofs.py`) the command works
+in the job's own scratch directory, which the suite empties first, so
+every book is certified afresh.
 
 On 2026-11-28, `sh compiler/proofs/certify.sh` succeeded with ACL2 8.7 and an
 empty `build/compiler/proofs` directory, in 78 seconds. The 24 proof books
@@ -33,6 +37,7 @@ From the root of the repository, with ACL2 8.7 found as `acl2` on the
 ```
 sh compiler/proofs/certify-sets.sh
 sh compiler/proofs/certify-sets.sh --foundations
+sh compiler/proofs/certify-sets.sh --set SET
 sh compiler/proofs/certify-sets.sh --books SET BOOK ...
 ```
 
@@ -41,9 +46,12 @@ With no argument it certifies the compiler books `a64`, `read`, `index`,
 `a64-decode`, `a64` and `core`, and the foundations, in
 `build/compiler/proofs/sets/`, and then each set by the `certify.sh` of
 its directory, which names its books in order. With `--foundations` it
-certifies the foundations alone, and with `--books` the books named, of
-one set, once the foundations are certified. Like `certify.sh`, it uses
-`:skip-proofs-okp nil`, `:defaxioms-okp nil` and `:ttags nil`.
+certifies the foundations alone; with `--set`, the foundations and then
+the one set; and with `--books` the books named, of one set, once the
+foundations are certified. It removes each certificate before it
+certifies the book. Like `certify.sh`, it uses `:skip-proofs-okp nil`,
+`:defaxioms-okp nil` and `:ttags nil`. The commit suite runs each set,
+with `--set`, as a job of its own, in the job's own scratch directory.
 
 On 2026-11-28, `sh compiler/proofs/certify-sets.sh` printed `Proof
 foundations certified.` and a `Certified` line for each of the 132

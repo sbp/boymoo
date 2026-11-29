@@ -12,6 +12,11 @@
 # With COMPILER set to another compiled compiler, that executable
 # compiles the prover as it stands. The canonicaliser and the forms tool
 # that pick out its input run compiled (canonicaliser/README.md).
+#
+# With BOYMOO_SUITE set, as the commit suite (suite/README.md) sets it, the
+# script neither builds the driver nor bootstraps the compiler, which the
+# suite's jobs prover.build and compiler.bootstrap do first.  With
+# BOYMOO_SCRATCH set, its lock directory is in that directory.
 set -eu
 export LC_ALL=C
 
@@ -39,11 +44,25 @@ entry=BOYMOO-PROVER::PROVER-ENTRY
 mkdir -p "$work/tmp"
 TMPDIR=$PWD/$work/tmp
 export TMPDIR
-mkdir "$work/lock" || fail 'a compiled prover build is already running'
-trap 'rm -rf "$work/lock"; rm -f "$work/prover.tmp"' 0
+lock=$work/lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/prover-build.lock
+fi
+mkdir "$lock" || fail 'a compiled prover build is already running'
+trap 'rm -rf "$lock"; rm -f "$work/prover.tmp"' 0
 trap 'exit 2' HUP INT TERM
 
-sh prover/driver/build.sh
+# No other script writes build/prover/ while this one certifies its entry
+# there: it holds the directory's lock (export/lock.sh), under which
+# prover/driver/build.sh goes on.
+. export/lock.sh
+lock_directory build/prover
+
+if [ -z "${BOYMOO_SUITE-}" ]
+then
+  sh prover/driver/build.sh
+fi
 if ! cmp -s compiler/prover-entry.lisp "$book.lisp" ||
    [ ! -s "$book.cert" ] || [ "$driver/acl2/driver.cert" -nt "$book.cert" ]; then
     cp compiler/prover-entry.lisp "$book.lisp"
@@ -95,7 +114,11 @@ fi
   [ "$(sh forms/forms.sh count "$work/readback.files")" = 2 ] ||
   fail "The entry did not pass readback. See $work/export.log."
 
-if [ -z "$compiler" ]; then
+if [ -z "$compiler" ] && [ -n "${BOYMOO_SUITE-}" ]
+then
+  compiler=build/compiler/compiler-2
+  [ -x "$compiler" ] || fail "no $compiler, which the suite's job compiler.bootstrap writes"
+elif [ -z "$compiler" ]; then
     compiler=build/compiler/compiler-2
     stale=
     [ -x "$compiler" ] || stale=1
@@ -128,3 +151,4 @@ time -p "$compiler" < "$work/prover.input" > "$work/prover.tmp"
 chmod +x "$work/prover.tmp"
 mv "$work/prover.tmp" build/compiler/prover
 printf 'Built build/compiler/prover with a heap limit of %s MiB.\n' "$limit"
+unlock_directory build/prover

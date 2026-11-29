@@ -1,8 +1,26 @@
 # Certify the guard proofs and audit the checks from the repository root.
+#
+# The guard books are certified afresh beside the checker's books in
+# build/checker/acl2, after checker/build.sh. Under the commit suite
+# (BOYMOO_SUITE set), where the suite's job checker.build has built the
+# checker, the script writes only in the job's own scratch directory,
+# BOYMOO_SCRATCH: it certifies the checker's six books there, as
+# checker/build.sh does, and the guard books beside them, and a run of
+# ACL2 may take 1,800 seconds instead of 300.
 
 set -eu
 
 dir=build/checker/acl2
+cases=build/checker/guard-cases
+limit=300
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  scratch=${BOYMOO_SCRATCH:?}
+  scratch=${scratch%/}
+  dir=$scratch/acl2
+  cases=$scratch/guard-cases
+  limit=1800
+fi
 core='base read terms rules admit check'
 books='guards-base guards-read guards-terms guards-admit guards-check
 guards-invariants guards-reader-stack guards-admission-invariants
@@ -20,12 +38,35 @@ case ${1-} in
     *) fail 'usage: sh checker/proofs/guards.sh [--require-all]' ;;
 esac
 
-mkdir -p "$dir"
-if [ ! -s build/export/ground-fns.lsp ]; then
-    sh export/run.sh std/strings/pretty > "$dir/guards-bootstrap.out" 2>&1 ||
-        fail "$dir/guards-bootstrap.out"
+# No other script writes the directory while this one does: it holds
+# build/checker's lock, or that of its own directory (export/lock.sh).
+. export/lock.sh
+if [ "$dir" = build/checker/acl2 ]
+then
+  lock_directory build/checker
+else
+  lock_directory "$dir"
 fi
-sh checker/build.sh || fail 'checker/build.sh'
+mkdir -p "$dir"
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  cp checker/package.lsp "$dir/package.lsp"
+  for book in $core
+  do
+    cp "checker/$book.lisp" "$dir/$book.lisp"
+    (cd "$dir" &&
+      printf '(ld "package.lsp")\n(certify-book "%s" 1)\n' "$book" \
+        | timeout "$limit" acl2 > "$book.out" 2>&1) || fail "$dir/$book.out"
+    [ -f "$dir/$book.cert" ] || fail "$dir/$book.out"
+  done
+else
+  if [ ! -s build/export/ground-fns.lsp ]
+  then
+    sh export/run.sh std/strings/pretty > "$dir/guards-bootstrap.out" 2>&1 ||
+      fail "$dir/guards-bootstrap.out"
+  fi
+  sh checker/build.sh || fail 'checker/build.sh'
+fi
 
 statements=build/checker/checker.statements
 python3 -B checker/closed.py spec/ground.txt build/checker/library.statements "$statements" ||
@@ -76,7 +117,7 @@ for book in $books; do
         echo '(ld "checker/package.lsp" :ld-error-action :error)'
         printf '(certify-book "%s/%s" 1 nil :defaxioms-okp nil :skip-proofs-okp nil :ttags nil)\n' "$dir" "$book"
         echo '(good-bye)'
-    } | timeout 300 acl2 > "$dir/$book.out" 2>&1 || fail "$dir/$book.out"
+    } | timeout "$limit" acl2 > "$dir/$book.out" 2>&1 || fail "$dir/$book.out"
     [ -f "$dir/$book.cert" ] || fail "$dir/$book.out"
     seconds=$(awk '/^Time:/ { seconds = $2 } END { print seconds }' "$dir/$book.out")
     printf '%s ok (%s s)\n' "$book" "$seconds"
@@ -85,7 +126,6 @@ done
 functions=$(cat "$dir/guards-functions.txt")
 ground=$(cat "$dir/guards-ground.txt")
 
-cases=build/checker/guard-cases
 mkdir -p "$cases"
 : > "$cases/empty"
 cat > "$cases/car.statements" <<'EOF'
@@ -196,7 +236,7 @@ LISP
     printf '(run-case-four "proved-library" "%s/library.txt" "%s/statements.txt" "%s/proofs.txt" "%s/library-proofs.txt" state)\n' \
         "$library" "$library" "$library" "$library"
     echo '(good-bye)'
-} | timeout 300 acl2 > "$log" 2>&1 || fail "$log"
+} | timeout "$limit" acl2 > "$log" 2>&1 || fail "$log"
 
 grep -Fxq 'guard-certificates ok' "$log" || fail "$log"
 grep -Fxq 'guard-core ok' "$log" || fail "$log"

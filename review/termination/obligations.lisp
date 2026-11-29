@@ -148,23 +148,42 @@
           (ground-records rest n cur w given acc)))
     acc))
 
-; The records for the ground theory and the library, when BOOK is NIL; or
-; for the statements of a book, after the library, which is admitted as
-; the checker admits it (CHECK-LIBRARY).  GROUND, LIBRARY and BOOK are
-; strings of the bytes of each.  The result is (GROUND LIBRARY BOOK), each
-; a list of records in the order of the forms, or a string if the ground
-; theory or the library cannot be read.
-(defun all-records (ground library book given)
+; The checker's world after the ground theory and the library, which is
+; admitted as the checker admits it (CHECK-LIBRARY), as the statements of
+; a book are read in it; or a string if the ground theory or the library
+; cannot be read.  GROUND and LIBRARY are strings of the bytes of each.
+; It is the same for every book, so a run over many books may compute it
+; once and keep it in a file (TT-WRITE-WORLD in compare.lsp).
+(defun library-world (ground library)
   (let ((g (load-ground (text-forms ground) nil (initial-world))))
     (if (equal g :bad)
         "the ground theory could not be read"
-      (if book
-          (let ((w (check-library (text-forms library) 0 g)))
-            (if (rejected-p w)
-                "the library could not be admitted"
-              (list nil nil
-                    (rev (car (obligation-records (text-forms book) 0 nil :statements
-                                                  w given nil))))))
+      (let ((w (check-library (text-forms library) 0 g)))
+        (if (rejected-p w)
+            "the library could not be admitted"
+          w)))))
+
+; The records for the statements of a book, BOOK, a string of its bytes,
+; read in W, the result of LIBRARY-WORLD: (NIL NIL RECORDS), or the string
+; that W is.
+(defun book-records (w book given)
+  (if (stringp w)
+      w
+    (list nil nil
+          (rev (car (obligation-records (text-forms book) 0 nil :statements
+                                        w given nil))))))
+
+; The records for the ground theory and the library, when BOOK is NIL; or
+; for the statements of a book, after the library (BOOK-RECORDS).  GROUND,
+; LIBRARY and BOOK are strings of the bytes of each.  The result is
+; (GROUND LIBRARY BOOK), each a list of records in the order of the forms,
+; or a string if the ground theory or the library cannot be read.
+(defun all-records (ground library book given)
+  (if book
+      (book-records (library-world ground library) book given)
+    (let ((g (load-ground (text-forms ground) nil (initial-world))))
+      (if (equal g :bad)
+          "the ground theory could not be read"
         (list (rev (ground-records (text-forms ground) 0 nil g given nil))
               (rev (car (obligation-records (text-forms library) 0 nil :library g
                                             given nil)))

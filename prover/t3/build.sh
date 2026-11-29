@@ -22,8 +22,16 @@ if [ ! -s "$t3_shared.cert" ] || [ ! -f "$t3_shared.lisp" ]; then
     exit 2
 fi
 
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$t3_acl2" "$t3_work" || exit 2
 lock=$t3_work/build.lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/t3.lock
+fi
 if ! mkdir "$lock" 2>&-; then
     echo "prover/t3/build.sh: a build holds $lock" >&2
     exit 2

@@ -20,9 +20,33 @@
 # nothing that is already done.  It needs acl2, ACL2 8.7, on the PATH;
 # export/book.sh stops under any other version.  It prints nothing unless
 # something fails, and then it exits with status 1.
+#
+# Under the commit suite (suite/README.md), which sets BOYMOO_SUITE, the
+# suite's job checker.build alone builds the checker, and sets
+# BOYMOO_CHECKER_BUILD=1 to do so.  Called from any other job, the script
+# builds nothing: it confirms that what it writes is there, and otherwise
+# exits with status 1.
+
+if [ -n "${BOYMOO_SUITE-}" ] && [ "${BOYMOO_CHECKER_BUILD-}" != 1 ]
+then
+  for f in acl2/check.cert checker.statements checker.program ground.program library.statements
+  do
+    if [ ! -s "build/checker/$f" ]
+    then
+      echo "checker/build.sh: build/checker/$f is missing; the suite's job checker.build writes it" >&2
+      exit 1
+    fi
+  done
+  exit 0
+fi
 
 books="base read terms rules admit check"
 dir=build/checker/acl2
+
+# No other script writes build/checker/ while this one does: it holds the
+# directory's lock (export/lock.sh) to its end.
+. export/lock.sh
+lock_directory build/checker
 mkdir -p "$dir"
 
 # A book is certified again when it or a book before it changed.
@@ -84,4 +108,5 @@ then
     build/export/library.statements "$lib.tmp" || exit 1
   mv "$lib.tmp" "$lib" || exit 1
 fi
+unlock_directory build/checker
 exit 0

@@ -4,6 +4,9 @@ Each directory holds `verdict.txt` and may contain `library.txt`,
 `statements.txt`, `proofs.txt` and `library-proofs.txt`, the four inputs.
 A missing input file is empty. The verdict file holds the expected first line.
 Run `sh checker-js/test.sh [ENGINE]` from the repository root.
+`sh checker/test-cases.sh DIRECTORY...` runs the named cases on this
+checker, the checker of `checker/` on the reference runner and the
+compiled checker, and with `-a` inside ACL2; each must give the verdict.
 
 The table covers 115 conditions with 435 cases.
 Section numbers refer to `spec/formats.md`, `spec/language.md`, `spec/logic.md`,

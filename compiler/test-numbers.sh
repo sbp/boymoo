@@ -1,12 +1,23 @@
 set -eu
 export LC_ALL=C
 
-dir=build/compiler/numbers-test
+# The program runs on the reference runner, RUNNER or
+# build/runner/boymoo-run, and is compiled by the compiler on that runner;
+# the two must write the same bytes. The files go into
+# build/compiler/numbers-test, or into BOYMOO_SCRATCH/numbers-test if
+# BOYMOO_SCRATCH is set.
+work=${BOYMOO_SCRATCH:-build/compiler}
+dir=${work%/}/numbers-test
 mkdir -p "$dir"
 runner=${RUNNER:-build/runner/boymoo-run}
 export RUNNER="$runner"
 compiler=build/compiler
-export TMPDIR="$PWD/$dir"
+TMPDIR=$PWD/$dir
+if [ "${dir#/}" != "$dir" ]
+then
+  TMPDIR=$dir
+fi
+export TMPDIR
 
 # The printer uses signed binary for integers, including character codes.
 # It uses delimiters for the parts of fractions, complex rationals and conses.

@@ -27,6 +27,12 @@
 # megabytes (its -m) if that is set.  CANONICALISER may name a directory
 # whose package.core and canonicaliser.core the runner runs in place of
 # those of canonicaliser/.  The two give the same output.
+#
+# Under BOYMOO_SUITE, which the suite of suite/README.md sets, it builds
+# neither the executable nor the runner, which the suite's jobs
+# tools.compiled and runner.build build, and fails if the one it needs is
+# missing.  It keeps its temporary files in the directory BOYMOO_SCRATCH
+# if that is set.
 
 usage() {
   echo "usage: sh canonicaliser/canonicalise.sh [-w WORD]... [-p FILE]... FILE..." >&2
@@ -148,8 +154,9 @@ then
   usage
 fi
 
-mkdir -p build/canonicaliser || exit 2
-out=build/canonicaliser/out.$$
+work=${BOYMOO_SCRATCH:-build/canonicaliser}
+mkdir -p "$work" || exit 2
+out=$work/out.$$
 trap 'rm -f "$out" "$out".*' 0
 
 # Writes the name of the text numbered $k, counting from 1: spec/ground.txt,
@@ -165,9 +172,23 @@ failure() {
   exit 1
 }
 
+# Fails, under BOYMOO_SUITE, if the executable $1 is missing.
+needs() {
+  if [ ! -x "$1" ]
+  then
+    echo "canonicaliser/canonicalise.sh: $1 is missing; under BOYMOO_SUITE the job $2 builds it" >&2
+    exit 2
+  fi
+}
+
 if [ -z "$TOOLS_ON_RUNNER" ]
 then
-  sh canonicaliser/build.sh canonicalise || exit 2
+  if [ -n "$BOYMOO_SUITE" ]
+  then
+    needs build/canonicaliser/canonicalise tools.compiled
+  else
+    sh canonicaliser/build.sh canonicalise || exit 2
+  fi
   . compiler/frame.sh
   kind=w
   space=
@@ -210,7 +231,12 @@ fi
 if [ -z "$RUNNER" ]
 then
   RUNNER=build/runner/boymoo-run
-  make -s -f runner/Makefile > /dev/null || exit 2
+  if [ -n "$BOYMOO_SUITE" ]
+  then
+    needs "$RUNNER" runner.build
+  else
+    make -s -f runner/Makefile > /dev/null || exit 2
+  fi
 fi
 program=${CANONICALISER:-canonicaliser}
 memory=

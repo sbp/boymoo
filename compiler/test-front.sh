@@ -7,10 +7,25 @@ export LC_ALL=C
 # runner, compiler/compile.sh; and with an argument that names another
 # compiled compiler, that executable. With RUNNER set in the environment,
 # the reference runner is that runner in place of build/runner/boymoo-run.
+# With -s I/N it runs only the cases numbered I, I + N, I + 2N and so on,
+# counted from 1 in the order below, so that N runs, with I from 1 to N, run
+# each case once between them. It keeps its files in a new directory under
+# build/compiler, or under BOYMOO_SCRATCH if that is set.
 usage() {
-    printf 'Usage: sh compiler/test-front.sh [--reference | COMPILER]\n' >&2
+    printf 'Usage: sh compiler/test-front.sh [-s I/N] [--reference | COMPILER]\n' >&2
     exit 2
 }
+slice=1/1
+if [ "${1-}" = -s ]
+then
+  [ "$#" -ge 2 ] || usage
+  slice=$2
+  shift 2
+fi
+printf '%s\n' "$slice" | grep -q -x -E '[1-9][0-9]*/[1-9][0-9]*' || usage
+slice_i=${slice%/*}
+slice_n=${slice#*/}
+[ "$slice_i" -le "$slice_n" ] || usage
 [ "$#" -le 1 ] || usage
 case ${1-} in
     '') compiler=build/compiler/compiler-2 ;;
@@ -24,10 +39,19 @@ runner=${RUNNER:-build/runner/boymoo-run}
 export RUNNER="$runner"
 . compiler/decode.sh
 
-mkdir -p build/compiler
-dir=$(mktemp -d build/compiler/front.XXXXXX)
+work=${BOYMOO_SCRATCH:-build/compiler}
+mkdir -p "$work"
+dir=$(mktemp -d "${work%/}/front.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
+
+# Counts the cases, and succeeds when the case just counted is one that
+# this run takes.
+cases=0
+mine() {
+  cases=$((cases + 1))
+  [ $(((cases - 1) % slice_n + 1)) -eq "$slice_i" ]
+}
 
 # The package statements of the ground theory, which the canonicaliser
 # picks out by reading the forms.
@@ -69,6 +93,7 @@ cat > "$dir/attachment-to-if.program" <<'EOF'
 EOF
 
 check() {
+    mine || return 0
     name=$1
     expected=$2
     packages=$dir/$name.packages
@@ -183,6 +208,7 @@ compile_input() {
 # must compile to the same executable, which must write the bytes of
 # NAME.expected for the input "correct".
 check_layout() {
+  mine || return 0
   name=$1
   for text in canonical layout
   do
@@ -331,20 +357,28 @@ reject in-package-hidden \
   'an in-package statement that names a hidden package'
 
 # A form that the input ends before it is finished, after the entry form.
-cp "$dir/ground.packages" "$dir/unfinished-last.input"
-printf '(entry ACL2::MAIN)\n(define COMMON-LISP::NIL (ACL2::MAIN (ACL2::X) ACL2::X)' \
-  >> "$dir/unfinished-last.input"
-compiler_status=0
-if [ -n "$compiler" ]
+if mine
 then
-  "$compiler" < "$dir/unfinished-last.input" > "$dir/executable" 2> "$dir/compiler.err" \
-    || compiler_status=$?
-else
-  sh compiler/compile.sh "$dir/unfinished-last.input" > "$dir/executable" 2> "$dir/compiler.err" \
-    || compiler_status=$?
+  cp "$dir/ground.packages" "$dir/unfinished-last.input"
+  printf '(entry ACL2::MAIN)\n(define COMMON-LISP::NIL (ACL2::MAIN (ACL2::X) ACL2::X)' \
+    >> "$dir/unfinished-last.input"
+  compiler_status=0
+  if [ -n "$compiler" ]
+  then
+    "$compiler" < "$dir/unfinished-last.input" > "$dir/executable" 2> "$dir/compiler.err" \
+      || compiler_status=$?
+  else
+    sh compiler/compile.sh "$dir/unfinished-last.input" > "$dir/executable" 2> "$dir/compiler.err" \
+      || compiler_status=$?
+  fi
+  printf 'unfinished-last compiler status %s\n' "$compiler_status"
+  [ "$compiler_status" -eq 1 ]
+  [ ! -s "$dir/executable" ]
 fi
-printf 'unfinished-last compiler status %s\n' "$compiler_status"
-[ "$compiler_status" -eq 1 ]
-[ ! -s "$dir/executable" ]
 
-printf 'All front-end cases agree.\n'
+if [ "$slice" = 1/1 ]
+then
+  printf 'All front-end cases agree.\n'
+else
+  printf 'All front-end cases of slice %s agree.\n' "$slice"
+fi

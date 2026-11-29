@@ -7,26 +7,37 @@
 #
 #     sh compiler/proofs/certify-sets.sh
 #     sh compiler/proofs/certify-sets.sh --foundations
+#     sh compiler/proofs/certify-sets.sh --set SET
 #     sh compiler/proofs/certify-sets.sh --books SET BOOK ...
 #
 # With no argument it certifies the foundations and then every set, by the
 # certify.sh of each set's directory, which names its books in order. With
-# --foundations it certifies the foundations alone, and with --books it
-# certifies the books named, of the set SET, after the foundations. Each
+# --foundations it certifies the foundations alone; with --set, the
+# foundations and then the one set SET, by its certify.sh; and with
+# --books, the books named, of the set SET, after the foundations. Each
 # book is certified in build/compiler/proofs/sets/, after copying it
 # there, with the packages of the compiler, of the models and of
-# compiler/proofs/foundations/package.lsp.
+# compiler/proofs/foundations/package.lsp. Every certificate is removed
+# before its book is certified. Under the commit suite (BOYMOO_SUITE set)
+# the books are certified in the directory sets of the job's own scratch
+# directory, BOYMOO_SCRATCH, and the suite runs each set, with
+# --set, in a job of its own.
 
 set -eu
 export LC_ALL=C
 
 root=compiler/proofs
 work=build/compiler/proofs/sets
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  work=${BOYMOO_SCRATCH:?}
+  work=${work%/}/sets
+fi
 foundations='machine kernel loading values heap interfaces'
 sets='assembly data linux'
 
 usage() {
-  printf '%s\n' 'Usage: sh compiler/proofs/certify-sets.sh [--foundations | --books SET BOOK ...]' >&2
+  printf '%s\n' 'Usage: sh compiler/proofs/certify-sets.sh [--foundations | --set SET | --books SET BOOK ...]' >&2
   exit 2
 }
 
@@ -114,13 +125,32 @@ certify_foundations() {
 }
 
 mkdir -p "$work/tmp"
-TMPDIR=$PWD/$work/tmp
+case $work in
+  /*)
+    TMPDIR=$work/tmp
+    ;;
+  *)
+    TMPDIR=$PWD/$work/tmp
+    ;;
+esac
 export TMPDIR
 
 case ${1-} in
   --foundations)
     [ "$#" -eq 1 ] || usage
     certify_foundations
+    ;;
+  --set)
+    [ "$#" -eq 2 ] || usage
+    case " $sets " in
+      *" $2 "*)
+        ;;
+      *)
+        usage
+        ;;
+    esac
+    certify_foundations
+    sh "$root/$2/certify.sh"
     ;;
   --books)
     [ "$#" -ge 3 ] || usage

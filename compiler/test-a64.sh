@@ -2,9 +2,26 @@
 set -eu
 export LC_ALL=C
 
-sh compiler/build.sh -d build/compiler/a64 -x a64
-dir=build/compiler/a64
-export TMPDIR="$PWD/$dir"
+# The assembler of compiler/a64.lisp, certified and exported into
+# build/compiler/a64 by compiler/build.sh, run on the reference runner
+# (RUNNER or build/runner/boymoo-run), against clang and otool. Under
+# BOYMOO_SUITE, which the suite of suite/README.md sets, its job
+# compiler.a64 runs compiler/build.sh instead. The other files go into
+# build/compiler/a64, or into BOYMOO_SCRATCH if that is set.
+build=build/compiler/a64
+if [ -z "${BOYMOO_SUITE-}" ]
+then
+  sh compiler/build.sh -d "$build" -x a64
+fi
+dir=${BOYMOO_SCRATCH:-$build}
+dir=${dir%/}
+mkdir -p "$dir"
+TMPDIR=$PWD/$dir
+if [ "${dir#/}" != "$dir" ]
+then
+  TMPDIR=$dir
+fi
+export TMPDIR
 
 cat > "$dir/examples" <<'EXAMPLES'
 Lstart:|(KEYWORD::LABEL "start")
@@ -100,9 +117,9 @@ printf 'aBc' > "$dir/payload"
     printf ' (COMMON-LISP::QUOTE COMMON-LISP::NIL))) (COMMON-LISP::QUOTE COMMON-LISP::NIL))))\n'
 } > "$dir/example.term"
 
-"${RUNNER:-build/runner/boymoo-run}" -j -p spec/ground.txt -p "$dir/compiler.statements" \
-    "$dir/ground.program" "$dir/library.statements" \
-    "$dir/compiler.program" < "$dir/example.term" > "$dir/example.string"
+"${RUNNER:-build/runner/boymoo-run}" -j -p spec/ground.txt -p "$build/compiler.statements" \
+    "$build/ground.program" "$build/library.statements" \
+    "$build/compiler.program" < "$dir/example.term" > "$dir/example.string"
 
 awk '
     function byte(s, first, second) {

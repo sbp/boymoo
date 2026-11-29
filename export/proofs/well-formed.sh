@@ -1,8 +1,26 @@
 #!/bin/sh
 # Certify the exporter well-formedness proofs and run their ACL2 tests.
-# Run from the root of the repository.
+# Run from the root of the repository. The books and logs are in
+# build/export/acl2, and each run of ACL2 may take 300 seconds. Under the
+# commit suite (BOYMOO_SUITE set), where other jobs run beside it, they
+# are in the directory acl2 of the job's own scratch directory,
+# BOYMOO_SCRATCH, with the ground functions, and each run of ACL2 may take
+# 1,800 seconds.
 
 dir=build/export/acl2
+limit=300
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  dir=${BOYMOO_SCRATCH:?}
+  dir=${dir%/}/acl2
+  limit=1800
+fi
+
+# No other script writes DIR while this one does: it holds the
+# directory's lock (export/lock.sh), under which the export/certify.sh
+# it runs goes on.
+. export/lock.sh
+lock_directory "$dir"
 books='well-formed-syntax well-formed-terms well-formed-world well-formed-items well-formed-names well-formed'
 
 fail() {
@@ -10,7 +28,7 @@ fail() {
     exit 1
 }
 
-sh export/certify.sh || fail 'exporter books: failed'
+sh export/certify.sh -d "$dir" || fail 'exporter books: failed'
 
 for book in $books; do
     log=$dir/$book.out
@@ -19,7 +37,7 @@ for book in $books; do
         printf '%s\n' '(ld "checks/version.lsp")'
         printf '(certify-book "%s/%s" 0 nil :pcert nil :skip-proofs-okp nil :defaxioms-okp nil :ttags nil)\n' "$dir" "$book"
         printf '%s\n' '(good-bye)'
-    } | timeout -k 5 300 acl2 > "$log" 2>&1
+    } | timeout -k 5 "$limit" acl2 > "$log" 2>&1
     if [ "$?" -ne 0 ] || [ ! -f "$dir/$book.cert" ] ||
         ! grep -q '^\* Step 4:  Write the certificate' "$log" ||
         grep -q '^ACL2 Error' "$log"; then
@@ -33,22 +51,28 @@ done
 # The functions that the define forms of the ground theory define, as
 # ACL2's own reader reads spec/ground.txt (export/ground-fns.sh).
 . export/ground-fns.sh
-ground_fns || fail 'ACL2 could not read spec/ground.txt; see build/export/ground-fns.lsp.log'
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  ground_fns "$dir/ground-fns.lsp" "$dir/canon"
+else
+  ground_fns
+fi
+[ "$?" -eq 0 ] || fail "ACL2 could not read spec/ground.txt; see $ground_fns_file.log"
 
 log=$dir/well-formed-tests.out
 {
-    cat <<'EOF'
+    cat <<EOF
 (ld "checks/version.lsp")
 (assign wf-initial-world (w state))
 (assign wf-initial-hi (max-absolute-event-number (w state)))
-(include-book "build/export/acl2/canon" :uncertified-okp nil
+(include-book "$dir/canon" :uncertified-okp nil
               :skip-proofs-okp nil :defaxioms-okp nil :ttags nil)
-(include-book "build/export/acl2/core" :uncertified-okp nil
+(include-book "$dir/core" :uncertified-okp nil
               :skip-proofs-okp nil :defaxioms-okp nil :ttags nil)
 (ld "export/export.lsp")
 (set-guard-checking :none)
 EOF
-    echo '(ld "build/export/ground-fns.lsp")'
+    printf '(ld "%s")\n' "$ground_fns_file"
     echo '(assign wf-ground-fns (@ bx-ground-fns))'
     cat <<'EOF'
 (er-progn
@@ -302,7 +326,7 @@ EOF
        :failed))))
 (good-bye)
 EOF
-} | timeout -k 5 300 acl2 > "$log" 2>&1
+} | timeout -k 5 "$limit" acl2 > "$log" 2>&1
 status=$?
 
 for test in CERTIFICATES \

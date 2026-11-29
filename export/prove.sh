@@ -21,7 +21,9 @@
 #     faithful      each form says what ACL2's world holds
 #
 # No set needs another's books.  The guards set certifies its books
-# afresh each time (export/certify.sh --fresh-guards).
+# afresh each time (export/certify.sh --fresh-guards).  The commit suite
+# does not run this script: it runs the five sets as jobs of their own,
+# and the tests of faithful in two parts (suite/jobs/proofs.py).
 #
 # It prints one line for each set and a last line that says whether all
 # passed, and exits with status 0 only then.  What each set printed is

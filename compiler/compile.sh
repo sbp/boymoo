@@ -8,7 +8,9 @@
 # With -v the runner also prints its time and peak of memory. With -m the
 # runner holds at most MEGABYTES megabytes (runner/README.md); without it,
 # the runner's own default applies. With RUNNER set in the environment, it
-# uses that runner in place of build/runner/boymoo-run.
+# uses that runner in place of build/runner/boymoo-run. It keeps its
+# temporary files in a new directory under build/compiler, or under
+# BOYMOO_SCRATCH if that is set.
 set -eu
 export LC_ALL=C
 
@@ -28,8 +30,9 @@ if [ "$#" -ne 1 ] || [ ! -r "$1" ]; then
     exit 2
 fi
 
-mkdir -p build/compiler
-dir=$(mktemp -d build/compiler/compile.XXXXXX)
+work=${BOYMOO_SCRATCH:-build/compiler}
+mkdir -p "$work"
+dir=$(mktemp -d "${work%/}/compile.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 

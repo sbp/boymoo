@@ -18,8 +18,16 @@ if [ ! -f "$b2_shared.cert" ] || [ ! -f "$b2_shared.lisp" ]; then
     exit 2
 fi
 
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$b2_work" "$b2_acl2" || exit 2
 lock=$b2_work/build.lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/b2.lock
+fi
 if ! mkdir "$lock"; then
     echo "prover/b2/build.sh: could not acquire $lock" >&2
     exit 2

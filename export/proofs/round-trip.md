@@ -1,6 +1,6 @@
 # The printer and reader
 
-Run `sh export/proofs/round-trip.sh` from the repository root with ACL2 8.7. It certifies the round-trip books beside the printer, `checks/canon.lisp`, and the exporter core, with copies of the checker's `base` and `read` books. It checks the certificate annotations, the printer's guards, and the theorem hypotheses on actual ACL2 package declarations.
+Run `sh export/proofs/round-trip.sh` from the repository root with ACL2 8.7. It certifies the round-trip books beside the printer, `checks/canon.lisp`, and the exporter core, with copies of the checker's `base` and `read` books. It checks the certificate annotations, the printer's guards, and the theorem hypotheses on actual ACL2 package declarations. In the commit suite (`suite/jobs/proofs.py`) it certifies all of them in the job's own scratch directory instead of `build/export/acl2/`.
 
 The reader's unit is a **form**: the characters of one form, from its opening parenthesis to its closing one, which `boymoo::parse-form` reads with a word table, a package table and a current package (`checker/read.lisp`). The printer's unit is the text of one form, which `bm-form` writes without the line feed that the file writer puts after it.
 

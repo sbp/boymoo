@@ -18,19 +18,30 @@
 #      status on each case of 1 and 2, and on spec/ground.txt by range.
 #
 # The reference runner is RUNNER, or build/runner/boymoo-run, which it
-# builds with runner/Makefile.
+# builds with runner/Makefile; under BOYMOO_SUITE, which the suite of
+# suite/README.md sets and whose job runner.build builds the runner, it
+# does not build it, and fails if it is missing.
 #
 # It prints a line for each failure and for each group, and a last line that
-# says whether all passed.  It writes into build/forms/test/.
+# says whether all passed.  It writes into build/forms/test/, or into
+# BOYMOO_SCRATCH/test/ if BOYMOO_SCRATCH is set.
 
 if [ -z "$RUNNER" ]
 then
   RUNNER=build/runner/boymoo-run
-  make -s -f runner/Makefile > /dev/null || exit 2
+  if [ -z "$BOYMOO_SUITE" ]
+  then
+    make -s -f runner/Makefile > /dev/null || exit 2
+  elif [ ! -x "$RUNNER" ]
+  then
+    echo "forms/test.sh: $RUNNER is missing; under BOYMOO_SUITE the job runner.build builds it" >&2
+    exit 2
+  fi
 fi
 export RUNNER
 
-t=build/forms/test
+t=${BOYMOO_SCRATCH:-build/forms}
+t=${t%/}/test
 rm -rf "$t"
 mkdir -p "$t" || exit 2
 failed=0

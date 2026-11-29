@@ -1,10 +1,11 @@
 #!/bin/sh
 # Whether the two readers of the text of spec/formats.md give the same
 # canonical text: the canonicaliser, which canonicaliser/canonicalise.sh
-# runs on the reference runner, and checks/reader.py, written apart from it
-# in Python for tests.  From the root of the repository:
+# runs, and checks/reader.py, written apart from it in Python for tests.
+# From the root of the repository:
 #
 #   sh checks/texts.sh
+#   sh checks/texts.sh K N
 #
 # Each text is given to both with the same arguments, and the two must write
 # the same canonical text, or reject it at the same form of the same file.
@@ -15,19 +16,45 @@
 # and checker-js/cases, where a case's library, library's proofs,
 # statements and proofs are given together, in that order.  It prints a
 # line for each text on which the two differ, and a last line with the
-# counts; it exits with status 0 only if they agree on every text.  It needs
-# python3, and RUNNER as canonicaliser/canonicalise.sh does.  It writes
-# into build/texts/.
+# counts; it exits with status 0 only if they agree on every text.  Given
+# K and N, with 0 < K <= N, it compares only the texts numbered I, counting
+# from 1 in the order above, for which I - K is a multiple of N, so that N
+# runs with K from 1 to N compare each text once.  It needs python3, and
+# RUNNER as canonicaliser/canonicalise.sh does, which it builds unless
+# BOYMOO_SUITE is set.  It writes into build/texts/, or into texts/ under
+# the directory BOYMOO_SCRATCH if that is set.
+
+if [ $# -eq 2 ] && [ "$1" -gt 0 ] && [ "$1" -le "$2" ]
+then
+  k=$1
+  shares=$2
+elif [ $# -eq 0 ]
+then
+  k=1
+  shares=1
+else
+  echo "usage: sh checks/texts.sh [K N]" >&2
+  exit 2
+fi
 
 if [ -z "$RUNNER" ]
 then
   RUNNER=build/runner/boymoo-run
-  make -s -f runner/Makefile > /dev/null || exit 2
+  if [ -z "$BOYMOO_SUITE" ]
+  then
+    make -s -f runner/Makefile > /dev/null || exit 2
+  fi
 fi
 export RUNNER
 
-t=build/texts
+if [ -n "$BOYMOO_SCRATCH" ]
+then
+  t=${BOYMOO_SCRATCH%/}/texts
+else
+  t=build/texts
+fi
 mkdir -p "$t" || exit 2
+i=0
 n=0
 accepted=0
 rejected=0
@@ -39,8 +66,14 @@ place() {
   sed -n 's/^[^:]*: \(.*: form [0-9]*\): .*/\1/p' "$1"
 }
 
-# Gives the arguments to both readers and compares what they write.
+# Gives the arguments to both readers and compares what they write, if
+# the text is one of those that this run compares.
 both() {
+  i=$((i + 1))
+  if [ $(((i - k) % shares)) -ne 0 ]
+  then
+    return
+  fi
   n=$((n + 1))
   sh canonicaliser/canonicalise.sh "$@" > "$t/one" 2> "$t/one.err"
   one=$?

@@ -152,7 +152,10 @@ runs the examples with guard checking enabled.
 Run `sh checker/proofs/guards.sh --require-all` from the repository root.
 The script certifies the guard books into `build/checker/acl2/` and
 reads the annotations on the six checker certificates and each proof
-certificate. It requires that skipped proofs, added axioms and trust
+certificate. In the commit suite (`suite/jobs/proofs.py`) it certifies
+the six checker books, as `checker/build.sh` does, and the guard books
+in the job's own scratch directory instead, and reads the checker's
+exported statements that the suite's job `checker.build` wrote. It requires that skipped proofs, added axioms and trust
 tags are absent. It compares the functions in ACL2's checker world
 with the exported definitions. It checks the guard status of each
 function in ACL2 and checks every call in the translated guards

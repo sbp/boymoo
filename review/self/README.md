@@ -26,6 +26,11 @@ uses the exported statements and the clauses and definitions of
 `build/self/` and passes each input to both checkers. A checker reads
 the library's proofs first, so the source proofs leave out each helper
 entry that those already hold (`forms/forms.sh repeats`).
+With `BOYMOO_SCRATCH` set, it writes to that directory in place of
+`build/self/`. The commit suite (`sh test.sh`, `suite/README.md`) runs it
+as the job `review.self`; the suite sets `BOYMOO_SUITE` and has built the
+checker, the runner and the forms tool first, and the script then builds
+neither the checker nor the runner.
 [run.sh](run.sh)
 
 ## Writing proofs

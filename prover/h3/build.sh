@@ -21,8 +21,16 @@ if [ ! -f "$shared.cert" ] || [ ! -f "$shared.lisp" ]; then
     echo "prover/h3/build.sh: the certified shared book $shared is required" >&2
     exit 2
 fi
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$work" "$dir" || exit 2
 lock=$work/build.lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/h3.lock
+fi
 if ! mkdir "$lock"; then
     echo "prover/h3/build.sh: could not acquire $lock" >&2
     exit 2

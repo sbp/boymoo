@@ -33,6 +33,8 @@ A text that breaks a rule of the format is rejected: the script writes the file,
 
 **The exception.** `compiler/build.sh`, which builds the compiler, and `checker/library.sh` as it calls it, need the tool before any compiler exists; `compiler/build.sh` and `compiler/bootstrap.sh` set `TOOLS_ON_RUNNER`, and with it set `forms.sh` runs `forms.core` on the reference runner instead, and writes the same output. `RUNNER` then names the reference runner to use; without it the script builds `build/runner/boymoo-run` with `runner/Makefile`. `RUNNER_MEGABYTES`, if set, is the limit of memory in megabytes given to the runner (its `-m`), in place of the runner's default of 4,096 (Speed, below).
 
+**Under the suite.** With `BOYMOO_SUITE` set, as the suite of `suite/README.md` sets it, `forms.sh` builds neither the executable nor the runner, which the suite's jobs `tools.compiled` and `runner.build` build, and fails if the one it needs is missing. With `BOYMOO_SCRATCH` set, it keeps its temporary files there.
+
 Some uses, each from the root of the repository:
 
 ```
@@ -70,4 +72,4 @@ Both outputs are the same bytes. The tool holds each text as a list of character
 sh forms/test.sh
 ```
 
-runs the compiled tool and checks that each case of `test/cases.txt` writes what `test/expected/` holds, which covers each operation; that a text which breaks a rule is rejected at the form that fails; that, for files of the repository, the forms from 1 to their count, by `range`, are the canonical text that the canonicaliser writes; and that the compiled tool and the tool on the reference runner write the same bytes, the same error reports and the same status on each case, on that text and on `spec/ground.txt`. Run on 2026-11-28, it printed `all forms tests passed`.
+runs the compiled tool and checks that each case of `test/cases.txt` writes what `test/expected/` holds, which covers each operation; that a text which breaks a rule is rejected at the form that fails; that, for files of the repository, the forms from 1 to their count, by `range`, are the canonical text that the canonicaliser writes; and that the compiled tool and the tool on the reference runner write the same bytes, the same error reports and the same status on each case, on that text and on `spec/ground.txt`. It writes into `build/forms/test/`, or into `BOYMOO_SCRATCH/test/` if `BOYMOO_SCRATCH` is set. Run on 2026-11-28, it printed `all forms tests passed`.

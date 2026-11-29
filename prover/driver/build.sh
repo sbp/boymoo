@@ -33,11 +33,20 @@ for dependency in $set_books; do
     fi
 done
 
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$work" "$checker"
-mkdir "$work/build.lock" || fail 'a driver build is already in progress'
+lock=$work/build.lock
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  lock=${BOYMOO_SCRATCH%/}/driver.lock
+fi
+mkdir "$lock" || fail 'a driver build is already in progress'
 temporary="$exported.tmp.$$"
 trap 'rm -f "$temporary".statements "$temporary".program "$temporary".aids "$temporary".notes "$temporary".readback
-      rm -rf "$work/build.lock"' 0
+      rm -rf "$lock"' 0
 trap 'exit 1' HUP INT TERM
 
 copy_changed() {

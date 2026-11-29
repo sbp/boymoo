@@ -16,7 +16,15 @@ and `build/self/checker.proofs`, with the checker's library,
 `build/checker/library.statements`, and its proofs,
 `build/self/library/checker.proofs`, as the library inputs. It runs
 `sh review/self/run.sh` if any of the four is missing or empty,
-with output in `build/steps/self-build.log`.
+with output in `build/steps/self-build.log`. With `REVIEW_SELF` set to a
+directory where `sh review/self/run.sh` wrote its output, it reads the two
+proofs from there instead, and a missing or empty one is an error. With
+`BOYMOO_SCRATCH` set, everything below that the script writes under
+`build/steps/` goes to that directory instead. The commit suite
+(`sh test.sh`, `suite/README.md`) runs it as the job `review.steps`, after
+the job `review.self`, with `REVIEW_SELF` naming that job's directory,
+so that it checks the proofs that `review.self` wrote from the same
+sources.
 The source build also uses the tools for the exporter and reference runner
 listed in `DETAILS.md`. Both checkers must give `accepted` for the source.
 

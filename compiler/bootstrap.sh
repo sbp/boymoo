@@ -23,11 +23,21 @@
 # sets TOOLS_ON_RUNNER, by which canonicaliser/canonicalise.sh and
 # forms/forms.sh, here and in compiler/build.sh, run on the reference
 # runner.
+#
+# Under BOYMOO_SUITE, which the suite of suite/README.md sets, it does not
+# run compiler/build.sh: the suite's job compiler.build runs it first.
 set -eu
 TOOLS_ON_RUNNER=1
 export TOOLS_ON_RUNNER
 
 dir=build/compiler
+
+# No other script writes build/compiler/ while this one does: it holds the
+# directory's lock (export/lock.sh) to its end, and the compiler/build.sh
+# it runs goes on under it.
+. export/lock.sh
+lock_directory "$dir"
+
 runner=${RUNNER:-build/runner/boymoo-run}
 if [ ! -x "$runner" ]; then
   echo "compiler/bootstrap.sh requires $runner" >&2
@@ -45,8 +55,11 @@ for b in a64 read index data sha256 macos linux runtime qir rt-qir resolve \
         books="$books $b"
     fi
 done
-# shellcheck disable=SC2086
-sh compiler/build.sh -d "$dir" -x $books
+if [ -z "${BOYMOO_SUITE-}" ]
+then
+  # shellcheck disable=SC2086
+  sh compiler/build.sh -d "$dir" -x $books
+fi
 
 # The package statements of the ground theory and of the compiler's
 # statements, which the canonicaliser picks out by reading the forms.
@@ -76,3 +89,4 @@ if ! cmp "$dir/compiler-1" "$dir/compiler-2"; then
     exit 1
 fi
 echo 'The two compiler executables are byte-for-byte identical.'
+unlock_directory "$dir"

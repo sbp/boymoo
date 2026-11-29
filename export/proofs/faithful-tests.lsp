@@ -89,6 +89,9 @@
 
 (assign faithful-label-hi (max-absolute-event-number (w state)))
 
+; export/proofs/faithful.sh writes the directory in which it certified
+; the books in place of build/export/acl2 in the next three forms.
+
 (include-book "build/export/acl2/faithful-attachments"
               :uncertified-okp nil :skip-proofs-okp nil :defaxioms-okp nil
               :ttags nil)
@@ -99,6 +102,20 @@
               :uncertified-okp nil :skip-proofs-okp nil :defaxioms-okp nil
               :ttags nil)
 (set-guard-checking :none)
+
+; A session evaluates the tests that the state global FAITHFUL-SELECTION
+; names, or every test if it is T (export/proofs/faithful.sh). Each top
+; form of a test is (faithful-run NAMES FORM), where NAMES are the tests
+; it reports, and is evaluated if one of them is selected. A test admits
+; no event, and every session admits every event of these files in the
+; same order, so each test sees the same world in every session.
+
+(defmacro faithful-run (names form)
+  (list 'if
+        (list 'or '(eq (@ faithful-selection) t)
+              (list 'intersectp-equal (list 'quote names) '(@ faithful-selection)))
+        form
+        nil))
 
 ; Every test writes a single result. A failed world test also gives the
 ; values of the hypotheses, in the order listed here.
@@ -119,12 +136,13 @@
         (faithful-nonprogram-fns-p ground wrld)))
 
 (defmacro faithful-test-world (name wrld)
-  (list 'let (list (list 'hypotheses
-                        (list 'faithful-hypotheses wrld '(@ faithful-ground-fns))))
-        (list 'prog2$
-              (list 'cw "~%~s0 hypotheses ~x1~%" name 'hypotheses)
-              (list 'faithful-test name
-                    '(equal hypotheses '(t t t t t t t t))))))
+  (list 'faithful-run (list name)
+        (list 'let (list (list 'hypotheses
+                              (list 'faithful-hypotheses wrld '(@ faithful-ground-fns))))
+              (list 'prog2$
+                    (list 'cw "~%~s0 hypotheses ~x1~%" name 'hypotheses)
+                    (list 'faithful-test name
+                          '(equal hypotheses '(t t t t t t t t)))))))
 
 (faithful-test-world "initial world" (@ faithful-boot-world))
 (faithful-test-world "world with hidden packages" (@ faithful-hidden-world))
@@ -229,79 +247,82 @@
           (faithful-first-program-problem (cdr forms) translations wrld)
         (list word (car args))))))
 
-(mv-let (statements program notes)
-  (bx-library-forms (@ faithful-ground-fns) (@ faithful-boot-hi)
-                    (@ faithful-program-translations) (w state))
-  (let* ((wrld (w state))
-         (problem (faithful-first-statement-problem statements wrld))
-         (program-problem (faithful-first-program-problem
-                           program (@ faithful-program-translations) wrld)))
-    (prog2$ (cw "~%Library statements ~x0, first mismatch ~x1~%" (len statements) problem)
-            (progn$
-             (faithful-test "library statement data"
-                            (and (not problem)
-                                 (subsetp-equal '("define" "theorem" "constrain" "reserve")
-                                                (strip-cars statements))
-                                 (faithful-constraint-example-p statements t wrld)
-                                 (faithful-constraint-example-p statements nil wrld)))
-             (faithful-test
-              "library constraint outcomes"
-              (faithful-test-constraint-reports-p
-               (bx-events wrld 0 (@ faithful-boot-hi) nil) statements notes t wrld))
-             (cw "~%Library program forms ~x0, first mismatch ~x1~%"
-                 (len program) program-problem)
-             (faithful-test "library program data"
-                            (and (not program-problem)
-                                 (member-equal "attach" (strip-cars program))
-                                 (not (getprop 'access-event-tuple-local-p
-                                               'unnormalized-body nil
-                                               'current-acl2-world wrld))
-                                 (member-equal
-                                  '("define" (nil (access-event-tuple-local-p (x)
-                                                    (eq (car x) 'local))))
-                                  program)))))))
+(faithful-run ("library statement data" "library constraint outcomes"
+               "library program data")
+ (mv-let (statements program notes)
+   (bx-library-forms (@ faithful-ground-fns) (@ faithful-boot-hi)
+                     (@ faithful-program-translations) (w state))
+   (let* ((wrld (w state))
+          (problem (faithful-first-statement-problem statements wrld))
+          (program-problem (faithful-first-program-problem
+                            program (@ faithful-program-translations) wrld)))
+     (prog2$ (cw "~%Library statements ~x0, first mismatch ~x1~%" (len statements) problem)
+             (progn$
+              (faithful-test "library statement data"
+                             (and (not problem)
+                                  (subsetp-equal '("define" "theorem" "constrain" "reserve")
+                                                 (strip-cars statements))
+                                  (faithful-constraint-example-p statements t wrld)
+                                  (faithful-constraint-example-p statements nil wrld)))
+              (faithful-test
+               "library constraint outcomes"
+               (faithful-test-constraint-reports-p
+                (bx-events wrld 0 (@ faithful-boot-hi) nil) statements notes t wrld))
+              (cw "~%Library program forms ~x0, first mismatch ~x1~%"
+                  (len program) program-problem)
+              (faithful-test "library program data"
+                             (and (not program-problem)
+                                  (member-equal "attach" (strip-cars program))
+                                  (not (getprop 'access-event-tuple-local-p
+                                                'unnormalized-body nil
+                                                'current-acl2-world wrld))
+                                  (member-equal
+                                   '("define" (nil (access-event-tuple-local-p (x)
+                                                     (eq (car x) 'local))))
+                                   program))))))))
 
-(mv-let (statements program notes aids)
-  (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-boot-hi)
-                        (@ faithful-sample-hi) nil (system-books-dir state) (cbd)
-                        (w state))
-  (declare (ignore aids))
-  (let* ((wrld (w state))
-         (problem (faithful-first-statement-problem statements wrld))
-         (program-problem (faithful-first-program-problem program nil wrld)))
-    (prog2$ (cw "~%Book statements ~x0, first mismatch ~x1~%" (len statements) problem)
-            (progn$
-             (faithful-test "book statement data"
-                            (and (not problem)
-                                 (subsetp-equal '("define" "theorem" "axiom" "package"
-                                                  "hidden-package" "choose" "constrain"
-                                                  "reserve")
-                                                (strip-cars statements))))
-             (faithful-test
-              "book constraint outcomes"
-              (faithful-test-constraint-reports-p
-               (bx-events wrld (@ faithful-boot-hi) (@ faithful-sample-hi) nil)
-               statements notes nil wrld))
-             (cw "~%Book program forms ~x0, first mismatch ~x1~%"
-                 (len program) program-problem)
-             (faithful-test "book program data"
-                            (and (not program-problem)
-                                 (member-equal "attach" (strip-cars program))
-                                 (member-equal
-                                  '("define" (nil (faithful-executable-example (x) (cons x x))))
-                                  program)))
-             (faithful-test "constraint with guard holders"
-                            (let* ((formula (getprop 'faithful-guarded-law 'theorem
-                                                     nil 'current-acl2-world wrld))
-                                   (terms (faithful-stored-constraint 'faithful-guarded wrld)))
-                              (and (equal (len terms) 2)
-                                   (not (subsetp-equal (flatten-ands-in-lit formula)
-                                                       terms))
-                                   (equal (faithful-matching-conjuncts formula terms)
-                                          terms)
-                                   (member-equal
-                                    (list "constrain"
-                                          (list '((faithful-guarded 1))
-                                                (list (list 'faithful-guarded-law formula))))
-                                    statements))))))))
-
+(faithful-run ("book statement data" "book constraint outcomes" "book program data"
+               "constraint with guard holders")
+ (mv-let (statements program notes aids)
+   (bx-book-export-forms (@ faithful-ground-fns) (@ faithful-boot-hi) (@ faithful-boot-hi)
+                         (@ faithful-sample-hi) nil (system-books-dir state) (cbd)
+                         (w state))
+   (declare (ignore aids))
+   (let* ((wrld (w state))
+          (problem (faithful-first-statement-problem statements wrld))
+          (program-problem (faithful-first-program-problem program nil wrld)))
+     (prog2$ (cw "~%Book statements ~x0, first mismatch ~x1~%" (len statements) problem)
+             (progn$
+              (faithful-test "book statement data"
+                             (and (not problem)
+                                  (subsetp-equal '("define" "theorem" "axiom" "package"
+                                                   "hidden-package" "choose" "constrain"
+                                                   "reserve")
+                                                 (strip-cars statements))))
+              (faithful-test
+               "book constraint outcomes"
+               (faithful-test-constraint-reports-p
+                (bx-events wrld (@ faithful-boot-hi) (@ faithful-sample-hi) nil)
+                statements notes nil wrld))
+              (cw "~%Book program forms ~x0, first mismatch ~x1~%"
+                  (len program) program-problem)
+              (faithful-test "book program data"
+                             (and (not program-problem)
+                                  (member-equal "attach" (strip-cars program))
+                                  (member-equal
+                                   '("define" (nil (faithful-executable-example (x) (cons x x))))
+                                   program)))
+              (faithful-test "constraint with guard holders"
+                             (let* ((formula (getprop 'faithful-guarded-law 'theorem
+                                                      nil 'current-acl2-world wrld))
+                                    (terms (faithful-stored-constraint 'faithful-guarded wrld)))
+                               (and (equal (len terms) 2)
+                                    (not (subsetp-equal (flatten-ands-in-lit formula)
+                                                        terms))
+                                    (equal (faithful-matching-conjuncts formula terms)
+                                           terms)
+                                    (member-equal
+                                     (list "constrain"
+                                           (list '((faithful-guarded 1))
+                                                 (list (list 'faithful-guarded-law formula))))
+                                     statements)))))))))

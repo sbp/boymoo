@@ -1,30 +1,17 @@
-# Shell functions for checker/check.sh and checker/books.sh, which read
-# this file with the command ".".
+# Shell functions for the scripts of checker/ and others that run the
+# checker on the reference runner, which read this file with the command
+# ".".
 
 # Writes, as a quoted constant, the string whose characters are the bytes
 # of the file $1, in the text of spec/formats.md, section 2: the double
 # quote is written as a backslash and a double quote, the backslash as two
-# backslashes, and every other byte as itself.  A file that holds only line
-# feeds and bytes from 32 to 126, as most texts do, is written a line at a
-# time: sed writes the two escapes, and awk joins the lines with line feeds
-# and ends with one if the file does, which needs a sed and an awk that
-# take lines of any length.  Any other file is written a byte at a time,
-# from od.
+# backslashes, and every other byte as itself.  sed writes the two escapes,
+# which needs a sed that takes lines of any length and every byte, NUL
+# among them, and that ends its output with a line feed only if the file
+# ends with one, as canonicaliser/canonicalise.sh also needs.
 quote() {
   printf '(COMMON-LISP::QUOTE "'
-  if [ "$(LC_ALL=C tr -d ' -~\n' < "$1" | wc -c)" -eq 0 ]
-  then
-    last=$(tail -c 1 "$1" | od -A n -t u1 | tr -d ' ')
-    LC_ALL=C sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$1" \
-      | LC_ALL=C awk -v last="$last" '{ printf "%s%s", (NR > 1 ? "\n" : ""), $0 }
-                                      END { if (last == 10) printf "\n" }'
-  else
-    od -A n -v -t u1 "$1" \
-      | LC_ALL=C awk '{ for (i = 1; i <= NF; i++) {
-                          c = $i + 0
-                          if (c == 34 || c == 92) printf "\\"
-                          printf "%c", c } }'
-  fi
+  LC_ALL=C sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$1"
   printf '")'
 }
 

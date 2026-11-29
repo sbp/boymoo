@@ -1,6 +1,7 @@
 """Writes the proofs that skip every obligation of a book.
 
 Usage: python3 checker/skips.py LIBRARY STATEMENTS > PROOFS
+       python3 checker/skips.py LIBRARY STATEMENTS PROOFS [STATEMENTS PROOFS]...
 
 For each statement of STATEMENTS that has obligations (spec/formats.md,
 section 6) it writes the entry (skip NAME): NAME is the theorem's name, or
@@ -10,8 +11,13 @@ or of a constrain statement with at least one formula.  A statement that
 repeats an earlier statement of LIBRARY or of STATEMENTS, with the same
 word and equal data (the same canonical text), takes no entry.  It reads
 the forms of the files with checks/reader.py, whatever their layout, with
-the packages that spec/ground.txt and the two files declare.  This is a
-tool for the tests and no part of the checker.
+the packages that spec/ground.txt and the two files declare.
+
+With two arguments it writes the proofs to standard output.  With pairs of
+STATEMENTS and PROOFS after LIBRARY it writes the proofs of each STATEMENTS,
+with LIBRARY as its library, to the file PROOFS that follows it, and reads
+spec/ground.txt and LIBRARY once for all of them.  This is a tool for the
+tests and no part of the checker.
 """
 
 import os
@@ -44,11 +50,11 @@ def read(path):
         return f.read()
 
 
-def main():
-    library, statements = read(sys.argv[1]), read(sys.argv[2])
-    packages = reader.packages_of(read(GROUND), library, statements)
-    seen = set(reader.canonical([form]) for form in reader.forms(library, packages))
-    out = sys.stdout.buffer
+def skips(seen, packages, statements):
+    """The proofs of the text STATEMENTS, read after a library whose
+    statements have the canonical texts SEEN, with the table of packages
+    PACKAGES in force after that library; the table is extended."""
+    seen, out = set(seen), []
     for word, data in reader.forms(statements, packages):
         text = reader.canonical([(word, data)])
         if text in seen:
@@ -65,7 +71,27 @@ def main():
             if data[1] != NIL:
                 name = data[0][0][0]
         if name is not None:
-            out.write(b"(skip " + reader.write(name) + b")\n")
+            out.append(b"(skip " + reader.write(name) + b")\n")
+    return b"".join(out)
 
 
-main()
+def main(args):
+    if len(args) < 2 or (len(args) > 2 and len(args) % 2 == 0):
+        sys.stderr.write("usage: python3 checker/skips.py LIBRARY STATEMENTS [PROOFS [STATEMENTS PROOFS]...]\n")
+        return 2
+    packages = reader.packages_of(read(GROUND))
+    seen = set(reader.canonical([form]) for form in reader.forms(read(args[0]), packages))
+    if len(args) == 2:
+        sys.stdout.buffer.write(skips(seen, packages, read(args[1])))
+        return 0
+    for statements, proofs in zip(args[1::2], args[2::2]):
+        # Each text extends its own copy of the table; no package statement
+        # changes the imports of a package already in the table.
+        table = {name: [hidden, imports] for name, (hidden, imports) in packages.items()}
+        text = skips(seen, table, read(statements))
+        with open(proofs, "wb") as f:
+            f.write(text)
+    return 0
+
+
+sys.exit(main(sys.argv[1:]))

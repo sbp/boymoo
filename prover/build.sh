@@ -16,6 +16,10 @@ fi
 
 work=build/prover
 dir=$work/acl2
+# No other script writes build/prover/ while this one does: it holds the
+# directory's lock (export/lock.sh), or goes on under prover/build-all.sh's.
+. export/lock.sh
+lock_directory build/prover
 mkdir -p "$dir" || exit 2
 stale=0
 if ! cmp -s prover/package.lsp "$dir/package.lsp"; then

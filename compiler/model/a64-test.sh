@@ -8,8 +8,35 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --certify-only ]; }; then
     exit 2
 fi
 
-mkdir -p build/compiler/a64-model
-dir=$(mktemp -d build/compiler/a64-model/test.XXXXXX)
+# Each run works in a new directory under build/compiler/a64-model, and
+# bounds each run of ACL2 and of the runner by 10 seconds, the export by
+# 15 and the processor by 5. Under the commit suite (BOYMOO_SUITE set),
+# where other jobs run beside it, it works in the job's own scratch
+# directory, BOYMOO_SCRATCH, writes the export there (EXPORT_BOOKS_DIR of
+# export/book.sh), and allows 300 seconds for each run of ACL2, of the
+# export and of the runner, and 60 for the processor.
+acl2_limit=10
+export_limit=15
+runner_limit=10
+cases_limit=5
+books=build/export/books
+if [ -n "${BOYMOO_SUITE-}" ]
+then
+  scratch=${BOYMOO_SCRATCH:?}
+  scratch=${scratch%/}
+  dir=$scratch/a64-test
+  mkdir -p "$dir"
+  books=$scratch/export
+  EXPORT_BOOKS_DIR=$books
+  export EXPORT_BOOKS_DIR
+  acl2_limit=300
+  export_limit=300
+  runner_limit=300
+  cases_limit=60
+else
+  mkdir -p build/compiler/a64-model
+  dir=$(mktemp -d build/compiler/a64-model/test.XXXXXX)
+fi
 export TMPDIR="$PWD/$dir"
 
 certify() {
@@ -18,7 +45,7 @@ certify() {
     for book do
         (cd "$work" &&
             printf '(ld "version.lsp")\n(ld "package.lsp")\n(certify-book "%s" 1 nil :skip-proofs-okp nil :defaxioms-okp nil :ttags nil)\n(good-bye)\n' "$book" |
-            timeout 10 acl2 > "$book.out" 2>&1)
+            timeout "$acl2_limit" acl2 > "$book.out" 2>&1)
         if [ ! -s "$work/$book.cert" ]; then
             printf 'Certification failed. See %s/%s.out.\n' "$work" "$book" >&2
             exit 1
@@ -41,8 +68,8 @@ if [ "$#" -eq 0 ]; then
     cp checks/version.lsp compiler/package.lsp compiler/a64.lisp compiler/sha256.lisp \
         compiler/macos.lisp compiler/model/a64-test-image.lisp "$dir/image/"
     certify "$dir/image" a64 sha256 macos a64-test-image
-    timeout 15 sh export/book.sh "$dir/image/a64-test-image"
-    exported=build/export/books/$dir/image/a64-test-image
+    timeout "$export_limit" sh export/book.sh "$dir/image/a64-test-image"
+    exported=$books/$dir/image/a64-test-image
     . compiler/readback.sh
     readback_agrees "$exported.readback"
     sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program"
@@ -50,7 +77,7 @@ if [ "$#" -eq 0 ]; then
       "$dir/library.program"
 
     printf '%s\n' '(BOYMOO-COMPILER::A64-TEST-IMAGE)' |
-        timeout 10 env time -p "$runner" -v -j -m 128 -p spec/ground.txt \
+        timeout "$runner_limit" env time -p "$runner" -v -j -m 128 -p spec/ground.txt \
             -p "$exported.statements" "$dir/ground.program" "$dir/library.program" \
             "$exported.program" > "$dir/image.string" 2> "$dir/runner.out"
     cat "$dir/runner.out"
@@ -62,7 +89,7 @@ if [ "$#" -eq 0 ]; then
     fi
     chmod +x "$dir/cases"
 
-    timeout 5 "$dir/cases" > "$dir/stdout"
+    timeout "$cases_limit" "$dir/cases" > "$dir/stdout"
     {
         printf "(assert-event (boymoo-model::a64-test-compare '("
         # Reverse the bytes of each word for ACL2 hexadecimal notation.
@@ -99,7 +126,7 @@ fi
         printf '(ld "%s/observed.lsp" :ld-error-action :error)\n' "$dir"
     fi
     printf '(good-bye)\n'
-} | timeout 10 acl2 > "$dir/test.out" 2>&1
+} | timeout "$acl2_limit" acl2 > "$dir/test.out" 2>&1
 if ! grep -Fq 'A64 model checks passed.' "$dir/test.out"; then
     printf 'A64 model checks failed. See %s/test.out.\n' "$dir" >&2
     exit 1

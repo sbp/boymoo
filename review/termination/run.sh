@@ -5,6 +5,9 @@
 #
 #     sh review/termination/run.sh            the library and every book of export/books.txt
 #     sh review/termination/run.sh BOOK ...   the library and the books named
+#     sh review/termination/run.sh --library  the ground theory, the library and the book of cases
+#     sh review/termination/run.sh --books [BOOK ...]
+#                                             the books named, or every book, without the library
 #
 # It needs what checker/build.sh needs, the books of the checker and the
 # printer certified by checker/build.sh and export/certify.sh, which it
@@ -13,43 +16,117 @@
 # book, and the prover's aids), the books build/outer and build/choice
 # that export/run.sh certifies, and timeout, xargs, sort, comm and the
 # usual POSIX tools.  It runs one ACL2 process for the library and one for
-# each book, two at a time (review/termination/one.sh), and prints a line
+# each book, TERMINATION_JOBS (2) at a time (review/termination/one.sh), and prints a line
 # for the ground theory, the library and each book, and a last line that
 # says whether every definition compared agreed.  It writes the same to
 # build/termination/summary.txt, and, for each target, a line for each
 # definition to build/termination/library.txt or
 # build/termination/books/BOOK.txt.
+#
+# With BOYMOO_SCRATCH set, everything but the library's files goes to that
+# directory in place of build/termination/, the export of the book of cases
+# included; the library's files stay in build/termination/, where
+# prover/driver/test.sh reads library.measures.
+# Under the commit suite (suite/README.md), which sets BOYMOO_SUITE, the
+# suite certifies the checker and the printer and runs
+# sh review/termination/one.sh :library first, and this script does none
+# of them.
+
+library=1
+books=1
+case ${1-} in
+  --library)
+    books=0
+    shift
+    if [ "$#" -ne 0 ]
+    then
+      echo 'usage: sh review/termination/run.sh [--library | [--books] [BOOK ...]]' >&2
+      exit 2
+    fi ;;
+  --books)
+    library=0
+    shift ;;
+esac
 
 if [ ! -f build/export/library.statements ]; then
     echo "review/termination/run.sh: no build/export/library.statements; run sh export/run.sh first" >&2
     exit 2
 fi
-sh checker/build.sh || exit 2
-sh export/certify.sh || exit $?
-
-dir=build/termination
-mkdir -p "$dir/books"
-if [ $# -gt 0 ]; then
-    printf '%s\n' "$@" > "$dir/books.list"
-else
-    sed 's/#.*//; s/[[:space:]]*$//; /^$/d' export/books.txt > "$dir/books.list"
+if [ -z "${BOYMOO_SUITE-}" ]
+then
+  sh checker/build.sh || exit 2
+  sh export/certify.sh || exit $?
 fi
+
+# The directory of results, as a path from the root of the repository,
+# since ACL2 names a book of build/ by such a path; and the directory of
+# the exports of the book of cases.
+dir=build/termination
+exports=build/export/books
+if [ -n "${BOYMOO_SCRATCH-}" ]
+then
+  mkdir -p "$BOYMOO_SCRATCH" || exit 2
+  root=$(pwd -P)
+  dir=$(cd "$BOYMOO_SCRATCH" && pwd -P) || exit 2
+  case $dir in
+    "$root"/*)
+      dir=${dir#"$root"/} ;;
+    *)
+      echo "review/termination/run.sh: BOYMOO_SCRATCH must lie inside the repository" >&2
+      exit 2 ;;
+  esac
+  exports=$dir/export
+fi
+TERMINATION_DIR=$dir
+export TERMINATION_DIR
+mkdir -p "$dir/books"
+if [ "$books" -eq 0 ]
+then
+  : > "$dir/books.list"
+elif [ $# -gt 0 ]
+then
+  printf '%s\n' "$@" > "$dir/books.list"
+else
+  sed 's/#.*//; s/[[:space:]]*$//; /^$/d' export/books.txt > "$dir/books.list"
+fi
+results=build/termination/library.txt
+cases=$dir/cases
 
 start=$(date +%s)
-sh review/termination/one.sh :library || exit $?
+if [ "$library" -eq 1 ]
+then
+  if [ -z "${BOYMOO_SUITE-}" ]
+  then
+    TERMINATION_DIR=build/termination sh review/termination/one.sh :library || exit $?
+  fi
 
-# The book of cases, review/termination/cases.lisp, certified into
-# build/termination/ and exported as export/run.sh exports build/choice.
-rm -f "$dir"/cases.*
-cp review/termination/cases.lisp "$dir/cases.lisp"
-echo '(certify-book "build/termination/cases" 0 nil)' |
-    timeout 600 acl2 > "$dir/cases.log" 2>&1
-if [ -f "$dir/cases.cert" ]; then
-    sh export/book.sh build/termination/cases || exit $?
-    sh review/termination/one.sh build/termination/cases || exit $?
+  # The book of cases, review/termination/cases.lisp, certified into the
+  # directory of results and exported as export/run.sh exports build/choice.
+  rm -f "$cases".*
+  cp review/termination/cases.lisp "$cases.lisp"
+  echo "(certify-book \"$cases\" 0 nil)" \
+    | timeout 600 acl2 > "$cases.log" 2>&1
+  if [ -f "$cases.cert" ]
+  then
+    EXPORT_BOOKS_DIR=$exports sh export/book.sh "$cases" || exit $?
+    EXPORT_BOOKS_DIR=$exports sh review/termination/one.sh "$cases" || exit $?
+  fi
 fi
 
-xargs -n 1 -P 2 sh review/termination/one.sh < "$dir/books.list" || exit $?
+# The checker's world after the ground theory and the library is the same
+# for every book: one run of ACL2 writes it to library-world, and each run
+# on a book reads it there rather than admitting the library again.  If
+# that run fails, each book's run admits the library itself.
+if [ -s "$dir/books.list" ]
+then
+  sh review/termination/one.sh :world || exit $?
+  if [ -s "$dir/library-world" ]
+  then
+    TERMINATION_WORLD=$dir/library-world
+    export TERMINATION_WORLD
+  fi
+  xargs -n 1 -P "${TERMINATION_JOBS:-2}" sh review/termination/one.sh < "$dir/books.list" || exit $?
+fi
 end=$(date +%s)
 
 # The counts of one file of results, for the definitions of the set SET:
@@ -93,20 +170,22 @@ counts() {
         }' "$1"
 }
 
-# Whether the measure and relation that the prover's aids AIDS give each
-# function of the book whose statements are STATEMENTS are those of ACL2's
-# world, MEASURES.
-# Both are read as whole texts, whatever their layout.
-aids() {
-  python3 -B review/termination/forms.py aids "$1" "$2" "$3"
-}
+# One Python process reads the texts of every book, with the packages of
+# the ground theory and the library read once (review/termination/forms.py
+# books): it writes to aids.tmp "BOOK same" for each book whose aids give
+# each function the measure and relation of ACL2's world, BOOK.measures,
+# both read as whole texts, whatever their layout; and to defines.tmp the
+# words of each define line of the books' reports with the digest of its
+# statement, which the counts of the books in all use below.
+python3 -B review/termination/forms.py books "$dir" "$dir/books.list" \
+  "$dir/aids.tmp" "$dir/defines.tmp"
 
 # Whether each definition of the book of cases has the class that
 # review/termination/cases.txt gives.
 cases() {
-    f=$dir/books/build/termination/cases.txt
+    f=$dir/books/$cases.txt
     if [ ! -f "$f" ]; then
-        echo "bad cases: the book of cases was not certified, exported or compared; see $dir/cases.log"
+        echo "bad cases: the book of cases was not certified, exported or compared; see $cases.log"
         return
     fi
     sed 's/#.*//; /^$/d' review/termination/cases.txt | sort > "$dir/cases.want"
@@ -124,9 +203,12 @@ cases() {
 {
     echo "sh review/termination/run.sh, run on $(date +%Y-%m-%d) in $((end - start)) seconds"
     echo
-    cases
-    counts "$dir/library.txt" ground "ground theory"
-    counts "$dir/library.txt" library library
+    if [ "$library" -eq 1 ]
+    then
+      cases
+      counts "$results" ground "ground theory"
+      counts "$results" library library
+    fi
     while read -r book; do
         f=$dir/books/$book.txt
         if [ ! -f "build/export/books/$book.statements" ]; then
@@ -136,7 +218,7 @@ cases() {
         else
             line=$(counts "$f" book "$book")
             if [ -f "$dir/books/$book.measures" ] &&
-               [ "$(aids "build/export/books/$book.aids" "$dir/books/$book.measures" "build/export/books/$book.statements")" != same ]; then
+               [ "$(awk -v book="$book" '$1 == book { print $2 }' "$dir/aids.tmp")" != same ]; then
                 line="bad $line; the aids give other measures than ACL2's world"
             fi
             echo "$line"
@@ -148,29 +230,35 @@ cases() {
 # hold it, and once for each distinct define statement.  A book's statements
 # hold those of the books it includes, and two books may define one name
 # differently, so a definition is told by its define statement: the digest
-# of its canonical text, which review/termination/forms.py gives with the
-# words of its line of the report.
-: > "$dir/defines.tmp"
-while read -r book
-do
-  f=$dir/books/$book.txt
-  [ -f "$f" ] || continue
-  python3 -B review/termination/forms.py defines "$f" "build/export/books/$book.statements" \
-    >> "$dir/defines.tmp"
-done < "$dir/books.list"
+# of its canonical text, which review/termination/forms.py gave above with
+# the words of its line of the report, in defines.tmp.
 # The steps of the normal form that changed each side, from the notes
 # "checker=..." and "acl2=..." of the definitions that agree in normal
 # form, for the library and the ground theory and for the distinct define
 # statements of the books.
+if [ "$library" -eq 0 ]
+then
+  over='distinct define statements of the books'
+elif [ "$books" -eq 0 ]
+then
+  over='ground theory and the library'
+else
+  over='ground theory, the library and the distinct define statements of the books'
+fi
 {
-    awk '$1 == "define" && ($5 == "agree-tidy" || $5 == "agree-repeats") { print $8, $9 }' "$dir/library.txt"
+    if [ "$library" -eq 1 ]
+    then
+      awk '$1 == "define" && ($5 == "agree-tidy" || $5 == "agree-repeats") { print $8, $9 }' "$results"
+    fi
     awk -F '\t' '!($2 in seen) { seen[$2] = 1; split($1, w, " ")
                                  if (w[1] == "agree-tidy" || w[1] == "agree-repeats") print w[4], w[5] }' "$dir/defines.tmp"
-} | awk '{ n++; for (i = 1; i <= 2; i++) { split($i, a, "="); m = split(a[2], b, ",")
+} | awk -v over="$over" '{ n++; for (i = 1; i <= 2; i++) { split($i, a, "="); m = split(a[2], b, ",")
                                            for (j = 1; j <= m; j++) if (b[j] != "-") c[a[1] " " b[j]]++ } }
-         END { s = "steps of the normal form, over the " n + 0 " definitions of the ground theory, the library and the distinct define statements of the books that agree in it:"
+         END { s = "steps of the normal form, over the " n + 0 " definitions of the " over " that agree in it:"
                sep = " "; for (x in c) { s = s sep c[x] " " x; sep = ", " }; print s }' > "$dir/steps.tmp"
-awk -F '\t' '
+if [ "$books" -eq 1 ]
+then
+  awk -F '\t' '
     { split($1, w, " "); n++; c[w[1]]++; f += w[2]; k += w[3]
       if (!($2 in seen)) { seen[$2] = 1; d++; dc[w[1]]++; df += w[2]; dk += w[3] } }
     function list(a,   s, sep, x) { s = ""; sep = ""; for (x in a) { s = s sep a[x] " " x; sep = ", " }; return s }
@@ -178,9 +266,10 @@ awk -F '\t' '
         print "books in all: " n + 0 " definitions (" f + 0 " functions, " k + 0 " clauses): " list(c)
         print "books in all, each distinct define statement once: " d + 0 " definitions (" df + 0 " functions, " dk + 0 " clauses): " list(dc)
     }' "$dir/defines.tmp" >> "$dir/summary.tmp"
+fi
 cat "$dir/steps.tmp" >> "$dir/summary.tmp"
 rm -f "$dir/steps.tmp"
-rm -f "$dir/defines.tmp"
+rm -f "$dir/defines.tmp" "$dir/aids.tmp"
 
 if grep -q '^bad ' "$dir/summary.tmp"; then
     last="some definitions do not agree, or the comparison did not finish"
