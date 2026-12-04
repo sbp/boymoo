@@ -8,10 +8,11 @@ from proof import (
     ite, neg, subst, sym, write,
 )
 
-SKIP, PLAIN, QUOTED, PART, SYMBOL_REST, BARE, SHARP, ATOM, NEXT, REMAIN = (
+SKIP, PLAIN, QUOTED, PART, SYMBOL_REST, BARE, SHARP, ATOM, NEXT, REMAIN, CORE_NEXT, CORE_REMAIN = (
     sym(name, "BOYMOO")
     for name in ("SKIP-SPACE", "LEX-PLAIN", "LEX-QUOTED", "LEX-PART", "LEX-SYMBOL-REST",
-                 "LEX-BARE", "LEX-SHARP", "LEX-ATOM", "NEXT-FORM", "FORMS-REMAIN-P")
+                 "LEX-BARE", "LEX-SHARP", "LEX-ATOM", "NEXT-FORM", "FORMS-REMAIN-P",
+                 "NEXT-CORE-FORM", "CORE-FORMS-REMAIN-P")
 )
 SPACE = sym("SPACE-CHAR-P", "BOYMOO")
 # The rest of the input that a result carries is reached from the result
@@ -23,11 +24,12 @@ SPACE = sym("SPACE-CHAR-P", "BOYMOO")
 # one it reads, which are at most the cdr of its forms.
 FIELDS = {SKIP: ((), 0), PLAIN: ((CDR,), 0), QUOTED: ((CDR, CDR), 0),
           PART: ((CDR, CDR), 0), SYMBOL_REST: ((CDR,), 2), BARE: ((CDR,), 2),
-          SHARP: ((CDR,), 0), ATOM: ((CDR,), 0), NEXT: ((CDR, CAR), 1)}
+          SHARP: ((CDR,), 0), ATOM: ((CDR,), 0), NEXT: ((CDR, CAR), 1),
+          CORE_NEXT: ((CDR, CAR), 1)}
 # These never lengthen the rest, and the others shorten it.
-WEAK = {SKIP, PLAIN, BARE, NEXT}
+WEAK = {SKIP, PLAIN, BARE, NEXT, CORE_NEXT}
 # These can return nil, and the bound holds when they do not.
-GUARDED = set(FIELDS) - {SKIP, PLAIN, NEXT}
+GUARDED = set(FIELDS) - {SKIP, PLAIN, NEXT, CORE_NEXT}
 
 
 def tail(term, n=1):
@@ -124,15 +126,16 @@ class LexerProofs:
         return lib.tidy(lib.rewrite(zero, lib.symmetric(empty), (1, 1, 2)))
 
     def consp(self, term, hypotheses):
-        """Evidence that TERM is a cons, directly or from FORMS-REMAIN-P."""
+        """Evidence that TERM is a cons, directly or from a form reader."""
         found = hypotheses.find((CONSP, term))
-        lemma = sym("SELF-FORMS-REMAIN-P-CONS")
-        if found or lemma not in self.lib.facts:
+        if found:
             return found
-        formals, _ = self.lib.definitions[REMAIN]
         for test, holds in hypotheses.tests:
-            if holds and is_call(test, REMAIN) and test[1] == term:
-                return self.lib.use(lemma, zip(formals, test[1:]), (hypotheses.require(test),))
+            for reader in (REMAIN, CORE_REMAIN):
+                lemma = sym("SELF-" + reader[2].decode("ascii") + "-CONS")
+                if holds and is_call(test, reader) and test[1] == term and lemma in self.lib.facts:
+                    formals, _ = self.lib.definitions[reader]
+                    return self.lib.use(lemma, zip(formals, test[1:]), (hypotheses.require(test),))
         return None
 
     def suffix_edge(self, rest, hypotheses):
@@ -363,20 +366,21 @@ class LexerProofs:
         lib.lemma("WEAK-TRANSITIVE", le(X, Z), lib.weak_from_difference(X, Z, delta, integers),
                   *guards(integer(X), integer(Y), integer(Z)), left_guard, right_guard)
 
-    def prove_remain_cons(self):
+    def prove_remain_cons(self, reader):
         """Some form remains only in a cons."""
         lib = self.lib
-        formals, _ = lib.definitions[REMAIN]
-        call = (REMAIN,) + formals
+        formals, _ = lib.definitions[reader]
+        call = (reader,) + formals
         opened = lib.unfold(call)
         empty = lib.chain(opened, lib.if_false(opened.first[2]))
         step = lib.tidy(lib.rewrite(lib.assume(call), empty))
-        lib.lemma("FORMS-REMAIN-P-CONS", (CONSP, formals[0]), step, neg(call))
+        lib.lemma(reader[2].decode("ascii") + "-CONS", (CONSP, formals[0]), step, neg(call))
 
     def build_forms(self):
         self.prove_weak_transitive()
-        self.prove_remain_cons()
-        self.prove_result(NEXT, induct=True)
+        for remains, next_form in ((REMAIN, NEXT), (CORE_REMAIN, CORE_NEXT)):
+            self.prove_remain_cons(remains)
+            self.prove_result(next_form, induct=True)
 
     def decrease(self, goal, hypotheses):
         _, child, parent = goal

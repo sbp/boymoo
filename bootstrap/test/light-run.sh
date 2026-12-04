@@ -10,8 +10,9 @@
 # writes WORK/COMPONENT.light (bootstrap/test/light-text.sh),
 # runs WORK/light-to-core.native on it into
 # WORK/COMPONENT.core, printing the real time it took (time -p,
-# whose report is kept in WORK/COMPONENT.time), and compares
-# that with the oracle (bootstrap/test/light-compare.sh). An output that
+# whose report is kept in WORK/COMPONENT.time), loads that file in fresh
+# ACL2 with proofs enabled (checks/admission.py), and compares it with the
+# oracle (bootstrap/test/light-compare.sh). An output that
 # begins with ! is light-to-core's report that the input is not ACL2 Light:
 # it is written to standard error, and the script exits with status 1. It
 # exits with status 0 when the output is the oracle and 1 otherwise.
@@ -42,7 +43,8 @@ fi
 sh bootstrap/test/light-text.sh "$root" "$component" > "$out/$component.light"
 
 status=0
-env time -p "$program" < "$out/$component.light" > "$out/$component.core" 2> "$out/$component.time" \
+output=$out/$component.core
+env time -p "$program" < "$out/$component.light" > "$output" 2> "$out/$component.time" \
   || status=$?
 seconds=$(sed -n 's/^real \([0-9.]*\)$/\1/p' "$out/$component.time")
 echo "$component: light-to-core ran for $seconds s, status $status"
@@ -51,10 +53,12 @@ then
   grep -v '^real \|^user \|^sys ' "$out/$component.time" >&2 || true
   exit 1
 fi
-if [ "$(head -c 1 "$out/$component.core")" = '!' ]
+if [ "$(head -c 1 "$output")" = '!' ]
 then
-  tail -c +2 "$out/$component.core" >&2
+  tail -c +2 "$output" >&2
   exit 1
 fi
 
-sh bootstrap/test/light-compare.sh "$root" "$component" "$out/$component.core"
+BOYMOO_SCRATCH=$out/$component-admission \
+  python3 -B checks/admission.py --timeout 900 "${output#"$PWD"/}"
+sh bootstrap/test/light-compare.sh "$root" "$component" "$output"

@@ -2,11 +2,16 @@
 set -eu
 
 usage() {
-    printf '%s\n' 'Usage: sh checker-js/check.sh LIBRARY STATEMENTS PROOFS [ENGINE]' \
-        '       sh checker-js/check.sh LIBRARY STATEMENTS PROOFS LIBRARY-PROOFS ENGINE' >&2
+    printf '%s\n' 'Usage: sh checker-js/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [ENGINE]' \
+        '       sh checker-js/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS LIBRARY-PROOFS ENGINE' >&2
     exit 2
 }
 
+audit=
+if [ "${1-}" = --startup-audit ]; then
+    audit=$1
+    shift
+fi
 [ "$#" -ge 3 ] && [ "$#" -le 5 ] || usage
 if [ "$#" -eq 5 ]; then
     library_proofs=$4
@@ -27,9 +32,10 @@ if [ -z "$engine" ]; then
     printf '%s\n' 'No JavaScript engine found on PATH' >&2
     exit 2
 fi
+ground=${BOYMOO_GROUND:-spec/ground.txt}
 case ${engine##*/} in
-    node|node[0-9]*) exec "$engine" checker-js/check-node.js "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
-    jsc|jsc[0-9]*) exec "$engine" checker-js/check.js checker-js/check-jsc.js -- spec/ground.txt "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
+    node|node[0-9]*) exec "$engine" checker-js/check-node.js ${audit:+"$audit"} "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
+    jsc|jsc[0-9]*) exec "$engine" checker-js/check.js checker-js/check-jsc.js -- ${audit:+"$audit"} "$ground" "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
 esac
 
 export LC_ALL=C
@@ -39,10 +45,13 @@ trap 'rm -rf "$scratch"' 0
 trap 'exit 2' HUP INT TERM
 {
     printf '%s\n' 'var boymooInputs = [];'
-    for source in spec/ground.txt "$1" "$2" "$3" ${library_proofs:+"$library_proofs"}; do
+    for source in "$ground" "$1" "$2" "$3" ${library_proofs:+"$library_proofs"}; do
         od -A n -t x1 -v < "$source" > "$scratch/bytes"
         awk -f checker-js/encode.awk "$scratch/bytes"
     done
 } > "$scratch/inputs.js"
+if [ -n "$audit" ]; then
+    printf '%s\n' 'boymooInputs[5] = true;' >> "$scratch/inputs.js"
+fi
 cat checker-js/check.js "$scratch/inputs.js" checker-js/check-shell.js > "$scratch/run.js"
 "$engine" "$scratch/run.js"

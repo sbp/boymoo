@@ -1,1 +1,1 @@
-(hidden-package "H" (ACL2::|a b| KEYWORD::|a b|))
+(defpkg "H" (COMMON-LISP::QUOTE (ACL2::|a b| KEYWORD::|a b|)) COMMON-LISP::NIL COMMON-LISP::NIL COMMON-LISP::T)

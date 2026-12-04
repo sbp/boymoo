@@ -6,18 +6,14 @@
 # It copies the books of checker/ into build/checker/acl2/, has ACL2
 # certify each that changed and every book after it, in logic mode, so that
 # ACL2 proves the termination of every function; exports the checker with
-# export/book.sh, which writes its statements and its program text; writes
-# build/checker/ground.program, the definitions of the ground theory as
-# program text, which the canonicaliser selects from spec/ground.txt
-# (canonicaliser/canonicalise.sh -w define, on the runner that RUNNER names
-# or on build/runner/boymoo-run); and writes
-# build/checker/library.statements, the checker's library: the define forms
-# of ACL2's library that define what the checker calls beyond the ground
-# theory and itself, with what those forms call, which serve both as
-# statements and as program text, selected by the forms tool
-# (checker/library.sh).  For the library it exports ACL2's library with
-# export/book.sh if build/export/library.statements is missing.  It does
-# nothing that is already done.  It needs acl2, ACL2 8.7, on the PATH;
+# export/book.sh, which writes its statements and its program text; and
+# writes build/checker/library.statements, the startup definitions that
+# the checker needs beyond spec/ground.txt. The forms tool selects their
+# dependency closure from ACL2's initial-world library (checker/library.sh).
+# For the library it exports ACL2's library with export/book.sh if its
+# statements are missing or older than the exporter or the ground theory.
+# EXPORT_LIBRARY selects the export's prefix, which defaults to
+# build/export/library.  It needs ACL2 8.7 on the PATH;
 # export/book.sh stops under any other version.  It prints nothing unless
 # something fails, and then it exits with status 1.
 #
@@ -29,7 +25,7 @@
 
 if [ -n "${BOYMOO_SUITE-}" ] && [ "${BOYMOO_CHECKER_BUILD-}" != 1 ]
 then
-  for f in acl2/check.cert checker.statements checker.program ground.program library.statements
+  for f in acl2/check.cert checker.statements checker.program library.statements
   do
     if [ ! -s "build/checker/$f" ]
     then
@@ -75,7 +71,11 @@ done
 
 # The exported statements and program text of the checker.
 out=build/export/books/$dir/check
-if [ $stale -eq 1 ] || [ ! -s "$out.program" ] || [ "$dir/check.cert" -nt "$out.program" ]; then
+if [ $stale -eq 1 ] || [ ! -s "$out.program" ] || [ ! -s "$out.statements" ] ||
+   [ "$dir/check.cert" -nt "$out.program" ] ||
+   [ export/export.lsp -nt "$out.program" ] ||
+   [ export/core.lisp -nt "$out.program" ] ||
+   [ spec/ground.txt -nt "$out.program" ]; then
     sh export/book.sh "$dir/check" || exit 1
     # Each form of the readback ends with two counts, which must agree
     # (readback_agrees, of compiler/readback.sh).
@@ -89,23 +89,19 @@ fi
 cp "$out.statements" build/checker/checker.statements
 cp "$out.program" build/checker/checker.program
 
-ground=build/checker/ground.program
-if [ ! -f "$ground" ] || [ spec/ground.txt -nt "$ground" ]
-then
-  sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$ground.tmp" || exit 1
-  mv "$ground.tmp" "$ground" || exit 1
-fi
-
-if [ ! -s build/export/library.statements ]; then
+library=${EXPORT_LIBRARY:-build/export/library}.statements
+if [ ! -s "$library" ] ||
+   [ export/export.lsp -nt "$library" ] ||
+   [ export/core.lisp -nt "$library" ] ||
+   [ spec/ground.txt -nt "$library" ]; then
     sh export/book.sh :library > /dev/null || exit 1
 fi
 lib=build/checker/library.statements
 if [ ! -f "$lib" ] || [ "$out.statements" -nt "$lib" ] ||
-   [ build/export/library.statements -nt "$lib" ] || [ spec/ground.txt -nt "$lib" ] ||
+   [ "$library" -nt "$lib" ] || [ spec/ground.txt -nt "$lib" ] ||
    [ forms/forms.core -nt "$lib" ] || [ canonicaliser/canonicaliser.core -nt "$lib" ]
 then
-  sh checker/library.sh spec/ground.txt "$out.statements" \
-    build/export/library.statements "$lib.tmp" || exit 1
+  sh checker/library.sh spec/ground.txt "$out.statements" "$library" "$lib.tmp" || exit 1
   mv "$lib.tmp" "$lib" || exit 1
 fi
 unlock_directory build/checker

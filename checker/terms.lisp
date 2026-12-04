@@ -17,6 +17,7 @@
 ;             the ground theory to T;
 ;   COUNTS    the four counts of a provisional verdict, (S A D F);
 ;   ACL2      the trie of the imports of the package ACL2, by name.
+;   BOGUS     ACL2's setting for a mutual-recursion with noncalling members.
 ;
 ; The entry of a name is (ARITY FACT STATEMENT): ARITY is the number of
 ; arguments if the name is a function in use, and NIL otherwise; FACT is
@@ -30,6 +31,7 @@
 (defmacro w-specials (w) `(car (cdr (cdr (cdr ,w)))))
 (defmacro w-counts (w) `(car (cdr (cdr (cdr (cdr ,w))))))
 (defmacro w-acl2 (w) `(car (cdr (cdr (cdr (cdr (cdr ,w)))))))
+(defmacro w-bogus (w) `(nth 6 ,w))
 
 (defun guard-string-facts-p (alist)
   (declare (xargs :guard t))
@@ -43,30 +45,39 @@
 (defun guard-world-p (w)
   (declare (xargs :guard t))
   (and (true-listp w)
-       (equal (len w) 6)
+       (equal (len w) 7)
        (guard-trie-p (w-pkgs w) :package)
        (guard-trie-p (w-names w) :name)
        (guard-string-facts-p (w-sfacts w))
        (guard-trie-p (w-specials w) :special)
        (guard-natural-list-p (w-counts w))
        (equal (len (w-counts w)) 4)
-       (guard-trie-p (w-acl2 w) :import)))
+       (guard-trie-p (w-acl2 w) :import)
+       (booleanp (w-bogus w))))
 
-(defun make-world (pkgs names sfacts specials counts acl2)
+(defun make-world (pkgs names sfacts specials counts acl2 bogus)
   (declare (xargs :guard t))
-  (list pkgs names sfacts specials counts acl2))
+  (list pkgs names sfacts specials counts acl2 bogus))
 
 (defun set-pkgs (v w)
   (declare (xargs :guard (true-listp w)))
-  (make-world v (w-names w) (w-sfacts w) (w-specials w) (w-counts w) (w-acl2 w)))
+  (make-world v (w-names w) (w-sfacts w) (w-specials w) (w-counts w) (w-acl2 w)
+              (w-bogus w)))
 
 (defun set-names (v w)
   (declare (xargs :guard (true-listp w)))
-  (make-world (w-pkgs w) v (w-sfacts w) (w-specials w) (w-counts w) (w-acl2 w)))
+  (make-world (w-pkgs w) v (w-sfacts w) (w-specials w) (w-counts w) (w-acl2 w)
+              (w-bogus w)))
 
 (defun set-counts (v w)
   (declare (xargs :guard (true-listp w)))
-  (make-world (w-pkgs w) (w-names w) (w-sfacts w) (w-specials w) v (w-acl2 w)))
+  (make-world (w-pkgs w) (w-names w) (w-sfacts w) (w-specials w) v (w-acl2 w)
+              (w-bogus w)))
+
+(defun set-bogus (v w)
+  (declare (xargs :guard (true-listp w)))
+  (make-world (w-pkgs w) (w-names w) (w-sfacts w) (w-specials w) (w-counts w)
+              (w-acl2 w) v))
 
 (defmacro entry-arity (e) `(car ,e))
 (defmacro entry-fact (e) `(car (cdr ,e)))

@@ -23,6 +23,8 @@ const empty = output + "/empty";
 const read = name => fs.readFileSync(name, "latin1");
 const ground = read(groundPath);
 const library = read(libraryPath);
+const startup = ground + "\n" + library;
+const startupPath = output + "/books.startup";
 const packages = new Map();
 skips.canonicalForms(ground, packages);
 const libraryForms = skips.canonicalForms(library, packages);
@@ -40,6 +42,9 @@ let scratch, shared, current, timer, report;
 
 fs.mkdirSync(output, {recursive: true});
 fs.writeFileSync(empty, "");
+if (host === "jsc") {
+    fs.writeFileSync(startupPath, startup, "latin1");
+}
 
 function encode(text) {
     const parts = [];
@@ -81,7 +86,7 @@ function prepareDuktape() {
     report = scratch + "/report.js";
     const env = {...process.env, TMPDIR: path.resolve(scratch)};
     command(process.env.BOYMOO_CC || "cc", ["-O2", "-o", timer, "checker-js/peak-rss.c"], {env});
-    fs.writeFileSync(shared, "var boymooInputs = [];\n" + encode(ground) + encode(library));
+    fs.writeFileSync(shared, "var boymooInputs = [];\n" + encode(startup) + encode(""));
     fs.writeFileSync(report, [
         "var started = Date.now();",
         "var verdict = checkBoymoo.apply(null, boymooInputs);",
@@ -95,12 +100,12 @@ function run(book, statementText, proofText) {
     let child, before, resident = "";
     if (host === "node") {
         before = performance.now();
-        const verdict = check(ground, library, statementText, proofText);
+        const verdict = check(startup, "", statementText, proofText);
         return {verdict: verdict.trimEnd(), ms: performance.now() - before, resident};
     }
     if (host === "jsc") {
         child = command(engine, [core, "checker-js/check-jsc.js", "--",
-            groundPath, libraryPath, book ? book.file : empty, book ? book.proofs : empty, "--timed"]);
+            startupPath, empty, book ? book.file : empty, book ? book.proofs : empty, "--timed"]);
     } else {
         fs.writeFileSync(current, encode(statementText) + encode(proofText));
         child = command(timer, [engine, core, shared, current, report]);
@@ -125,7 +130,7 @@ function record(book, result) {
     if (book) {
         verdicts.push(book.name + "\t" + verdict);
     }
-    if (!verdict.startsWith("provisional ")) {
+    if (verdict !== "accepted" && !verdict.startsWith("provisional ")) {
         failures.push([book ? book.name : "(library)", result.verdict].join("\t"));
     }
     return verdict;

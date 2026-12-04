@@ -5,10 +5,10 @@
 #   sh bootstrap/test/acl2-constants.sh ROOT OUTPUT
 #
 # ROOT is the directory that holds checks/ (. from the root of the
-# repository). OUTPUT is the file to write: for each constant, in the order
-# below, the form (constant NAME VALUE), NAME the constant's symbol and
-# VALUE its value, a datum, as canonical text (spec/formats.md, section 2),
-# printed by BM-FORM of ROOT/checks/canon.lisp. It needs acl2, ACL2 8.7, on
+# repository). OUTPUT receives the native startup declaration for each
+# constant in the order below. BM-FORM of ROOT/checks/canon.lisp prints its
+# name and value as canonical data (spec/formats.md, section 2).
+# It needs acl2, ACL2 8.7, on
 # the PATH, and stops under any other version (checks/version.lsp). The
 # commands that ACL2 runs are written beside OUTPUT, as OUTPUT.lsp, and
 # ACL2's log as OUTPUT.log.
@@ -47,7 +47,7 @@ constants='*acl2-exports*
   printf '%s\n' '  (pprogn (lc-write (list'
   for name in $constants
   do
-    printf '    (bm-form "constant" (list (quote %s) %s))\n' "$name" "$name"
+    printf '    (bm-form "defconst" (list (quote %s) (list (quote quote) %s)))\n' "$name" "$name"
   done
   printf '%s\n' '    ) chan state)'
   printf '%s\n' '    (close-output-channel chan state)))'

@@ -20,7 +20,7 @@ sh test.sh [--all] [--jobs N] [--mem MB] [--list] [--only PATTERN]... [--keep-go
 
 Each file `suite/jobs/AREA.py` defines a function `jobs(ctx)` that returns the jobs of one part of the repository, and `sh test.sh --list` prints them all. Together they run every check that these scripts make, at least once and on the same inputs:
 
-- `checks/run.sh` with its step 3a over every exported file, `checks/texts.sh` and `checks/agree.sh`;
+- `checks/run.sh` checks the startup sources and runs fresh ACL2 admission for repository texts (`checks.admission.texts.*`), certified Light books (`checks.admission.books.*`), exported books (`checks.admission.exports.*`) and build products (`checks.admission.products`). The suite also runs `checks/texts.sh` and `checks/agree.sh`.
 - `export/run.sh`, with its read-back and its measure, and `export/prove.sh` with its five sets of proofs;
 - `runner/test.sh`, `canonicaliser/test.sh` and `forms/test.sh`;
 - `checker/test.sh`, `checker/proofs/guards.sh` and `checker-js/test.sh`, with the stress test and the oracle of `checker-js/README.md`;
@@ -151,7 +151,7 @@ The times below are those of runs on an Apple M1 (4 performance and 4 efficiency
 | `prover.compiled` | 178 |
 | `prover.test.h2.3` | 127 |
 
-The work, by group of jobs:
+Times for selected groups of jobs:
 
 | Jobs | Number | Core-seconds |
 |---|---:|---:|
@@ -161,11 +161,9 @@ The work, by group of jobs:
 | `export.books` | 1 | 778 |
 | `prover.test.*` | 14 | 765 |
 | `review.termination.*` | 9 | 593 |
-| `checks.reads.*` | 13 | 460 |
 | `checker.cases.*` | 12 | 327 |
 | `proofs.export.guards` | 1 | 318 |
 | `proofs.export.well-formed` | 1 | 268 |
-| the other 58 jobs | 58 | 2,214 |
 
 The longest single jobs were `proofs.export.faithful.2` (456 seconds), `prover.build` (333), `proofs.export.faithful.1` (326), `proofs.export.guards` (318) and `proofs.export.well-formed` (268); each ends well before the run does. ACL2 runs two to five times more slowly with eight jobs at once than alone, since four of the eight cores are efficiency cores and memory is shared.
 

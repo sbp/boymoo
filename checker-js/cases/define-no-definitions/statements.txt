@@ -1,1 +1,1 @@
-(define COMMON-LISP::NIL)
+(defun COMMON-LISP::NIL)

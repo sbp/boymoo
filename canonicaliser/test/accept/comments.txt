@@ -1,6 +1,6 @@
 ; before
-(reserve ACL2::X) ; after a form "|#\(
+(defmacro ACL2::X COMMON-LISP::NIL COMMON-LISP::NIL) ; after a form "|#\(
 ; between
-(reserve ; inside
-  ACL2::Y);no space
+(defmacro ; inside
+  ACL2::Y COMMON-LISP::NIL COMMON-LISP::NIL);no space
 ; at the end with no line feed

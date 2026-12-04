@@ -22,7 +22,7 @@ for set in t2 t3 t4 h1 h2 h4 b1 l1; do
         ln -s "../$set/acl2" "$shared/$set" || fail "could not link $shared/$set"
     fi
 done
-for dependency in package.lsp reader.cert; do
+for dependency in package.lsp proof.cert; do
     [ -s "$shared/$dependency" ] || fail "missing $shared/$dependency"
 done
 for dependency in $set_books; do
@@ -39,14 +39,16 @@ done
 lock_directory build/prover
 mkdir -p "$work" "$checker"
 lock=$work/build.lock
+temporary="$exported.tmp.$$"
 if [ -n "${BOYMOO_SCRATCH-}" ]
 then
   lock=${BOYMOO_SCRATCH%/}/driver.lock
+  temporary=${BOYMOO_SCRATCH%/}/driver-export.$$
 fi
 mkdir "$lock" || fail 'a driver build is already in progress'
-temporary="$exported.tmp.$$"
 trap 'rm -f "$temporary".statements "$temporary".program "$temporary".aids "$temporary".notes "$temporary".readback
-      rm -rf "$lock"' 0
+      rm -rf "$lock"
+      unlock_directory build/prover' 0
 trap 'exit 1' HUP INT TERM
 
 copy_changed() {
@@ -97,11 +99,11 @@ while IFS= read -r book; do
     fi
     case $book in
         forms)
-            [ ! "$shared/reader.cert" -nt "$path.cert" ] || stale=1
+            [ ! "$shared/proof.cert" -nt "$path.cert" ] || stale=1
             if [ "$stale" -eq 1 ]
             then
               certify "$path" 2 "$load_package" \
-                "(include-book \"$shared/reader\" :uncertified-okp nil)"
+                "(include-book \"$shared/proof\" :uncertified-okp nil)"
             fi ;;
         worklist)
             [ ! "$books/forms.cert" -nt "$path.cert" ] || stale=1
@@ -142,6 +144,9 @@ export_current() {
     for suffix in program statements notes readback; do
         [ -s "$exported.$suffix" ] &&
             [ ! "$books/driver.cert" -nt "$exported.$suffix" ] || return 1
+    done
+    for source in export/core.lisp export/export.lsp export/readback.lsp spec/ground.txt; do
+        [ ! "$source" -nt "$exported.readback" ] || return 1
     done
     readback_agrees "$exported.readback"
 }

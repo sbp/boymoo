@@ -20,7 +20,7 @@ normalized statements from `t4-api-given` are ordered by S-expression text.
 | `(t4-api-form value)` | Form string `value` with its final newline appended if needed. | None for ASCII strings. |
 | `(t4-api-read raw)` | `(kind data)` parsed from form `raw` after removing its last byte. | A reader failure. |
 | `(t4-api-obligation kind data)` | The name of the proof obligation in the parsed statement, or `nil` if it has none. | A failure from inspecting the fields or detecting recursion. |
-| `(t4-api-recursive kind data)` | Recursive function names of a `define` statement in definition order, or the empty list. | A failure from inspecting the fields or detecting recursion. |
+| `(t4-api-recursive kind data)` | The recursive function names from a decoded definition event in definition order, or the empty list. | A failure from inspecting the fields or detecting recursion. |
 | `(t4-api-statement raw)` | `(kind data recursive)` for statement `raw`, where `recursive` is the list of recursive function names. | A reader or recursion detection failure. |
 | `(t4-api-register tactic kind data recursive)` | The `BookLogic` with recursive functions, packages, mutually recursive groups, and evaluator facts registered as applicable. | A failure from inspecting or registering the statement. |
 | `(t4-api-admit tactic choices raw)` | `(tactic choices)` with statement `raw` admitted, registered, and indexed. `choices` is the list of choice rules in input order. | A failure from parsing, admission, registration, or indexing. |

@@ -1,1 +1,1 @@
-(reserve 123)
+(defmacro 123 COMMON-LISP::NIL COMMON-LISP::NIL)

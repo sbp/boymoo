@@ -55,9 +55,10 @@ compare() (
     name=$1
     verdict=$2
     paired=$3
-    shift 3
+    startup=$4
+    shift 4
     {
-        cat "$work/ground.frame"
+        cat "$startup.frame"
         for field do frame_field "$field"; done
     } > "$work/frame"
     native_status=0
@@ -79,7 +80,7 @@ compare() (
     if [ "$paired" -eq 1 ]; then
         {
             printf '(COMMON-LISP::CAR (BOYMOO::CHECK-FOUR '
-            cat "$work/ground.quoted"
+            cat "$startup.quoted"
             for field do
                 printf ' '
                 if [ -s "$field" ]; then
@@ -91,9 +92,8 @@ compare() (
             printf '))\n'
         } > "$work/term"
         reference_status=0
-        measure "$work/reference" "$runner" -j -p spec/ground.txt \
-            -p build/checker/checker.statements build/checker/ground.program \
-            build/checker/library.statements build/checker/checker.program \
+        measure "$work/reference" "$runner" -j -w bootstrap/startup-library.lisp \
+            -p build/checker/checker.statements build/checker/checker.program \
             < "$work/term" || reference_status=$?
         read -r reference_time reference_rss < "$work/reference.time"
         # The runner prints the verdict, the first element of the value
@@ -162,7 +162,7 @@ run_case() {
         if [ ! -f "$field" ]; then field=$work/empty; fi
         set -- "$@" "$field"
     done
-    compare "$case_dir" "$case_verdict" 1 "$@"
+    compare "$case_dir" "$case_verdict" 1 "$work/ground" "$@"
 }
 
 : > "$work/empty"
@@ -181,6 +181,13 @@ for root in checker/cases checker-js/cases; do
 done
 
 library=build/export/library.statements
+{
+    cat spec/ground.txt
+    printf '\n'
+    cat "$library"
+} > "$work/library.startup"
+frame_field "$work/library.startup" > "$work/library.frame"
+quote "$work/library.startup" > "$work/library.quoted"
 awk '{ sub(/#.*/, ""); sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if (length) print }' \
     export/books.txt > "$work/books.txt"
 books=0
@@ -199,7 +206,7 @@ while IFS= read -r name; do
         book_pairs=$((book_pairs + 1))
     fi
     write_skips "$library" "$statements" > "$work/book.proofs"
-    compare "$name" '' "$paired" "$library" "$statements" "$work/book.proofs" "$work/empty"
+    compare "$name" '' "$paired" "$work/library" "$work/empty" "$statements" "$work/book.proofs" "$work/empty"
     books=$((books + 1))
 done < "$work/books.txt"
 

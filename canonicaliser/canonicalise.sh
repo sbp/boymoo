@@ -7,9 +7,9 @@
 # It writes to standard output the canonical text of each FILE, one after
 # another.  The package and hidden-package statements of spec/ground.txt, of
 # each file named by -p, in order, and of each FILE are in force in the
-# files after them; a file named by -p is read and checked, and its
-# canonical text is not written.  With -w it writes only the forms whose
-# word is one of the WORDs, though it reads and checks every form.  If a
+# files after them. A file named by -p supplies package declarations.
+# With -w the canonicaliser writes the forms that match a WORD by event
+# head or record kind, and reads and checks every form. If a
 # file breaks the rules of the format, it writes the file, the number of the
 # form that fails and the reason to standard error, writes nothing to
 # standard output, and exits with status 1; if the runner stops, it exits
@@ -266,7 +266,7 @@ fi
   space=
   each element "$@"
   printf ')))\n'
-} | "$RUNNER" $memory -p spec/ground.txt -p "$program/package.core" "$program/canonicaliser.core" \
+} | "$RUNNER" $memory -p "$program/package.core" "$program/canonicaliser.core" \
   > "$out"
 status=$?
 if [ $status -ne 0 ]

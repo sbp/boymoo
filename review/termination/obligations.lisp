@@ -60,9 +60,8 @@
             (list f "the measure entry cannot be read" clauses)))
       (list f "no measure is given for its first function" nil))))
 
-; The pending define of LINE, a define statement of the library as the
-; checker reads it, if its bodies call its functions.
-(defun library-pending (line)
+; The pending definition of LINE if its bodies call its functions.
+(defun startup-pending (line)
   (let ((data (cdr line)))
     (if (and (equal (car line) :define)
              (consp data)
@@ -73,7 +72,7 @@
 
 ; The records of the define statements among FORMS, a list from
 ; TEXT-FORMS, that have obligations, reversed onto ACC, for the forms read
-; from form N + 1 of INPUT, :LIBRARY or :STATEMENTS, in the world W, with
+; from form N + 1 of the book in the world W, with
 ; the current package CUR; the result is (ACC . W), W the world after them.
 ; A record is (N F RESULT CLAUSES), N the number of the form, counted as a
 ; verdict counts it, and the rest as for DEFINE-RECORD.  A statement that
@@ -81,86 +80,60 @@
 ; admitted gives (N :REFUSED REASON) and ends the walk.  The in-package
 ; forms set the current package and are not counted, as in the checker's
 ; RUN.
-(defun obligation-records (forms n cur input w given acc)
-  (if (forms-remain-p forms (w-pkgs w))
-      (let* ((next (next-form forms *statement-words* (w-pkgs w) cur))
-             (line (car next))
+(defun obligation-records (forms n cur w given acc)
+  (if (core-forms-remain-p forms (w-pkgs w) cur)
+      (let* ((next (next-core-form forms *statement-words* cur w))
+             (original (car next))
+             (line (core-event-data original w))
              (rest (car (cdr next)))
              (cur (cdr (cdr next)))
              (n (+ 1 n)))
         (if line
-            (if (repeat-p line w)
-                (obligation-records rest n cur input w given
+            (if (repeat-p line original w)
+                (obligation-records rest n cur w given
                                     (cons (list n :repeat) acc))
-              (let ((r (admit line input w)))
+              (let ((r (admit line original :statements w)))
                 (if (stringp r)
                     (cons (cons (list n :refused r) acc) w)
                   (let ((w2 (car r))
                         (p (cdr r)))
                     (if p
                         (obligation-records
-                         rest n cur input (finish p w2) given
+                         rest n cur (finish p w2) given
                          (if (equal (car p) :define)
                              (cons (cons n (define-record p w2 given)) acc)
                            acc))
-                      (let ((lp (if (equal input :library)
-                                    (library-pending line)
-                                  nil)))
-                        (obligation-records
-                         rest n cur input w2 given
-                         (if lp
-                             (cons (cons n (define-record
-                                            lp
-                                            (put-entries
-                                             (def-names (car (cdr (cdr lp))))
-                                             nil nil line w)
-                                            given))
-                                   acc)
-                           acc))))))))
+                      (obligation-records rest n cur w2 given acc))))))
           (cons (cons (list n :refused *unreadable*) acc) w)))
     (cons acc w)))
 
-; The records of the define forms of the ground theory, FORMS, a list from
-; TEXT-FORMS, whose bodies call their function, reversed onto ACC, from
-; form N + 1, in W, the world of the whole ground theory, with the current
-; package CUR, as LOAD-GROUND reads them.  The checker never asks for these
-; obligations; they are computed as for any define, from the same entry.
-(defun ground-records (forms n cur w given acc)
-  (if (forms-remain-p forms (w-pkgs w))
-      (let* ((next (next-form forms *ground-words* (w-pkgs w) cur))
-             (line (car next))
+; The termination records of the startup definitions, as LOAD-GROUND
+; reads them. Their obligations use the same measure entries as ordinary
+; definitions. The checker installs the startup definitions directly.
+(defun startup-records (forms n cur w given acc)
+  (if (core-forms-remain-p forms (w-pkgs w) cur)
+      (let* ((next (next-core-form forms *ground-words* cur w))
+             (line (ground-event-data (car next) w))
              (rest (car (cdr next)))
              (cur (cdr (cdr next)))
-             (n (+ 1 n)))
-        (if (and line
-                 (equal (car line) :define)
-                 (consp (cdr line))
-                 (consp (cdr (cdr line)))
-                 (defs-shape-p (list (car (cdr (cdr line)))))
-                 (calls-list-p (def-bodies (list (car (cdr (cdr line)))))
-                               (def-names (list (car (cdr (cdr line)))))))
-            (ground-records rest n cur w given
-                            (cons (cons n (define-record
-                                           (list :define (car (cdr line))
-                                                 (list (car (cdr (cdr line)))))
-                                           w given))
-                                  acc))
-          (ground-records rest n cur w given acc)))
+             (n (+ 1 n))
+             (pending (startup-pending line)))
+        (startup-records rest n cur w given
+                         (if pending (cons (cons n (define-record pending w given)) acc) acc)))
     acc))
 
-; The checker's world after the ground theory and the library, which is
-; admitted as the checker admits it (CHECK-LIBRARY), as the statements of
-; a book are read in it; or a string if the ground theory or the library
-; cannot be read.  GROUND and LIBRARY are strings of the bytes of each.
+; The checker's world after it installs the ground theory and the
+; initial-world library, or a string if either cannot be read. GROUND
+; and LIBRARY are the source texts.
 ; It is the same for every book, so a run over many books may compute it
 ; once and keep it in a file (TT-WRITE-WORLD in compare.lsp).
 (defun library-world (ground library)
   (let ((g (load-ground (text-forms ground) nil (initial-world))))
     (if (equal g :bad)
         "the ground theory could not be read"
-      (let ((w (check-library (text-forms library) 0 g)))
-        (if (rejected-p w)
-            "the library could not be admitted"
+      (let ((w (load-ground (text-forms library) nil g)))
+        (if (equal w :bad)
+            "the initial-world library could not be read"
           w)))))
 
 ; The records for the statements of a book, BOOK, a string of its bytes,
@@ -170,7 +143,7 @@
   (if (stringp w)
       w
     (list nil nil
-          (rev (car (obligation-records (text-forms book) 0 nil :statements
+          (rev (car (obligation-records (text-forms book) 0 nil
                                         w given nil))))))
 
 ; The records for the ground theory and the library, when BOOK is NIL; or
@@ -181,10 +154,9 @@
 (defun all-records (ground library book given)
   (if book
       (book-records (library-world ground library) book given)
-    (let ((g (load-ground (text-forms ground) nil (initial-world))))
-      (if (equal g :bad)
-          "the ground theory could not be read"
-        (list (rev (ground-records (text-forms ground) 0 nil g given nil))
-              (rev (car (obligation-records (text-forms library) 0 nil :library g
-                                            given nil)))
+    (let ((w (library-world ground library)))
+      (if (stringp w)
+          w
+        (list (rev (startup-records (text-forms ground) 0 nil w given nil))
+              (rev (startup-records (text-forms library) 0 nil w given nil))
               nil)))))

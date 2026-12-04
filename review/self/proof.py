@@ -33,20 +33,22 @@ def line(word, *data):
     return b"(" + b" ".join([word.encode("ascii")] + [write(x) for x in data]) + b")\n"
 
 
-def read_lines(path, *earlier):
-    """The forms of the text at PATH, each as (TEXT, WORD, DATA): TEXT its
-    canonical text with its line feed, which is the same for forms with the
-    same data, WORD its word and DATA its data. The packages of
-    spec/ground.txt and of the texts at the paths EARLIER are in force."""
+def read_forms(path, *earlier):
     texts = []
     for name in (() if path == "spec/ground.txt" else ("spec/ground.txt",)) + earlier:
         with open(name, "rb") as source:
             texts.append(source.read())
     packages = reader.packages_of(*texts)
     with open(path, "rb") as source:
-        forms = reader.forms(source.read(), packages)
-    for word, data in forms:
-        yield reader.canonical([(word, data)]), word.decode("ascii"), freeze(data)
+        return reader.forms(source.read(), packages), packages
+
+
+def read_lines(path, *earlier):
+    """The canonical text of each form and the logical data it carries."""
+    forms, packages = read_forms(path, *earlier)
+    for form in forms:
+        word, data = reader.semantic(form, packages)
+        yield reader.canonical([form]), word.decode("ascii"), freeze(data)
 
 
 def sym(name, package="ACL2"):
@@ -167,13 +169,15 @@ class Proof:
         self.facts = {}
         self.definitions = {}
         self.primitives = set()
-        for _, word, data in read_lines("spec/ground.txt"):
-            if word == "clause":
+        ground, _ = read_forms("spec/ground.txt")
+        for word, fields in reader.ground_records(ground):
+            data = freeze(fields)
+            if word == b"clause":
                 self.facts[data[0]] = data[1:]
-            elif word == "define":
+            elif word == b"define":
                 for definition in data[1:]:
                     self.add_definition(*definition)
-            elif word == "primitive":
+            elif word == b"primitive":
                 self.primitives.add(data[0])
 
     def add_definition(self, name, formals, body):

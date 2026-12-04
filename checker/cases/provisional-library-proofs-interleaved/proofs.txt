@@ -1,3 +1,4 @@
 (theorem ACL2::BOOK-IDENTITY-EQUATION)
 (fact LIBRARY-EXAMPLE::LOCAL-IDENTITY)
+(substitute 1 1 1 1)
 (qed)

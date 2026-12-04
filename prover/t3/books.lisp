@@ -128,12 +128,12 @@
         (t (cons name free))))
 
 (defun t3-books-choice (data)
-  (proof-with-checked-results ((fields (proof-list-of-length data 5)))
+  (proof-with-checked-results ((fields (proof-choice-fields data)))
     (let ((name (car fields))
           (bound (cadr fields))
           (free (caddr fields))
           (body (cadddr fields))
-          (free-again (nth 4 fields)))
+          (free-again (if (equal (nth 4 fields) *proof-nil*) nil (nth 4 fields))))
       (proof-with-checked-results
           ((call (t3-books-choice-call name free))
            (first-bindings (t3-books-choice-bindings call bound))
@@ -143,7 +143,7 @@
                           (proof-ite (list (proof-sym "TRUE-LISTP" "ACL2") call)
                                      implication *proof-false*)
                         implication)))
-          (if (equal free-again *proof-nil*)
+          (if (not (proof-strengthened-choice-p fields))
               basic
             (proof-with-checked-results
                 ((other-call (t3-books-choice-call name free-again))

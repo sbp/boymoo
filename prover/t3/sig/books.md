@@ -20,7 +20,7 @@ and gives the result label for a skipped obligation.
 | Call | Result | Failure |
 |---|---|---|
 | `(t3-books-obligation kind data)` | The symbol that names the obligation, or `nil`. For a definition, the first recursive call suffices. | A failure from inspecting a statement or walking its terms. |
-| `(t3-books-choice data)` | The choice fact's formula for the five fields of a `choose` statement. | A failure from accessing fields or substituting a term. |
+| `(t3-books-choice data)` | The choice fact's formula from the fields decoded from `defchoose`, including the generated variables for a strengthened choice. | A failure from accessing fields or substituting a term. |
 | `(t3-books-admit lib kind data)` | The Library after its declaration and ordinary statement admission, then recording any choice fact. | A failure from declaration, admission or choice construction. |
 | `(t3-books-step-arguments entries pattern)` | The list of frozen first arguments of matching proof steps, in entry order and then source order. The steps of an entry are the forms of its proof, as `text-split-forms` of `prover/basics.lisp` gives them. The patterns are `*t3-books-fact-step*` and `*t3-books-compute-step*`. | A failure from parsing a matching step or reading its first argument. |
 | `(t3-books-package-state lib package)` | The Boolean visibility and list of table values for the package-name string `package`, as a two-element list. | None on a book proof context. |

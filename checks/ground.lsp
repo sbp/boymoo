@@ -4,6 +4,7 @@
 ; repository, compares the canonical texts of the two.
 ;
 ; What it takes from ACL2's world:
+;   - the declared packages and the names that ACL2 already holds;
 ;   - the primitive functions and their arities;
 ;   - the symbols of the package COMMON-LISP that ACL2 refuses as
 ;     variables, its constant *COMMON-LISP-SPECIALS-AND-CONSTANTS*;
@@ -31,6 +32,7 @@
 (in-package "ACL2")
 
 (ld "checks/version.lsp")
+(assign bm-initial-world (w state))
 (ld "checks/canon.lsp")
 
 ; (bm-clause "name" lit ...) asks ACL2 to prove (or lit ...), and then
@@ -189,20 +191,32 @@
   (cond ((endp (cdr lits)) (car lits))
         (t (list 'if (car lits) (car lits) (bm-or (cdr lits))))))
 
-(defun bm-ground-package-forms (names wrld)
-  (cond ((endp names) nil)
-        (t (let ((rest (bm-ground-package-forms (cdr names) wrld))
-                 (formula (getpropc (car names) 'theorem nil wrld)))
-             (case-match formula
-               (('equal ('pkg-imports ('quote name)) ('quote imports))
-                (cons (bm-form "package" (list name imports)) rest))
-               (& rest))))))
+(defun bm-ground-package-forms (packages)
+  (if (endp packages)
+      nil
+    (let ((entry (car packages)))
+      (cons (bm-form "defpkg"
+                     (append (list (package-entry-name entry)
+                                   (kwote (package-entry-imports entry)))
+                             (and (package-entry-hidden-p entry) (list nil nil t))))
+            (bm-ground-package-forms (cdr packages))))))
 
-(defun bm-primitive-forms (alist)
+; NEW-NAMEP governs name admission in ACL2. Every name it refuses has a
+; property in the initial world. Visit each such property name once.
+
+(defun bm-initial-names (tail wrld seen occupied)
+  (if (endp tail)
+      (prog2$ (fast-alist-free seen) (merge-sort-symbol< occupied))
+    (let ((name (caar tail)))
+      (if (hons-get name seen)
+          (bm-initial-names (cdr tail) wrld seen occupied)
+        (bm-initial-names (cdr tail) wrld (hons-acons name t seen)
+                          (if (new-namep name wrld) occupied (cons name occupied)))))))
+
+(defun bm-primitive-arities (alist)
   (cond ((endp alist) nil)
-        (t (cons (bm-form "primitive"
-                          (list (car (car alist)) (len (cadr (car alist)))))
-                 (bm-primitive-forms (cdr alist))))))
+        (t (cons (list (caar alist) (len (cadar alist)))
+                 (bm-primitive-arities (cdr alist))))))
 
 (defun bm-rulers (fn wrld)
   (let ((just (getpropc fn 'justification nil wrld)))
@@ -210,13 +224,12 @@
 
 (defun bm-define-forms (fns wrld)
   (cond ((endp fns) nil)
-        (t (cons (bm-form "define"
-                          (list (bm-rulers (car fns) wrld)
-                                (list (car fns)
-                                      (formals (car fns) wrld)
-                                      (getpropc (car fns) 'unnormalized-body
-                                                nil wrld))))
-                 (bm-define-forms (cdr fns) wrld)))))
+        (t (let ((fn (car fns)))
+             (cons (bm-form "defun"
+                            (list fn (formals fn wrld)
+                                  (list 'declare (list 'xargs :ruler-extenders (bm-rulers fn wrld)))
+                                  (getpropc fn 'unnormalized-body nil wrld)))
+                   (bm-define-forms (cdr fns) wrld))))))
 
 ; A clause of the table is written only if ACL2 holds the theorem that
 ; BM-CLAUSE stated for it and every literal is a term.
@@ -229,7 +242,9 @@
              (cons (if (and (term-listp lits wrld)
                             (equal (getpropc thm 'theorem nil wrld)
                                    (bm-or lits)))
-                       (bm-form "clause" (cons name lits))
+                       (bm-form "defthm"
+                                (list thm (if (endp (cdr lits)) (car lits) (cons 'or lits))
+                                      :rule-classes nil))
                      (string-append "NOT PROVED: " name))
                    (bm-clause-forms (cdr alist) wrld))))))
 
@@ -239,12 +254,13 @@
                  (formula (getpropc (car names) 'theorem nil wrld)))
              (case-match formula
                (('equal ('pkg-imports ('quote &)) ('quote &)) rest)
-               (& (cons (bm-form "clause" (list (car names) formula))
+               (& (cons (bm-form "defaxiom" (list (car names) formula :rule-classes nil))
                         rest)))))))
 
 (defun bm-ground-forms (state)
   (declare (xargs :stobjs state))
   (let* ((wrld (w state))
+         (initial (@ bm-initial-world))
          (prims (strip-cars *primitive-formals-and-guards*))
          (axioms (bm-axiom-names wrld nil))
          (table (reverse (table-alist 'bm-clauses wrld)))
@@ -252,23 +268,69 @@
                         (all-fnnames-lst (append (bm-table-lits table)
                                                  (bm-formulas axioms wrld)))))
          (fns (bm-sort (bm-closure seeds nil prims wrld) nil wrld)))
-    (append (list (bm-form "package"
-                           (list "COMMON-LISP" (pkg-imports "COMMON-LISP"))))
-            (bm-ground-package-forms axioms wrld)
-            (list (bm-form "specials"
-                           (list *common-lisp-specials-and-constants*)))
-            (bm-primitive-forms *primitive-formals-and-guards*)
+    (append (bm-ground-package-forms
+             (reverse (getpropc 'known-package-alist 'global-value nil initial)))
+            (list (bm-form "defconst" (list '*boymoo-initial-names*
+                                           (kwote (bm-initial-names initial initial nil nil))))
+                  (bm-form "defconst" (list '*common-lisp-specials-and-constants*
+                                           (kwote *common-lisp-specials-and-constants*)))
+                  (bm-form "defconst" (list '*boymoo-primitive-arities*
+                                           (kwote (bm-primitive-arities *primitive-formals-and-guards*)))))
             (bm-define-forms fns wrld)
             (bm-clause-forms table wrld)
             (bm-axiom-forms axioms wrld))))
 
-(bm-write-file (bm-ground-forms state) "build/ground.txt" state)
+(assign bm-ground-output (bm-ground-forms state))
+
+; These books admit selected initial-world functions in logic mode.
+; Store their translated definitions and ruler extenders for proof checking
+; when a document uses the same native verify-termination form.
+(include-book "system/extend-pathname" :dir :system :uncertified-okp nil)
+(include-book "system/kestrel" :dir :system :uncertified-okp nil)
+
+(defun bm-upgrade-definitions (names wrld)
+  (declare (xargs :mode :program))
+  (if (endp names)
+      nil
+    (let ((name (car names)))
+      (cons (list name (formals name wrld)
+                  (getpropc name 'unnormalized-body nil wrld))
+            (bm-upgrade-definitions (cdr names) wrld)))))
+
+(defun bm-upgrade-records (forms initial wrld)
+  (declare (xargs :mode :program))
+  (if (endp forms)
+      nil
+    (let* ((args (car forms))
+           (name (car args))
+           (clique (or (getpropc name 'recursivep nil wrld) (list name))))
+      (if (and (eq (getpropc name 'symbol-class nil initial) :program)
+               (not (eq (getpropc name 'symbol-class nil wrld) :program))
+               (eq (car clique) name))
+          (cons (list* args (bm-rulers name wrld) (bm-upgrade-definitions clique wrld))
+                (bm-upgrade-records (cdr forms) initial wrld))
+        (er hard 'bm-upgrade-records "The initial-world program function ~x0 was not reclassified." name)))))
+
+(assign bm-upgrades
+        (bm-upgrade-records
+         '((body) (signature-fns) (access-event-tuple-namex) (compute-stobj-flags)
+           (get-brr-local) (ens-maybe-brr)
+           (cancel-dot-dots (declare (xargs :verify-guards nil)))
+           (our-merge-pathnames) (directory-of-absolute-pathname)
+           (expand-tilde-to-user-home-dir) (extend-pathname+) (extend-pathname))
+         (@ bm-initial-world) (w state)))
+
+(assign bm-ground-output
+        (append (@ bm-ground-output)
+                (list (bm-form "defconst" (list '*boymoo-initial-upgrades*
+                                                (kwote (@ bm-upgrades)))))))
+(bm-write-file (@ bm-ground-output) "build/ground.txt" state)
 
 (cw "ground: ~x0 axioms, ~x1 facts and ~x2 built-in clauses proved, ~x3 forms~%"
     (len (bm-axiom-names (w state) nil))
     (- (len (table-alist 'bm-clauses (w state)))
        (len *initial-built-in-clauses*))
     (len *initial-built-in-clauses*)
-    (len (bm-ground-forms state)))
+    (len (@ bm-ground-output)))
 
 (good-bye)

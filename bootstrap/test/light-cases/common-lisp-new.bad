@@ -1,0 +1,3 @@
+(in-package "ACL2")
+
+(defun COMMON-LISP::BOYMOO-EXAMPLE-NEW (x) x)

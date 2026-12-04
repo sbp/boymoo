@@ -24,6 +24,15 @@
           ((equal actual size) term)
           (t (proof-length-failure size actual)))))
 
+(defun proof-choice-fields (data)
+  (if (and (equal (len data) 6) (equal (nth 4 data) *proof-nil*)
+           (equal (nth 5 data) *proof-t*))
+      data
+    (proof-list-of-length data 5)))
+
+(defun proof-strengthened-choice-p (data)
+  (or (not (equal (nth 4 data) *proof-nil*)) (equal (nth 5 data) *proof-t*)))
+
 (defun proof-datum-head (datum)
   (and (consp datum) (car datum)))
 

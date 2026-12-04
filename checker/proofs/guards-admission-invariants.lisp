@@ -187,17 +187,52 @@
 (local
  (defthm cg-admit-reserve-keeps-world
    (implies (and (guard-world-p w) (true-listp form)
-                 (not (stringp (admit-reserve data form w))))
-            (guard-world-p (car (admit-reserve data form w))))))
+                 (not (stringp (admit-reserve data form book w))))
+            (guard-world-p (car (admit-reserve data form book w))))))
+
+(defthm cg-release-initial-names-keeps-world
+  (implies (and (guard-world-p w) (release-initial-names names required w))
+           (guard-world-p (release-initial-names names required w)))
+  :hints (("Goal" :induct (release-initial-names names required w))))
+
+(defthm cg-set-bogus-keeps-world
+  (implies (and (guard-world-p w) (booleanp v))
+           (guard-world-p (set-bogus v w)))
+  :hints (("Goal" :in-theory (enable guard-world-p))))
+
+(local
+ (defthm cg-admit-upgrade-keeps-world
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-upgrade data form w))))
+            (guard-world-p (car (admit-upgrade data form w))))
+   :hints (("Goal" :in-theory (disable admit-define def-names guard-definition-list-p
+                                      release-initial-names)))))
+
+(local
+ (defthm cg-admit-fieldless-stobj-keeps-world
+   (implies (and (guard-world-p w) (true-listp form)
+                 (not (stringp (admit-fieldless-stobj name form w))))
+            (guard-world-p (car (admit-fieldless-stobj name form w))))
+   :hints (("Goal" :in-theory (disable admit-define put-entries variable-p
+                                      new-name-p intern-sym sym-parts prefix-p app)))))
+
+(local
+ (defthm cg-prepare-new-statement-keeps-world
+   (implies (and (guard-world-p w) (true-listp original)
+                 (not (stringp (prepare-new-statement word data original input w))))
+            (guard-world-p (car (prepare-new-statement word data original input w))))
+   :hints (("Goal" :in-theory (disable admit-package admit-hidden-package
+                                      admit-upgrade admit-fieldless-stobj set-bogus
+                                      admit-define admit-constrain admit-choose
+                                      admit-theorem admit-axiom admit-reserve)))))
 
 (defthm cg-prepare-statement-keeps-world
-  (implies (and (guard-world-p w) (true-listp form)
-                (not (stringp (prepare-statement form input w))))
-           (guard-world-p (car (prepare-statement form input w))))
+  (implies (and (guard-world-p w) (true-listp original)
+                (not (stringp (prepare-statement form original input w))))
+           (guard-world-p (car (prepare-statement form original input w))))
   :hints (("Goal"
-           :in-theory (disable repeat-p admit-package admit-hidden-package
-                               admit-define admit-constrain admit-choose
-                               admit-theorem admit-axiom admit-reserve))))
+           :in-theory (disable repeat-p initial-statement-names initial-package-statement-p
+                               release-initial-names prepare-new-statement))))
 
 (defthm cg-guard-definition-list-characterization
   (equal (guard-definition-list-p defs)
@@ -230,9 +265,35 @@
                  (cdr (admit-theorem data form w)))
             (guard-pending-p (cdr (admit-theorem data form w))))))
 
+(local
+ (defthm cg-admit-upgrade-pending
+   (implies (and (not (stringp (admit-upgrade data form w)))
+                 (cdr (admit-upgrade data form w)))
+            (guard-pending-p (cdr (admit-upgrade data form w))))
+   :hints (("Goal" :in-theory (disable admit-define def-names guard-definition-list-p
+                                      guard-pending-p release-initial-names)))))
+
+(local
+ (defthm cg-admit-fieldless-stobj-pending
+   (implies (and (not (stringp (admit-fieldless-stobj name form w)))
+                 (cdr (admit-fieldless-stobj name form w)))
+            (guard-pending-p (cdr (admit-fieldless-stobj name form w))))
+   :hints (("Goal" :in-theory (disable admit-define put-entries variable-p
+                                      guard-pending-p intern-sym sym-parts prefix-p app)))))
+
+(local
+ (defthm cg-prepare-new-statement-pending
+   (implies (and (not (stringp (prepare-new-statement word data original input w)))
+                 (cdr (prepare-new-statement word data original input w)))
+            (guard-pending-p (cdr (prepare-new-statement word data original input w))))
+   :hints (("Goal" :in-theory (disable admit-define admit-constrain admit-theorem
+                                      admit-upgrade admit-fieldless-stobj
+                                      guard-pending-p)))))
+
 (defthm cg-prepared-pending
-  (implies (and (not (stringp (prepare-statement form input w)))
-                (cdr (prepare-statement form input w)))
-           (guard-pending-p (cdr (prepare-statement form input w))))
-  :hints (("Goal" :in-theory (disable admit-define admit-constrain admit-theorem
-                                     repeat-p guard-pending-p))))
+  (implies (and (not (stringp (prepare-statement form original input w)))
+                (cdr (prepare-statement form original input w)))
+           (guard-pending-p (cdr (prepare-statement form original input w))))
+  :hints (("Goal" :in-theory (disable repeat-p guard-pending-p initial-statement-names
+                                     initial-package-statement-p release-initial-names
+                                     prepare-new-statement))))

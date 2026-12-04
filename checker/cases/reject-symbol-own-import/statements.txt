@@ -1,1 +1,1 @@
-(package "BM" (BM::A))
+(defpkg "BM" (COMMON-LISP::QUOTE (BM::A)))

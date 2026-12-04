@@ -18,15 +18,20 @@ CFLAGS = -std=c99 -O2 -Wall -Wextra
 LDFLAGS =
 LIBS = -lpthread
 OUT = build/runner-fast
+GROUND = spec/ground.txt
 SRC = runner-fast/sys.c runner/heap.c runner-fast/num.c runner-fast/data.c \
-      runner-fast/eval.c runner-fast/gen.c runner-fast/jit.c runner/prelude.c
+      runner-fast/eval.c runner-fast/gen.c runner-fast/jit.c runner/events.c runner/prelude.c
 HDR = runner/run.h runner/prelude.h runner-fast/fast.h runner-fast/fastrt.h
 
 all: $(OUT)/boymoo-run-fast
 
-$(OUT)/boymoo-run-fast: $(SRC) $(HDR)
+$(OUT)/boymoo-run-fast: $(SRC) $(HDR) $(OUT)/ground-data.h
 	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Irunner-fast -Irunner $(LDFLAGS) -o $(OUT)/boymoo-run-fast $(SRC) $(LIBS)
+	$(CC) $(CFLAGS) -I$(OUT) -Irunner-fast -Irunner $(LDFLAGS) -o $(OUT)/boymoo-run-fast $(SRC) $(LIBS)
+
+$(OUT)/ground-data.h: $(GROUND)
+	mkdir -p $(OUT)
+	od -A n -v -t u1 $(GROUND) | awk '{ for (i = 1; i <= NF; i++) printf "%s,", $$i; print "" } END { print "0" }' > $(OUT)/ground-data.h
 
 clean:
-	rm -f $(OUT)/boymoo-run-fast
+	rm -f $(OUT)/boymoo-run-fast $(OUT)/ground-data.h

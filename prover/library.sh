@@ -1,10 +1,10 @@
 #!/bin/sh
-# Prove the statements of the library with the prover, and write the
-# library's proofs (spec/formats.md, section 6), the fourth input of a
-# checker.  From the root of the repository, after sh prover/build-all.sh,
+# Prove the initial-world library's obligations and write its certificate
+# (spec/formats.md, section 6). From the root of the repository, after sh prover/build-all.sh,
 # sh compiler/build-prover.sh and sh review/termination/run.sh:
 #
 #     sh prover/library.sh [-j JOBS] [-p PIECE] [-t SECONDS] [-s SETS] [-a | -f] OUT
+#     sh prover/library.sh --check PROOFS
 #
 # The obligations of build/export/library.statements, the statements that
 # sh forms/forms.sh obligations names (spec/formats.md, section 6), are
@@ -40,6 +40,7 @@
 # The cache is build/prover/library-compiled/. A run reuses completed
 # attempts from its cache. With -a it only joins them. With -f it empties
 # its cache first, as it must after the prover changes.
+# --check verifies the certificate with both checkers in startup audit mode.
 
 set -u
 export LC_ALL=C
@@ -51,7 +52,8 @@ sets=L1,H2,T1,H4,H3,B2,T3,B1,T2,T4,H1
 assemble_only=0
 fresh=0
 usage() {
-  echo 'usage: sh prover/library.sh [-j JOBS] [-p PIECE] [-t SECONDS] [-s SETS] [-a | -f] OUT' >&2
+  printf '%s\n' 'usage: sh prover/library.sh [-j JOBS] [-p PIECE] [-t SECONDS] [-s SETS] [-a | -f] OUT' \
+    '       sh prover/library.sh --check PROOFS' >&2
   exit 2
 }
 fail() {
@@ -62,6 +64,29 @@ fail() {
 library=build/export/library.statements
 work=build/prover/library-compiled
 measures=build/termination/library.measures
+
+if [ "${1-}" = --check ]; then
+  [ "$#" -eq 2 ] || usage
+  [ -f "$2" ] || fail "no certificate $2"
+  python3 -B -c 'import sys
+sys.path.insert(0, "checks")
+from admission import initial_world_agrees
+sys.exit(not initial_world_agrees())' || fail 'Run sh export/book.sh :library to verify the startup library.'
+  scratch=${BOYMOO_SCRATCH:-$work}/check.$$
+  mkdir -p "$scratch" || exit 2
+  trap 'rm -rf "$scratch"' 0
+  trap 'exit 1' HUP INT TERM
+  : > "$scratch/empty"
+  set -- --startup-audit "$library" "$scratch/empty" "$scratch/empty" "$2"
+  BOYMOO_GROUND=spec/ground.txt sh compiler/check.sh "$@" > "$scratch/core" || fail 'The compiled checker stopped.'
+  BOYMOO_GROUND=spec/ground.txt sh checker-js/check.sh "$@" node > "$scratch/javascript" ||
+    fail 'The JavaScript checker stopped.'
+  core=$(sed -n 1p "$scratch/core")
+  javascript=$(sed -n 1p "$scratch/javascript")
+  [ -n "$core" ] && [ "$core" = "$javascript" ] || fail 'The checkers gave different verdicts.'
+  printf '%s\n' "$core"
+  case $core in accepted|provisional\ *) exit 0 ;; *) exit 1 ;; esac
+fi
 
 # The forms tool on texts whose symbols are of the packages of the library.
 forms() {

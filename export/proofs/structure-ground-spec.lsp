@@ -13,10 +13,10 @@
 ;             (value :structure-ground-ready))
 ;
 ; with one item for each form of spec/ground.txt that the check uses, in
-; the order of the file: (:package NAME IMPORTS) for a package form;
-; (:primitive NAME N) for a primitive form; (:define F N) for a define
-; form, whose one definition defines F with N formals; and (:axiom NAME)
-; for a clause form whose name is a symbol.  Each datum is written as the
+; the order of the file: (:package NAME IMPORTS) for a package declaration;
+; (:primitive NAME N) for each listed primitive; (:define F N) for a
+; definition of F with N formals; and (:axiom NAME) for an axiom.
+; Each datum is written as the
 ; printer of the formats (checks/canon.lisp) writes it.
 
 (in-package "ACL2")
@@ -26,23 +26,25 @@
 (program)
 (set-state-ok t)
 
+(defun structure-ground-primitives (pairs)
+  (if (endp pairs)
+      nil
+    (cons (cons :primitive (car pairs)) (structure-ground-primitives (cdr pairs)))))
+
 ; The items of the forms FORMS, each (WORD . DATA), in order.
 
 (defun structure-ground-items (forms)
   (cond ((endp forms) nil)
-        (t (let ((word (car (car forms)))
-                 (data (cdr (car forms)))
-                 (rest (structure-ground-items (cdr forms))))
-             (cond ((equal word "package")
-                    (cons (cons :package data) rest))
-                   ((equal word "primitive")
-                    (cons (cons :primitive data) rest))
-                   ((equal word "define")
-                    (cons (list :define
-                                (car (cadr data))
-                                (len (cadr (cadr data))))
-                          rest))
-                   ((and (equal word "clause") (symbolp (car data)))
+        (t (let* ((word (caar forms))
+                  (data (cdar forms))
+                  (rest (structure-ground-items (cdr forms))))
+             (cond ((equal word "defpkg")
+                    (cons (list :package (car data) (cadadr data)) rest))
+                   ((and (equal word "defconst") (eq (car data) '*boymoo-primitive-arities*))
+                    (append (structure-ground-primitives (cadadr data)) rest))
+                   ((equal word "defun")
+                    (cons (list :define (car data) (len (cadr data))) rest))
+                   ((equal word "defaxiom")
                     (cons (list :axiom (car data)) rest))
                    (t rest))))))
 

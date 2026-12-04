@@ -1,6 +1,6 @@
 # The compiler
 
-The compiler of `PLAN.md`, step 7: a program in ACL2 Light (the subset of ACL2 that the header of `bootstrap/light-to-core.core` defines, whose definitions are ACL2 Core once ACL2 has expanded their macros) that turns ACL2 Core program text into an executable for aarch64, for macOS or for Linux, or for x86-64 Linux, through a series of small passes: from resolved terms to an SSA intermediate language like QBE's, optimised there, and only in its last passes into the instructions of the target. It writes every byte of the executable itself, the code signature that macOS requires included, and uses no assembler, linker or library; the executable makes its system calls directly. The executable computes the 32 primitive functions on every datum, numbers of every kind included, and the five functions of the reference runner's prelude (`runner/README.md`), and gives the values that the reference runner gives with `-j`. ACL2 certifies the compiler; the reference runner runs it once, to compile it; the compiled compiler, compiling its own input, gives its own bytes again.
+The compiler of `PLAN.md`, step 7, is a program in ACL2 Light. The header of `bootstrap/light-to-core.core` specifies its source language. It compiles ACL2 Core program text for AArch64 macOS, AArch64 Linux and x86-64 Linux. Its passes lower resolved terms to an SSA intermediate language, optimize that language and produce target instructions. The compiler writes the executable bytes directly, including the macOS code signature. The executable makes its system calls directly. It computes the 32 primitive functions on all ACL2 data and the five prelude functions, with the same values as the reference runner with `-j`. ACL2 certifies the compiler. The reference runner compiles the first executable, which compiles the same input to the same bytes. [Reference runner guide](../runner/README.md)
 
 `compiler/DESIGN.md` gives the design of the compiler: the passes, their languages and the calling convention. This document describes the parts of the compiler; how the passes are joined; the back end (passes P6 to P9) and its language MIR in detail; the commands that build, bootstrap, test and measure the compiler; and the results, with what is still missing. Paths are given from the root of the repository, from which every command is run.
 
@@ -41,7 +41,7 @@ The compiler of `PLAN.md`, step 7: a program in ACL2 Light (the subset of ACL2 t
 | `build-checker.sh`, `check.sh`, `frame.sh` | `build-checker.sh` builds the compiled checker; `check.sh` runs it on four files, as `checker/check.sh` runs the checker on the reference runner; `frame.sh` holds the shell function that writes a file as one field of its input. |
 | `prover-entry.lisp`, `build-prover.sh` | The framed entry and build command for the executable described in `prover/README.md` ("The compiled prover", below). |
 | `decode.sh` | The shell function that turns the string that the reference runner prints, which may hold any byte and span lines, into its bytes, for `compiler/compile.sh`, the tests and `compiler/model/a64-test.sh`. |
-| `target.sh` | The shell functions that name this machine's target, write the target statement for it and choose the compiled compiler, for `bootstrap/run.sh` and for the scripts that compile a program and run what they compile ("The machine's target", below). |
+| `target.sh` | Identifies the target, writes native table events for the entry and target, and chooses the compiled compiler. |
 | `readback.sh` | The shell function that checks a readback file of the exporter, reading its forms with the forms tool, for the scripts that export books. |
 | `test-front.sh`, `test-a64.sh`, `test-x64.sh`, `test-numbers.sh`, `test-symbols.sh` with `test-symbols.txt`, `test-targets.sh`, `test-checker.sh` | The tests ("Tests", below). |
 | `model/` | Models in ACL2 of ACL2 Core and of A64, the machine, with their tests (`compiler/model/README.md`). |
@@ -52,9 +52,9 @@ The compiler of `PLAN.md`, step 7: a program in ACL2 Light (the subset of ACL2 t
 sh compiler/bootstrap.sh
 ```
 
-has `compiler/build.sh` certify the books in `build/compiler/acl2/` and export them, and writes the compiler's input `build/compiler/compiler.input`, whose entry is `BOYMOO-COMPILER::COMPILE-TEXT`. The reference runner then runs the compiler on that input, through `compiler/compile.sh` with a limit of 1,024 megabytes, and writes `build/compiler/compiler-1`; `compiler-1` compiles the same input to `build/compiler/compiler-2`. The script prints the time of each step and compares `compiler-1` with `compiler-2`, which must be identical. It needs `acl2`, `build/runner/boymoo-run` (or the runner that `RUNNER` names) and `build/export/library.statements`. Each executable is written under a temporary name and then renamed, so that a copy still running from an earlier bootstrap is not changed under it (macOS stops a program whose signed file is rewritten in place). `compiler/build.sh` writes each of its files in the same way. Under the suite of `suite/README.md` (`BOYMOO_SUITE` set), the job `compiler.build` runs `compiler/build.sh`, which then exports the compiler's last book every time it runs, and the job `compiler.bootstrap` runs `compiler/bootstrap.sh`, which then does not run `compiler/build.sh` itself.
+certifies and exports the compiler's books and writes `build/compiler/compiler.input`. `compiler/target.sh` supplies the one-argument entry `BOYMOO-COMPILER::COMPILE-INPUT`. The reference runner builds `compiler-1` through `compiler/compile.sh` with a limit of 1,024 megabytes. `compiler-1` compiles the same input to `compiler-2`. The command times each compile and requires the two executables to be byte-identical. It writes executables through temporary files and renames them after compilation. In the suite the `compiler.build` job certifies and exports the books, and `compiler.bootstrap` uses those outputs.
 
-**The machine's target.** The compiler writes an executable for arm64 macOS unless its input holds a target statement. The scripts that compile a program and then run what they compiled, `bootstrap.sh`, `build-checker.sh`, `build-prover.sh`, `test-front.sh`, `test-numbers.sh`, `test-symbols.sh`, `canonicaliser/build.sh` and `bootstrap/light-to-native.sh`, and the tests of `bootstrap/test/` that compile, add to each input the target statement for the machine they run on, which `target.sh` writes: none on macOS for arm64, `(target x64)` on Linux for x86-64, and `(target linux)` on Linux for aarch64. On any other machine they stop with status 2. `bootstrap/run.sh` takes the machine's target from the same file. `canonicaliser/build.sh` and `bootstrap/light-to-native.sh` take their compiler from it too (`need_compiler`): the one that `COMPILER` names, or `build/compiler/compiler-2`, or else the bootstrap's `build/bootstrap/core-to-native.macos`, `.x64` or `.a64`, which needs no ACL2.
+**The machine's target.** The default output is a macOS executable for arm64. The build scripts call `target_statement` in `compiler/target.sh` to write the target event where needed. AArch64 Linux uses `KEYWORD::LINUX` and x86-64 Linux uses `KEYWORD::X64`. The scripts use `need_compiler` in the same file to select the executable named by `COMPILER`, the compiler built by `sh compiler/bootstrap.sh`, or the compiler built by `sh bootstrap/run.sh`.
 
 ```
 sh compiler/compile.sh [-v] [-m MEGABYTES] INPUT > EXECUTABLE
@@ -62,7 +62,7 @@ sh compiler/compile.sh [-v] [-m MEGABYTES] INPUT > EXECUTABLE
 
 compiles an input with the compiler on the reference runner, with its prelude, after `sh compiler/build.sh`; with `-v` the runner also prints its time and peak of memory, and with `-m` it holds at most `MEGABYTES` megabytes (`runner/README.md`). It keeps its working files in a new directory under `build/compiler/`, or under `BOYMOO_SCRATCH` if that is set, as the tests below do with theirs.
 
-Beside the compiler's statements and program text, `compiler.statements` and `compiler.program`, `compiler/build.sh` writes `ground.program`, the definitions of the ground theory, and `library.statements`, the forms of ACL2's library that the compiler calls; the canonicaliser (`sh canonicaliser/canonicalise.sh -w define`) and `checker/library.sh` pick them out by reading the forms, whatever their layout. The library leaves out the definitions of `ACL2::HARD-ERROR` and `ACL2::THROW-NONEXEC-ERROR`, since the statements that `compiler/build.sh` gives `checker/library.sh` define both before the compiler's own: ACL2 defines each to return `NIL`, but runs each as an error that ends the computation. With no definition, a call of either stops, as in ACL2; with its definition, it would return `NIL`, and the compiler would go on as if there were no error. Every script of this directory that needs the package statements of a text, to put them before program text, has the canonicaliser pick them out (`sh canonicaliser/canonicalise.sh -w package -w hidden-package`), and joins texts with a line feed between them. `build-prover.sh` takes the define and attach forms that the prover's entry reaches with the forms tool, `sh forms/forms.sh reach`. The canonicaliser and the forms tool run compiled by this compiler; `build.sh` and `bootstrap.sh`, which run before any compiler exists, set `TOOLS_ON_RUNNER`, by which the two run on the reference runner instead (`canonicaliser/README.md`).
+`compiler.statements` and `compiler.program` contain the compiler's own events. The startup file `build/compiler/startup.lisp` contains `spec/ground.txt` and `bootstrap/startup-library.lisp` in order. `compiler_entry_statement` in `compiler/target.sh` quotes those bytes in the entry definition. The entry gives them to `BOYMOO-COMPILER::COMPILE-TEXT-IN-WORLD` as the initialization source, followed by the ordinary program input as a separate string. `compiler/compile.sh` calls the same two-argument definition on the reference runner. The compiler selects the startup definitions reachable from the program. The definition and attachment selection tools are described in `forms/README.md`.
 
 ```
 build/compiler/compiler-2 < INPUT > EXECUTABLE
@@ -74,25 +74,28 @@ compiles an input; `chmod +x EXECUTABLE` makes the result executable.
 
 ## The input and the executable
 
-The input is program text in the format of `spec/formats.md`: the `package` and `hidden-package` statements (section 5), and the `define` and `attach` forms of the program and of every function it calls, those of the ground theory and of ACL2's library included; one form `(entry NAME)`, which names the function, of one argument, to which the executable gives its standard input; and, for aarch64 Linux, one form `(target linux)`, or, for x86-64 Linux, one form `(target x64)`, whose second element is a word like the first. With no target form the executable is for macOS on aarch64, and an input names at most one target. `index-forms` reads `(target linux)`; the driver takes `(target x64)` out of the forms before it indexes them (`x64-target-forms` in `compile.lisp`). As the reference runner does, the compiler takes the last definition and the last attachment of each name. The entry form may stand anywhere among the others.
+The input is ACL2 Core program text as specified in `spec/formats.md`, section 5. Package declarations, definitions and attachments extend the startup world. A `BOYMOO-PROGRAM` table event with key `KEYWORD::ENTRY` gives the name of the one-argument entry. An optional `KEYWORD::TARGET` setting chooses AArch64 Linux or x86-64 Linux. The compiler reads the entry setting anywhere among the program forms.
 
 The input is read as `spec/formats.md` says any text of ACL2 Core is read. Its forms may be laid out freely: whitespace is a run of spaces, line feeds and comments, a comment runs from `;` to the end of its line, and a form ends where its outermost parenthesis closes. A symbol may be written without its package after an `in-package` statement, which sets the current package for the forms after it; the input starts with none. A string, a part between bars and a character hold any byte as itself. The reader gives every symbol its package and every quoted datum its canonical text before anything else sees them, so that a text and its canonical text compile to the same executable, byte for byte; `test-front.sh` checks that for programs laid out over many lines, with comments, bare symbols and strings of any bytes.
 
-An optional form `(heap-limit N)` gives the size of each of the copying collector's two spaces in mebibytes (MiB, or 2<sup>20</sup> bytes). `N` is a decimal integer from 1 through 4096. The compiler accepts one such form. The default is 4096 MiB. The static block, the two stacks, standard input and separately mapped strings each have their own storage, so peak resident memory can exceed this limit.
+An optional event `(table ACL2::BOYMOO-PROGRAM KEYWORD::HEAP-LIMIT N)` gives the size of each of the copying collector's two spaces in mebibytes (MiB, or 2<sup>20</sup> bytes). `N` is a decimal integer from 1 through 4096. The compiler accepts one such form. The default is 4096 MiB. The static block, the two stacks, standard input and separately mapped strings each have their own storage, so peak resident memory can exceed this limit.
 
 The executable reads all of its standard input as one string, applies the entry function to it, writes the value, which must be a string, to standard output, and exits with status 0. Where it has no value to write, it writes a line to standard error and exits: with status 1 where there is no value (a call of a function with no definition and no attachment, `pkg-imports`, `pkg-witness` or `symbol-package-name` where they give none, or a value that is not a string), with status 2 where it cannot read its input or write its output, or the package `ACL2` is not declared, and with status 3 where memory is exhausted.
 
 ## What the compiler accepts
 
-The compiler rejects, at compile time, program text that is not in the format, as the reference runner does, and computes from the rest the values that the runner computes. Among the texts that both reject, `test-front.sh` ("Tests", below) checks these:
+The compiler checks program text at compile time. The front-end tests compare its results with the reference runner. Both tools reject the following inputs.
 
-- a package declared twice with different imports (a package declared more than once is visible if any of its statements is a `package` statement);
+- a package declared twice with different imports, or a native package declaration with imports outside ACL2's symbol-name order.
+- a bare event head whose symbol is unavailable in the current package.
+- a literal symbol of a hidden package.
+- a definition that would take an occupied startup name or introduce a function in `COMMON-LISP`.
 - a symbol written with a package other than its home package, as `ACL2::CAR` for `COMMON-LISP::CAR`, which `ACL2` imports;
 - a string, or a symbol between bars, with a backslash before a byte that is neither its closing delimiter nor a backslash;
 - a character written with more than its one byte, as `#\41` or `#\Space`;
 - a lambda with the same formal twice;
 - a formal whose name begins with `&`, or begins and ends with `*`, which the variable rule of `spec/language.md`, section 5, excludes;
-- a form `(attach F COMMON-LISP::IF)`, which ACL2 refuses: `IF` is not called with its arguments evaluated;
+- a form `(defattach F COMMON-LISP::IF)`, which ACL2 refuses: `IF` is not called with its arguments evaluated;
 - a number not in the text of `spec/formats.md`, section 2, such as `+5`, `007`, `-0`, `2/4` or `1/0`, and any other run of plain characters that holds a digit and begins with a digit, `+`, `-`, `.`, `^` or `_`, or that is made only of dots; a complex rational whose parts are not so written, or whose imaginary part is 0;
 - two forms with no whitespace between them, whitespace after `(` or before `)`, and a form that the text ends before it is finished;
 - a tab, a carriage return or a byte above 126 anywhere but inside a string, a part between bars or a character, a comment included;
@@ -136,7 +139,7 @@ Every number is held in one way only, so that two numbers are equal exactly when
 | 32 | the symbol `COMMON-LISP::NIL`, whose datum is therefore 34 |
 | 56 | the symbol `COMMON-LISP::T`, whose datum is therefore 58 |
 
-The packages are numbered from 0 in the order of their first declaration, by a `package` or a `hidden-package` statement. A symbol is in the bucket of its name in its own package and in that of every package that imports it, under the key of that package: the cons of the package's number and the name. The bucket of a name in package `p`: let `h` be 0, and for each byte `b` of the name let `h` be the low 24 bits of `33h + b`; the bucket is the low 12 bits of `h + 7919p`.
+The packages are numbered from 0 in the order of their first declaration, by an ordinary or hidden package declaration. A symbol is in the bucket of its name in its own package and in that of every package that imports it, under the key of that package: the cons of the package's number and the name. The bucket of a name in package `p`: let `h` be 0, and for each byte `b` of the name let `h` be the low 24 bits of `33h + b`; the bucket is the low 12 bits of `h + 7919p`.
 
 When the input specifies a heap limit, a word holding the limit as an immediate integer follows the symbol buckets at the end of the static block. The runtime distinguishes it by its low bit. A bucket holds an even word, either a cons reference or the datum for `NIL`.
 
@@ -412,32 +415,33 @@ Each test compares a compiler with the reference runner, the system's tools, or 
 - `sh compiler/test-targets.sh [--macos] [COMPILER]` compiles a program that gives back its input, for macOS, for aarch64 Linux and for x86-64 Linux, checks the headers of the three files with `od` and `awk` and the signature with `codesign -v --strict`, and runs the macOS executable. With `--macos` it stops there and runs no `docker` command; the suite runs it so. Otherwise, when `docker` reaches a running Colima, it also runs each Linux executable: it makes a local image that holds only that executable, with `docker import` from a `tar` archive, for `linux/arm64` or for `linux/amd64`, which Colima runs under its emulation of x86-64, runs it in a named container with no network, a root that cannot be written, no log and its processor time capped at 10 seconds by the kernel, kills each container on every way out of the script, and removes each image; otherwise it says so and skips those runs.
 - `sh compiler/test-checker.sh` is described under "The compiled checker", below.
 
-On 2026-11-28, `sh compiler/test-a64.sh` printed `A64 assembler agrees with the system assembler on 304 bytes.`
+On 2026-12-03, `sh compiler/test-front.sh COMPILER` passed all 53 cases with the compiled compiler and reference runner. On 2026-11-28, `sh compiler/test-a64.sh` printed `A64 assembler agrees with the system assembler on 304 bytes.`
 
 ## The compiled checker
 
-`checker-entry.lisp` defines the entry of the checker of `PLAN.md`, step 4, as an executable. Its standard input holds five strings, each after its length in bytes as four bytes, the most significant first: the ground theory, the library, the statements, the proofs and the library's proofs. It gives them to `BOYMOO::CHECK-FOUR` and writes the verdict and a line feed, or `invalid checker input frame` and a line feed if the input is not five such strings.
+`checker-entry.lisp` defines the executable entry for the checker. Its standard input holds five strings in order. The first is the native startup source, followed by the library, the statements, the proofs and the library's proofs. Each string begins with its byte length as four bytes, most significant first. The entry passes the strings to `BOYMOO::CHECK-FOUR` and writes the verdict followed by a line feed. A malformed frame produces `invalid checker input frame`.
 
 ```
 sh compiler/build-checker.sh
 COMPILER=EXECUTABLE sh compiler/build-checker.sh
-sh compiler/check.sh LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
+sh compiler/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
 ```
 
-`build-checker.sh` has `checker/build.sh` build the checker, has ACL2 certify the entry beside the checker's books and the exporter export it, writes the compiler's input, `build/compiler/checker-test/checker.input`, and compiles it to `build/compiler/checker`. The variable `COMPILER` chooses the compiler: unset or empty, the many-pass compiler, `build/compiler/compiler-2`, compiles the input, and the script first runs `sh compiler/bootstrap.sh` when that executable is missing or older than a book of the compiler; set to another compiled compiler, that executable compiles it. `check.sh` takes the arguments of `checker/check.sh`, gives the compiled checker `spec/ground.txt` and the four files as its five strings, and writes the verdict line; unlike `checker/check.sh`, it writes no second line saying what failed in a rejection.
+`build-checker.sh` builds the checker, certifies and exports its entry, and compiles `build/compiler/checker-test/checker.input` to `build/compiler/checker`. `COMPILER` can name a compiled compiler. The default is `build/compiler/compiler-2`, obtained by bootstrapping when needed. `check.sh` takes the same four file inputs as `checker/check.sh`. `BOYMOO_GROUND` selects the first field and defaults to `spec/ground.txt`. The compiled checker writes the verdict line.
 
-The library check of `PLAN.md`, step 6, gives the compiled checker the library as the first input, the second and third empty, and the library's proofs as the fourth:
+On 2026-12-03, `python3 -B checks/admission.py build/compiler/checker-test/checker.input` admitted the actual input in fresh ACL2 8.7 with proofs enabled.
+
+`--startup-audit` sends the selector `initial-library-audit` as an additional field before the five strings. The entry calls `BOYMOO::CHECK-STARTUP-AUDIT` for that frame. To check the exported initial library with both the compiled and JavaScript checkers, run
 
 ```
-: > build/empty
-sh compiler/check.sh build/export/library.statements build/empty build/empty build/prover/library.proofs
+sh prover/library.sh --check build/prover/library.proofs
 ```
 
-"Results", below, gives its time and memory.
+The audit gives each obligation the startup prefix available before its declaration. See `prover/README.md`, "Auditing the library".
 
-`sh compiler/test-checker.sh [N]` builds the compiled checker with `build-checker.sh`, with the compiler that `COMPILER` names, and runs it, and the checker on the reference runner, on `spec/example` and on every case of `checker/cases/` and `checker-js/cases/` whose verdict is recorded, comparing the verdicts with each other and with the record. Then it runs the compiled checker on each book of `export/books.txt` that has been exported, with proofs that skip every obligation, which the forms tool writes (`sh forms/forms.sh skips`), and the reference runner on the first `N` of them, 20 if `N` is not given. It writes each result to `build/compiler/checker-test/results.tsv`, and the books with no export to `build/compiler/checker-test/missing-books.txt`. It exits with status 1 if a book has no export, if the compiled checker stops on an input, or if, on an input with a reference run, the compiled checker's verdict, the reference runner's and the recorded one are not all the same. Each run of either checker is stopped after 60 seconds. It needs `acl2`, `timeout` and `zsh`, whose `time` measures each run, and runs on macOS.
+`sh compiler/test-checker.sh [N]` builds the compiled checker and compares it with the reference runner and the recorded verdicts on the example and cases. It also checks each book of `export/books.txt` whose export exists, with the native initial library installed and a skip per book obligation from the forms tool. It includes the reference runner for the first `N` books, 20 by default. The command writes verdicts to `build/compiler/checker-test/results.tsv` and missing exports to `build/compiler/checker-test/missing-books.txt`. Missing exports, a compiled checker stop or disagreement on a paired run fail the command. Each check has a 60-second limit. The script runs on macOS and uses `acl2`, `timeout` and `zsh` for timing.
 
-The commit suite (`suite/README.md`) makes these comparisons with `checker/test-cases.sh` and `checker/test-books.sh`: the compiled checker, the checker on the reference runner and checker-js on every case; the compiled checker and checker-js on all 460 books; and the reference runner as well on the 28 books of `checker/runner-books.txt`, a fixed set of large and varied books, in place of the first `N`. Under it, `build-checker.sh`, its job `checker.compiled`, runs neither `checker/build.sh`'s build nor `compiler/bootstrap.sh`, whose jobs come first, and writes its working files under `BOYMOO_SCRATCH`.
+The commit suite (`suite/README.md`) compares all three checkers on each case, and the compiled and JavaScript checkers on all 460 books. It includes the reference runner for the books selected in `checker/runner-books.txt`. The `checker.compiled` job uses the checker and compiler built by its dependencies. It writes `checker.input` under `BOYMOO_SCRATCH` and uses `checks/admission.py` to load that exact file in fresh ACL2 with proofs enabled.
 
 
 ## The compiled prover
@@ -449,48 +453,44 @@ sh compiler/build-prover.sh
 COMPILER=EXECUTABLE sh compiler/build-prover.sh
 ```
 
-needs `sh prover/build-all.sh` to have been run. It has ACL2 certify the entry beside the driver's books and the exporter export it, writes the compiler's input, `build/compiler/prover-build/prover.input`, from the definitions that the entry reaches, with the heap limit that `PROVER_HEAP_LIMIT` gives in MiB, 1024 by default, and compiles it to `build/compiler/prover`. The variable `COMPILER` chooses the compiler: unset or empty, the many-pass compiler, `build/compiler/compiler-2`, compiles the input, and the script first runs `sh compiler/bootstrap.sh` when that executable is missing or older than a book of the compiler; set to another compiled compiler, that executable compiles it. The executable is `build/compiler/prover` either way, which `PROVER_DRIVER=compiled` has the prover's scripts run.
+Run `sh prover/build-all.sh` before building this executable. ACL2 certifies the entry beside the driver's books, and the exporter writes its program text. The build assembles the definitions reached by that entry in `build/compiler/prover-build/prover.input`, with the heap limit in MiB from `PROVER_HEAP_LIMIT`, 1024 by default. `COMPILER` selects the compiler and defaults to `build/compiler/compiler-2`, which the script bootstraps when needed. `sh prover/driver/prove.sh` uses the resulting `build/compiler/prover`.
+
+On 2026-12-03, `python3 -B checks/admission.py --timeout 720 PROVER-INPUT` admitted the 62,782,181-byte assembled input used for the compiled `std/strings/strsplit` check in fresh ACL2 8.7 with proofs enabled. The input retains the driver's source `in-theory` event disabling the definition of `H2-SEARCH-RUN` for the downstream termination proofs.
 
 ## Results
 
-All of the following were run on 2026-11-27, 2026-11-28 or 2026-11-29, as each says, on Apple silicon, on a machine doing other work, one at a time; times are elapsed seconds and memory the most bytes resident under `/usr/bin/time -l`, unless said otherwise.
+The measurements below use elapsed seconds and peak resident bytes on Apple silicon unless specified otherwise.
 
-**Bootstrap.** On 2026-11-28, `sh compiler/bootstrap.sh` had the reference runner compile the compiler in 118.75 s (106.42 s of the runner's processor time, with 899 definitions compiled, 221 collections and at most 105,995 KB held, by the runner's own count), and `compiler-1` compile the same input in 2.89 s to the same 1,832,960 bytes.
+**Bootstrap.** On 2026-12-03, `sh compiler/bootstrap.sh` produced identical 2,972,288-byte macOS executables in both stages. `cmp LIGHT-COMPILER build/compiler/compiler-2` also matched the output of two separate stages using the compiler program emitted from Light by the seed bootstrap. See [the bootstrap tests](../bootstrap/README.md#the-tests).
 
-**Tests.** On 2026-11-28, `sh compiler/test-a64.sh` printed `A64 assembler agrees with the system assembler on 304 bytes.`, `sh compiler/test-numbers.sh` printed `Numeric primitives and jets agree on 16281 bytes of results.`, `sh compiler/test-front.sh`, with the compiled compiler and with `--reference`, printed `All front-end cases agree.` after its 50 cases compared with the runner, its 4 programs laid out freely and its unfinished last form, `sh compiler/test-symbols.sh`, with `build/compiler/compiler-2` and on the reference runner, passed its 5 cases, and `sh compiler/test-targets.sh`, which checked both files' headers and the signature and ran the macOS executable and, in Colima, the Linux one, passed. On 2026-11-28, `sh compiler/test-checker.sh` printed `Inputs run: 1311. Compiled checker matched 871 expected verdicts and agreed with the reference runner on 871. Compiled checker stops: 0.` and `Reference runner matched 871 expected verdicts on 871 inputs in 120.89 s elapsed, 538902528 bytes peak RSS.` On 2026-11-28, `sh compiler/model/core-test.sh` and `sh compiler/model/a64-test.sh` passed. On 2026-11-27, `COMPILER=build/compiler/compiler-2 sh compiler/test-checker.sh 460` printed `Reference runner matched 1233 expected verdicts on 1233 inputs in 1059.69 s elapsed, 565641216 bytes peak RSS.` and `Compiled checker, same 1233 inputs: 103.17 s elapsed.` With the prover that the compiler writes, `PROVER_TEST_JOBS=1 sh prover/test-all.sh --compare` printed `All prover tests passed.`
+**Tests.** On 2026-11-28, `sh compiler/test-a64.sh` printed `A64 assembler agrees with the system assembler on 304 bytes.`, `sh compiler/test-numbers.sh` printed `Numeric primitives and jets agree on 16281 bytes of results.`, `sh compiler/test-symbols.sh`, with `build/compiler/compiler-2` and on the reference runner, passed its 5 cases, and `sh compiler/test-targets.sh`, which checked both files' headers and the signature and ran the macOS executable and, in Colima, the Linux one, passed. On 2026-11-28, `sh compiler/test-checker.sh` printed `Inputs run: 1311. Compiled checker matched 871 expected verdicts and agreed with the reference runner on 871. Compiled checker stops: 0.` and `Reference runner matched 871 expected verdicts on 871 inputs in 120.89 s elapsed, 538902528 bytes peak RSS.` On 2026-11-28, `sh compiler/model/core-test.sh` and `sh compiler/model/a64-test.sh` passed. On 2026-11-27, `COMPILER=build/compiler/compiler-2 sh compiler/test-checker.sh 460` printed `Reference runner matched 1233 expected verdicts on 1233 inputs in 1059.69 s elapsed, 565641216 bytes peak RSS.` and `Compiled checker, same 1233 inputs: 103.17 s elapsed.`
 
-**The library check.** On 2026-11-27, with the checker that `sh compiler/build-checker.sh` writes, `sh compiler/check.sh build/export/library.statements build/empty build/empty build/prover/library.proofs` gave `accepted` in 13.25 s and 12.85 s, with at most 331,808,768 bytes resident.
-
-**The executables that the compiler writes**, measured on 2026-11-27 with `sh compiler/bench/run.sh` and `sh compiler/bench/prover.sh PROVER-INPUT EXPORT misc/dft-ex build/choice misc/hidden-defpkg-checks/top arithmetic/equalities std/basic/arith-equivs` (`compiler/bench/README.md`), the prover's input written as `compiler/build-prover.sh` writes it:
+**The compiled prover** was measured on 2026-11-27 with `sh compiler/bench/prover.sh PROVER-INPUT EXPORT misc/dft-ex build/choice misc/hidden-defpkg-checks/top arithmetic/equalities std/basic/arith-equivs`. See `compiler/bench/README.md` for the build inputs and measurement commands.
 
 | Program and input | Time and peak bytes resident |
 |---|---:|
-| the compiled checker on the library check | 13.06 s, 331,808,768 |
 | the compiled prover on `misc/dft-ex` | 137.07 s, 1,129,086,976 |
 | the compiled prover on `std/basic/arith-equivs` | 206.00 s, 794,116,096 |
 | the compiled prover on `arithmetic/equalities` | 43.92 s, 628,129,792 |
 | the compiled prover on `build/choice` | 13.02 s, 641,007,616 |
 | the compiled prover on `misc/hidden-defpkg-checks/top` | 14.86 s, 581,615,616 |
-| the program of calls of `compiler/bench/` | 0.00 s, 1,081,344 |
-| the program of arithmetic | 0.04 s, 2,146,304 |
-| the program of conses | 0.02 s, 3,801,088 |
-| the program of strings | 0.00 s, 1,114,112 |
 
-On 2026-11-28, `sh compiler/bench/run.sh --quick` gave 1.97 s and 58,851,328 bytes for the compiled compiler compiling its own input.
+On 2026-12-03, `BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh REFERENCE CANDIDATE` matched the seed-built and reference-runner-built outputs on all six workloads. Both compiled checkers accepted the startup certificate. See [the benchmark results](bench/README.md#measurements).
 
 **The compiler itself.** On 2026-11-28, `sh compiler/build-prover.sh`, with `RUNNER` naming the reference runner run with `-m 7000`, compiled the prover in 91.81 s, and the prover that the compiler writes is 36,144,896 bytes. The forms tool, which picks the prover's program out of 118 MB of program text, needs more than the runner's default of 4,096 megabytes: on its own it ran for 168.5 s with at most 3,127,410,688 bytes resident (`/usr/bin/time -l`). Measured in ACL2 on `build/compiler/compiler.input`, the passes that allocate most are P5 (703 MB), P8 (341 MB), P6 (214 MB) and P4 (118 MB).
 
-**x86-64.** On 2026-11-29, `sh compiler/test-x64.sh` printed `x64 assembler agrees with the system assembler on 1693 bytes.` The same day, executables for x86-64 that the compiler wrote were run under QEMU 7.0's user emulation of x86-64 Linux, in `linux/amd64` containers of Colima, and gave what the executables for macOS give; times are elapsed seconds under the emulation. Each is compiled with `(target x64)` added to its input, and its output compared with `cmp`. The commands below make the executables on macOS, and run them on an x86-64 Linux machine from the root of a copy of the repository that holds the files of the build on macOS that they name:
+**x86-64.** On 2026-11-29, `sh compiler/test-x64.sh` printed `x64 assembler agrees with the system assembler on 1693 bytes.` The same day, executables for x86-64 that the compiler wrote were run under QEMU 7.0's user emulation of x86-64 Linux, in `linux/amd64` containers of Colima, and gave what the executables for macOS give; times are elapsed seconds under the emulation. Each is compiled with the x86-64 target event in its input, and its output compared with `cmp`. The commands below make the executables on macOS, and run them on an x86-64 Linux machine from the root of a copy of the repository that holds the files of the build on macOS that they name:
 
 ```
 # On macOS, after sh compiler/bootstrap.sh, sh bootstrap/run.sh and sh compiler/build-checker.sh:
-{ cat build/compiler/compiler.input; printf '\n(target x64)\n'; } | build/compiler/compiler-2 > compiler.x64
-{ cat build/bootstrap/core-to-native.core; printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'; } > compiler.core
-{ cat compiler.core; printf '(target x64)\n'; } > compiler-x64.core
+. compiler/target.sh
+{ cat build/compiler/compiler.input; target_statement x64; } | build/compiler/compiler-2 > compiler.x64
+{ cat build/bootstrap/core-to-native.core; entry_statement BOYMOO-COMPILER::COMPILE-TEXT; } > compiler.core
+{ cat compiler.core; target_statement x64; } > compiler-x64.core
 build/compiler/compiler-2 < compiler.core > compiler-core.macos
 build/compiler/compiler-2 < compiler-x64.core > compiler-core.x64
-{ cat bootstrap/light-to-core.core; printf '\n(target x64)\n'; } | build/compiler/compiler-2 > light-to-core.x64
-{ cat build/compiler/checker-test/checker.input; printf '\n(target x64)\n'; } | build/compiler/compiler-2 > checker.x64
+{ cat bootstrap/light-to-core.core; target_statement x64; } | build/compiler/compiler-2 > light-to-core.x64
+{ cat build/compiler/checker-test/checker.input; target_statement x64; } | build/compiler/compiler-2 > checker.x64
 
 # On x86-64 Linux:
 chmod +x compiler.x64 compiler-core.x64 light-to-core.x64 checker.x64
@@ -504,12 +504,20 @@ cmp compiler-core-again.macos compiler-core.macos
 cmp core-to-native.copy build/bootstrap/core-to-native.core
 cp checker.x64 build/compiler/checker
 : > build/empty
-sh compiler/check.sh build/export/library.statements build/empty build/empty build/prover/library.proofs
+sh compiler/check.sh build/empty spec/example/statements.txt spec/example/proofs.txt
 ```
 
-The compiler for x86-64 made from `build/compiler/compiler.input` wrote `build/compiler/compiler-2` from that input byte for byte, in 13 s. The one made from `compiler.core`, the program text that `light-to-core.core` writes for the compiler's books, wrote itself from `compiler-x64.core`, byte for byte, in 15 s, and from `compiler.core` what the compiler writes from it on macOS, in 17 s. `light-to-core.core` for x86-64 turned the compiler's books into the same program text as on macOS, in 4 s, and the compiled checker for x86-64, given the library check with a `build/prover/library.proofs` that did not match `build/export/library.statements`, wrote the verdict that the compiled checker for macOS wrote, `rejected library-proofs 485`, in 13 s, where the one for macOS took 1.27 s.
+The compiler for x86-64 made from `build/compiler/compiler.input` wrote `build/compiler/compiler-2` from that input byte for byte in 13 s. The one made from `compiler.core` wrote itself from `compiler-x64.core` byte for byte in 15 s and produced the same macOS executable from `compiler.core` in 17 s. `light-to-core.core` for x86-64 produced the same compiler program text as on macOS in 4 s.
 
-The compiler compiles the prover for x86-64 as well. On 2026-11-30, on macOS, the compiler made from its books, joined as `bootstrap/run.sh` joins them into `build/bootstrap/core-to-native.light`, by `sh bootstrap/light-to-native.sh -e BOYMOO-COMPILER::COMPILE-TEXT -o compiler build/bootstrap/core-to-native.light`, compiled the prover's input of 71,839,971 bytes into an executable for x86-64 of 42,886,592 bytes, by `{ cat build/compiler/prover-build/prover.input; printf '\n(target x64)\n'; } | /usr/bin/time -l ./compiler > prover.x64`, in 80 s with at most 2,257,354,752 bytes resident; with `(target linux)` in place of `(target x64)`, `build/compiler/compiler-2` took 54 s and 1,439,907,840 bytes. The compilation for x86-64 takes longer because each of the rounds in which `x64.lisp` lengthens the short jumps that do not reach passes over every item. The assembler counts the items with `length`, which compiled code computes in a loop, since `len`, computed by its definition, takes a frame of the machine stack for each item, and the prover's millions of items would exhaust the compiler's 64 MiB of machine stack (`memory exhausted: the recursion is too deep`).
+The same target setting applies when compiling the prover. After building the prover's input on macOS with `sh compiler/build-prover.sh`, select x86-64 Linux with `target_statement x64` or AArch64 Linux with `target_statement a64`.
+
+```sh
+. compiler/target.sh
+{ cat build/compiler/prover-build/prover.input; target_statement x64; } |
+  build/compiler/compiler-2 > prover.x64
+```
+
+The x86-64 assembler in `x64.lisp` scans the instructions again in each round that lengthens a short jump. It counts the instructions with `length`, which compiled code computes in a loop.
 
 ## What is missing
 

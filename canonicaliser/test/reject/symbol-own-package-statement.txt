@@ -1,1 +1,1 @@
-(package "P" (P::X))
+(defpkg "P" (COMMON-LISP::QUOTE (P::X)))

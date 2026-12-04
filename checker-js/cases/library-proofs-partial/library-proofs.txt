@@ -1,4 +1,4 @@
-(measure COMMON-LISP::C-LEN (ACL2::ACL2-COUNT ACL2::X))
+(measure ACL2::C-LEN (ACL2::ACL2-COUNT ACL2::X))
 (fact "built-in-clause-1")
 (qed)
 (fact "built-in-clause-3")

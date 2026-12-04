@@ -1,2 +1,2 @@
-(package "BM" (COMMON-LISP::CAR))
-(reserve BM::CAR)
+(defpkg "BM" (COMMON-LISP::QUOTE (COMMON-LISP::CAR)))
+(defmacro BM::CAR COMMON-LISP::NIL COMMON-LISP::NIL)

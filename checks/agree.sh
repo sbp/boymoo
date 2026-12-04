@@ -12,13 +12,14 @@
 #   - both give the first line of verdict.txt on every case of
 #     checker/cases/ and of checker-js/cases/;
 #   - on each book of export/books.txt, with build/export/library.statements
-#     as the library, the two tools that write a skip for each obligation,
-#     checker/skips.py and checker-js/skips.js, write texts with the same
-#     canonical text (canonicaliser/canonicalise.sh), and the two checkers
-#     give the same verdict on the first.
+#     in the checkers' startup source, the two tools that write a skip for
+#     each obligation, checker/skips.py and checker-js/skips.js, write texts
+#     with the same canonical text (canonicaliser/canonicalise.sh), and
+#     the two checkers give the same verdict on the first.
 #
 # It prints a line for each set and a last line that says whether all
-# passed, and writes what each checker gave to build/agree/.  It needs what
+# passed, and writes what each checker gave to agree/ under BOYMOO_SCRATCH,
+# or to build/agree/.  It needs what
 # checker/check.sh needs (ACL2 when the checker must be built), python3, the
 # engine, and node for checker-js/skips.js, which is written for Node.  RUNNER,
 # if set, names the reference runner for both the checker and the
@@ -42,12 +43,13 @@ export RUNNER
 sh checker/build.sh || exit 2
 . checker/quote.sh
 
-a=build/agree
+a=${BOYMOO_SCRATCH:-build}/agree
 rm -rf "$a"
 mkdir -p "$a/q" "$a/js-skips"
 : > "$a/empty"
 library=build/export/library.statements
-quote spec/ground.txt > "$a/q/ground"
+ground=spec/ground.txt
+quote "$ground" > "$a/q/ground"
 failed=0
 tab=$(printf '\t')
 
@@ -56,21 +58,19 @@ input() {
 }
 
 # The first line that each checker gives on LIBRARY STATEMENTS PROOFS
-# QLIBRARY LIBRARY-PROOFS, the first checker's in $one and the second's in
-# $two.  QLIBRARY, if not empty, is the library already written as a quoted
-# constant.  LIBRARY-PROOFS, the fourth input of spec/formats.md, section
-# 5, may be left out: it is then empty.
+# [LIBRARY-PROOFS], the first checker's in $one and the second's in $two.
 both() {
-    if [ -n "$4" ]; then cp "$4" "$a/q/library"; else quote "$1" > "$a/q/library"; fi
+    quote "$1" > "$a/q/library"
     quote "$2" > "$a/q/statements"
     quote "$3" > "$a/q/proofs"
-    quote "${5:-$a/empty}" > "$a/q/library-proofs"
+    quote "${4:-$a/empty}" > "$a/q/library-proofs"
     one=$(run_check "$a/q/ground" "$a/q/library" "$a/q/statements" "$a/q/proofs" "$a/q/library-proofs" | sed -n 1p)
-    two=$(sh checker-js/check.sh "$1" "$2" "$3" "${5:-$a/empty}" "$engine" 2> /dev/null | sed -n 1p)
+    two=$(BOYMOO_GROUND="$ground" sh checker-js/check.sh "$1" "$2" "$3" \
+          "${4:-$a/empty}" "$engine" 2> /dev/null | sed -n 1p)
 }
 
 # spec/example
-both "$a/empty" spec/example/statements.txt spec/example/proofs.txt ""
+both "$a/empty" spec/example/statements.txt spec/example/proofs.txt
 if [ "$one" = accepted ] && [ "$two" = accepted ]; then
     echo "spec/example: both give accepted"
 else
@@ -89,7 +89,7 @@ for set in checker/cases checker-js/cases; do
         name=$(basename "$d")
         expected=$(sed -n 1p "$d/verdict.txt")
         both "$(input "$d/library.txt")" "$(input "$d/statements.txt")" \
-             "$(input "$d/proofs.txt")" "" "$(input "$d/library-proofs.txt")"
+             "$(input "$d/proofs.txt")" "$(input "$d/library-proofs.txt")"
         echo "$name$tab$expected$tab$one$tab$two" >> "$out"
         n=$((n + 1))
         if [ "$one" != "$expected" ] || [ "$two" != "$expected" ]; then
@@ -106,7 +106,9 @@ for set in checker/cases checker-js/cases; do
 done
 
 # The books
-quote "$library" > "$a/library.q"
+ground=$a/startup
+{ cat spec/ground.txt && printf '\n' && cat "$library"; } > "$ground" || exit 2
+quote "$ground" > "$a/q/ground" || exit 2
 sed 's/#.*//; s/[[:space:]]*$//; /^$/d' export/books.txt > "$a/books.names"
 n=0
 skipbad=0
@@ -136,7 +138,7 @@ while read -r book; do
         echo "  $book: the two tools write different skips"
         skipbad=$((skipbad + 1))
     fi
-    both "$library" "$statements" "$mine" "$a/library.q"
+    both "$a/empty" "$statements" "$mine"
     echo "$book$tab$one$tab$two" >> "$a/books.txt"
     n=$((n + 1))
     if [ "$one" != "$two" ] || [ -z "$one" ]; then

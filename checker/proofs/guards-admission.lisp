@@ -93,7 +93,30 @@
 (verify-guards repeat-p
   :hints (("Goal" :in-theory (disable first-name))))
 
+(local
+ (defthm cg-constrained-functions-are-conses
+   (implies (constrain-fns-p fns) (cons-list-p fns))))
+
+(verify-guards initial-statement-names
+  :hints (("Goal" :in-theory (disable def-names formula-names
+                                     defs-shape-p constrain-fns-p formulas-shape-p))))
+
+(verify-guards release-initial-names)
+
+(verify-guards initial-package-statement-p)
+
+(verify-guards admit-upgrade
+  :hints (("Goal" :in-theory (disable admit-define def-names guard-definition-list-p
+                                     release-initial-names))))
+
+(verify-guards admit-fieldless-stobj
+  :hints (("Goal" :in-theory (disable admit-define put-entries variable-p
+                                     new-name-p intern-sym sym-parts prefix-p app))))
+
+(verify-guards prepare-new-statement
+  :hints (("Goal" :in-theory (disable admit-upgrade admit-fieldless-stobj))))
+
 (verify-guards prepare-statement
-  :hints (("Goal" :in-theory (disable repeat-p admit-package admit-hidden-package
-                                     admit-define admit-constrain admit-choose
-                                     admit-theorem admit-axiom admit-reserve))))
+  :hints (("Goal" :in-theory (disable repeat-p initial-statement-names
+                                     initial-package-statement-p release-initial-names
+                                     prepare-new-statement))))

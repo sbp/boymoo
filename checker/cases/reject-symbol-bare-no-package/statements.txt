@@ -1,1 +1,1 @@
-(reserve X)
+(defmacro X COMMON-LISP::NIL COMMON-LISP::NIL)

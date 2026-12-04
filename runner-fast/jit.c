@@ -6,8 +6,8 @@
    driver finds by building (reading and compiling to the machine's
    code) each definition in it.  A definition that cannot be built is
    left alone, so that the interpreter stops at its call as the
-   reference does.  The unit of compilation is a define form.  Each unit
-   is written as C (gen.c), named by a hash of that C, and compiled once
+   reference does. The definitions of one event form a unit. A unit is
+   written as C (gen.c), named by a hash of that C, and compiled once
    into an object file in the cache; the units of a run are linked into
    one shared library, named by a hash of the names of its units, and
    loaded.  Anything that fails here leaves the run to the interpreter.
@@ -20,6 +20,7 @@
 
 #include <dlfcn.h>
 #include <spawn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -194,13 +195,14 @@ static int line_cmp(const void *a, const void *b)
 {
     const unsigned char *x = fns[*(const long *)a].line, *y = fns[*(const long *)b].line;
     if (x != y)
-        return x < y ? -1 : 1;
+        return (uintptr_t)x < (uintptr_t)y ? -1 : 1;
     return pos_cmp(a, b);
 }
 
 static int ptr_cmp(const void *a, const void *b)
 {
-    const unsigned char *x = *(const unsigned char *const *)a, *y = *(const unsigned char *const *)b;
+    uintptr_t x = (uintptr_t)*(const unsigned char *const *)a;
+    uintptr_t y = (uintptr_t)*(const unsigned char *const *)b;
     return x < y ? -1 : x > y;
 }
 
@@ -583,7 +585,7 @@ void jit_prepare(const unsigned char *in, size_t n, int vb)
                 hi = nl;
                 while (lo < hi) {
                     mid = (lo + hi) / 2;
-                    if (lines[mid] < fns[i].line)
+                    if ((uintptr_t)lines[mid] < (uintptr_t)fns[i].line)
                         lo = mid + 1;
                     else
                         hi = mid;

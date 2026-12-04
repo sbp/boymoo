@@ -1,1 +1,1 @@
-(package "BM")
+(defpkg "BM")

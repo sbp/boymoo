@@ -4,7 +4,9 @@
 (defconst *api-prefix* "T1")
 (defconst *api-line-endings* (coerce (list #\Return #\Newline) 'string))
 (defconst *api-context-kinds*
-  '("(define " "(theorem " "(axiom " "(constrain " "(choose " "(reserve "))
+  '("(define " "(theorem " "(axiom " "(constrain " "(choose " "(reserve "
+    "(defun " "(mutual-recursion " "(defthm " "(defaxiom " "(encapsulate "
+    "(defchoose " "(defmacro "))
 
 (defun api-raw-form (form)
   (text-strip-right form *api-line-endings*))
@@ -65,13 +67,12 @@
      (cdr free) (cdr free2) (table-put bindings (car free) (car free2)))))
 
 (defun api-choice-axiom (data)
-  (if (not (equal (len data) 5))
-      (proof-list-of-length data 5)
+  (book-proofs-let* ((data (proof-choice-fields data)))
     (let* ((fn (car data))
            (bound (cadr data))
            (free (caddr data))
            (body (cadddr data))
-           (free2 (car (cddddr data)))
+           (free2 (if (equal (nth 4 data) *proof-nil*) nil (nth 4 data)))
            (call (cons fn (if (equal free *proof-nil*) nil free)))
            (first (api-choice-axiom-values call bound)))
       (book-proofs-let* ((entered (proof-subst body first)))
@@ -80,7 +81,7 @@
                           (proof-ite (list (proof-sym "TRUE-LISTP" "ACL2") call)
                                      implication *proof-false*)
                         implication)))
-          (if (equal free2 *proof-nil*)
+          (if (not (proof-strengthened-choice-p data))
               basic
             (let ((call2 (cons fn free2)))
               (book-proofs-let* ((body2 (proof-subst body (api-choice-free-bindings free free2 nil)))
@@ -156,7 +157,11 @@
   (and (text-starts-with raw *api-context-kinds*)
        (if (and remembered (equal raw (car remembered)))
            (cdr remembered)
-         (api-parse raw))))
+         (let ((parsed (api-parse raw)))
+           (and (or (failure-p parsed)
+                    (member-equal (car parsed)
+                                  '("define" "constrain" "choose" "theorem" "axiom" "reserve")))
+                parsed)))))
 
 (defun api-context-append-record (context raw parsed)
   (let ((seen (cons raw (api-context-seen context))))

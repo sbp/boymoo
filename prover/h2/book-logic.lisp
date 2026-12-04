@@ -201,12 +201,12 @@
     (h2-book-logic-choice-projections bound 0 call nil)))
 
 (defun h2-book-logic-choice-axiom (data)
-  (proof-with-checked-results ((data (proof-list-of-length data 5)))
+  (proof-with-checked-results ((data (proof-choice-fields data)))
     (let* ((name (car data))
            (bound (cadr data))
            (free (if (equal (caddr data) *proof-nil*) nil (caddr data)))
            (body (cadddr data))
-           (other (fifth data))
+           (other (if (equal (fifth data) *proof-nil*) nil (fifth data)))
            (call (cons name free))
            (chosen (h2-book-logic-choice-axiom-witnesses call bound)))
       (proof-with-checked-results ((body-chosen (proof-subst body chosen)))
@@ -215,7 +215,7 @@
                           implication
                         (proof-ite (list (proof-sym "TRUE-LISTP" "ACL2") call)
                                    implication *proof-false*))))
-          (if (equal other *proof-nil*)
+          (if (not (proof-strengthened-choice-p data))
               basic
             (let* ((other-call (cons name other))
                    (other-chosen (h2-book-logic-choice-axiom-witnesses other-call bound)))

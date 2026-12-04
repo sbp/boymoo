@@ -1,2 +1,2 @@
-(reserve ACL2::X)
+(defmacro ACL2::X COMMON-LISP::NIL COMMON-LISP::NIL)
 (in-package "NO-SUCH-PACKAGE")

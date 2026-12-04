@@ -21,9 +21,9 @@
 ; else a list (I N MESSAGE): the texts of PACKAGES and then of TEXTS are
 ; numbered from 1, and form N of text I fails, for the reason MESSAGE.
 ;
-; CANONICALISE-WORDS, of three arguments, WORDS and then the two above, does
-; the same but writes only the forms whose words, as strings, are in the list
-; WORDS, or every form if WORDS is T.
+; CANONICALISE-WORDS, of three arguments, WORDS and then the two above,
+; selects forms by their event heads or record kinds, as strings in WORDS.
+; WORDS equal to T selects every form.
 ;
 ; The entry for an interpreter that gives its entry the rest of its input as
 ; one string is CANONICALISE-INPUT, of one argument: that string, a text to
@@ -34,7 +34,9 @@
 ; that the current package imports, or else the symbol of that name in the
 ; current package. The statement (in-package "NAME") sets the current
 ; package, for the rest of its text, to the package NAME, which must be
-; declared and not hidden. Each text begins with no current package. An
+; declared and visible. Data start with no current package. A qualified
+; event head names the ACL2 event in its package. Canonical text uses
+; the bare head in the default package. An
 ; in-package statement is not counted among the forms: like whitespace, it
 ; belongs to the form after it, and an error in it is an error in that form.
 ;
@@ -71,8 +73,8 @@
 ;   when KEEP is true, and otherwise none; (LST . VALUES) for a list that
 ;   ends in NIL, with the values of its elements when KEEP is true, and
 ;   otherwise none; (DOT) for a list that ends otherwise; and (ATM) for a
-;   number or a character. KEEP is true only inside a package or in-package
-;   statement, whose data the canonicaliser takes in.
+;   number or a character. KEEP tells the reader to retain values for
+;   package declarations, record selection or the forms tool.
 
 ; The functions and variables below are symbols of the package
 ; BOYMOO-CANONICALISER, which canonicaliser/package.core declares. It imports
@@ -80,105 +82,106 @@
 ; that with this package current every symbol is written bare: IF is
 ; COMMON-LISP::IF, BINARY-+ is ACL2::BINARY-+, and PEEK is
 ; BOYMOO-CANONICALISER::PEEK.
-(in-package "BOYMOO-CANONICALISER")
+(ACL2::in-package "BOYMOO-CANONICALISER")
 
 ; == Characters ==
 
 ; The code of the next character, or -1 at the end of the text.
-(define NIL
-  (PEEK (CS)
+(ACL2::defun PEEK (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (CHAR-CODE (CAR CS))
-      (QUOTE -1))))
+      (QUOTE -1)))
 
 ; Whether the integer X is in the list XS.
-(define NIL
-  (MEMBERP (X XS)
+(ACL2::defun MEMBERP (X XS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP XS)
         (IF (EQUAL X (CAR XS))
             (QUOTE T)
           (MEMBERP X (CDR XS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; Whether LO <= C <= HI.
-(define NIL
-  (BETWEEN (LO C HI)
+(ACL2::defun BETWEEN (LO C HI)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (< C LO)
         (QUOTE NIL)
       (IF (< HI C)
           (QUOTE NIL)
-        (QUOTE T)))))
+        (QUOTE T))))
 
-(define NIL
-  (DIGITP (C)
-    (BETWEEN (QUOTE 48) C (QUOTE 57))))
+(ACL2::defun DIGITP (C)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (BETWEEN (QUOTE 48) C (QUOTE 57)))
 
-(define NIL
-  (PRINTABLEP (C)
-    (BETWEEN (QUOTE 32) C (QUOTE 126))))
+(ACL2::defun PRINTABLEP (C)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (BETWEEN (QUOTE 32) C (QUOTE 126)))
 
 ; A plain character: A to Z, a digit, or one of -+*/<=>!?$%&_^~.@
-(define NIL
-  (PLAINP (C)
+(ACL2::defun PLAINP (C)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (BETWEEN (QUOTE 65) C (QUOTE 90))
         (QUOTE T)
       (IF (DIGITP C)
           (QUOTE T)
-        (MEMBERP C (QUOTE (45 43 42 47 60 61 62 33 63 36 37 38 95 94 126 46 64)))))))
+        (MEMBERP C (QUOTE (45 43 42 47 60 61 62 33 63 36 37 38 95 94 126 46 64))))))
 
 ; A character of a word: a to z, or the hyphen.
-(define NIL
-  (WORDP (C)
+(ACL2::defun WORDP (C)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (BETWEEN (QUOTE 97) C (QUOTE 122))
         (QUOTE T)
-      (EQUAL C (QUOTE 45)))))
+      (EQUAL C (QUOTE 45))))
 
 ; A character that begins whitespace: the space, the line feed, or the
 ; semicolon that begins a comment.
-(define NIL
-  (WHITESPACEP (C)
-    (MEMBERP C (QUOTE (32 10 59)))))
+(ACL2::defun WHITESPACEP (C)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (MEMBERP C (QUOTE (32 10 59))))
 
 ; The message for the character whose code is C where none of those
 ; expected stands. Outside strings, parts between bars and characters,
 ; every byte is a line feed or from 32 to 126.
-(define NIL
-  (UNEXPECTED (C MESSAGE)
+(ACL2::defun UNEXPECTED (C MESSAGE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL C (QUOTE -1))
         (QUOTE "the text ends inside a form")
       (IF (PRINTABLEP C)
           MESSAGE
         (IF (EQUAL C (QUOTE 10))
             MESSAGE
-          (QUOTE "a byte that is not a line feed or from 32 to 126"))))))
+          (QUOTE "a byte that is not a line feed or from 32 to 126")))))
 
 ; == Lists ==
 
 ; XS reversed, before ACC.
-(define NIL
-  (REV (XS ACC)
+(ACL2::defun REV (XS ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP XS)
         (REV (CDR XS) (CONS (CAR XS) ACC))
-      ACC)))
+      ACC))
 
 ; XS before YS.
-(define NIL
-  (PREPEND (XS YS)
+(ACL2::defun PREPEND (XS YS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP XS)
         (CONS (CAR XS) (PREPEND (CDR XS) YS))
-      YS)))
+      YS))
 
 ; The characters of the string S, reversed.
-(define NIL
-  (REV-CHARS (S)
-    (REV (COERCE S (QUOTE LIST)) (QUOTE NIL))))
+(ACL2::defun REV-CHARS (S)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (REV (COERCE S (QUOTE LIST)) (QUOTE NIL)))
 
 ; == Whitespace ==
 
 ; The characters after the whitespace that begins CS, or a message. At the
 ; end of the text, NIL.
-(define NIL
-  (SKIP-WHITESPACE (CS)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN SKIP-WHITESPACE (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (C CS)
        (IF (EQUAL C (QUOTE 32))
            (SKIP-WHITESPACE (CDR CS))
@@ -188,7 +191,9 @@
                (SKIP-COMMENT (CDR CS))
              CS))))
      (PEEK CS) CS))
-  (SKIP-COMMENT (CS)
+
+  (COMMON-LISP::DEFUN SKIP-COMMENT (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (C CS)
        (IF (EQUAL C (QUOTE 10))
            (SKIP-WHITESPACE (CDR CS))
@@ -200,85 +205,85 @@
      (PEEK CS) CS)))
 
 ; Whether a form that ends before CS is followed by whitespace or by the end.
-(define NIL
-  (SEPARATEDP (CS)
+(ACL2::defun SEPARATEDP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (WHITESPACEP (PEEK CS))
-      (QUOTE T))))
+      (QUOTE T)))
 
 ; == Runs of plain characters and numbers ==
 
 ; The run of plain characters that begins CS, reversed before RP.
-(define NIL
-  (RUN-CHARS (CS RP)
+(ACL2::defun RUN-CHARS (CS RP)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (PLAINP (PEEK CS))
         (RUN-CHARS (CDR CS) (CONS (CAR CS) RP))
-      RP)))
+      RP))
 
 ; The characters after the run of plain characters that begins CS.
-(define NIL
-  (SKIP-RUN (CS)
+(ACL2::defun SKIP-RUN (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (PLAINP (PEEK CS))
         (SKIP-RUN (CDR CS))
-      CS)))
+      CS))
 
-(define NIL
-  (ALL-DIGITSP (CS)
+(ACL2::defun ALL-DIGITSP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (IF (DIGITP (PEEK CS))
             (ALL-DIGITSP (CDR CS))
           (QUOTE NIL))
-      (QUOTE T))))
+      (QUOTE T)))
 
 ; The text of a positive integer: a digit from 1 to 9, then digits.
-(define NIL
-  (POSITIVE-TEXTP (CS)
+(ACL2::defun POSITIVE-TEXTP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (BETWEEN (QUOTE 49) (PEEK CS) (QUOTE 57))
         (ALL-DIGITSP (CDR CS))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The text of an integer: 0, a positive integer, or - and a positive integer.
-(define NIL
-  (INTEGER-TEXTP (CS)
+(ACL2::defun INTEGER-TEXTP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL (PEEK CS) (QUOTE 45))
         (POSITIVE-TEXTP (CDR CS))
       (IF (EQUAL (PEEK CS) (QUOTE 48))
           (IF (CONSP (CDR CS)) (QUOTE NIL) (QUOTE T))
-        (POSITIVE-TEXTP CS)))))
+        (POSITIVE-TEXTP CS))))
 
 ; The value of the digits CS, after the digits whose value is ACC.
-(define NIL
-  (DIGITS-VALUE (CS ACC)
+(ACL2::defun DIGITS-VALUE (CS ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (DIGITS-VALUE (CDR CS)
                       (BINARY-+ (BINARY-* (QUOTE 10) ACC)
                                 (BINARY-+ (PEEK CS) (QUOTE -48))))
-      ACC)))
+      ACC))
 
 ; The characters before the first / of CS.
-(define NIL
-  (BEFORE-SLASH (CS)
+(ACL2::defun BEFORE-SLASH (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (IF (EQUAL (PEEK CS) (QUOTE 47))
             (QUOTE NIL)
           (CONS (CAR CS) (BEFORE-SLASH (CDR CS))))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The characters after the first / of CS, or NIL if it has none.
-(define NIL
-  (AFTER-SLASH (CS)
+(ACL2::defun AFTER-SLASH (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (IF (EQUAL (PEEK CS) (QUOTE 47))
             (CDR CS)
           (AFTER-SLASH (CDR CS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The text of a fraction: an integer other than 0, /, and a positive integer
 ; greater than 1, the two with no common factor. The primitives keep a
 ; rational in lowest terms, so the denominator of N/D is D exactly when N
 ; and D have no common factor.
-(define NIL
-  (FRACTION-TEXTP (CS)
+(ACL2::defun FRACTION-TEXTP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (NUM DEN)
        (IF (INTEGER-TEXTP NUM)
            (IF (EQUAL (PEEK NUM) (QUOTE 48))
@@ -293,77 +298,77 @@
                   (DIGITS-VALUE DEN (QUOTE 0)))
                (QUOTE NIL)))
          (QUOTE NIL)))
-     (BEFORE-SLASH CS) (AFTER-SLASH CS))))
+     (BEFORE-SLASH CS) (AFTER-SLASH CS)))
 
 ; The text of an integer or of a fraction.
-(define NIL
-  (NUMBER-TEXTP (CS)
+(ACL2::defun NUMBER-TEXTP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (INTEGER-TEXTP CS)
         (QUOTE T)
-      (FRACTION-TEXTP CS))))
+      (FRACTION-TEXTP CS)))
 
-(define NIL
-  (HAS-DIGITP (CS)
+(ACL2::defun HAS-DIGITP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (IF (DIGITP (PEEK CS))
             (QUOTE T)
           (HAS-DIGITP (CDR CS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-(define NIL
-  (ALL-DOTSP (CS)
+(ACL2::defun ALL-DOTSP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CS)
         (IF (EQUAL (PEEK CS) (QUOTE 46))
             (ALL-DOTSP (CDR CS))
           (QUOTE NIL))
-      (QUOTE T))))
+      (QUOTE T)))
 
 ; A run that is not the text of a number and is still no bare symbol: it
 ; holds a digit and begins with a digit, +, -, ., ^ or _, or it is only
 ; dots. Such a run is a potential number of Common Lisp, or a run of dots,
 ; which ACL2 does not read as the symbol of that name.
-(define NIL
-  (NUMBER-LIKEP (CS)
+(ACL2::defun NUMBER-LIKEP (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (ALL-DOTSP CS)
         (QUOTE T)
       (IF (HAS-DIGITP CS)
           (IF (DIGITP (PEEK CS))
               (QUOTE T)
             (MEMBERP (PEEK CS) (QUOTE (43 45 46 94 95))))
-        (QUOTE NIL)))))
+        (QUOTE NIL))))
 
 ; == The part text of a package's name ==
 
-(define NIL
-  (ALL-PLAIN-CODESP (CODES)
+(ACL2::defun ALL-PLAIN-CODESP (CODES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CODES)
         (IF (PLAINP (CAR CODES))
             (ALL-PLAIN-CODESP (CDR CODES))
           (QUOTE NIL))
-      (QUOTE T))))
+      (QUOTE T)))
 
 ; The characters whose codes are CODES, reversed before ACC, each written as
 ; in a part between bars: | and the backslash after a backslash, and every
 ; other character as itself.
-(define NIL
-  (ESCAPE-CODES (CODES ACC)
+(ACL2::defun ESCAPE-CODES (CODES ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CODES)
         (ESCAPE-CODES (CDR CODES)
                       (IF (MEMBERP (CAR CODES) (QUOTE (124 92)))
                           (CONS (CODE-CHAR (CAR CODES))
                                 (CONS (CODE-CHAR (QUOTE 92)) ACC))
                         (CONS (CODE-CHAR (CAR CODES)) ACC)))
-      ACC)))
+      ACC))
 
 ; The part text of the name whose characters have the codes CODES: as
 ; itself if it is not empty and all its characters are plain, and otherwise
 ; between bars.
-(define NIL
-  (NAME-PART (CODES)
+(ACL2::defun NAME-PART (CODES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (IF (CONSP CODES) (ALL-PLAIN-CODESP CODES) (QUOTE NIL))
         (ESCAPE-CODES CODES (QUOTE NIL))
       (CONS (CODE-CHAR (QUOTE 124))
-            (ESCAPE-CODES CODES (CONS (CODE-CHAR (QUOTE 124)) (QUOTE NIL)))))))
+            (ESCAPE-CODES CODES (CONS (CODE-CHAR (QUOTE 124)) (QUOTE NIL))))))
 
 ; == Search trees ==
 
@@ -372,19 +377,19 @@
 ; (SYM PACKAGE . NAME) of the reader below; or INTEGER.
 
 ; The order of two lists of characters: -1, 0 or 1.
-(define NIL
-  (CHARS-ORDER (A B)
+(ACL2::defun CHARS-ORDER (A B)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP A)
         (IF (CONSP B)
             (IF (EQUAL (CAR A) (CAR B))
                 (CHARS-ORDER (CDR A) (CDR B))
               (IF (< (CHAR-CODE (CAR A)) (CHAR-CODE (CAR B))) (QUOTE -1) (QUOTE 1)))
           (QUOTE 1))
-      (IF (CONSP B) (QUOTE -1) (QUOTE 0)))))
+      (IF (CONSP B) (QUOTE -1) (QUOTE 0))))
 
 ; The order of two keys of KIND: -1, 0 or 1.
-(define NIL
-  (KEY-ORDER (A B KIND)
+(ACL2::defun KEY-ORDER (A B KIND)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL KIND (QUOTE INTEGER))
         (IF (< A B) (QUOTE -1) (IF (< B A) (QUOTE 1) (QUOTE 0)))
       (IF (EQUAL KIND (QUOTE SYMBOL))
@@ -393,11 +398,11 @@
                  (CHARS-ORDER (CAR (CDR A)) (CAR (CDR B)))
                NAME))
            (CHARS-ORDER (CDR (CDR A)) (CDR (CDR B))) A B)
-        (CHARS-ORDER A B)))))
+        (CHARS-ORDER A B))))
 
 ; TREE with KEY bound to VALUE, in place of any value it had.
-(define NIL
-  (TREE-PUT (KEY VALUE TREE KIND)
+(ACL2::defun TREE-PUT (KEY VALUE TREE KIND)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP TREE)
         ((LAMBDA (ORDER KEY VALUE TREE KIND)
            (IF (EQUAL ORDER (QUOTE 0))
@@ -412,11 +417,11 @@
                            (CONS (CAR (CDR (CDR TREE)))
                                  (TREE-PUT KEY VALUE (CDR (CDR (CDR TREE))) KIND)))))))
          (KEY-ORDER KEY (CAR TREE) KIND) KEY VALUE TREE KIND)
-      (CONS KEY (CONS VALUE (CONS (QUOTE NIL) (QUOTE NIL)))))))
+      (CONS KEY (CONS VALUE (CONS (QUOTE NIL) (QUOTE NIL))))))
 
 ; The node of TREE whose key is KEY, or NIL.
-(define NIL
-  (TREE-GET (KEY TREE KIND)
+(ACL2::defun TREE-GET (KEY TREE KIND)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP TREE)
         ((LAMBDA (ORDER KEY TREE KIND)
            (IF (EQUAL ORDER (QUOTE 0))
@@ -425,192 +430,297 @@
                  (TREE-GET KEY (CAR (CDR (CDR TREE))) KIND)
                (TREE-GET KEY (CDR (CDR (CDR TREE))) KIND))))
          (KEY-ORDER KEY (CAR TREE) KIND) KEY TREE KIND)
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; == Packages and bare symbols ==
 
 ; The entry of PKGS for the package whose name has the part text NAME.
-(define NIL
-  (FIND-PACKAGE (NAME PKGS)
+(ACL2::defun FIND-PACKAGE (NAME PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP PKGS)
         (IF (EQUAL NAME (CAR (CAR PKGS)))
             (CAR PKGS)
           (FIND-PACKAGE NAME (CDR PKGS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The symbol that IMPORTS, a search tree from the part text of each
 ; import's name to the import, holds under the name whose part text is
 ; NAME, or NIL.
-(define NIL
-  (FIND-IMPORT (NAME IMPORTS)
-    (CAR (CDR (TREE-GET NAME IMPORTS (QUOTE TEXT))))))
+(ACL2::defun FIND-IMPORT (NAME IMPORTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (TREE-GET NAME IMPORTS (QUOTE TEXT)))))
 
 ; The search tree of the imports SYMBOLS, each a pair (PACKAGE . NAME) of
 ; part texts, put into TREE.
-(define NIL
-  (IMPORT-TREE (SYMBOLS TREE)
+(ACL2::defun IMPORT-TREE (SYMBOLS TREE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP SYMBOLS)
         (IMPORT-TREE (CDR SYMBOLS)
                      (TREE-PUT (CDR (CAR SYMBOLS)) (CAR SYMBOLS) TREE (QUOTE TEXT)))
-      TREE)))
+      TREE))
 
 ; The message for the symbol whose package and name have the part texts
 ; PACKAGE and NAME, if it does not exist: if no package of PKGS has that
 ; name, or the package imports a symbol of that name, which that text
-; therefore does not write. Otherwise NIL.
-(define NIL
-  (SYMBOL-ERROR (PACKAGE NAME PKGS)
+; therefore does not write, or the package is hidden. Otherwise NIL.
+(ACL2::defun SYMBOL-ERROR (PACKAGE NAME PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (ENTRY NAME)
        (IF (CONSP ENTRY)
-           (IF (CONSP (FIND-IMPORT NAME (CDR (CDR ENTRY))))
-               (QUOTE "a symbol written with a package that imports a symbol of its name")
-             (QUOTE NIL))
+           (IF (CAR (CDR ENTRY))
+               (QUOTE "a symbol whose package is hidden")
+             (IF (CONSP (FIND-IMPORT NAME (CDR (CDR ENTRY))))
+                 (QUOTE "a symbol written with a package that imports a symbol of its name")
+               (QUOTE NIL)))
          (QUOTE "a symbol whose package is not declared")))
-     (FIND-PACKAGE PACKAGE PKGS) NAME)))
+     (FIND-PACKAGE PACKAGE PKGS) NAME))
 
 ; The value of the bare symbol whose name has the part text NAME, in the
 ; current package CUR, or a message.
-(define NIL
-  (RESOLVE (NAME PKGS CUR)
+(ACL2::defun RESOLVE (NAME PKGS CUR)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CUR)
-        ((LAMBDA (IMPORTED NAME CUR)
+        ((LAMBDA (IMPORTED NAME PKGS CUR)
            (IF (CONSP IMPORTED)
-               (CONS (QUOTE SYM) IMPORTED)
+               (IF (CAR (CDR (FIND-PACKAGE (CAR IMPORTED) PKGS)))
+                   (QUOTE "a symbol whose package is hidden")
+                 (CONS (QUOTE SYM) IMPORTED))
              (CONS (QUOTE SYM) (CONS CUR NAME))))
-         (FIND-IMPORT NAME (CDR (CDR (FIND-PACKAGE CUR PKGS)))) NAME CUR)
-      (QUOTE "a symbol without its package, before any in-package statement"))))
+         (FIND-IMPORT NAME (CDR (CDR (FIND-PACKAGE CUR PKGS)))) NAME PKGS CUR)
+      (QUOTE "a symbol without its package, before any in-package statement")))
 
 ; Whether VALUE is the symbol COMMON-LISP::NIL.
-(define NIL
-  (NIL-SYMBOLP (VALUE)
+(ACL2::defun NIL-SYMBOLP (VALUE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL (CAR VALUE) (QUOTE SYM))
         (IF (EQUAL (CDR (CDR VALUE)) (REV-CHARS (QUOTE "NIL")))
             (EQUAL (CAR (CDR VALUE)) (REV-CHARS (QUOTE "COMMON-LISP")))
           (QUOTE NIL))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; Whether VALUES, the values of the elements of a list, are all symbols.
-(define NIL
-  (SYMBOLSP (VALUES)
+(ACL2::defun SYMBOLSP (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP VALUES)
         (IF (EQUAL (CAR (CAR VALUES)) (QUOTE SYM))
             (SYMBOLSP (CDR VALUES))
           (QUOTE NIL))
-      (QUOTE T))))
+      (QUOTE T)))
 
 ; Whether VALUE is NIL or a list, ending in NIL, of symbols.
-(define NIL
-  (IMPORTSP (VALUE)
+(ACL2::defun IMPORTSP (VALUE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (NIL-SYMBOLP VALUE)
         (QUOTE T)
       (IF (EQUAL (CAR VALUE) (QUOTE LST))
           (SYMBOLSP (CDR VALUE))
-        (QUOTE NIL)))))
+        (QUOTE NIL))))
 
 ; The imports that VALUES, the values of a list of symbols, give: each
 ; symbol as the pair of its part texts.
-(define NIL
-  (IMPORTS-OF (VALUES)
+(ACL2::defun IMPORTS-OF (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP VALUES)
         (CONS (CDR (CAR VALUES)) (IMPORTS-OF (CDR VALUES)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-; Whether a form with WORD, a string, is one whose data the canonicaliser
-; keeps.
-(define NIL
-  (KEEPP (WORD)
-    (IF (EQUAL WORD (QUOTE "package"))
-        (QUOTE T)
-      (IF (EQUAL WORD (QUOTE "hidden-package"))
-          (QUOTE T)
-        (EQUAL WORD (QUOTE "in-package"))))))
+; A symbol value with plain package and name texts.
+(ACL2::defun SYMBOL-VALUE (PACKAGE NAME)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS (QUOTE SYM) (CONS (REV-CHARS PACKAGE) (REV-CHARS NAME))))
 
-; PKGS with the package whose name has the part text NAME marked not hidden.
-(define NIL
-  (UNHIDE (NAME PKGS)
+; The elements of a proper list value.
+(ACL2::defun LIST-VALUES (VALUE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL (CAR VALUE) (QUOTE LST)) (CDR VALUE) (QUOTE NIL)))
+
+; The datum of a quotation, with NIL for other values.
+(ACL2::defun QUOTED-VALUE (VALUE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (ITEMS)
+       (IF (EQUAL (CAR ITEMS) (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "QUOTE")))
+           (IF (CONSP (CDR (CDR ITEMS))) (QUOTE NIL) (CAR (CDR ITEMS)))
+         (QUOTE NIL)))
+     (LIST-VALUES VALUE)))
+
+; A list of reversed name characters made lower case and reversed onto ACC.
+(ACL2::defun LOWER-NAME (CHARS ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP CHARS)
+        ((LAMBDA (CHARS ACC CODE)
+           (LOWER-NAME (CDR CHARS)
+                       (CONS (IF (BETWEEN (QUOTE 65) CODE (QUOTE 90))
+                                 (CODE-CHAR (BINARY-+ CODE (QUOTE 32)))
+                               (CAR CHARS))
+                             ACC)))
+         CHARS ACC (PEEK CHARS))
+      ACC))
+
+; The selector for the kind of a table event with VALUES, or "table".
+(ACL2::defun TABLE-WORD (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (KIND)
+       (IF (IF (EQUAL (CAR KIND) (QUOTE SYM))
+               (EQUAL (CAR (CDR KIND)) (REV-CHARS (QUOTE "KEYWORD")))
+             (QUOTE NIL))
+           (COERCE (LOWER-NAME (CDR (CDR KIND)) (QUOTE NIL)) (QUOTE STRING))
+         (QUOTE "table")))
+     (IF (EQUAL (CAR VALUES) (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "BOYMOO-PROGRAM")))
+         (CAR (CDR VALUES))
+       (QUOTE NIL))))
+
+; The selector for constant definitions in the startup source.
+(ACL2::defun CONSTANT-WORD (NAME)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL NAME (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "*BOYMOO-PRIMITIVE-ARITIES*")))
+        (QUOTE "primitive")
+      (IF (EQUAL NAME (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "*COMMON-LISP-SPECIALS-AND-CONSTANTS*")))
+          (QUOTE "specials")
+        (QUOTE "defconst"))))
+
+; The record kind selected by DEFPKG's optional arguments.
+(ACL2::defun DEFPKG-WORD (OPTIONS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP OPTIONS)
+        ((LAMBDA (OPTIONS NIL-VALUE)
+           (IF (EQUAL OPTIONS (CONS NIL-VALUE
+                                    (CONS NIL-VALUE
+                                          (CONS (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "T"))
+                                                (QUOTE NIL)))))
+               (QUOTE "hidden-package")
+             (QUOTE "defpkg")))
+         OPTIONS (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "NIL")))
+      (QUOTE "package")))
+
+; The kind of record transmitted by the event with WORD and VALUES.
+(ACL2::defun SEMANTIC-WORD (WORD VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL WORD (QUOTE "table"))
+        (TABLE-WORD VALUES)
+      (IF (EQUAL WORD (QUOTE "defpkg"))
+          (DEFPKG-WORD (CDR (CDR VALUES)))
+        (IF (MEMBERP WORD (QUOTE ("defun" "defund" "mutual-recursion")))
+            (QUOTE "define")
+          (IF (EQUAL WORD (QUOTE "defthm"))
+              (QUOTE "theorem")
+            (IF (EQUAL WORD (QUOTE "defaxiom"))
+                (QUOTE "axiom")
+              (IF (EQUAL WORD (QUOTE "encapsulate"))
+                  (QUOTE "constrain")
+                (IF (EQUAL WORD (QUOTE "defchoose"))
+                    (QUOTE "choose")
+                  (IF (EQUAL WORD (QUOTE "defmacro"))
+                      (QUOTE "reserve")
+                    (IF (EQUAL WORD (QUOTE "defattach"))
+                        (QUOTE "attach")
+                      (IF (EQUAL WORD (QUOTE "defconst"))
+                          (CONSTANT-WORD (CAR VALUES))
+                        WORD)))))))))))
+
+; The forms whose arguments determine the package table or their selector.
+(ACL2::defun KEEPP (WORD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (MEMBERP WORD (QUOTE ("defpkg" "defconst" "in-package" "table" "package" "hidden-package"))))
+
+; PKGS with the package named NAME marked visible.
+(ACL2::defun UNHIDE (NAME PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP PKGS)
         (IF (EQUAL NAME (CAR (CAR PKGS)))
             (CONS (CONS NAME (CONS (QUOTE NIL) (CDR (CDR (CAR PKGS)))))
                   (CDR PKGS))
           (CONS (CAR PKGS) (UNHIDE NAME (CDR PKGS))))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-; The table of packages after a form with WORD and the values VALUES of its
-; data. A package or hidden-package statement whose data are a string and a
-; list of symbols declares the package of that name with those imports,
-; unless it is declared already; a package statement marks a package that is
-; declared already not hidden. Any other form leaves the table as it is:
-; whether a form is admissible is for a checker to say.
-(define NIL
-  (DECLARE-PACKAGE (WORD VALUES PKGS)
-    (IF (IF (EQUAL WORD (QUOTE "package"))
-            (QUOTE T)
-          (EQUAL WORD (QUOTE "hidden-package")))
-        (IF (IF (CONSP VALUES)
-                (IF (CONSP (CDR VALUES))
-                    (IF (CONSP (CDR (CDR VALUES)))
-                        (QUOTE NIL)
-                      (IF (EQUAL (CAR (CAR VALUES)) (QUOTE STR))
-                          (IMPORTSP (CAR (CDR VALUES)))
-                        (QUOTE NIL)))
-                  (QUOTE NIL))
-              (QUOTE NIL))
-            ((LAMBDA (NAME HIDDEN IMPORTS PKGS)
-               (IF (CONSP (FIND-PACKAGE NAME PKGS))
-                   (IF HIDDEN PKGS (UNHIDE NAME PKGS))
-                 (CONS (CONS NAME (CONS HIDDEN (IMPORT-TREE IMPORTS (QUOTE NIL)))) PKGS)))
-             (NAME-PART (CDR (CAR VALUES)))
-             (EQUAL WORD (QUOTE "hidden-package"))
-             (IF (NIL-SYMBOLP (CAR (CDR VALUES)))
-                 (QUOTE NIL)
-               (IMPORTS-OF (CDR (CAR (CDR VALUES)))))
-             PKGS)
-          PKGS)
-      PKGS)))
+; The name and imports of a package event with WORD and VALUES.
+(ACL2::defun PACKAGE-VALUES (WORD VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL WORD (QUOTE "defpkg"))
+        (CONS (CAR VALUES) (CONS (QUOTED-VALUE (CAR (CDR VALUES))) (QUOTE NIL)))
+      VALUES))
 
-; The table of packages before the first text: the package COMMON-LISP,
-; with no imports, as a checker holds it before it reads the ground theory,
-; whose first statement declares that package with a symbol of it.
-(define NIL
-  (INITIAL-PACKAGES NIL
-    (CONS (CONS (REV-CHARS (QUOTE "COMMON-LISP")) (CONS (QUOTE NIL) (QUOTE NIL)))
-          (QUOTE NIL))))
+; The package kinds share their name and imports as the two arguments.
+(ACL2::defun PACKAGE-WORDP (WORD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (MEMBERP WORD (QUOTE ("package" "hidden-package"))))
 
-; Whether two of the imports SYMBOLS, pairs (PACKAGE . NAME) of part texts,
-; have the same name, as the names in the tree SEEN or one another.
-(define NIL
-  (DUPLICATE-NAMESP (SYMBOLS SEEN)
+; A package name and its import list as values.
+(ACL2::defun PACKAGE-VALUESP (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP VALUES)
+        (IF (CONSP (CDR VALUES))
+            (IF (CONSP (CDR (CDR VALUES)))
+                (QUOTE NIL)
+              (IF (EQUAL (CAR (CAR VALUES)) (QUOTE STR))
+                  (IMPORTSP (CAR (CDR VALUES)))
+                (QUOTE NIL)))
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+; Add one package to PKGS. Once a declaration supplies its imports, a
+; repeated declaration can make it visible without changing its imports.
+(ACL2::defun ADD-PACKAGE (NAME HIDDEN IMPORTS PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (OLD NAME HIDDEN IMPORTS PKGS)
+       (IF (IF (CONSP OLD)
+               (IF (EQUAL (CDR (CDR OLD)) (QUOTE STARTUP-IMPORTS)) (QUOTE NIL) (QUOTE T))
+             (QUOTE NIL))
+           (IF HIDDEN PKGS (UNHIDE NAME PKGS))
+         (CONS (CONS NAME (CONS HIDDEN (IMPORT-TREE IMPORTS (QUOTE NIL)))) PKGS)))
+     (FIND-PACKAGE NAME PKGS) NAME HIDDEN IMPORTS PKGS))
+
+; The table of packages after the form with WORD and VALUES.
+(ACL2::defun DECLARE-PACKAGE (WORD VALUES PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (KIND ARGS PKGS)
+       (IF (IF (PACKAGE-WORDP KIND) (PACKAGE-VALUESP ARGS) (QUOTE NIL))
+           (ADD-PACKAGE (NAME-PART (CDR (CAR ARGS)))
+                        (EQUAL KIND (QUOTE "hidden-package"))
+                        (IMPORTS-OF (LIST-VALUES (CAR (CDR ARGS))))
+                        PKGS)
+         PKGS))
+     (SEMANTIC-WORD WORD VALUES) (PACKAGE-VALUES WORD VALUES) PKGS))
+
+; The packages needed to read startup declarations. ACL2's imports come
+; from its declaration in the ground source.
+(ACL2::defun INITIAL-PACKAGES NIL
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS (CONS (REV-CHARS (QUOTE "COMMON-LISP")) (QUOTE (NIL)))
+          (CONS (CONS (REV-CHARS (QUOTE "ACL2")) (CONS (QUOTE NIL) (QUOTE STARTUP-IMPORTS)))
+                (CONS (CONS (REV-CHARS (QUOTE "KEYWORD")) (QUOTE (NIL)))
+                      (CONS (CONS (REV-CHARS (QUOTE "ACL2-INPUT-CHANNEL")) (QUOTE (NIL)))
+                            (CONS (CONS (REV-CHARS (QUOTE "ACL2-OUTPUT-CHANNEL")) (QUOTE (NIL)))
+                                  (QUOTE NIL)))))))
+
+; Whether two import symbols have the same name.
+(ACL2::defun DUPLICATE-NAMESP (SYMBOLS SEEN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP SYMBOLS)
         (IF (CONSP (TREE-GET (CDR (CAR SYMBOLS)) SEEN (QUOTE TEXT)))
             (QUOTE T)
           (DUPLICATE-NAMESP (CDR SYMBOLS)
                             (TREE-PUT (CDR (CAR SYMBOLS)) (QUOTE T) SEEN (QUOTE TEXT))))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-; The message for a package or hidden-package statement with WORD and the
-; values VALUES of its data if two of its imports have the same name, which
-; would make a bare symbol of the package ambiguous; otherwise NIL. A
-; checker rejects such a statement, and ACL2 refuses it.
-(define NIL
-  (PACKAGE-ERROR (WORD VALUES)
-    (IF (IF (EQUAL WORD (QUOTE "package"))
-            (QUOTE T)
-          (EQUAL WORD (QUOTE "hidden-package")))
-        (IF (IF (CONSP (CDR VALUES))
-                (IF (EQUAL (CAR (CAR (CDR VALUES))) (QUOTE LST))
-                    (SYMBOLSP (CDR (CAR (CDR VALUES))))
-                  (QUOTE NIL))
-              (QUOTE NIL))
-            (IF (DUPLICATE-NAMESP (IMPORTS-OF (CDR (CAR (CDR VALUES)))) (QUOTE NIL))
-                (QUOTE "a package statement two of whose imports have the same name")
-              (QUOTE NIL))
-          (QUOTE NIL))
-      (QUOTE NIL))))
+; The package declaration error, if two imports have the same name.
+(ACL2::defun PACKAGE-ERROR (WORD VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (KIND ARGS)
+       (IF (PACKAGE-WORDP KIND)
+           ((LAMBDA (IMPORTS)
+              (IF (IF (SYMBOLSP IMPORTS)
+                      (DUPLICATE-NAMESP (IMPORTS-OF IMPORTS) (QUOTE NIL))
+                    (QUOTE NIL))
+                  (QUOTE "a package statement two of whose imports have the same name")
+                (QUOTE NIL)))
+            (LIST-VALUES (CAR (CDR ARGS))))
+         (QUOTE NIL)))
+     (SEMANTIC-WORD WORD VALUES) (PACKAGE-VALUES WORD VALUES)))
 
 ; The current package that an in-package statement with VALUES, the values
 ; of its data, sets: the part text of its name, or a message.
-(define NIL
-  (IN-PACKAGE-NAME (VALUES PKGS)
+(ACL2::defun IN-PACKAGE-NAME (VALUES PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (IF (CONSP VALUES)
             (IF (CONSP (CDR VALUES))
                 (QUOTE NIL)
@@ -624,89 +734,18 @@
              (QUOTE "an in-package statement whose package is not declared")))
          (NAME-PART (CDR (CAR VALUES)))
          (FIND-PACKAGE (NAME-PART (CDR (CAR VALUES))) PKGS))
-      (QUOTE "an in-package statement whose data are not one string"))))
+      (QUOTE "an in-package statement whose data are not one string")))
 
 ; OUT with the symbol VALUE written before it, with its package.
-(define NIL
-  (WRITE-SYMBOL (VALUE OUT)
+(ACL2::defun WRITE-SYMBOL (VALUE OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (PREPEND (CDR (CDR VALUE))
              (CONS (CODE-CHAR (QUOTE 58))
                    (CONS (CODE-CHAR (QUOTE 58))
-                         (PREPEND (CAR (CDR VALUE)) OUT))))))
+                         (PREPEND (CAR (CDR VALUE)) OUT)))))
 
-; == Data ==
-
-; Each reader below gives (CS VALUE . OUT) or a message.
-(define NIL
-  ; A datum.
-  (READ-DATUM (CS PKGS CUR KEEP OUT)
-    ((LAMBDA (C CS PKGS CUR KEEP OUT)
-       (IF (EQUAL C (QUOTE 40))
-           (READ-LIST (CDR CS) PKGS CUR KEEP (CONS (CAR CS) OUT))
-         (IF (EQUAL C (QUOTE 34))
-             (READ-STRING (CDR CS) KEEP (CONS (CAR CS) OUT) (QUOTE NIL))
-           (IF (EQUAL C (QUOTE 35))
-               (READ-HASH CS OUT)
-             (IF (EQUAL C (QUOTE 124))
-                 (READ-SYMBOL (READ-BARS (CDR CS) (CONS (CAR CS) (QUOTE NIL)) (QUOTE 0) (QUOTE T))
-                              (QUOTE NIL) PKGS CUR OUT)
-               (IF (PLAINP C)
-                   (READ-SYMBOL (CONS (SKIP-RUN CS) (RUN-CHARS CS (QUOTE NIL)))
-                                (QUOTE T) PKGS CUR OUT)
-                 (UNEXPECTED C (QUOTE "a byte that cannot begin a datum"))))))))
-     (PEEK CS) CS PKGS CUR KEEP OUT))
-  ; A list, after its opening parenthesis.
-  (READ-LIST (CS PKGS CUR KEEP OUT)
-    ((LAMBDA (C CS PKGS CUR KEEP OUT)
-       (IF (EQUAL C (QUOTE 41))
-           (QUOTE "the empty list written as ()")
-         (IF (WHITESPACEP C)
-             (QUOTE "whitespace after an opening parenthesis")
-           (READ-ELEMENTS-DATUM (READ-DATUM CS PKGS CUR KEEP OUT)
-                                PKGS CUR KEEP (QUOTE NIL)))))
-     (PEEK CS) CS PKGS CUR KEEP OUT))
-  ; The rest of a list after an element, which D gives. VALUES holds the
-  ; values of the elements before it, reversed, when KEEP is true.
-  (READ-ELEMENTS-DATUM (D PKGS CUR KEEP VALUES)
-    (IF (STRINGP D)
-        D
-      (READ-ELEMENTS (CAR D) PKGS CUR KEEP (CDR (CDR D))
-                     (IF KEEP (CONS (CAR (CDR D)) VALUES) (QUOTE NIL)))))
-  (READ-ELEMENTS (CS PKGS CUR KEEP OUT VALUES)
-    ((LAMBDA (C CS PKGS CUR KEEP OUT VALUES)
-       (IF (EQUAL C (QUOTE 41))
-           (CONS (CDR CS)
-                 (CONS (CONS (QUOTE LST) (REV VALUES (QUOTE NIL)))
-                       (CONS (CAR CS) OUT)))
-         (IF (WHITESPACEP C)
-             (READ-ELEMENTS-NEXT (SKIP-WHITESPACE CS) PKGS CUR KEEP OUT VALUES)
-           (UNEXPECTED C (QUOTE "a datum followed by a byte that is neither whitespace nor )")))))
-     (PEEK CS) CS PKGS CUR KEEP OUT VALUES))
-  ; After whitespace inside a list: an element, or the dot of a dotted list,
-  ; a . that whitespace follows.
-  (READ-ELEMENTS-NEXT (CS PKGS CUR KEEP OUT VALUES)
-    (IF (STRINGP CS)
-        CS
-      (IF (EQUAL (PEEK CS) (QUOTE 41))
-          (QUOTE "whitespace before a closing parenthesis")
-        (IF (IF (EQUAL (PEEK CS) (QUOTE 46))
-                (WHITESPACEP (PEEK (CDR CS)))
-              (QUOTE NIL))
-            (READ-DOT (SKIP-WHITESPACE (CDR CS)) PKGS CUR KEEP
-                      (CONS (CODE-CHAR (QUOTE 32))
-                            (CONS (CAR CS)
-                                  (CONS (CODE-CHAR (QUOTE 32)) OUT))))
-          (READ-ELEMENTS-DATUM (READ-DATUM CS PKGS CUR KEEP (CONS (CODE-CHAR (QUOTE 32)) OUT))
-                               PKGS CUR KEEP VALUES)))))
-  ; After the dot of a list and the whitespace after it: the last datum, an
-  ; atom other than NIL, and then the closing parenthesis.
-  (READ-DOT (CS PKGS CUR KEEP OUT)
-    (IF (STRINGP CS)
-        CS
-      (IF (EQUAL (PEEK CS) (QUOTE 41))
-          (QUOTE "a dot with no datum after it")
-        (READ-DOT-DATUM (READ-DATUM CS PKGS CUR KEEP OUT)))))
-  (READ-DOT-DATUM (D)
+(ACL2::defun READ-DOT-DATUM (D)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (STRINGP D)
         D
       (IF (IF (EQUAL (CAR (CAR (CDR D))) (QUOTE LST))
@@ -723,11 +762,13 @@
                 (QUOTE "a dotted list with more than one datum after its dot"))
             (UNEXPECTED (PEEK (CAR D))
                         (QUOTE "a datum followed by a byte that is neither whitespace nor )")))))))
-  ; A string, after its opening quotation mark. Every character is written
-  ; as itself, except the quotation mark and the backslash, each written
-  ; after a backslash. CODES holds the codes of its characters so far,
-  ; reversed, when KEEP is true.
-  (READ-STRING (CS KEEP OUT CODES)
+
+; A string, after its opening quotation mark. Every character is written
+; as itself, except the quotation mark and the backslash, each written
+; after a backslash. CODES holds the codes of its characters so far,
+; reversed, when KEEP is true.
+(ACL2::defun READ-STRING (CS KEEP OUT CODES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (C CS KEEP OUT CODES)
        (IF (EQUAL C (QUOTE 34))
            (CONS (CDR CS)
@@ -744,10 +785,40 @@
              (READ-STRING (CDR CS) KEEP (CONS (CAR CS) OUT)
                           (IF KEEP (CONS C CODES) (QUOTE NIL)))))))
      (PEEK CS) CS KEEP OUT CODES))
-  ; A character or a complex rational, from its #. A character is # and a
-  ; backslash, then the character itself; what follows it is checked as
-  ; after any datum.
-  (READ-HASH (CS OUT)
+
+; Then the imaginary part, a rational other than 0, and the closing
+; parenthesis. No text of a rational other than 0 begins with 0.
+(ACL2::defun READ-COMPLEX-IMAG (RP CS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (TEXT RP CS OUT)
+       (IF (IF (NUMBER-TEXTP TEXT)
+               (IF (EQUAL (PEEK TEXT) (QUOTE 48))
+                   (QUOTE NIL)
+                 (EQUAL (PEEK CS) (QUOTE 41)))
+             (QUOTE NIL))
+           (CONS (CDR CS)
+                 (CONS (QUOTE (ATM))
+                       (CONS (CAR CS) (PREPEND RP OUT))))
+         (QUOTE "a complex rational that is not in the format")))
+     (REV RP (QUOTE NIL)) RP CS OUT))
+
+; A complex rational after its #C( and the run RP, reversed, that follows.
+; The run is its real part, a rational; exactly one space follows.
+(ACL2::defun READ-COMPLEX-REAL (RP CS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (IF (NUMBER-TEXTP (REV RP (QUOTE NIL)))
+            (EQUAL (PEEK CS) (QUOTE 32))
+          (QUOTE NIL))
+        (READ-COMPLEX-IMAG (RUN-CHARS (CDR CS) (QUOTE NIL))
+                           (SKIP-RUN (CDR CS))
+                           (CONS (CAR CS) (PREPEND RP OUT)))
+      (QUOTE "a complex rational that is not in the format")))
+
+; A character or a complex rational, from its #. A character is # and a
+; backslash, then the character itself; what follows it is checked as
+; after any datum.
+(ACL2::defun READ-HASH (CS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL (PEEK (CDR CS)) (QUOTE 92))
         (IF (CONSP (CDR (CDR CS)))
             (CONS (CDR (CDR (CDR CS)))
@@ -765,84 +836,15 @@
                                    (CONS (CAR (CDR CS))
                                          (CONS (CAR CS) OUT))))
         (QUOTE "a # that begins neither a character nor a complex rational"))))
-  ; A complex rational after its #C( and the run RP, reversed, that follows.
-  ; The run is its real part, a rational; exactly one space follows.
-  (READ-COMPLEX-REAL (RP CS OUT)
-    (IF (IF (NUMBER-TEXTP (REV RP (QUOTE NIL)))
-            (EQUAL (PEEK CS) (QUOTE 32))
-          (QUOTE NIL))
-        (READ-COMPLEX-IMAG (RUN-CHARS (CDR CS) (QUOTE NIL))
-                           (SKIP-RUN (CDR CS))
-                           (CONS (CAR CS) (PREPEND RP OUT)))
-      (QUOTE "a complex rational that is not in the format")))
-  ; Then the imaginary part, a rational other than 0, and the closing
-  ; parenthesis. No text of a rational other than 0 begins with 0.
-  (READ-COMPLEX-IMAG (RP CS OUT)
-    ((LAMBDA (TEXT RP CS OUT)
-       (IF (IF (NUMBER-TEXTP TEXT)
-               (IF (EQUAL (PEEK TEXT) (QUOTE 48))
-                   (QUOTE NIL)
-                 (EQUAL (PEEK CS) (QUOTE 41)))
-             (QUOTE NIL))
-           (CONS (CDR CS)
-                 (CONS (QUOTE (ATM))
-                       (CONS (CAR CS) (PREPEND RP OUT))))
-         (QUOTE "a complex rational that is not in the format")))
-     (REV RP (QUOTE NIL)) RP CS OUT))
-  ; A symbol or a number, after its first part: P is (CS . RP), with RP the
-  ; part text, or a message. RUN says whether the part is a run of plain
-  ; characters rather than a part between bars. A part followed by :: is the
-  ; package of a symbol. Otherwise a run is a number, an error, or the name
-  ; of a bare symbol, and a part between bars is the name of a bare symbol.
-  (READ-SYMBOL (P RUN PKGS CUR OUT)
-    (IF (STRINGP P)
-        P
-      (IF (IF (EQUAL (PEEK (CAR P)) (QUOTE 58))
-              (EQUAL (PEEK (CDR (CAR P))) (QUOTE 58))
-            (QUOTE NIL))
-          (READ-NAME (READ-PART (CDR (CDR (CAR P)))) (CDR P) PKGS OUT)
-        (IF RUN
-            (READ-RUN (REV (CDR P) (QUOTE NIL)) (CDR P) (CAR P) PKGS CUR OUT)
-          (WRITE-BARE (RESOLVE (CDR P) PKGS CUR) (CAR P) OUT)))))
-  ; The name part of a symbol, after its ::, as (CS . RP), or a message.
-  (READ-PART (CS)
-    (IF (EQUAL (PEEK CS) (QUOTE 124))
-        (READ-BARS (CDR CS) (CONS (CAR CS) (QUOTE NIL)) (QUOTE 0) (QUOTE T))
-      (IF (PLAINP (PEEK CS))
-          (CONS (SKIP-RUN CS) (RUN-CHARS CS (QUOTE NIL)))
-        (UNEXPECTED (PEEK CS) (QUOTE "a symbol whose name does not follow its ::")))))
-  ; The symbol whose package has the part text PKG, and whose name part P
-  ; gives. It must exist: its package is declared, and imports no symbol of
-  ; its name.
-  (READ-NAME (P PKG PKGS OUT)
-    (IF (STRINGP P)
-        P
-      ((LAMBDA (MESSAGE VALUE CS OUT)
-         (IF MESSAGE
-             MESSAGE
-           (CONS CS (CONS VALUE (WRITE-SYMBOL VALUE OUT)))))
-       (SYMBOL-ERROR PKG (CDR P) PKGS)
-       (CONS (QUOTE SYM) (CONS PKG (CDR P))) (CAR P) OUT)))
-  ; A run of plain characters with no :: after it, whose characters are
-  ; TEXT, in order, and RP, reversed.
-  (READ-RUN (TEXT RP CS PKGS CUR OUT)
-    (IF (NUMBER-TEXTP TEXT)
-        (CONS CS (CONS (QUOTE (ATM)) (PREPEND RP OUT)))
-      (IF (NUMBER-LIKEP TEXT)
-          (QUOTE "a run of characters like a number that is not the text of one")
-        (WRITE-BARE (RESOLVE RP PKGS CUR) CS OUT))))
-  ; A bare symbol, whose value VALUE gives, or a message.
-  (WRITE-BARE (VALUE CS OUT)
-    (IF (STRINGP VALUE)
-        VALUE
-      (CONS CS (CONS VALUE (WRITE-SYMBOL VALUE OUT)))))
-  ; A part between bars, after its opening bar, as (CS . RP), or a message.
-  ; Every character is written as itself, except | and the backslash, each
-  ; written after a backslash. RP is the part text so far; COUNT is the
-  ; number of its characters, and PLAIN says whether all of them are plain,
-  ; in which case the part must not be written between bars unless it is
-  ; empty.
-  (READ-BARS (CS RP COUNT PLAIN)
+
+; A part between bars, after its opening bar, as (CS . RP), or a message.
+; Every character is written as itself, except | and the backslash, each
+; written after a backslash. RP is the part text so far; COUNT is the
+; number of its characters, and PLAIN says whether all of them are plain,
+; in which case the part must not be written between bars unless it is
+; empty.
+(ACL2::defun READ-BARS (CS RP COUNT PLAIN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (C CS RP COUNT PLAIN)
        (IF (EQUAL C (QUOTE 124))
            (IF (IF PLAIN (< (QUOTE 0) COUNT) (QUOTE NIL))
@@ -860,46 +862,257 @@
              (READ-BARS (CDR CS) (CONS (CAR CS) RP)
                         (BINARY-+ COUNT (QUOTE 1))
                         (IF PLAIN (PLAINP C) (QUOTE NIL)))))))
-     (PEEK CS) CS RP COUNT PLAIN)))
+     (PEEK CS) CS RP COUNT PLAIN))
+
+; The name part of a symbol, after its ::, as (CS . RP), or a message.
+(ACL2::defun READ-PART (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL (PEEK CS) (QUOTE 124))
+        (READ-BARS (CDR CS) (CONS (CAR CS) (QUOTE NIL)) (QUOTE 0) (QUOTE T))
+      (IF (PLAINP (PEEK CS))
+          (CONS (SKIP-RUN CS) (RUN-CHARS CS (QUOTE NIL)))
+        (UNEXPECTED (PEEK CS) (QUOTE "a symbol whose name does not follow its ::")))))
+
+; The symbol whose package has the part text PKG, and whose name part P
+; gives. It must exist: its package is declared, and imports no symbol of
+; its name.
+(ACL2::defun READ-NAME (P PKG PKGS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (STRINGP P)
+        P
+      ((LAMBDA (MESSAGE VALUE CS OUT)
+         (IF MESSAGE
+             MESSAGE
+           (CONS CS (CONS VALUE (WRITE-SYMBOL VALUE OUT)))))
+       (SYMBOL-ERROR PKG (CDR P) PKGS)
+       (CONS (QUOTE SYM) (CONS PKG (CDR P))) (CAR P) OUT)))
+
+; A bare symbol, whose value VALUE gives, or a message.
+(ACL2::defun WRITE-BARE (VALUE CS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (STRINGP VALUE)
+        VALUE
+      (CONS CS (CONS VALUE (WRITE-SYMBOL VALUE OUT)))))
+
+; A run of plain characters with no :: after it, whose characters are
+; TEXT, in order, and RP, reversed.
+(ACL2::defun READ-RUN (TEXT RP CS PKGS CUR OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (NUMBER-TEXTP TEXT)
+        (CONS CS (CONS (QUOTE (ATM)) (PREPEND RP OUT)))
+      (IF (NUMBER-LIKEP TEXT)
+          (QUOTE "a run of characters like a number that is not the text of one")
+        (WRITE-BARE (RESOLVE RP PKGS CUR) CS OUT))))
+
+; A symbol or a number, after its first part: P is (CS . RP), with RP the
+; part text, or a message. RUN says whether the part is a run of plain
+; characters rather than a part between bars. A part followed by :: is the
+; package of a symbol. Otherwise a run is a number, an error, or the name
+; of a bare symbol, and a part between bars is the name of a bare symbol.
+(ACL2::defun READ-SYMBOL (P RUN PKGS CUR OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (STRINGP P)
+        P
+      (IF (IF (EQUAL (PEEK (CAR P)) (QUOTE 58))
+              (EQUAL (PEEK (CDR (CAR P))) (QUOTE 58))
+            (QUOTE NIL))
+          (READ-NAME (READ-PART (CDR (CDR (CAR P)))) (CDR P) PKGS OUT)
+        (IF RUN
+            (READ-RUN (REV (CDR P) (QUOTE NIL)) (CDR P) (CAR P) PKGS CUR OUT)
+          (WRITE-BARE (RESOLVE (CDR P) PKGS CUR) (CAR P) OUT)))))
+
+; == Data ==
+
+; Each reader below gives (CS VALUE . OUT) or a message.
+; A datum.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN READ-DATUM (CS PKGS CUR KEEP OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (C CS PKGS CUR KEEP OUT)
+       (IF (EQUAL C (QUOTE 40))
+           (READ-LIST (CDR CS) PKGS CUR KEEP (CONS (CAR CS) OUT))
+         (IF (EQUAL C (QUOTE 34))
+             (READ-STRING (CDR CS) KEEP (CONS (CAR CS) OUT) (QUOTE NIL))
+           (IF (EQUAL C (QUOTE 35))
+               (READ-HASH CS OUT)
+             (IF (EQUAL C (QUOTE 124))
+                 (READ-SYMBOL (READ-BARS (CDR CS) (CONS (CAR CS) (QUOTE NIL)) (QUOTE 0) (QUOTE T))
+                              (QUOTE NIL) PKGS CUR OUT)
+               (IF (PLAINP C)
+                   (READ-SYMBOL (CONS (SKIP-RUN CS) (RUN-CHARS CS (QUOTE NIL)))
+                                (QUOTE T) PKGS CUR OUT)
+                 (UNEXPECTED C (QUOTE "a byte that cannot begin a datum"))))))))
+     (PEEK CS) CS PKGS CUR KEEP OUT))
+
+; A list, after its opening parenthesis.
+  (COMMON-LISP::DEFUN READ-LIST (CS PKGS CUR KEEP OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (C CS PKGS CUR KEEP OUT)
+       (IF (EQUAL C (QUOTE 41))
+           (QUOTE "the empty list written as ()")
+         (IF (WHITESPACEP C)
+             (QUOTE "whitespace after an opening parenthesis")
+           (READ-ELEMENTS-DATUM (READ-DATUM CS PKGS CUR KEEP OUT)
+                                PKGS CUR KEEP (QUOTE NIL)))))
+     (PEEK CS) CS PKGS CUR KEEP OUT))
+
+; The rest of a list after an element, which D gives. VALUES holds the
+; values of the elements before it, reversed, when KEEP is true.
+  (COMMON-LISP::DEFUN READ-ELEMENTS-DATUM (D PKGS CUR KEEP VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (STRINGP D)
+        D
+      (READ-ELEMENTS (CAR D) PKGS CUR KEEP (CDR (CDR D))
+                     (IF KEEP (CONS (CAR (CDR D)) VALUES) (QUOTE NIL)))))
+
+  (COMMON-LISP::DEFUN READ-ELEMENTS (CS PKGS CUR KEEP OUT VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (C CS PKGS CUR KEEP OUT VALUES)
+       (IF (EQUAL C (QUOTE 41))
+           (CONS (CDR CS)
+                 (CONS (CONS (QUOTE LST) (REV VALUES (QUOTE NIL)))
+                       (CONS (CAR CS) OUT)))
+         (IF (WHITESPACEP C)
+             (READ-ELEMENTS-NEXT (SKIP-WHITESPACE CS) PKGS CUR KEEP OUT VALUES)
+           (UNEXPECTED C (QUOTE "a datum followed by a byte that is neither whitespace nor )")))))
+     (PEEK CS) CS PKGS CUR KEEP OUT VALUES))
+
+; After whitespace inside a list: an element, or the dot of a dotted list,
+; a . that whitespace follows.
+  (COMMON-LISP::DEFUN READ-ELEMENTS-NEXT (CS PKGS CUR KEEP OUT VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (STRINGP CS)
+        CS
+      (IF (EQUAL (PEEK CS) (QUOTE 41))
+          (QUOTE "whitespace before a closing parenthesis")
+        (IF (IF (EQUAL (PEEK CS) (QUOTE 46))
+                (WHITESPACEP (PEEK (CDR CS)))
+              (QUOTE NIL))
+            (READ-DOT (SKIP-WHITESPACE (CDR CS)) PKGS CUR KEEP
+                      (CONS (CODE-CHAR (QUOTE 32))
+                            (CONS (CAR CS)
+                                  (CONS (CODE-CHAR (QUOTE 32)) OUT))))
+          (READ-ELEMENTS-DATUM (READ-DATUM CS PKGS CUR KEEP (CONS (CODE-CHAR (QUOTE 32)) OUT))
+                               PKGS CUR KEEP VALUES)))))
+
+; After the dot of a list and the whitespace after it: the last datum, an
+; atom other than NIL, and then the closing parenthesis.
+  (COMMON-LISP::DEFUN READ-DOT (CS PKGS CUR KEEP OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (STRINGP CS)
+        CS
+      (IF (EQUAL (PEEK CS) (QUOTE 41))
+          (QUOTE "a dot with no datum after it")
+        (READ-DOT-DATUM (READ-DATUM CS PKGS CUR KEEP OUT))))))
 
 ; == Forms ==
 
 ; The word at the start of CS, reversed before RW.
-(define NIL
-  (WORD-CHARS (CS RW)
+(ACL2::defun WORD-CHARS (CS RW)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (WORDP (PEEK CS))
         (WORD-CHARS (CDR CS) (CONS (CAR CS) RW))
-      RW)))
+      RW))
 
-(define NIL
-  (SKIP-WORD (CS)
+(ACL2::defun SKIP-WORD (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (WORDP (PEEK CS))
         (SKIP-WORD (CDR CS))
-      CS)))
+      CS))
 
-; A form, after its opening parenthesis: a word, then data. Gives
-; (CS WORD VALUES . OUT), with WORD the word as a string and VALUES the
-; values of the data in order, or a message. The values are kept for every
-; form if ALL is true, and otherwise only for the forms whose data the
-; canonicaliser takes in.
-(define NIL
-  (READ-FORM (CS PKGS CUR OUT ALL)
-    (READ-FORM-WORD (WORD-CHARS CS (QUOTE NIL)) (SKIP-WORD CS) PKGS CUR OUT ALL)))
+(ACL2::defun AFTER-HEAD-PREFIX (CS CODES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MEASURE (ACL2::ACL2-COUNT CODES)))
+    (IF (CONSP CODES)
+        (IF (EQUAL (PEEK CS) (CAR CODES))
+            (AFTER-HEAD-PREFIX (CDR CS) (CDR CODES))
+          (QUOTE NIL))
+      CS))
 
-(define NIL
-  (READ-FORM-WORD (RW CS PKGS CUR OUT ALL)
+; The qualifier and the remaining characters at the head's word.
+(ACL2::defun HEAD-WORD-START (CS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (ACL CS)
+       (IF (CONSP ACL)
+           (CONS (REV-CHARS (QUOTE "ACL2")) ACL)
+         ((LAMBDA (CL CS)
+            (IF (CONSP CL)
+                (CONS (REV-CHARS (QUOTE "COMMON-LISP")) CL)
+              (CONS (QUOTE NIL) CS)))
+          (AFTER-HEAD-PREFIX CS (QUOTE (67 79 77 77 79 78 45 76 73 83 80 58 58))) CS)))
+     (AFTER-HEAD-PREFIX CS (QUOTE (65 67 76 50 58 58))) CS))
+
+; The home package of a native event's head.
+(ACL2::defun EVENT-HOME (WORD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (MEMBERP WORD (QUOTE ("defun" "defmacro" "in-package")))
+        (REV-CHARS (QUOTE "COMMON-LISP"))
+      (IF (MEMBERP WORD (QUOTE ("defpkg" "defund" "defthm" "defaxiom" "defchoose" "defconst" "encapsulate"
+                                "mutual-recursion" "defattach" "local" "in-theory" "table" "set-ignore-ok"
+                                "set-irrelevant-formals-ok" "set-bogus-mutual-recursion-ok"
+                                "verify-termination" "defstobj")))
+          (REV-CHARS (QUOTE "ACL2"))
+        (QUOTE NIL))))
+
+; The symbol name, in reverse order, of a lower-case event word.
+(ACL2::defun EVENT-NAME (RW)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RW)
-        ((LAMBDA (WORD CS PKGS CUR OUT RW ALL)
-           (READ-DATA CS PKGS CUR WORD (IF ALL (QUOTE T) (KEEPP WORD))
-                      (PREPEND RW OUT) (QUOTE NIL)))
-         (COERCE (REV RW (QUOTE NIL)) (QUOTE STRING)) CS PKGS CUR OUT RW ALL)
-      (IF (WHITESPACEP (PEEK CS))
-          (QUOTE "whitespace after an opening parenthesis")
-        (UNEXPECTED (PEEK CS) (QUOTE "a form that does not begin with a word of lower-case letters and hyphens"))))))
+        (CONS (IF (EQUAL (PEEK RW) (QUOTE 45))
+                  (CAR RW)
+                (CODE-CHAR (BINARY-+ (PEEK RW) (QUOTE -32))))
+              (EVENT-NAME (CDR RW)))
+      (QUOTE NIL)))
+
+; The package error for a qualified head or a bare native event head.
+(ACL2::defun HEAD-PACKAGE-ERROR (HOME QUALIFIER RW PKGS CUR)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP QUALIFIER)
+        (IF (IF (CONSP HOME)
+                (IF (EQUAL QUALIFIER HOME) (QUOTE T) (EQUAL QUALIFIER (REV-CHARS (QUOTE "ACL2"))))
+              (QUOTE NIL))
+            (QUOTE NIL)
+          (QUOTE "an event head with a package that does not name that event"))
+      (IF (IF (CONSP HOME)
+              (IF (CONSP CUR)
+                  (IF (EQUAL CUR HOME) (QUOTE NIL)
+                    (IF (EQUAL CUR (REV-CHARS (QUOTE "ACL2"))) (QUOTE NIL) (QUOTE T)))
+                (QUOTE NIL))
+            (QUOTE NIL))
+          (IF (EQUAL (CAR (FIND-IMPORT (EVENT-NAME RW)
+                                      (CDR (CDR (FIND-PACKAGE CUR PKGS)))))
+                     HOME)
+              (QUOTE NIL)
+            (QUOTE "a bare event head not imported by the current package"))
+        (QUOTE NIL))))
+
+; Proof and aid data may name symbols from hidden packages. This view is
+; used only while reading their data. It leaves the declared packages and
+; the current package unchanged.
+(ACL2::defun PROOF-DATA-PACKAGES (PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP PKGS)
+        (CONS (IF (CAR (CDR (CAR PKGS)))
+                  (CONS (CAR (CAR PKGS)) (CONS (QUOTE NIL) (CDR (CDR (CAR PKGS)))))
+                (CAR PKGS))
+              (PROOF-DATA-PACKAGES (CDR PKGS)))
+      (QUOTE NIL)))
+
+; A native LOCAL takes an event. The prover's local-event record starts
+; with the string that names its source book.
+(ACL2::defun FORM-DATA-PACKAGES (WORD CS PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (IF (EVENT-HOME WORD)
+            (IF (EQUAL WORD (QUOTE "local"))
+                (COMMON-LISP::NOT (EQUAL (PEEK (SKIP-WHITESPACE CS)) (QUOTE 34)))
+              (QUOTE T))
+          (QUOTE NIL))
+        PKGS
+      (PROOF-DATA-PACKAGES PKGS)))
 
 ; The data of a form, after its word or after a datum.
-(define NIL
-  (READ-DATA (CS PKGS CUR WORD KEEP OUT VALUES)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN READ-DATA (CS PKGS CUR WORD KEEP OUT VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     ((LAMBDA (C CS PKGS CUR WORD KEEP OUT VALUES)
        (IF (EQUAL C (QUOTE 41))
            (CONS (CDR CS)
@@ -909,35 +1122,54 @@
          (IF (WHITESPACEP C)
              (READ-DATA-NEXT (SKIP-WHITESPACE CS) PKGS CUR WORD KEEP OUT VALUES)
            (UNEXPECTED C (QUOTE "a word or datum followed by a byte that is neither whitespace nor )")))))
-     (PEEK CS) CS PKGS CUR WORD KEEP OUT VALUES)))
+     (PEEK CS) CS PKGS CUR WORD KEEP OUT VALUES))
 
-(define NIL
-  (READ-DATA-NEXT (CS PKGS CUR WORD KEEP OUT VALUES)
+  (COMMON-LISP::DEFUN READ-DATA-NEXT (CS PKGS CUR WORD KEEP OUT VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP CS)
         CS
       (IF (EQUAL (PEEK CS) (QUOTE 41))
           (QUOTE "whitespace before a closing parenthesis")
         (READ-DATA-DATUM (READ-DATUM CS PKGS CUR KEEP (CONS (CODE-CHAR (QUOTE 32)) OUT))
-                         PKGS CUR WORD KEEP VALUES)))))
+                         PKGS CUR WORD KEEP VALUES))))
 
-(define NIL
-  (READ-DATA-DATUM (D PKGS CUR WORD KEEP VALUES)
+  (COMMON-LISP::DEFUN READ-DATA-DATUM (D PKGS CUR WORD KEEP VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP D)
         D
       (READ-DATA (CAR D) PKGS CUR WORD KEEP (CDR (CDR D))
                  (IF KEEP (CONS (CAR (CDR D)) VALUES) (QUOTE NIL))))))
 
-; == Texts ==
+(ACL2::defun READ-FORM-WORD (RW CS PKGS CUR OUT ALL QUALIFIER)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (CONSP RW)
+        ((LAMBDA (WORD CS PKGS CUR OUT RW ALL QUALIFIER)
+           ((LAMBDA (ERROR WORD CS PKGS CUR OUT RW ALL)
+              (IF ERROR
+                  ERROR
+                (READ-DATA CS (FORM-DATA-PACKAGES WORD CS PKGS) CUR WORD
+                           (IF ALL (QUOTE T) (KEEPP WORD))
+                           (PREPEND RW OUT) (QUOTE NIL))))
+            (HEAD-PACKAGE-ERROR (EVENT-HOME WORD) QUALIFIER RW PKGS CUR)
+            WORD CS PKGS CUR OUT RW ALL))
+         (COERCE (REV RW (QUOTE NIL)) (QUOTE STRING)) CS PKGS CUR OUT RW ALL QUALIFIER)
+      (IF (WHITESPACEP (PEEK CS))
+          (QUOTE "whitespace after an opening parenthesis")
+        (UNEXPECTED (PEEK CS) (QUOTE "a form that does not begin with a word of lower-case letters and hyphens")))))
 
-; Whether a form with WORD, a string, is written: WORDS is T, for every form,
-; or a list of the words of the forms that are written.
-(define NIL
-  (WRITTENP (WORD WORDS)
-    (IF (CONSP WORDS)
-        (IF (EQUAL WORD (CAR WORDS))
-            (QUOTE T)
-          (WRITTENP WORD (CDR WORDS)))
-      WORDS)))
+; A form, after its opening parenthesis: a word, then data. Gives
+; (CS WORD VALUES . OUT), with WORD the word as a string and VALUES the
+; values of the data in order, or a message. The values are kept for every
+; form if ALL is true, and otherwise only for the forms whose data the
+; canonicaliser takes in.
+(ACL2::defun READ-FORM (CS PKGS CUR OUT ALL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (HEAD PKGS CUR OUT ALL)
+       (READ-FORM-WORD (WORD-CHARS (CDR HEAD) (QUOTE NIL)) (SKIP-WORD (CDR HEAD))
+                       PKGS CUR OUT ALL (CAR HEAD)))
+     (HEAD-WORD-START CS) PKGS CUR OUT ALL))
+
+; == Texts ==
 
 ; The next form of a text, read in the state CS, N, PKGS and CUR: CS the
 ; characters that remain, N the number of the next form, PKGS the table of
@@ -950,8 +1182,9 @@
 ; written onto it, and the form's word, a string, and the values of its
 ; data; at the end of the text, the state and OUT as they are and WORD NIL;
 ; or (N . MESSAGE) for the form N that fails.
-(define NIL
-  (NEXT-FORM (CS N PKGS CUR OUT ALL)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN NEXT-FORM (CS N PKGS CUR OUT ALL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     ((LAMBDA (R N PKGS CUR OUT ALL)
        (IF (STRINGP R)
            (CONS N R)
@@ -961,15 +1194,15 @@
                                  N PKGS CUR OUT ALL)
                (CONS N (UNEXPECTED (PEEK R) (QUOTE "text that is not a form, where a form must begin"))))
            (CONS R (CONS N (CONS PKGS (CONS CUR (CONS OUT (CONS (QUOTE NIL) (QUOTE NIL))))))))))
-     (SKIP-WHITESPACE CS) N PKGS CUR OUT ALL)))
+     (SKIP-WHITESPACE CS) N PKGS CUR OUT ALL))
 
 ; After a form, which F gives, read as form N; OUT is the canonical text
 ; before it. A package statement must not import two symbols of one name.
 ; Whitespace or the end of the text must follow the form. An
 ; in-package statement sets the current package, is not written, and is not
 ; counted, so that the next form is still form N.
-(define NIL
-  (NEXT-FORM-READ (F N PKGS CUR OUT ALL)
+  (COMMON-LISP::DEFUN NEXT-FORM-READ (F N PKGS CUR OUT ALL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP F)
         (CONS N F)
       (IF (EQUAL (CAR (CDR F)) (QUOTE "in-package"))
@@ -986,12 +1219,12 @@
                                             (CONS (CAR (CDR F)) (CAR (CDR (CDR F)))))))))
             (CONS (BINARY-+ N (QUOTE 1))
                   (UNEXPECTED (PEEK (CAR F))
-                              (QUOTE "a form that follows another with no whitespace between them")))))))))
+                              (QUOTE "a form that follows another with no whitespace between them"))))))))
 
 ; After an in-package statement, which sets the current package CUR, or a
 ; message, the error of form N.
-(define NIL
-  (NEXT-FORM-IN-PACKAGE (CUR CS N PKGS OUT ALL)
+  (COMMON-LISP::DEFUN NEXT-FORM-IN-PACKAGE (CUR CS N PKGS OUT ALL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP CUR)
         (CONS N CUR)
       (IF (SEPARATEDP CS)
@@ -1001,79 +1234,74 @@
 
 ; The parts of what NEXT-FORM gives when no form fails. A form failed when
 ; its CDR is a string.
-(define NIL
-  (NEXT-CS (R)
-    (CAR R)))
+(ACL2::defun NEXT-CS (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR R))
 
-(define NIL
-  (NEXT-N (R)
-    (CAR (CDR R))))
+(ACL2::defun NEXT-N (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR R)))
 
-(define NIL
-  (NEXT-PKGS (R)
-    (CAR (CDR (CDR R)))))
+(ACL2::defun NEXT-PKGS (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR R))))
 
-(define NIL
-  (NEXT-CUR (R)
-    (CAR (CDR (CDR (CDR R))))))
+(ACL2::defun NEXT-CUR (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR (CDR R)))))
 
-(define NIL
-  (NEXT-OUT (R)
-    (CAR (CDR (CDR (CDR (CDR R)))))))
+(ACL2::defun NEXT-OUT (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR (CDR (CDR R))))))
 
-(define NIL
-  (NEXT-WORD (R)
-    (CAR (CDR (CDR (CDR (CDR (CDR R))))))))
+(ACL2::defun NEXT-WORD (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR (CDR (CDR (CDR R)))))))
 
-(define NIL
-  (NEXT-VALUES (R)
-    (CDR (CDR (CDR (CDR (CDR (CDR R))))))))
+(ACL2::defun NEXT-VALUES (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CDR (CDR (CDR (CDR (CDR (CDR R)))))))
 
 ; Whether a form with WORD, a string, is written: WORDS is T, for every form,
 ; or a list of the words of the forms that are written.
-(define NIL
-  (WRITTENP (WORD WORDS)
+(ACL2::defun WRITTENP (WORD WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP WORDS)
         (IF (EQUAL WORD (CAR WORDS))
             (QUOTE T)
           (WRITTENP WORD (CDR WORDS)))
-      WORDS)))
+      WORDS))
+
+; Whether the selector names a form's event word or its record kind.
+(ACL2::defun SELECTEDP (WORD VALUES WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (WRITTENP WORD WORDS)
+        (QUOTE T)
+      (WRITTENP (SEMANTIC-WORD WORD VALUES) WORDS)))
 
 ; The forms of a text, from CS, of which the next is form N, with the forms
 ; that WORDS selects written to OUT. Gives (PKGS . OUT), or (N . MESSAGE)
 ; for the form N that fails.
-(define NIL
-  (READ-TEXT (CS N PKGS CUR OUT WORDS)
-    (READ-TEXT-NEXT (NEXT-FORM CS N PKGS CUR OUT (QUOTE NIL)) OUT WORDS)))
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN READ-TEXT (CS N PKGS CUR OUT WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (READ-TEXT-NEXT (NEXT-FORM CS N PKGS CUR OUT (QUOTE NIL)) OUT WORDS))
 
-(define NIL
-  (READ-TEXT-NEXT (R OUT WORDS)
+  (COMMON-LISP::DEFUN READ-TEXT-NEXT (R OUT WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP (CDR R))
         R
       (IF (NEXT-WORD R)
           (READ-TEXT (NEXT-CS R) (NEXT-N R) (NEXT-PKGS R) (NEXT-CUR R)
-                     (IF (WRITTENP (NEXT-WORD R) WORDS) (NEXT-OUT R) OUT)
+                     (IF (SELECTEDP (NEXT-WORD R) (NEXT-VALUES R) WORDS) (NEXT-OUT R) OUT)
                      WORDS)
         (CONS (NEXT-PKGS R) OUT)))))
 
-; == Entries ==
-
-(define NIL
-  (CANONICALISE (PACKAGES TEXTS)
-    (CANONICALISE-WORDS (QUOTE T) PACKAGES TEXTS)))
-
-; As CANONICALISE, but the canonical text holds only the forms that WORDS
-; selects: T for every form, or a list of the words, as strings, of the forms
-; to write. The forms of every word are read and checked, and the package
-; statements take effect, whether they are written or not.
-(define NIL
-  (CANONICALISE-WORDS (WORDS PACKAGES TEXTS)
-    (CANONICALISE-TEXTS PACKAGES TEXTS (QUOTE 1) (INITIAL-PACKAGES) (QUOTE NIL) WORDS)))
-
 ; The texts PACKAGES and then TEXTS, of which the first is text I, with the
 ; table PKGS and the canonical text OUT of the texts before.
-(define NIL
-  (CANONICALISE-TEXTS (PACKAGES TEXTS I PKGS OUT WORDS)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN CANONICALISE-TEXTS (PACKAGES TEXTS I PKGS OUT WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP PACKAGES)
         (CANONICALISE-PACKAGE-TEXT
          (READ-TEXT (COERCE (CAR PACKAGES) (QUOTE LIST)) (QUOTE 1) PKGS (QUOTE NIL) (QUOTE NIL) WORDS)
@@ -1082,21 +1310,35 @@
           (CANONICALISE-TEXT
            (READ-TEXT (COERCE (CAR TEXTS) (QUOTE LIST)) (QUOTE 1) PKGS (QUOTE NIL) OUT WORDS)
            TEXTS I WORDS)
-        (COERCE (REV OUT (QUOTE NIL)) (QUOTE STRING))))))
+        (COERCE (REV OUT (QUOTE NIL)) (QUOTE STRING)))))
 
 ; R is what READ-TEXT gave for text I. A message is a string; OUT is a list.
-(define NIL
-  (CANONICALISE-PACKAGE-TEXT (R PACKAGES TEXTS I OUT WORDS)
+  (COMMON-LISP::DEFUN CANONICALISE-PACKAGE-TEXT (R PACKAGES TEXTS I OUT WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP (CDR R))
         (CONS I (CONS (CAR R) (CONS (CDR R) (QUOTE NIL))))
-      (CANONICALISE-TEXTS PACKAGES TEXTS (BINARY-+ I (QUOTE 1)) (CAR R) OUT WORDS))))
+      (CANONICALISE-TEXTS PACKAGES TEXTS (BINARY-+ I (QUOTE 1)) (CAR R) OUT WORDS)))
 
-(define NIL
-  (CANONICALISE-TEXT (R TEXTS I WORDS)
+  (COMMON-LISP::DEFUN CANONICALISE-TEXT (R TEXTS I WORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP (CDR R))
         (CONS I (CONS (CAR R) (CONS (CDR R) (QUOTE NIL))))
       (CANONICALISE-TEXTS (QUOTE NIL) (CDR TEXTS) (BINARY-+ I (QUOTE 1)) (CAR R) (CDR R) WORDS))))
 
-(define NIL
-  (CANONICALISE-INPUT (TEXT)
-    (CANONICALISE (QUOTE NIL) (CONS TEXT (QUOTE NIL)))))
+; As CANONICALISE, but the canonical text holds only the forms that WORDS
+; selects: T for every form, or a list of the words, as strings, of the forms
+; to write. The forms of every word are read and checked, and the package
+; statements take effect, whether they are written or not.
+(ACL2::defun CANONICALISE-WORDS (WORDS PACKAGES TEXTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (CANONICALISE-TEXTS PACKAGES TEXTS (QUOTE 1) (INITIAL-PACKAGES) (QUOTE NIL) WORDS))
+
+; == Entries ==
+
+(ACL2::defun CANONICALISE (PACKAGES TEXTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (CANONICALISE-WORDS (QUOTE T) PACKAGES TEXTS))
+
+(ACL2::defun CANONICALISE-INPUT (TEXT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (CANONICALISE (QUOTE NIL) (CONS TEXT (QUOTE NIL))))

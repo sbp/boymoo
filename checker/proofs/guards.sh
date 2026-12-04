@@ -76,7 +76,7 @@ import hashlib
 import sys
 
 sys.path.insert(0, "checks")
-from reader import canonical, forms, packages_of, write
+from reader import canonical, forms, ground_records, packages_of, semantic, write
 
 def read(path):
     with open(path, "rb") as text:
@@ -89,7 +89,9 @@ print("checker statements, canonical text, SHA-256 "
       + hashlib.sha256(canonical(forms(data, packages))).hexdigest())
 
 def definitions(text, primitives=False):
-    for word, fields in forms(text, packages):
+    native = forms(text, packages)
+    records = ground_records(native) if primitives else (semantic(form, packages) for form in native)
+    for word, fields in records:
         if word == b"define":
             for definition in fields[1:]:
                 yield definition[0]
@@ -129,14 +131,17 @@ ground=$(cat "$dir/guards-ground.txt")
 mkdir -p "$cases"
 : > "$cases/empty"
 cat > "$cases/car.statements" <<'EOF'
-(theorem COMMON-LISP::GUARD-SAMPLE (COMMON-LISP::EQUAL (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))
+(defthm COMMON-LISP::GUARD-SAMPLE (COMMON-LISP::EQUAL (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)) (COMMON-LISP::QUOTE COMMON-LISP::NIL)) KEYWORD::RULE-CLASSES COMMON-LISP::NIL)
 EOF
 cat > "$cases/car.proofs" <<'EOF'
 (theorem COMMON-LISP::GUARD-SAMPLE)
 (compute (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)))
 (qed)
 EOF
-printf '%s\n' '(define COMMON-LISP::NIL 7)' > "$cases/malformed.statements"
+printf '%s\n' '(defun ACL2::BAD-CHECKER-DEFINITION 7 COMMON-LISP::NIL)' > "$cases/malformed.statements"
+printf '%s\n' '(defun ACL2::BINARY-APPEND COMMON-LISP::NIL (COMMON-LISP::QUOTE COMMON-LISP::NIL))' \
+    > "$cases/occupied.statements"
+printf '(defpkg "P\351" (COMMON-LISP::QUOTE COMMON-LISP::NIL))\n' > "$cases/package-case.statements"
 
 {
     echo '(ld "checks/version.lsp")'
@@ -200,15 +205,16 @@ LISP
         (value (cw "~%guard-core ok~%"))))))
 
 (let ((wrld (w state)))
-  (if (and (equal (untranslate (guard 'boymoo::check nil wrld) nil wrld)
+  (let ((five-strings '(and (stringp boymoo::ground) (stringp boymoo::library)
+                            (stringp boymoo::statements) (stringp boymoo::proofs)
+                            (stringp boymoo::library-proofs))))
+    (if (and (equal (untranslate (guard 'boymoo::check nil wrld) nil wrld)
                   '(and (stringp boymoo::ground) (stringp boymoo::library)
                         (stringp boymoo::statements) (stringp boymoo::proofs)))
-           (equal (untranslate (guard 'boymoo::check-four nil wrld) nil wrld)
-                  '(and (stringp boymoo::ground) (stringp boymoo::library)
-                        (stringp boymoo::statements) (stringp boymoo::proofs)
-                        (stringp boymoo::library-proofs))))
+             (equal (untranslate (guard 'boymoo::check-four nil wrld) nil wrld) five-strings)
+             (equal (untranslate (guard 'boymoo::check-startup-audit nil wrld) nil wrld) five-strings))
       (value (cw "~%guard-check-entry ok~%"))
-    (er soft 'check "The checker entry guards must require strings.")))
+      (er soft 'check "The checker entry guards must require strings."))))
 LISP
     echo '(ld "checker/acl2-run.lsp" :ld-error-action :error)'
     echo '(set-guard-checking t)'
@@ -224,7 +230,7 @@ LISP
       (er soft 'audit-ground-world "The ground theory fails the world invariant."))))
 (audit-ground-world state)
 
-(if (equal (boymoo::check "(package 42 COMMON-LISP::NIL)
+(if (equal (boymoo::check "(defpkg 42 (COMMON-LISP::QUOTE COMMON-LISP::NIL))
 " "" "" "")
            '("the ground theory could not be read" ""))
     (value (cw "~%guard-ground-shape ok~%"))
@@ -232,8 +238,15 @@ LISP
 LISP
     printf '(run-case "compute-car" "%s/empty" "%s/car.statements" "%s/car.proofs" state)\n' "$cases" "$cases" "$cases"
     printf '(run-case "malformed-definition" "%s/empty" "%s/malformed.statements" "%s/empty" state)\n' "$cases" "$cases" "$cases"
+    printf '(run-case "unimplemented-startup-name" "%s/empty" "%s/occupied.statements" "%s/empty" state)\n' \
+        "$cases" "$cases" "$cases"
+    printf '(run-case "lowercase-package-name" "%s/empty" "%s/package-case.statements" "%s/empty" state)\n' \
+        "$cases" "$cases" "$cases"
+    library=checker/cases/accept-library-proofs-witness
+    printf '(run-case-four "proved-library" "%s/library.txt" "%s/empty" "%s/empty" "%s/library-proofs.txt" state)\n' \
+        "$library" "$cases" "$cases" "$library"
     library=checker/cases/accept-library-proofs-common-lisp
-    printf '(run-case-four "proved-library" "%s/library.txt" "%s/statements.txt" "%s/proofs.txt" "%s/library-proofs.txt" state)\n' \
+    printf '(run-case-four "initial-function-redefinition" "%s/library.txt" "%s/statements.txt" "%s/proofs.txt" "%s/library-proofs.txt" state)\n' \
         "$library" "$library" "$library" "$library"
     echo '(good-bye)'
 } | timeout "$limit" acl2 > "$log" 2>&1 || fail "$log"
@@ -245,8 +258,11 @@ grep -Fxq 'guard-ground-world ok' "$log" || fail "$log"
 grep -Fxq 'guard-ground-shape ok' "$log" || fail "$log"
 grep -Fxq "$(printf 'verdict compute-car\taccepted')" "$log" || fail "$log"
 grep -Fxq "$(printf 'verdict malformed-definition\trejected statements 1')" "$log" || fail "$log"
+grep -Fxq "$(printf 'verdict unimplemented-startup-name\trejected statements 1')" "$log" || fail "$log"
+grep -Fxq "$(printf 'verdict lowercase-package-name\trejected statements 1')" "$log" || fail "$log"
 grep -Fxq "$(printf 'verdict proved-library\taccepted')" "$log" || fail "$log"
-echo 'certificate annotations, ACL2 Core guards, entry guard, ground world and counterexamples ok'
+grep -Fxq "$(printf 'verdict initial-function-redefinition\trejected library 1')" "$log" || fail "$log"
+echo 'certificate annotations, checker guards, entry guard, ground world and counterexamples ok'
 
 sed -n 's/^guard-unverified //p' "$log" |
     tr '[:upper:]' '[:lower:]' | LC_ALL=C sort > "$dir/guards-unverified.txt"

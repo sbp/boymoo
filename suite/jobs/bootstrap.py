@@ -8,7 +8,7 @@
 #   against the reference runner;
 # - bootstrap.light: the tests of light-to-core.core
 #   (bootstrap/test/light-test.sh, and the prover's comparison of
-#   bootstrap/test/light-run.sh), whose outputs must be the exporter's;
+#   bootstrap/test/light-run.sh), which compare program data with ACL2's export;
 # - bootstrap.end-to-end: bootstrap/test/light-bootstrap.sh, by which the
 #   bootstrap's core-to-native.macos must lead to build/compiler/compiler-2
 #   byte for byte.
@@ -69,9 +69,10 @@ def jobs(ctx):
         inputs=['bootstrap/run.sh', 'compiler/target.sh',
                 'bootstrap/alpha.macos', 'bootstrap/beta-to-alpha.alpha',
                 'bootstrap/gamma-to-native.beta', 'bootstrap/core.gamma',
-                'bootstrap/light-to-core.core']
+                'bootstrap/startup-gamma.sh', 'bootstrap/startup-library.lisp',
+                'spec/ground.txt', 'bootstrap/light-to-core.core']
         + compiler_sources(ctx.root),
-        outputs=['build/bootstrap/gamma-to-native.alpha']
+        outputs=['build/bootstrap/gamma-to-native.alpha', 'build/bootstrap/startup.lisp']
         + ['build/bootstrap/core.%s' % t for t in TARGETS]
         + ['build/bootstrap/core-to-native.%s' % k
            for k in ('light', 'core', 'macos')],
@@ -81,13 +82,13 @@ def jobs(ctx):
 
     # The tests of core.native, on the macOS one.
     for name in ('programs', 'features', 'text'):
-        inputs = ['bootstrap/test/%s.py' % name, 'spec/ground.txt']
+        inputs = ['bootstrap/test/%s.py' % name, 'bootstrap/startup-library.lisp']
         if name == 'programs':
-            inputs.append('bootstrap/test/cases/')
+            inputs += ['bootstrap/test/cases/', 'compiler/target.sh']
         out.append(Job(
             'bootstrap.core.%s' % name,
             ['python3', 'bootstrap/test/%s.py' % name,
-             'build/bootstrap/core.macos', RUNNER, 'spec/ground.txt'],
+             'build/bootstrap/core.macos', RUNNER],
             'check',
             inputs=inputs,
             deps=['bootstrap.build', 'runner.build'],
@@ -107,14 +108,14 @@ def jobs(ctx):
             'sh bootstrap/test/light-run.sh . prover'])],
         'check',
         inputs=sorted(set(
-            ['bootstrap/light-to-core.core', 'bootstrap/test/',
+            ['bootstrap/light-to-core.core', 'bootstrap/startup-library.lisp', 'bootstrap/test/',
              'compiler/target.sh', 'spec/ground.txt', 'checks/version.lsp',
-             'checks/canon.lisp']
+             'checks/canon.lisp', 'checks/reader.py', 'checks/admission.py']
             + TOOLS + COMPONENT_SOURCES)),
         deps=['bootstrap.build', 'tools.compiled', 'export.library',
               'checker.build', 'compiler.build', 'compiler.bootstrap',
               'prover.build', 'prover.compiled'],
-        tools=['acl2'],
+        tools=['acl2', 'python3'],
         cpu=1, mem=1500, est=60, timeout=1200))
 
     # The end-to-end check: the bootstrap's compiler, given its own program

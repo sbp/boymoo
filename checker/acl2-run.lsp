@@ -27,9 +27,9 @@
           (mv string state))))))
 
 ; Prints the line "verdict NAME<tab>VERDICT".
-(defun run-case-four (name library statements proofs library-proofs state)
+(defun run-case-with-library (name ground library statements proofs library-proofs audit state)
   (declare (xargs :mode :program :stobjs state))
-  (mv-let (g state) (bm-file-string "spec/ground.txt" state)
+  (mv-let (g state) (bm-file-string ground state)
     (mv-let (l state) (bm-file-string library state)
       (mv-let (s state) (bm-file-string statements state)
         (mv-let (p state) (bm-file-string proofs state)
@@ -38,11 +38,20 @@
                 (mv "" state)
               (bm-file-string library-proofs state))
             (let ((v (if (and g l s p lp)
-                         (boymoo::check-four g l s p lp)
+                         (if audit (boymoo::check-startup-audit g l s p lp)
+                           (boymoo::check-four g l s p lp))
                        (list "a file could not be read" ""))))
               (prog2$ (cw "~%verdict ~s0~s1~s2~%" name
                           (coerce (list (code-char 9)) 'string) (car v))
                       (value :done)))))))))
+
+(defun run-case-four-in-world (name ground library statements proofs library-proofs state)
+  (declare (xargs :mode :program :stobjs state))
+  (run-case-with-library name ground library statements proofs library-proofs nil state))
+
+(defun run-case-four (name library statements proofs library-proofs state)
+  (declare (xargs :mode :program :stobjs state))
+  (run-case-four-in-world name "spec/ground.txt" library statements proofs library-proofs state))
 
 (defun run-case (name library statements proofs state)
   (declare (xargs :mode :program :stobjs state))

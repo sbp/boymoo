@@ -1,6 +1,6 @@
 # The prover
 
-The prover of `PLAN.md`, step 6, written in ACL2 Light (the subset of ACL2 that the header of `bootstrap/light-to-core.core` defines, whose definitions are ACL2 Core once ACL2 has expanded their macros). It reads a library and the statements of a book, as text, and writes a proof file in the formats of `spec/formats.md`, which the two checkers judge. It is in twelve parts, each certified by ACL2 in the order of its `ORDER`: the shared books and the first set of tactics, T1, in this directory; ten more sets of tactics, in `t2/`, `t3/`, `t4/`, `b1/`, `b2/`, `h1/`, `h2/`, `h3/`, `h4/` and `l1/`; and the driver, in `driver/`, which gives each statement to the sets in turn. `DETAILS.md`, "The prover", gives the commands. [The rules of the books](CONVENTIONS.md) · [Failures](FAILURES.md) · [The entry functions of a set](OPEN.md)
+The prover of `PLAN.md`, step 6, is written in ACL2 Light, the source language specified in the header of `bootstrap/light-to-core.core`. It reads the native initial library or ordinary ACL2 Core events and writes a proof certificate that the checkers judge. `spec/formats.md` specifies the event inputs and proof format. The twelve parts are the shared books and T1 tactics in this directory, ten further tactic sets in `t2/`, `t3/`, `t4/`, `b1/`, `b2/`, `h1/`, `h2/`, `h3/`, `h4/` and `l1/`, and the driver in `driver/`, which gives each statement to the sets in turn. ACL2 certifies each part in the order of its `ORDER` file. `DETAILS.md`, "The prover", gives the commands. [The rules of the books](CONVENTIONS.md) · [Failures](FAILURES.md) · [The entry functions of a set](OPEN.md)
 
 ## Executable driver
 
@@ -30,14 +30,20 @@ a book before it has changed.
 sh prover/driver/prove.sh [--sets A,B] [--ranks N] [--checked] LIBRARY STATEMENTS [AIDS]
 ```
 
-The script writes six fields to the executable using `compiler/frame.sh`.
-The fields are the ground theory when `--checked` is given, the library,
-the statements, the aids, the comma-separated tactic names and the
-decimal rank limit, in that order. An absent field is empty. Each field
-begins with its byte length as four bytes, the most significant first.
+The script writes the ground theory, the library, the statements, the
+aids, the comma-separated tactic names and the decimal rank limit using
+`compiler/frame.sh`. An absent option is empty. Each field begins with
+its byte length as four bytes, the most significant first. A seventh
+field containing `unchecked` selects proof generation without a
+certificate check. The driver uses the ground theory's reclassification
+records to read `verify-termination` events.
 The executable writes the proof file directly, including a skip entry for
 each obligation it leaves unproved. A malformed frame, a driver failure or
 a rejected proof with `--checked` exits with status 1.
+
+`--checked` uses ordinary library and book admission with `spec/ground.txt`.
+For checks with the native initial library and its certificate, use the
+library and book commands below.
 
 `sh prover/test-all.sh` runs the driver's test and then the tests of the
 eleven sets. Each has the compiled driver write a proof file for every
@@ -48,6 +54,12 @@ input of its table, and has the compiled checker in ACL2 Core
 which `sh compiler/build-checker.sh` writes. Each test writes its output to
 `build/prover/test-SET.log`. `PROVER_TEST_JOBS` sets the number of
 concurrent table tests, 3 by default; the longest, H2's, starts first.
+
+A table input `library form NAME` selects the actual startup event for
+`NAME`. The driver uses the preceding declarations as proof context.
+The checkers audit the certificate with that prefix given, and the test
+counts the obligations of the named event. For an exported book, the
+checkers install the native initial library before reading its events.
 
 The commit suite (`sh test.sh`, `suite/README.md`) runs the same work as
 jobs: `prover.build` runs `sh prover/build-all.sh`, `prover.compiled` runs
@@ -63,13 +75,19 @@ builds the driver nor bootstraps the compiler, which the jobs
 take longest, runs as one job for each row, `prover.test.h2.N`, with
 `sh prover/driver/test.sh --sets H2 --row N prover/h2/expected.tsv`.
 
-On 2026-11-29, after `touch build/prover/acl2/package.lsp`, which puts
-every book out of date, `sh test.sh --jobs 4 --only prover.` ran
-`sh prover/build-all.sh` as the job `prover.build`: it certified and
-exported all 458 books and printed `All prover books are built.` in 267
-seconds, while other work kept the machine's eight cores busy. Its four
-ACL2 processes held at most 2,775 MB together, sampled once a second. On
-2026-11-28, after `sh prover/build-all.sh` and `sh compiler/build-prover.sh`,
+On 2026-12-03, `PROVER_BUILD_JOBS=1 sh prover/build-all.sh` printed
+`All prover books are built.` The driver export produced native
+statements and program text with agreeing readback. On that date,
+`python3 -B checks/admission.py --timeout 900 build/prover/driver/export/driver.program`
+admitted the exported program in fresh ACL2 8.7 with proofs enabled. The command
+`sh prover/driver/test.sh --row 1` proved the example's one obligation
+with `accepted` from both checkers on that date. `sh prover/driver/test.sh --row 5`
+proved the `BINARY-APPEND` obligation with the 17 preceding startup
+definitions given in both verdicts. The `sh prover/driver/test.sh --row 9`
+case used the exported `std/strings/strsplit` statements and aids. On
+2026-12-03 it proved all ten obligations and both checkers returned
+`accepted`. On 2026-11-28, after
+`sh prover/build-all.sh` and `sh compiler/build-prover.sh`,
 `sh prover/test-all.sh` printed `All prover tests passed.` in 160 seconds.
 
 `compiler/README.md`, "Results", gives the time and memory of the compiled
@@ -80,6 +98,7 @@ prover on five books.
 ```sh
 sh prover/library.sh -j 2 -f build/prover/library-compiled.proofs
 sh compiler/build-checker.sh
+sh prover/library.sh --check build/prover/library-compiled.proofs
 NODE_OPTIONS=--max-old-space-size=1024 \
     sh prover/books.sh -j 3 -t 120 -l build/prover/library-compiled.proofs --all
 ```
@@ -99,61 +118,32 @@ available results of the all-book run, with pending books identified.
 Proofs and individual results from that run are under
 `build/prover/books-compiled/all/`.
 
-### Library result
+### Auditing the library
 
-On 2026-11-26, the library command above took 5572.72 seconds, with a
-maximum resident memory of 2277408 KiB measured with the `time` of
-`zsh`. It printed
-`873 of 873 obligations of the library proved; 0 left as skips; 161628902 bytes in build/prover/library-compiled.proofs`.
-The pieces spanning statements 1790–1809, 1810–1829, 1830–1849 and 1850–1862
-of the library's statements reached the heap limit. Of 73 individual
-retries, 38 proved their obligation and 35 reached the heap limit.
-L1 alone proved those 35 warrant theorems. Every attempt finished
-within its time limit. The attempt record for this run is
-`build/prover/compiled-check/library-attempts.tsv`.
+`sh export/book.sh :library` exports the native initial library as startup
+source and records its agreement with ACL2. `sh prover/library.sh -f OUT`
+asks the driver to prove the startup declarations in order. It takes
+consecutive pieces, retries unresolved obligations individually, and tries
+each tactic set alone on obligations that remain. The command assembles
+the certificate in startup order, retaining a `skip` for each unresolved
+obligation.
 
-```sh
-: > build/empty
-sh compiler/check.sh build/export/library.statements build/empty build/empty build/prover/library-compiled.proofs
-NODE_OPTIONS=--max-old-space-size=1024 sh checker-js/check.sh build/export/library.statements build/empty build/empty build/prover/library-compiled.proofs node
-```
+`sh prover/library.sh --check OUT` requires the startup export and its
+agreement report. It gives the compiled and JavaScript checkers the
+native startup declarations and the certificate in `--startup-audit`
+mode. Each proof sees the preceding declarations and their proved or
+given facts. The command prints their common verdict. `accepted` means
+that all the obligations are proved. A `provisional` verdict gives the
+remaining counts. `sh prover/books.sh` uses this audit mode for the
+initial-library prefix before checking the book's own events and proofs.
 
-On 2026-11-26 both checkers printed `accepted` for that proof file. The
-compiled checker took 25.08 seconds and 344032 KiB maximum resident
-memory. The JavaScript checker took 12.85 seconds and 505760 KiB.
-
-### Book result
-
-On 2026-11-26, `sh prover/books.sh --summary` printed the summary below
-for the all-book command above.
-The sweep took 17647.36 seconds with a maximum resident memory of
-2107248 KiB, measured with the `time` of `zsh`.
-
-Both checkers gave the same verdict on each of the 265 books they judged.
-They accepted 254 in full and reported 26 skipped obligations across 11
-books. The driver reached the time limit on 194 books and the heap
-limit on `system/apply/apply-prim`.
-
-The books with skipped obligations, which both checkers judged
-provisional, are these:
-
-| Book | Skipped obligations |
-|---|---:|
-| `misc/hidden-defpkg-checks/top` | 1 |
-| `build/choice` | 1 |
-| `arithmetic/equalities` | 2 |
-| `system/pseudo-good-worldp` | 3 |
-| `arithmetic-3/bind-free/integerp-meta` | 2 |
-| `arithmetic-3/bind-free/normalize` | 3 |
-| `arithmetic-5/lib/basic-ops/common` | 2 |
-| `arithmetic-5/lib/basic-ops/integerp-meta` | 5 |
-| `arithmetic-5/lib/basic-ops/natp-posp` | 4 |
-| `arithmetic-5/lib/floor-mod/logand-helper` | 2 |
-| `misc/hidden-defpkg-checks/sub2` | 1 |
-
-`sh prover/books.sh --summary` prints the full report from the records
-under `build/prover/books-compiled/all/`: the books accepted in full, and
-for each other book what is left.
+On 2026-12-03, `sh prover/library.sh --check build/empty` with an empty
+file at `build/empty` audited all startup declarations in both checkers.
+It gave `provisional skipped 0 assumed 0 given-definitions 502 given-facts 371`.
+On that date, `sh prover/library.sh --check PROOFS` with a certificate
+for all 873 startup obligations gave `accepted` from both checkers.
+The same certificate gave `accepted` on the reference runner with
+`sh checker/check.sh --startup-audit build/export/library.statements build/empty build/empty PROOFS`.
 
 ## T1
 

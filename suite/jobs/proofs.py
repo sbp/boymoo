@@ -170,7 +170,7 @@ def jobs(ctx):
         + ['checker/%s.lisp' % b
            for b in ('base', 'read', 'terms', 'rules', 'admit', 'check')]
         + ['checker/closed.py', 'checks/reader.py', 'checker/acl2-run.lsp',
-           'checker/cases/accept-library-proofs-common-lisp',
+           'checker/cases/accept-library-proofs-common-lisp', 'checker/cases/accept-library-proofs-witness',
            'spec/ground.txt', 'checks/version.lsp'],
         deps=['checker.build'],
         tools=['acl2', 'python3'],

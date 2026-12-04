@@ -1,1 +1,1 @@
-(package "ACL2_*1*_BM" COMMON-LISP::NIL)
+(defpkg "ACL2_*1*_BM" (COMMON-LISP::QUOTE COMMON-LISP::NIL))

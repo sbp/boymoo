@@ -1,18 +1,19 @@
 """Checks what core.native writes against expected outputs and the reference runner.
 
-Run from the root of the repository:
-    python3 bootstrap/test/programs.py CORE RUNNER GROUND
+Run from the root of the repository after sh bootstrap/run.sh:
+    python3 bootstrap/test/programs.py CORE RUNNER
 
 CORE is a command that runs core.native. RUNNER is the reference runner of the
-repository, build/runner/boymoo-run, and GROUND the file spec/ground.txt that
-it is given. core.native exits with status 0 when it has written its value, 2
+repository, build/runner/boymoo-run. Both start with ACL2's initial packages
+and definitions. core.native exits with status 0 when it has written its value, 2
 where its input is not program text that it reads, and 4 where a value falls
 outside the data that it holds. The cases, in bootstrap/test/cases/, are in
 three groups:
 
-- Three programs, each with its expected output: natives.input, which makes
-  4,269 checks of the functions that core.native computes itself and writes o
-  for each that holds; sha256.input; and small.input.
+- natives.input makes 4,269 checks of the functions that core.native computes
+  itself and writes o for each that holds. The other two cases run the
+  program text built by bootstrap/run.sh. They compute the digest of
+  sha256.input and compile small.input, comparing both outputs with fixtures.
 - The 215 programs of numbers.txt, one on each line, and the wide-integer
   cases below. The runner computes each value. For a fraction or complex
   rational, core.native must stop with status 4. For each other value,
@@ -54,19 +55,24 @@ def run(cmd, data, timeout=600):
         return 'timeout', b'', b''
 
 
-def on_runner(runner, ground, program, entry, arg):
+def on_runner(runner, program, entry, arg):
     """Runs the program on the runner: the value of (ENTRY 'ARG), with ARG a string."""
     with tempfile.NamedTemporaryFile(suffix='.program') as f:
         f.write(program)
         f.flush()
         term = b'(' + entry + b' (' + Q + b' "' + arg + b'"))\n'
-        return run(runner + ['-j', '-p', ground, f.name], term, timeout=60)
+        return run(runner + ['-j', '-w', 'bootstrap/startup-library.lisp', f.name], term, timeout=60)
+
+
+def entry_event(symbol):
+    """The event that sets the program's entry to SYMBOL."""
+    return b'(ACL2::table ACL2::BOYMOO-PROGRAM KEYWORD::ENTRY (' + Q + b' ' + symbol + b'))\n'
 
 
 def quoted(data):
     """A program whose entry, ACL2::F, gives its argument when DATA is not nil."""
-    return (b'(define ' + NIL + b' (ACL2::F (ACL2::X) (COMMON-LISP::IF (' + Q + b' ' + data +
-            b') ACL2::X (' + Q + b' ""))))\n')
+    return (b'(defun ACL2::F (ACL2::X) (COMMON-LISP::IF (' + Q + b' ' + data +
+            b') ACL2::X (' + Q + b' "")))\n')
 
 
 def reader_cases():
@@ -79,9 +85,9 @@ def reader_cases():
     yield 'a list 130 deep closed 129 times', quoted(b'(' * 130 + b'7' + b')' * 129), UNFORMATTED
     for n in [129, 130, 5000, 50000]:
         yield f'a list {n} deep', quoted(b'(' * n + b'7' + b')' * n), OK
-    prefix = b'(define ' + NIL + b' (ACL2::G (ACL2::X) ACL2::X) (ACL2::F (ACL2::X) '
+    prefix = b'(defun ACL2::G (ACL2::X) ACL2::X)\n(defun ACL2::F (ACL2::X) '
     for n in [130, 5000]:
-        yield f'a term {n} deep', prefix + b'(ACL2::G ' * n + b'ACL2::X' + b')' * n + b'))\n', OK
+        yield f'a term {n} deep', prefix + b'(ACL2::G ' * n + b'ACL2::X' + b')' * n + b')\n', OK
     yield 'a list of 10,000 elements', quoted(b'(' + b'1 ' * 10000 + b'1)'), OK
     yield "a list 5,000 deep after ' . '", quoted(b'(1 . ' * 5000 + b'2' + b')' * 5000), UNFORMATTED
 
@@ -125,46 +131,58 @@ def number_cases():
         ('COMMON-LISP::SUBSEQ', ('(1 2)', other, NIL.decode())),
     ]:
         arguments = b''.join(b' (' + Q + b' ' + str(a).encode() + b')' for a in args)
-        yield b'(define ' + NIL + b' (ACL2::MAIN (ACL2::TEXT) (' + operator.encode() + arguments + b')))\n'
+        yield b'ACL2::MAIN', (b'(defun ACL2::MAIN (ACL2::TEXT) '
+                             b'(COMMON-LISP::DECLARE (COMMON-LISP::IGNORABLE ACL2::TEXT)) ('
+                             + operator.encode() + arguments + b'))\n')
 
 
-def check_value(program, value):
-    """Returns an entry program that compares ACL2::MAIN's result with VALUE."""
-    return (program + b'(define ' + NIL + b' (ACL2::CHECK (ACL2::TEXT) '
-            b'(COMMON-LISP::IF (COMMON-LISP::EQUAL (ACL2::MAIN ACL2::TEXT) (' + Q + b' ' + value +
-            b')) (' + Q + b' "ok") (' + Q + b' "differs"))))\n(entry ACL2::CHECK)\n')
+def check_value(program, entry, value):
+    """Returns a program that compares ENTRY's result with VALUE."""
+    return (program + b'(defun ACL2::CHECK (ACL2::TEXT) '
+            b'(COMMON-LISP::IF (COMMON-LISP::EQUAL (' + entry + b' ACL2::TEXT) (' + Q + b' ' + value +
+            b')) (' + Q + b' "ok") (' + Q + b' "differs")))\n' + entry_event(b'ACL2::CHECK'))
 
 
 def main():
     core = shlex.split(sys.argv[1])
     runner = shlex.split(sys.argv[2])
-    ground = sys.argv[3]
     failures = 0
 
-    for source, answer in [('natives.input', 'natives.out'), ('sha256.input', 'sha256.out'),
-                           ('small.input', 'small.expected')]:
+    compiler_text = Path('build/bootstrap/core-to-native.core').read_bytes()
+    compiler_entry = subprocess.check_output([
+        'sh', '-c', '. compiler/target.sh\ncompiler_entry_statement "$1"',
+        'bootstrap-programs', 'build/bootstrap/startup.lisp',
+    ])
+    for source, answer, program in [
+        ('natives.input', 'natives.out', b''),
+        ('sha256.input', 'sha256.out', compiler_text + entry_event(b'BOYMOO-COMPILER::SHA256')),
+        ('small.input', 'small.expected', compiler_text + compiler_entry),
+    ]:
         want = (0, (CASES / answer).read_bytes(), b'')
-        got = run(core, (CASES / source).read_bytes())
+        got = run(core, program + (CASES / source).read_bytes())
         ok = got == want
         failures += not ok
         print('ok  ' if ok else 'FAIL', source, len(want[1]), 'bytes expected')
 
-    programs = (CASES / 'numbers.txt').read_bytes().splitlines(keepends=True) + list(number_cases())
+    programs = [
+        (b'ACL2::NUMBER-CASE-%d' % number, program)
+        for number, program in enumerate((CASES / 'numbers.txt').read_bytes().splitlines(keepends=True), 1)
+    ] + list(number_cases())
     bad = 0
     values = unsupported = 0
-    for program in programs:
-        r = on_runner(runner, ground, program, b'ACL2::MAIN', b'')
+    for entry, program in programs:
+        r = on_runner(runner, program, entry, b'')
         value = r[1][:-1]
         if r[0] != 0:
             got = ()
             ok = False
         elif value.startswith(b'#C(') or re.fullmatch(rb'-?[0-9]+/[0-9]+', value):
             unsupported += 1
-            got = run(core, program + b'(entry ACL2::MAIN)\n')
+            got = run(core, program + entry_event(entry))
             ok = got == (4, b'', NOT_INTEGER)
         else:
             values += 1
-            got = run(core, check_value(program, value))
+            got = run(core, check_value(program, entry, value))
             ok = got == (0, b'ok', b'')
         if not ok:
             bad += 1
@@ -177,8 +195,8 @@ def main():
     cases = list(reader_cases())
     bad = 0
     for name, program, want in cases:
-        got = run(core, program + b'(entry ACL2::F)\nok')
-        r = on_runner(runner, ground, program, b'ACL2::F', b'ok')
+        got = run(core, program + entry_event(b'ACL2::F') + b'ok')
+        r = on_runner(runner, program, b'ACL2::F', b'ok')
         if want == OK:
             ok = got == (0, b'ok', b'') and r[:2] == (0, b'"ok"\n')
         elif want == OUTSIDE:

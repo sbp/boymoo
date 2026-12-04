@@ -65,6 +65,7 @@ def same(given, world):
 
 
 def define_lines(report_path, forms, out):
+    forms = [form for form in forms if form[0] not in (b"set-ignore-ok", b"set-irrelevant-formals-ok")]
     with open(report_path) as report:
         for line in report:
             words = line.split()

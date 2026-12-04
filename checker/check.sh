@@ -2,7 +2,7 @@
 # The checker of spec/logic.md, run on the reference runner.  From the root
 # of the repository:
 #
-#     sh checker/check.sh LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
+#     sh checker/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
 #
 # Each argument is a file, which may be empty. The fourth input defaults
 # to empty. The first output line is the verdict of spec/formats.md,
@@ -18,15 +18,21 @@
 # after that of the ground theory and of the checker's library, with the
 # runner's prelude (-j), which computes length and char itself.
 #
-# With RUNNER set in the environment, it uses that runner.
+# With RUNNER set in the environment, it uses that runner. BOYMOO_GROUND
+# names the startup source, which defaults to spec/ground.txt.
 #
 # Under the commit suite (suite/README.md), which sets BOYMOO_SUITE, the
 # suite builds the runner and the checker first, so this script runs
 # neither make nor checker/build.sh's build, and writes its temporary
 # files under BOYMOO_SCRATCH in place of build/checker.
 
+audit=
+if [ "${1-}" = --startup-audit ]; then
+    audit=$1
+    shift
+fi
 if [ $# -ne 3 ] && [ $# -ne 4 ]; then
-    echo "usage: sh checker/check.sh LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]" >&2
+    echo 'usage: sh checker/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]' >&2
     exit 2
 fi
 for f do
@@ -53,7 +59,7 @@ fi
 mkdir -p "$tmp" || exit 2
 trap 'rm -rf "$tmp"' 0
 . checker/quote.sh
-quote spec/ground.txt > "$tmp/ground"
+quote "${BOYMOO_GROUND:-spec/ground.txt}" > "$tmp/ground"
 quote "$1" > "$tmp/library"
 quote "$2" > "$tmp/statements"
 quote "$3" > "$tmp/proofs"
@@ -63,7 +69,7 @@ if [ $# -eq 4 ]; then
     quote "$4" > "$library_proofs"
 fi
 run_check "$tmp/ground" "$tmp/library" "$tmp/statements" "$tmp/proofs" \
-    "$library_proofs" > "$tmp/out"
+    "$library_proofs" "$audit" > "$tmp/out"
 status=$?
 sed '2{/^$/d;}' "$tmp/out"
 exit $status

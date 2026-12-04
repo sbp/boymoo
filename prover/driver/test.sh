@@ -8,17 +8,18 @@
 # TABLE (prover/driver/expected.tsv if none is named) has a line of headings and
 # then a line for each input: the input, the number of its obligations that the
 # prover proves, the number of its obligations, and the verdict, with tabs
-# between. An input is spec/example, "library form N" (the statement in form N
-# of the library's statements, with the forms before it as the library) or an
-# exported book.
+# between. An input is spec/example, "library form NAME" (the startup
+# event that declares NAME), or an exported book. The checkers replay a
+# startup event with its preceding startup declarations in startup audit
+# mode. They install the full startup library before an exported book.
 # For each input the compiled driver (prover/driver/prove.sh), with the sets
 # named by --sets (all eleven if none are), writes a proof file; the checker in
 # ACL2 Core, compiled (compiler/check.sh), and the JavaScript checker
 # (checker-js/check.sh) judge it; and the two must give the same verdict, which
 # with the two counts must be the table's. The number of obligations is the
-# number of skip entries that the compiled checker counts in the proof file
-# that the driver writes with no rank tried (--ranks 0): one entry for each
-# statement that has obligations. With --record nothing is compared with the
+# number the compiled checker counts in the proof file that the driver
+# writes with no rank tried (--ranks 0), after accounting for the preceding
+# startup obligations in audit mode. With --record nothing is compared with the
 # table: its first column is read, and the table that was observed is printed.
 # With --row N only the Nth input of the table is tested, the inputs being
 # independent of each other, so that the rows of one table can be tested at
@@ -88,46 +89,64 @@ trap 'rm -rf "$scratch"' 0
 trap 'exit 1' HUP INT TERM
 
 : > "$scratch/empty"
-: > "$scratch/library.aids"
-# The aids of an input "library form N" are the measures that ACL2 stores for
-# the library, as aids (measure F M REL "default"), which
-# sh review/termination/run.sh writes.
+# The measures of the startup library, as aids (measure F M REL "default").
 measures=build/termination/library.measures
 if grep -q "^library form " "$expected"
 then
   [ -f "$measures" ] ||
     fail "no $measures: run sh review/termination/run.sh first"
-  cp "$measures" "$scratch/library.aids"
 fi
 
 case_inputs() {
+  audit_library=
   case $1 in
     spec/example)
       library=$scratch/empty
       statements=spec/example/statements.txt
       aids=$scratch/empty ;;
     'library form '*)
-      number=${1#library form }
+      target=${1#library form }
       library=$scratch/prefix
       statements=$scratch/statement
-      aids=$scratch/library.aids
-      # Form N of the library's statements, and the forms before it,
-      # each in canonical text, read as whole forms by checks/reader.py.
-      python3 -B - "$number" "$exported/library.statements" "$library" "$statements" <<'PY' ||
+      audit_library=$scratch/audit-library
+      aids=$measures
+      python3 -B - "$target" "$exported/library.statements" \
+        "$library" "$statements" <<'PY' ||
+from pathlib import Path
 import sys
+
 sys.path.insert(0, "checks")
 import reader
-number, source, prefix, statement = int(sys.argv[1]), *sys.argv[2:]
-with open("spec/ground.txt", "rb") as ground, open(source, "rb") as text:
-    forms = reader.forms(text.read(), reader.packages_of(ground.read()))
-if not 1 <= number <= len(forms):
-    sys.exit(1)
-with open(prefix, "wb") as out:
-    out.write(reader.canonical(forms[:number - 1]))
-with open(statement, "wb") as out:
-    out.write(reader.canonical(forms[number - 1:number]))
+
+target = sys.argv[1].encode("ascii")
+source, prefix, statement = map(Path, sys.argv[2:])
+packages = reader.packages_of(Path("spec/ground.txt").read_bytes())
+forms = reader.forms(source.read_bytes(), packages)
+
+def names(form):
+    kind, data = reader.semantic(form, packages)
+    if kind == b"define":
+        return [definition[0] for definition in data[1:]]
+    if kind == b"constrain":
+        signatures, formulas = data
+        return [row[0] for row in signatures + (formulas if isinstance(formulas, list) else [])]
+    if kind in (b"theorem", b"axiom"):
+        return [data[0]]
+    return []
+
+number = int(target) if target.isdigit() else None
+for i, form in enumerate(forms, 1):
+    declared = names(form)
+    if declared and (i == number or any(reader.write(name) == target for name in declared)):
+        break
+else:
+    raise SystemExit(f"No startup event declares {target.decode('ascii')}.")
+
+prefix.write_bytes(reader.canonical(forms[:i - 1]))
+statement.write_bytes(reader.canonical([form]))
 PY
-        fail "library has no statement $number" ;;
+        fail "could not prepare startup proof case $target"
+      cat "$library" "$statements" > "$audit_library" ;;
     *)
       library=$exported/library.statements
       statements=$exported/books/$1.statements
@@ -135,20 +154,30 @@ PY
   esac
 }
 
-# The proved count, the obligation count and the verdict, with tabs between,
-# from the verdict lines of the compiled checker on the proof file with no
-# rank tried ($scratch/count) and on the proof file ($scratch/core), and of
-# the JavaScript checker on the proof file ($scratch/second). The skipped
-# count of the first is the number of obligations, and that of the second
-# the number left unproved; the second and the third must be the same line.
+check_case() {
+  checker=$1
+  certificate=$2
+  shift 2
+  if [ -n "$audit_library" ]
+  then
+    cat "$scratch/prefix.skips" "$certificate" > "$scratch/audit.proofs"
+    sh "$checker" --startup-audit "$audit_library" "$scratch/empty" \
+      "$scratch/empty" "$scratch/audit.proofs" "$@"
+  else
+    sh "$checker" "$scratch/empty" "$statements" "$certificate" "$@"
+  fi
+}
+
+# Count the newly skipped or given obligations in the compiled checker
+# verdicts. Both checkers must give the same verdict on the generated proof.
 observed_result() {
-  awk '
-    function skipped(verdict, words) {
+  awk -v prefix="$prefix_verdict" '
+    function unproved(verdict, words) {
       if (verdict == "accepted")
         return 0
       if (verdict ~ /^provisional skipped [0-9]+ assumed [0-9]+ given-definitions [0-9]+ given-facts [0-9]+$/) {
         split(verdict, words, " ")
-        return words[3] + 0
+        return words[3] + words[7] + words[9]
       }
       return -1
     }
@@ -158,9 +187,10 @@ observed_result() {
     END {
       if (files != 3 || line[2] != line[3])
         exit 1
-      obligations = skipped(line[1])
-      left = skipped(line[2])
-      if (obligations < 0 || left < 0 || left > obligations)
+      before = unproved(prefix)
+      obligations = unproved(line[1]) - before
+      left = unproved(line[2]) - before
+      if (before < 0 || obligations < 0 || left < 0 || left > obligations)
         exit 1
       printf "%d\t%d\t%s\n", obligations - left, obligations, line[2]
     }' "$scratch/count" "$scratch/core" "$scratch/second"
@@ -178,16 +208,32 @@ observed_result() {
       continue
     fi
     case_inputs "$input"
+    BOYMOO_GROUND=spec/ground.txt
+    export BOYMOO_GROUND
+    prefix_verdict=accepted
+    if [ -n "$audit_library" ]
+    then
+      sh forms/forms.sh skips "$library" > "$scratch/prefix.skips" ||
+        fail "could not list the preceding obligations of $input"
+      sh compiler/check.sh --startup-audit "$library" "$scratch/empty" \
+        "$scratch/empty" "$scratch/prefix.skips" > "$scratch/prefix.verdict" ||
+        fail "compiled checker failed on the preceding obligations of $input"
+      prefix_verdict=$(sed -n 1p "$scratch/prefix.verdict")
+    elif [ -s "$library" ]
+    then
+      { cat spec/ground.txt && printf '\n' && cat "$library"; } > "$scratch/startup"
+      BOYMOO_GROUND=$scratch/startup
+    fi
     sh prover/driver/prove.sh --sets "$sets" "$library" "$statements" "$aids" > "$scratch/proofs" ||
       fail "could not prove $input"
     sh prover/driver/prove.sh --sets "$sets" --ranks 0 "$library" "$statements" "$aids" > "$scratch/skips" ||
       fail "could not write the skip entries of $input"
-    sh compiler/check.sh "$library" "$statements" "$scratch/skips" > "$scratch/count" ||
+    check_case compiler/check.sh "$scratch/skips" > "$scratch/count" ||
       fail "compiled checker failed on the skip entries of $input"
-    sh compiler/check.sh "$library" "$statements" "$scratch/proofs" > "$scratch/core" ||
+    check_case compiler/check.sh "$scratch/proofs" > "$scratch/core" ||
       fail "compiled checker failed on $input"
     NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=704" \
-      sh checker-js/check.sh "$library" "$statements" "$scratch/proofs" node > "$scratch/second" ||
+      check_case checker-js/check.sh "$scratch/proofs" node > "$scratch/second" ||
       fail "JavaScript checker failed on $input"
     if ! observed=$(observed_result)
     then

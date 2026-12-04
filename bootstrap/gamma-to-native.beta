@@ -1507,7 +1507,9 @@ control_base = 171000
 fix_base = 172000
 fix_end = fix_base
 priority = 182000
+(Literal bytes and per-name constant limbs occupy disjoint regions below the return stack.)
 static_pool = 600000
+const_limbs = 1000000
 limbs = 183000
 limit_limbs = limbs + 4
 invalid = 0
@@ -1749,7 +1751,7 @@ string_token = (
     1 ? string_byte
 )
 string_byte = (
-    + 131071 < static_end ? (
+    + 393215 < static_end ? (
         ! invalid
     )
     ptr = static_pool + static_end : ch
@@ -1766,7 +1768,7 @@ string_end = (
     size / 8
     left - 1 ? string_size
     static_end + 8 & 4294967288
-    + 131072 < static_end ? (
+    + 393216 < static_end ? (
         ! invalid
     )
     literal_address = string_start + 65544
@@ -2327,7 +2329,7 @@ constant_declaration = (
     + token - 128 ? (
         ! invalid
     )
-    pos_const = lhs - names / 1 + 900000
+    pos_const = lhs - names / 1 + const_limbs
     tagged_const = pos_const + 2147483648
     addr = lhs + 7 : tagged_const
     place = limbs

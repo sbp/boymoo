@@ -37,14 +37,14 @@
 ; Forms are numbered from 1 in each text, without the in-package
 ; statements, as the canonicaliser numbers them.
 
-(in-package "BOYMOO-CANONICALISER")
+(ACL2::in-package "BOYMOO-CANONICALISER")
 
 ; == Records ==
 
 ; Each form that the operations look at is held as a record
 ; (N TEXT WORD NAMES DEPENDS SKIP . ENTRY): N is its number, TEXT its
-; canonical text with the line feed after it, a string, and WORD its word,
-; a string. NAMES are the functions that it defines: those of a define form,
+; canonical text with the line feed after it, a string, and WORD its record
+; kind, a string. NAMES are the functions that it defines: those of a definition,
 ; F of (attach F G) and of (primitive F N). DEPENDS are what it needs in
 ; their place: the functions that the bodies of a define form call, with
 ; repeats, and G of an attach form; and the data of any other form that are
@@ -54,54 +54,53 @@
 ; of the others. Symbols are values of the canonicaliser's reader:
 ; (SYM PACKAGE . NAME), two part texts.
 
-(define NIL
-  (RECORD-N (R)
-    (CAR R)))
+(ACL2::defun RECORD-N (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR R))
 
-(define NIL
-  (RECORD-TEXT (R)
-    (CAR (CDR R))))
+(ACL2::defun RECORD-TEXT (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR R)))
 
-(define NIL
-  (RECORD-WORD (R)
-    (CAR (CDR (CDR R)))))
+(ACL2::defun RECORD-WORD (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR R))))
 
-(define NIL
-  (RECORD-NAMES (R)
-    (CAR (CDR (CDR (CDR R))))))
+(ACL2::defun RECORD-NAMES (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR (CDR R)))))
 
-(define NIL
-  (RECORD-DEPENDS (R)
-    (CAR (CDR (CDR (CDR (CDR R)))))))
+(ACL2::defun RECORD-DEPENDS (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR (CDR (CDR R))))))
 
-(define NIL
-  (RECORD-SKIP (R)
-    (CAR (CDR (CDR (CDR (CDR (CDR R))))))))
+(ACL2::defun RECORD-SKIP (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CAR (CDR (CDR (CDR (CDR (CDR R)))))))
 
-(define NIL
-  (RECORD-ENTRY (R)
-    (CDR (CDR (CDR (CDR (CDR (CDR R))))))))
+(ACL2::defun RECORD-ENTRY (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CDR (CDR (CDR (CDR (CDR (CDR R)))))))
 
-; The symbol of the package named PACKAGE and of the name NAME, both strings
-; whose characters are plain.
-(define NIL
-  (MAKE-SYMBOL (PACKAGE NAME)
-    (CONS (QUOTE SYM) (CONS (REV-CHARS PACKAGE) (REV-CHARS NAME)))))
-
-; The symbols that the calls of terms are told apart by:
-; (QUOTE LAMBDA RETURN-LAST MBE1-RAW).
-(define NIL
-  (TERM-SYMBOLS NIL
-    (CONS (MAKE-SYMBOL (QUOTE "COMMON-LISP") (QUOTE "QUOTE"))
-          (CONS (MAKE-SYMBOL (QUOTE "COMMON-LISP") (QUOTE "LAMBDA"))
-                (CONS (MAKE-SYMBOL (QUOTE "ACL2") (QUOTE "RETURN-LAST"))
-                      (CONS (MAKE-SYMBOL (QUOTE "ACL2") (QUOTE "MBE1-RAW"))
-                            (QUOTE NIL)))))))
+; The heads of special term forms, followed by the ordinary functions
+; used in the translated terms of MV and MV-LET.
+(ACL2::defun TERM-SYMBOLS NIL
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "QUOTE"))
+          (CONS (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "LAMBDA"))
+                (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "RETURN-LAST"))
+                      (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "MBE1-RAW"))
+                            (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "MV"))
+                                  (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "MV-LET"))
+                                        (CONS (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "LET"))
+                                              (CONS (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "CONS"))
+                                                    (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "MV-NTH"))
+                                                          (QUOTE NIL)))))))))))
 
 ; Whether the call whose head is HEAD and whose arguments are ARGS, values,
 ; is (return-last 'mbe1-raw A B), an mbe whose executable half is A.
-(define NIL
-  (MBE-CALLP (HEAD ARGS K)
+(ACL2::defun MBE-CALLP (HEAD ARGS K)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL HEAD (CAR (CDR (CDR K))))
         (IF (CONSP (CDR (CDR ARGS)))
             (IF (CONSP (CDR (CDR (CDR ARGS))))
@@ -111,16 +110,17 @@
                            (CONS (CAR K)
                                  (CONS (CAR (CDR (CDR (CDR K)))) (QUOTE NIL))))))
           (QUOTE NIL))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The functions that the term whose value is X calls, at any depth outside a
 ; constant, before ACC; the formals of a lambda are not terms. ALL says
 ; whether the calls in the executable half of an mbe count. K is the list
 ; that TERM-SYMBOLS gives. Anything that is not a term calls nothing.
-(define NIL
-  (TERM-CALLS (X K ALL ACC)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN TERM-CALLS (X K ALL ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (IF (EQUAL (CAR X) (QUOTE LST)) (CONSP (CDR X)) (QUOTE NIL))
-        ((LAMBDA (HEAD ARGS K ALL ACC)
+        ((LAMBDA (HEAD ARGS NATIVE K ALL ACC)
            (IF (EQUAL HEAD (CAR K))
                ACC
              (IF (EQUAL (CAR HEAD) (QUOTE LST))
@@ -128,118 +128,247 @@
                                   (TERM-CALLS (CAR (CDR (CDR (CDR HEAD)))) K ALL ACC))
                (IF (IF ALL (QUOTE NIL) (MBE-CALLP HEAD ARGS K))
                    (TERM-CALLS (CAR (CDR (CDR ARGS))) K ALL ACC)
-                 (IF (EQUAL (CAR HEAD) (QUOTE SYM))
-                     (TERM-CALLS-LIST ARGS K ALL (CONS HEAD ACC))
-                   ACC)))))
-         (CAR (CDR X)) (CDR (CDR X)) K ALL ACC)
+                 (IF (EQUAL HEAD (CAR NATIVE))
+                     (TERM-CALLS-LIST ARGS K ALL (CONS (CAR (CDR (CDR (CDR NATIVE)))) ACC))
+                   (IF (EQUAL HEAD (CAR (CDR NATIVE)))
+                       (TERM-LAST-CALLS (CDR (CDR ARGS)) K ALL
+                                        (TERM-CALLS (CAR (CDR ARGS)) K ALL
+                                                    (CONS (CAR (CDR (CDR (CDR (CDR NATIVE))))) ACC)))
+                     (IF (EQUAL HEAD (CAR (CDR (CDR NATIVE))))
+                         (TERM-LAST-CALLS (CDR ARGS) K ALL
+                                          (TERM-BINDING-CALLS (LIST-VALUES (CAR ARGS)) K ALL ACC))
+                       (IF (EQUAL (CAR HEAD) (QUOTE SYM))
+                           (TERM-CALLS-LIST ARGS K ALL (CONS HEAD ACC))
+                         ACC))))))))
+         (CAR (CDR X)) (CDR (CDR X)) (CDR (CDR (CDR (CDR K)))) K ALL ACC)
       ACC))
-  (TERM-CALLS-LIST (XS K ALL ACC)
+
+  (COMMON-LISP::DEFUN TERM-LAST-CALLS (XS K ALL ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP (CDR XS))
+        (TERM-LAST-CALLS (CDR XS) K ALL ACC)
+      (IF (CONSP XS) (TERM-CALLS (CAR XS) K ALL ACC) ACC)))
+
+  (COMMON-LISP::DEFUN TERM-BINDING-CALLS (BINDINGS K ALL ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP BINDINGS)
+        (TERM-BINDING-CALLS (CDR BINDINGS) K ALL
+                            (TERM-CALLS (CAR (CDR (LIST-VALUES (CAR BINDINGS)))) K ALL ACC))
+      ACC))
+
+  (COMMON-LISP::DEFUN TERM-CALLS-LIST (XS K ALL ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP XS)
         (TERM-CALLS-LIST (CDR XS) K ALL (TERM-CALLS (CAR XS) K ALL ACC))
       ACC)))
 
 ; The functions that the bodies of the definitions DEFS, each the value of a
 ; list (F FORMALS BODY), call, before ACC.
-(define NIL
-  (BODY-CALLS (DEFS K ALL ACC)
+(ACL2::defun BODY-CALLS (DEFS K ALL ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP DEFS)
         (BODY-CALLS (CDR DEFS) K ALL
                     (TERM-CALLS (CAR (CDR (CDR (CDR (CAR DEFS))))) K ALL ACC))
-      ACC)))
+      ACC))
 
 ; The first elements of the values of the lists DEFS.
-(define NIL
-  (DEFINED-NAMES (DEFS)
+(ACL2::defun DEFINED-NAMES (DEFS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP DEFS)
         (CONS (CAR (CDR (CAR DEFS))) (DEFINED-NAMES (CDR DEFS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-; Whether some element of XS is an element of YS.
-(define NIL
-  (INTERSECTP (XS YS)
-    (IF (CONSP XS)
-        (IF (MEMBER-OF (CAR XS) YS)
-            (QUOTE T)
-          (INTERSECTP (CDR XS) YS))
-      (QUOTE NIL))))
-
-(define NIL
-  (MEMBER-OF (X XS)
+(ACL2::defun MEMBER-OF (X XS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP XS)
         (IF (EQUAL X (CAR XS))
             (QUOTE T)
           (MEMBER-OF X (CDR XS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
+
+; Whether some element of XS is an element of YS.
+(ACL2::defun INTERSECTP (XS YS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP XS)
+        (IF (MEMBER-OF (CAR XS) YS)
+            (QUOTE T)
+          (INTERSECTP (CDR XS) YS))
+      (QUOTE NIL)))
 
 ; The values among VALUES that are symbols.
-(define NIL
-  (SYMBOLS-AMONG (VALUES)
+(ACL2::defun SYMBOLS-AMONG (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP VALUES)
         (IF (EQUAL (CAR (CAR VALUES)) (QUOTE SYM))
             (CONS (CAR VALUES) (SYMBOLS-AMONG (CDR VALUES)))
           (SYMBOLS-AMONG (CDR VALUES)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-; The NAMES, DEPENDS, SKIP and ENTRY of a record, as
-; (NAMES DEPENDS SKIP . ENTRY), for a form with WORD and the values VALUES
-; of its data. A datum that is not of the shape its word asks for gives
-; nothing: whether a form is admissible is for a checker to say.
-(define NIL
-  (FORM-INFO (WORD VALUES K)
-    (IF (EQUAL WORD (QUOTE "define"))
-        ((LAMBDA (NAMES DEFS K)
-           (CONS NAMES
-                 (CONS (BODY-CALLS DEFS K (QUOTE T) (QUOTE NIL))
-                       (CONS (IF (INTERSECTP (BODY-CALLS DEFS K (QUOTE NIL) (QUOTE NIL)) NAMES)
-                                 (CAR NAMES)
-                               (QUOTE NIL))
-                             (CAR NAMES)))))
-         (DEFINED-NAMES (CDR VALUES)) (CDR VALUES) K)
-      (IF (EQUAL WORD (QUOTE "attach"))
-          (CONS (CONS (CAR VALUES) (QUOTE NIL))
-                (CONS (CONS (CAR (CDR VALUES)) (QUOTE NIL))
-                      (CONS (QUOTE NIL) (QUOTE NIL))))
-        (IF (EQUAL WORD (QUOTE "primitive"))
-            (CONS (CONS (CAR VALUES) (QUOTE NIL))
-                  (CONS (QUOTE NIL) (CONS (QUOTE NIL) (QUOTE NIL))))
-          (IF (EQUAL WORD (QUOTE "theorem"))
+; The final value, which is the body in a native definition.
+(ACL2::defun LAST-VALUE (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP (CDR VALUES))
+        (LAST-VALUE (CDR VALUES))
+      (CAR VALUES)))
+
+; The name, formals and body of a defun as the value of a list.
+(ACL2::defun DEFUN-VALUE (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS (QUOTE LST)
+          (CONS (CAR VALUES)
+                (CONS (CAR (CDR VALUES))
+                      (CONS (LAST-VALUE (CDR (CDR VALUES))) (QUOTE NIL))))))
+
+; The definitions in a mutual-recursion event.
+(ACL2::defun CLIQUE-VALUES (EVENTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP EVENTS)
+        ((LAMBDA (EVENT REST)
+           (IF (IF (EQUAL (CAR EVENT) (SYMBOL-VALUE (QUOTE "COMMON-LISP") (QUOTE "DEFUN")))
+                   (QUOTE T)
+                 (EQUAL (CAR EVENT) (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "DEFUND"))))
+               (CONS (DEFUN-VALUE (CDR EVENT)) REST)
+             REST))
+         (LIST-VALUES (CAR EVENTS)) (CLIQUE-VALUES (CDR EVENTS)))
+      (QUOTE NIL)))
+
+(ACL2::defun DEFINITION-VALUES (WORD VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (MEMBER-OF WORD (QUOTE ("defun" "defund")))
+        (CONS (DEFUN-VALUE VALUES) (QUOTE NIL))
+      (IF (EQUAL WORD (QUOTE "mutual-recursion"))
+          (CLIQUE-VALUES VALUES)
+        (CDR VALUES))))
+
+; Whether an encapsulate contains a nonlocal formula.
+(ACL2::defun CONSTRAINT-FORMULASP (EVENTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP EVENTS)
+        (IF (EQUAL (CAR (LIST-VALUES (CAR EVENTS)))
+                   (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "DEFTHM")))
+            (QUOTE T)
+          (CONSTRAINT-FORMULASP (CDR EVENTS)))
+      (QUOTE NIL)))
+
+; The first function of a constraint that has formulas to prove.
+(ACL2::defun CONSTRAINT-SKIP-NAME (WORD VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (FIRST WORD VALUES)
+       (IF (EQUAL WORD (QUOTE "encapsulate"))
+           (IF (CONSTRAINT-FORMULASP (CDR VALUES))
+               (CAR (LIST-VALUES (CAR (LIST-VALUES FIRST))))
+             (QUOTE NIL))
+         (IF (CONSP (LIST-VALUES (CAR (CDR VALUES))))
+             (CAR (LIST-VALUES FIRST))
+           (QUOTE NIL))))
+     (CAR (LIST-VALUES (CAR VALUES))) WORD VALUES))
+
+; The names, calls and obligation of the definitions DEFS.
+(ACL2::defun DEFINITION-INFO (DEFS K)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (NAMES DEFS K)
+       (CONS NAMES
+             (CONS (BODY-CALLS DEFS K (QUOTE T) (QUOTE NIL))
+                   (CONS (IF (INTERSECTP (BODY-CALLS DEFS K (QUOTE NIL) (QUOTE NIL)) NAMES)
+                             (CAR NAMES)
+                           (QUOTE NIL))
+                         (CAR NAMES)))))
+     (DEFINED-NAMES DEFS) DEFS K))
+
+; The names of the primitive functions in the arity declaration.
+(ACL2::defun PRIMITIVE-NAMES (RECORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP RECORDS)
+        (CONS (CAR (LIST-VALUES (CAR RECORDS))) (PRIMITIVE-NAMES (CDR RECORDS)))
+      (QUOTE NIL)))
+
+(ACL2::defun ATTACH-VALUES (VALUES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL (CAR (CAR VALUES)) (QUOTE LST))
+        (LIST-VALUES (CAR VALUES))
+      VALUES))
+
+; The default recognizer and creator of a fieldless single-threaded object.
+(ACL2::defun FIELDLESS-STOBJ-NAMES (NAME)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS (CONS (QUOTE SYM)
+                (CONS (CAR (CDR NAME)) (CONS (CODE-CHAR (QUOTE 80)) (CDR (CDR NAME)))))
+          (CONS (CONS (QUOTE SYM)
+                      (CONS (CAR (CDR NAME))
+                            (PREPEND (CDR (CDR NAME)) (REV-CHARS (QUOTE "CREATE-")))))
+                (QUOTE NIL))))
+
+(ACL2::defun UPGRADE-NAMES (NAME)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS NAME (IF (EQUAL NAME (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "CANCEL-DOT-DOTS")))
+                   (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "GET-PARENT-DIRECTORY"))
+                         (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "MERGE-USING-DOT-DOT")) (QUOTE NIL)))
+                 (QUOTE NIL))))
+
+(ACL2::defun UPGRADE-INFO (NAME)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (CONS (UPGRADE-NAMES NAME)
+          (CONS (QUOTE NIL)
+                (CONS (IF (MEMBER-OF NAME
+                                     (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "CANCEL-DOT-DOTS"))
+                                           (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "SIGNATURE-FNS"))
+                                                 (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "COMPUTE-STOBJ-FLAGS"))
+                                                       (QUOTE NIL)))))
+                          NAME
+                        (QUOTE NIL))
+                      NAME))))
+
+; The NAMES, DEPENDS, SKIP and ENTRY of an event or proof form.
+(ACL2::defun FORM-INFO (WORD KIND VALUES K)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL KIND (QUOTE "define"))
+        (DEFINITION-INFO (DEFINITION-VALUES WORD VALUES) K)
+      (IF (EQUAL KIND (QUOTE "attach"))
+          ((LAMBDA (PAIR)
+             (CONS (CONS (CAR PAIR) (QUOTE NIL))
+                   (CONS (CONS (CAR (CDR PAIR)) (QUOTE NIL))
+                         (CONS (QUOTE NIL) (QUOTE NIL)))))
+           (ATTACH-VALUES VALUES))
+        (IF (EQUAL KIND (QUOTE "verify-termination"))
+            (UPGRADE-INFO (CAR VALUES))
+          (IF (EQUAL KIND (QUOTE "defstobj"))
+              (CONS (FIELDLESS-STOBJ-NAMES (CAR VALUES)) (QUOTE (NIL NIL)))
+            (IF (EQUAL KIND (QUOTE "primitive"))
+                (CONS (PRIMITIVE-NAMES (LIST-VALUES (QUOTED-VALUE (CAR (CDR VALUES)))))
+                      (CONS (QUOTE NIL) (CONS (QUOTE NIL) (QUOTE NIL))))
               (CONS (QUOTE NIL)
-                    (CONS (SYMBOLS-AMONG VALUES) (CONS (CAR VALUES) (CAR VALUES))))
-            (IF (EQUAL WORD (QUOTE "constrain"))
-                (CONS (QUOTE NIL)
-                      (CONS (SYMBOLS-AMONG VALUES)
-                            (CONS (IF (IF (CONSP (CDR VALUES))
-                                          (IF (NIL-SYMBOLP (CAR (CDR VALUES)))
-                                              (QUOTE NIL)
-                                            (EQUAL (CAR (CAR (CDR VALUES))) (QUOTE LST)))
-                                        (QUOTE NIL))
-                                      (CAR (CDR (CAR (CDR (CAR VALUES)))))
-                                    (QUOTE NIL))
-                                  (CAR VALUES))))
-              (CONS (QUOTE NIL)
-                    (CONS (SYMBOLS-AMONG VALUES) (CONS (QUOTE NIL) (CAR VALUES)))))))))))
+                    (CONS (SYMBOLS-AMONG VALUES)
+                          (CONS (IF (EQUAL KIND (QUOTE "theorem"))
+                                    (CAR VALUES)
+                                  (IF (EQUAL KIND (QUOTE "constrain"))
+                                      (CONSTRAINT-SKIP-NAME WORD VALUES)
+                                    (QUOTE NIL)))
+                                (CAR VALUES))))))))))
 
 ; The record of form N, which R, from NEXT-FORM, gives.
-(define NIL
-  (MAKE-RECORD (N R K)
-    (CONS N
-          (CONS (COERCE (REV (NEXT-OUT R) (QUOTE NIL)) (QUOTE STRING))
-                (CONS (NEXT-WORD R)
-                      (FORM-INFO (NEXT-WORD R) (NEXT-VALUES R) K))))))
+(ACL2::defun MAKE-RECORD (N R K)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (KIND N R K)
+       (CONS N
+             (CONS (COERCE (REV (NEXT-OUT R) (QUOTE NIL)) (QUOTE STRING))
+                   (CONS KIND (FORM-INFO (NEXT-WORD R) KIND (NEXT-VALUES R) K)))))
+     (SEMANTIC-WORD (NEXT-WORD R) (NEXT-VALUES R)) N R K))
+
 
 ; == Reading the inputs ==
 
 ; The records of the forms of a text, from CS, of which the next is form N,
 ; after the records ACC, reversed; none if ROLE is PACKAGES. Gives
 ; (PKGS . RECORDS), or (N . MESSAGE) for the form N that fails.
-(define NIL
-  (READ-RECORDS (CS N PKGS CUR K ACC ROLE)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN READ-RECORDS (CS N PKGS CUR K ACC ROLE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (READ-RECORDS-NEXT (NEXT-FORM CS N PKGS CUR (QUOTE NIL)
                                   (IF (EQUAL ROLE (QUOTE PACKAGES)) (QUOTE NIL) (QUOTE T)))
-                       N K ACC ROLE)))
+                       N K ACC ROLE))
 
-(define NIL
-  (READ-RECORDS-NEXT (R N K ACC ROLE)
+  (COMMON-LISP::DEFUN READ-RECORDS-NEXT (R N K ACC ROLE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP (CDR R))
         R
       (IF (NEXT-WORD R)
@@ -251,17 +380,18 @@
 ; The inputs INPUTS, of which the first is input I, read with the table
 ; PKGS, after ACC, the pairs (ROLE . RECORDS) of the inputs before,
 ; reversed. Gives the list of the pairs of all the inputs, or (I N MESSAGE).
-(define NIL
-  (READ-INPUTS (INPUTS I PKGS K ACC)
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN READ-INPUTS (INPUTS I PKGS K ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP INPUTS)
         (READ-INPUTS-NEXT (READ-RECORDS (COERCE (CDR (CAR INPUTS)) (QUOTE LIST))
                                         (QUOTE 1) PKGS (QUOTE NIL) K (QUOTE NIL)
                                         (CAR (CAR INPUTS)))
                           INPUTS I K ACC)
-      (REV ACC (QUOTE NIL)))))
+      (REV ACC (QUOTE NIL))))
 
-(define NIL
-  (READ-INPUTS-NEXT (R INPUTS I K ACC)
+  (COMMON-LISP::DEFUN READ-INPUTS-NEXT (R INPUTS I K ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP (CDR R))
         (CONS I (CONS (CAR R) (CONS (CDR R) (QUOTE NIL))))
       (READ-INPUTS (CDR INPUTS) (BINARY-+ I (QUOTE 1)) (CAR R) K
@@ -269,68 +399,68 @@
 
 ; The records of the inputs PAIRS whose role is ROLE, one list after
 ; another, in order.
-(define NIL
-  (RECORDS-OF (ROLE PAIRS)
+(ACL2::defun RECORDS-OF (ROLE PAIRS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP PAIRS)
         (IF (EQUAL (CAR (CAR PAIRS)) ROLE)
             (PREPEND (CDR (CAR PAIRS)) (RECORDS-OF ROLE (CDR PAIRS)))
           (RECORDS-OF ROLE (CDR PAIRS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; == Search trees ==
 
 ; The search trees are those of canonicaliser.core: TREE-PUT and TREE-GET.
 
 ; TREE with each of KEYS bound to T.
-(define NIL
-  (TREE-PUT-ALL (KEYS TREE KIND)
+(ACL2::defun TREE-PUT-ALL (KEYS TREE KIND)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP KEYS)
         (TREE-PUT-ALL (CDR KEYS) (TREE-PUT (CAR KEYS) (QUOTE T) TREE KIND) KIND)
-      TREE)))
+      TREE))
 
 ; The characters of the text of the record R, in order.
-(define NIL
-  (TEXT-KEY (R)
-    (COERCE (RECORD-TEXT R) (QUOTE LIST))))
+(ACL2::defun TEXT-KEY (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (COERCE (RECORD-TEXT R) (QUOTE LIST)))
 
 ; TREE with the text of each of RECORDS put in it.
-(define NIL
-  (PUT-TEXTS (RECORDS TREE)
+(ACL2::defun PUT-TEXTS (RECORDS TREE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (PUT-TEXTS (CDR RECORDS) (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) TREE (QUOTE TEXT)))
-      TREE)))
+      TREE))
 
 ; == Output ==
 
 ; OUT, a text reversed, with the text of the record R written onto it.
-(define NIL
-  (WRITE-RECORD (R OUT)
-    (REV (COERCE (RECORD-TEXT R) (QUOTE LIST)) OUT)))
+(ACL2::defun WRITE-RECORD (R OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (REV (COERCE (RECORD-TEXT R) (QUOTE LIST)) OUT))
 
-(define NIL
-  (OUT-STRING (OUT)
-    (COERCE (REV OUT (QUOTE NIL)) (QUOTE STRING))))
+(ACL2::defun OUT-STRING (OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (COERCE (REV OUT (QUOTE NIL)) (QUOTE STRING)))
 
 ; == The operations ==
 
-(define NIL
-  (COUNT-OF (XS N)
+(ACL2::defun COUNT-OF (XS N)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP XS)
         (COUNT-OF (CDR XS) (BINARY-+ N (QUOTE 1)))
-      N)))
+      N))
 
 ; The numbers of forms of the T texts among PAIRS.
-(define NIL
-  (COUNTS (PAIRS)
+(ACL2::defun COUNTS (PAIRS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP PAIRS)
         (IF (EQUAL (CAR (CAR PAIRS)) (QUOTE SUBJECT))
             (CONS (COUNT-OF (CDR (CAR PAIRS)) (QUOTE 0)) (COUNTS (CDR PAIRS)))
           (COUNTS (CDR PAIRS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The texts of the RECORDS numbered from FIRST to LAST, onto OUT.
-(define NIL
-  (RANGE (RECORDS FIRST LAST OUT)
+(ACL2::defun RANGE (RECORDS FIRST LAST OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (RANGE (CDR RECORDS) FIRST LAST
                (IF (IF (< (RECORD-N (CAR RECORDS)) FIRST)
@@ -338,73 +468,75 @@
                      (IF (< LAST (RECORD-N (CAR RECORDS))) (QUOTE NIL) (QUOTE T)))
                    (WRITE-RECORD (CAR RECORDS) OUT)
                  OUT))
-      OUT)))
+      OUT))
 
 ; The numbers of the RECORDS whose texts are in the tree SEEN.
-(define NIL
-  (FIND (RECORDS SEEN)
+(ACL2::defun FIND (RECORDS SEEN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (IF (CONSP (TREE-GET (TEXT-KEY (CAR RECORDS)) SEEN (QUOTE TEXT)))
             (CONS (RECORD-N (CAR RECORDS)) (FIND (CDR RECORDS) SEEN))
           (FIND (CDR RECORDS) SEEN))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; -- reach --
 
 ; The DEPENDS of the RECORDS whose word is WORD, or of all of them if WORD
 ; is T, one list after another.
-(define NIL
-  (DEPENDS-OF (RECORDS WORD)
+(ACL2::defun DEPENDS-OF (RECORDS WORD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (IF (IF (EQUAL WORD (QUOTE T)) (QUOTE T) (EQUAL (RECORD-WORD (CAR RECORDS)) WORD))
             (PREPEND (RECORD-DEPENDS (CAR RECORDS)) (DEPENDS-OF (CDR RECORDS) WORD))
           (DEPENDS-OF (CDR RECORDS) WORD))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The NAMES of the define and primitive forms among RECORDS, put in TREE.
-(define NIL
-  (KNOWN-NAMES (RECORDS TREE)
+(ACL2::defun KNOWN-NAMES (RECORDS TREE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (KNOWN-NAMES (CDR RECORDS)
-                     (IF (IF (EQUAL (RECORD-WORD (CAR RECORDS)) (QUOTE "define"))
-                             (QUOTE T)
-                           (EQUAL (RECORD-WORD (CAR RECORDS)) (QUOTE "primitive")))
+                     (IF (MEMBER-OF (RECORD-WORD (CAR RECORDS))
+                                    (QUOTE ("define" "defstobj" "verify-termination" "primitive")))
                          (TREE-PUT-ALL (RECORD-NAMES (CAR RECORDS)) TREE (QUOTE SYMBOL))
                        TREE))
-      TREE)))
+      TREE))
 
 ; The RECORDS, each paired with its place among them, from I: (I . RECORD).
-(define NIL
-  (PLACES (RECORDS I)
+(ACL2::defun PLACES (RECORDS I)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (CONS (CONS I (CAR RECORDS)) (PLACES (CDR RECORDS) (BINARY-+ I (QUOTE 1))))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; TREE with each of NAMES bound to PLACE.
-(define NIL
-  (PUT-NAMES (NAMES PLACE TREE)
+(ACL2::defun PUT-NAMES (NAMES PLACE TREE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP NAMES)
         (PUT-NAMES (CDR NAMES) PLACE (TREE-PUT (CAR NAMES) PLACE TREE (QUOTE SYMBOL)))
-      TREE)))
+      TREE))
 
 ; The tree from each function that a form of WORD among the PLACES defines
 ; to the place of the last such form.
-(define NIL
-  (INDEX (PLACES WORD TREE)
+(ACL2::defun INDEX (PLACES WORD TREE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP PLACES)
         (INDEX (CDR PLACES) WORD
-               (IF (EQUAL (RECORD-WORD (CDR (CAR PLACES))) WORD)
+               (IF (IF (EQUAL WORD (QUOTE "define"))
+                       (MEMBER-OF (RECORD-WORD (CDR (CAR PLACES)))
+                                  (QUOTE ("define" "defstobj" "verify-termination")))
+                     (EQUAL (RECORD-WORD (CDR (CAR PLACES))) WORD))
                    (PUT-NAMES (RECORD-NAMES (CDR (CAR PLACES))) (CAR PLACES) TREE)
                  TREE))
-      TREE)))
+      TREE))
 
 ; The places chosen, as a tree of their numbers, when the functions NEED are
 ; reached, with the trees KNOWN, of the functions never chosen, ATTACHED and
 ; DEFINED, from each function to the place of the attach form for it and
 ; of the define form that defines it, and CHOSEN, of the places chosen
 ; before.
-(define NIL
-  (REACH (NEED KNOWN ATTACHED DEFINED CHOSEN)
+(ACL2::defun REACH (NEED KNOWN ATTACHED DEFINED CHOSEN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP NEED)
         (IF (CONSP (TREE-GET (CAR NEED) KNOWN (QUOTE SYMBOL)))
             (REACH (CDR NEED) KNOWN ATTACHED DEFINED CHOSEN)
@@ -420,17 +552,22 @@
               (IF (CONSP NODE) NODE (TREE-GET (CAR NEED) DEFINED (QUOTE SYMBOL))))
             (TREE-GET (CAR NEED) ATTACHED (QUOTE SYMBOL)) NEED DEFINED)
            NEED KNOWN ATTACHED DEFINED CHOSEN))
-      CHOSEN)))
+      CHOSEN))
 
 ; The texts of the PLACES whose numbers are in the tree CHOSEN, onto OUT.
-(define NIL
-  (WRITE-CHOSEN (PLACES CHOSEN OUT)
+(ACL2::defun WRITE-CHOSEN (PLACES CHOSEN OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP PLACES)
         (WRITE-CHOSEN (CDR PLACES) CHOSEN
-                      (IF (CONSP (TREE-GET (CAR (CAR PLACES)) CHOSEN (QUOTE INTEGER)))
+                      (IF (IF (CONSP (TREE-GET (CAR (CAR PLACES)) CHOSEN (QUOTE INTEGER)))
+                              (QUOTE T)
+                            (IF (CONSP CHOSEN)
+                                (EQUAL (RECORD-WORD (CDR (CAR PLACES)))
+                                       (QUOTE "set-bogus-mutual-recursion-ok"))
+                              (QUOTE NIL)))
                           (WRITE-RECORD (CDR (CAR PLACES)) OUT)
                         OUT))
-      OUT)))
+      OUT))
 
 ; The define and attach forms of the SUBJECT texts that the roots reach:
 ; the symbols of the ROOTS text, and the functions that the define forms of
@@ -439,8 +576,8 @@
 ; last attach form for it among the SUBJECT texts, or else by the last define form
 ; that defines it; the function attached, or the functions that the bodies
 ; of the define form call, are reached in turn.
-(define NIL
-  (READ-REACH (PAIRS)
+(ACL2::defun READ-REACH (PAIRS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     ((LAMBDA (PLACES PAIRS)
        (OUT-STRING
         (WRITE-CHOSEN PLACES
@@ -451,28 +588,28 @@
                              (INDEX PLACES (QUOTE "define") (QUOTE NIL))
                              (QUOTE NIL))
                       (QUOTE NIL))))
-     (PLACES (RECORDS-OF (QUOTE SUBJECT) PAIRS) (QUOTE 1)) PAIRS)))
+     (PLACES (RECORDS-OF (QUOTE SUBJECT) PAIRS) (QUOTE 1)) PAIRS))
 
 ; -- repeats --
 
 ; Whether WORD is the word of a head of an entry of proofs.
-(define NIL
-  (HEADP (WORD)
-    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose" "theorem" "measure" "witness" "skip")))))
+(ACL2::defun HEADP (WORD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose" "theorem" "measure" "witness" "skip"))))
 
-(define NIL
-  (HELPERP (WORD)
-    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose")))))
+(ACL2::defun HELPERP (WORD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose"))))
 
 ; The heads of helper entries among RECORDS, put in TREE.
-(define NIL
-  (PUT-HELPERS (RECORDS TREE)
+(ACL2::defun PUT-HELPERS (RECORDS TREE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (PUT-HELPERS (CDR RECORDS)
                      (IF (HELPERP (RECORD-WORD (CAR RECORDS)))
                          (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) TREE (QUOTE TEXT))
                        TREE))
-      TREE)))
+      TREE))
 
 ; The RECORDS of a text of proofs, onto OUT, without each helper entry, a
 ; define, lemma or choose entry, whose head is in SEEN, with the steps of
@@ -480,8 +617,8 @@
 ; for its first function, with that entry's steps. DROPPING says whether
 ; the record before was left out with an entry, and WAITING is the first
 ; function of a define entry left out, or NIL.
-(define NIL
-  (REPEATS (RECORDS SEEN DROPPING WAITING OUT)
+(ACL2::defun REPEATS (RECORDS SEEN DROPPING WAITING OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         ((LAMBDA (R RECORDS SEEN DROPPING WAITING OUT)
            (IF (HEADP (RECORD-WORD R))
@@ -504,14 +641,14 @@
              (REPEATS RECORDS SEEN DROPPING WAITING
                       (IF DROPPING OUT (WRITE-RECORD R OUT)))))
          (CAR RECORDS) (CDR RECORDS) SEEN DROPPING WAITING OUT)
-      OUT)))
+      OUT))
 
 ; -- obligations --
 
 ; The RECORDS that are statements with obligations and whose texts are
 ; neither in SEEN nor the text of an earlier record.
-(define NIL
-  (OBLIGATIONS (RECORDS SEEN)
+(ACL2::defun OBLIGATIONS (RECORDS SEEN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (IF (CONSP (TREE-GET (TEXT-KEY (CAR RECORDS)) SEEN (QUOTE TEXT)))
             (OBLIGATIONS (CDR RECORDS) SEEN)
@@ -521,39 +658,28 @@
                (OBLIGATIONS RECORDS SEEN)))
            (CAR RECORDS) (CDR RECORDS)
            (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) SEEN (QUOTE TEXT))))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-(define NIL
-  (NUMBERS (RECORDS)
+(ACL2::defun NUMBERS (RECORDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (CONS (RECORD-N (CAR RECORDS)) (NUMBERS (CDR RECORDS)))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The entries (skip NAME) of the RECORDS, onto OUT.
-(define NIL
-  (WRITE-SKIPS (RECORDS OUT)
+(ACL2::defun WRITE-SKIPS (RECORDS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (WRITE-SKIPS (CDR RECORDS)
                      (CONS (CODE-CHAR (QUOTE 10))
                            (CONS (CODE-CHAR (QUOTE 41))
                                  (WRITE-SYMBOL (RECORD-SKIP (CAR RECORDS))
                                                (REV (COERCE (QUOTE "(skip ") (QUOTE LIST)) OUT)))))
-      OUT)))
-
-; == The entry ==
-
-(define NIL
-  (FORMS (OPERATION FIRST LAST INPUTS)
-    ((LAMBDA (PAIRS OPERATION FIRST LAST)
-       (IF (CONSP (CAR PAIRS))
-           (FORMS-OPERATION OPERATION FIRST LAST PAIRS)
-         PAIRS))
-     (READ-INPUTS INPUTS (QUOTE 1) (INITIAL-PACKAGES) (TERM-SYMBOLS) (QUOTE NIL))
-     OPERATION FIRST LAST)))
+      OUT))
 
 ; The value of OPERATION on the inputs, read as PAIRS.
-(define NIL
-  (FORMS-OPERATION (OPERATION FIRST LAST PAIRS)
+(ACL2::defun FORMS-OPERATION (OPERATION FIRST LAST PAIRS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (EQUAL OPERATION (QUOTE "count"))
         (COUNTS PAIRS)
       (IF (EQUAL OPERATION (QUOTE "range"))
@@ -575,4 +701,15 @@
                                                           (PUT-TEXTS (RECORDS-OF (QUOTE KNOWN) PAIRS)
                                                                      (QUOTE NIL)))
                                              (QUOTE NIL)))
-                  (QUOTE NIL))))))))))
+                  (QUOTE NIL)))))))))
+
+; == The entry ==
+
+(ACL2::defun FORMS (OPERATION FIRST LAST INPUTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (PAIRS OPERATION FIRST LAST)
+       (IF (CONSP (CAR PAIRS))
+           (FORMS-OPERATION OPERATION FIRST LAST PAIRS)
+         PAIRS))
+     (READ-INPUTS INPUTS (QUOTE 1) (INITIAL-PACKAGES) (TERM-SYMBOLS) (QUOTE NIL))
+     OPERATION FIRST LAST))

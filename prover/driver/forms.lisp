@@ -10,13 +10,10 @@
 ; between bars and a character may hold any byte; every other byte of a text
 ; is a line feed or from 32 to 126.
 ;
-; FORMS-TEXT-READ gives the forms of a text in order, each as its canonical
-; text followed by a line feed: one space wherever the form had whitespace,
-; and every symbol with its package. Every set reads these forms, so what a
-; set reads depends on the data of the text alone, never on its layout. Two
-; forms with the same data give the same text, which is how the driver finds a
-; repeated statement. A string, a part between bars or a character can hold a
-; line feed, so a form's text can too.
+; FORMS-TEXT-READ gives the data of the events in the order of the text. The
+; driver passes them to every set as one form per logical statement, with
+; every symbol qualified and with a line feed after each form. This makes the
+; set independent of the text's layout.
 ;
 ; A bare symbol is read in the current package, which the form
 ; (in-package "NAME") sets for the forms after it in the same text. Each text
@@ -39,6 +36,32 @@
 
 (defun forms-word-code-p (code)
   (or (= code 45) (and (<= 97 code) (<= code 122))))
+
+(defconst *forms-event-heads*
+  '(("defun" "COMMON-LISP" "DEFUN")
+    ("defmacro" "COMMON-LISP" "DEFMACRO")
+    ("in-package" "COMMON-LISP" "IN-PACKAGE")
+    ("defpkg" "ACL2" "DEFPKG")
+    ("mutual-recursion" "ACL2" "MUTUAL-RECURSION")
+    ("encapsulate" "ACL2" "ENCAPSULATE")
+    ("defchoose" "ACL2" "DEFCHOOSE")
+    ("defthm" "ACL2" "DEFTHM")
+    ("defaxiom" "ACL2" "DEFAXIOM")
+    ("set-ignore-ok" "ACL2" "SET-IGNORE-OK")
+    ("set-irrelevant-formals-ok" "ACL2" "SET-IRRELEVANT-FORMALS-OK")
+    ("set-bogus-mutual-recursion-ok" "ACL2" "SET-BOGUS-MUTUAL-RECURSION-OK")
+    ("verify-termination" "ACL2" "VERIFY-TERMINATION")
+    ("defstobj" "ACL2" "DEFSTOBJ")))
+
+(defun forms-head-p (word qualified package packages aids)
+  (let ((event (assoc-equal word *forms-event-heads*)))
+    (cond ((and aids (not (equal word "in-package")))
+           (not qualified))
+          (event
+           (or qualified (not package)
+               (equal (reader-name-in-package (caddr event) package packages)
+                      (cons "sym" (cdr event)))))
+          (t nil))))
 
 ; The parts of a symbol (spec/formats.md, section 2): a run of plain
 ; characters, or a part between bars. FORMS-PART gives the first part of
@@ -139,11 +162,6 @@
             packages))
       packages)))
 
-(defun forms-import-named (name imports)
-  (cond ((atom imports) nil)
-        ((and (consp (car imports)) (equal (caddr (car imports)) name)) (car imports))
-        (t (forms-import-named name (cdr imports)))))
-
 ; The canonical text, as a list of characters, of the bare symbol whose name
 ; is written PART, with the current package PACKAGE: the symbol of that name
 ; that the package imports, or else the symbol of that name in the package
@@ -152,7 +170,7 @@
   (let ((name (forms-part-name part))
         (entry (and package (assoc-equal package packages))))
     (cond ((or (null entry) (failure-p name)) *forms-error*)
-          (t (let* ((import (forms-import-named name (cddr entry)))
+          (t (let* ((import (reader-import-named name (cddr entry)))
                     (symbol (or import (list "sym" package name)))
                     (text (reader-write symbol)))
                (if (failure-p text) text (coerce text 'list)))))))
@@ -171,8 +189,12 @@
      ((null first) *forms-error*)
      ((and (consp rest) (eql (car rest) #\:)
            (consp (cdr rest)) (eql (cadr rest) #\:))
-      (let ((second (forms-part (cddr rest))))
-        (if (and second (endp (cdr second))) chars *forms-error*)))
+      (let* ((second (forms-part (cddr rest)))
+             (entry (assoc-equal (forms-part-name part) packages)))
+        (if (and second (endp (cdr second)) entry (not (cadr entry))
+                 (not (reader-import-named (forms-part-name (car second)) (cddr entry))))
+            chars
+          *forms-error*)))
      ((consp rest) *forms-error*)
      ((eql (car part) #\|) (forms-bare-symbol part package packages))
      ((and (equal part '(#\.)) (< 1 depth)) part)
@@ -188,22 +210,60 @@
 (defun forms-after (read package packages)
   (let ((word (caar read))
         (data (cadar read)))
-    (if (equal word "in-package")
-        (let ((entry (and (consp data)
-                          (null (cdr data))
-                          (consp (car data))
-                          (equal (car (car data)) "str")
-                          (assoc-equal (cadr (car data)) packages))))
-          (if (and entry (not (cadr entry)))
-              (list* nil (car entry) packages)
-            *forms-error*))
-      (list* t package (forms-add-package read packages)))))
+    (cond ((member-equal word '("set-ignore-ok" "set-irrelevant-formals-ok"
+                               "set-bogus-mutual-recursion-ok"))
+           (if (and (equal (len data) 1)
+                    (member-equal (car data) (list *reader-nil* *reader-true*
+                                                  '("sym" "KEYWORD" "WARN"))))
+               (list* (equal word "set-bogus-mutual-recursion-ok") package packages)
+             *forms-error*))
+          ((equal word "in-package")
+           (let ((entry (and (consp data)
+                             (null (cdr data))
+                             (consp (car data))
+                             (equal (car (car data)) "str")
+                             (assoc-equal (cadr (car data)) packages))))
+             (if (and entry (not (cadr entry)))
+                 (list* nil (car entry) packages)
+               *forms-error*)))
+          (t (list* t package (forms-add-package read packages))))))
+
+(defun forms-fieldless-stobj (data packages)
+  (let* ((name (car data))
+         (package (cadr name))
+         (root (caddr name)))
+    (if (and (equal (len data) 1) (consp name) (equal (car name) "sym")
+             (stringp package) (stringp root)
+             (not (member-equal package '("COMMON-LISP" "KEYWORD")))
+             (not (equal name '("sym" "ACL2" "STATE"))))
+        (let ((recognizer (reader-name-in-package (string-append root "P") package packages))
+              (creator (reader-name-in-package (string-append "CREATE-" root) package packages)))
+          (proof-form "define" (list *proof-nil*
+                                    (list recognizer (list name)
+                                          (proof-ite (list (proof-sym "TRUE-LISTP" "ACL2") name)
+                                                     (proof-ite (list (proof-cl "=")
+                                                                      (list (proof-cl "LENGTH") name)
+                                                                      *proof-zero*)
+                                                                *proof-true* *proof-false*)
+                                                     *proof-false*))
+                                    (list creator *proof-nil* *proof-false*))))
+      *forms-error*)))
+
+; The proof engines consume the logical data of statement events. The driver
+; supplies the original text to the checker when it checks a certificate.
+(defun forms-for-prover (read text packages)
+  (let ((word (caar read)) (data (cadar read)))
+    (cond ((member-equal word '("package" "hidden-package" "define" "constrain"
+                               "choose" "theorem" "axiom" "reserve"))
+           (proof-form word (proof-freeze data)))
+          ((equal word "defstobj") (forms-fieldless-stobj data packages))
+          (t (string-append text *forms-line-feed*)))))
 
 ; One pass over the characters of a text. MODE says where the pass stands:
 ;   :between       between forms; WS says that whitespace stands since the
 ;                  last form, which must separate it from the next
 ;   :top-comment   in a comment between forms
-;   :word          in the word of a form
+;   :word          in the word of a form. ATOM says it had an ACL2 prefix
 ;   :code          inside a form, between atoms; WS says that whitespace
 ;                  stands since the last atom or parenthesis
 ;   :comment       in a comment inside a form
@@ -221,8 +281,9 @@
 ; package, NIL for none, and PACKAGES the packages declared. A step that
 ; changes the mode without taking a character costs one unit of N, as a step
 ; that takes one does, so twice the length of the text is enough. The result
-; is (FORMS . PACKAGES), or a failure.
-(defun forms-scan (n chars mode ws depth atom out forms package packages)
+; is (FORMS . PACKAGES), or a failure. AIDS selects the aid forms instead of
+; the statement events.
+(defun forms-scan (n chars mode ws depth atom out forms package packages aids)
   (declare (xargs :measure (nfix n)))
   (if (zp n)
       '(:failure "fuel" "forms-scan")
@@ -234,30 +295,34 @@
        ((eq mode :between)
         (cond (endp (cons (reverse forms) packages))
               ((or (= code 32) (= code 10))
-               (forms-scan (1- n) rest :between t 0 nil nil forms package packages))
+               (forms-scan (1- n) rest :between t 0 nil nil forms package packages aids))
               ((= code 59)
-               (forms-scan (1- n) rest :top-comment t 0 nil nil forms package packages))
+               (forms-scan (1- n) rest :top-comment t 0 nil nil forms package packages aids))
               ((and (= code 40) ws)
-               (forms-scan (1- n) rest :word nil 1 nil (list c) forms package packages))
+               (let* ((qualified (reader-prefix-p '(#\A #\C #\L #\2 #\: #\:) rest))
+                      (rest (if qualified (nthcdr 6 rest) rest)))
+                 (forms-scan (1- n) rest :word nil 1 qualified (list c) forms package packages aids)))
               (t *forms-error*)))
        ((eq mode :top-comment)
         (cond (endp (cons (reverse forms) packages))
               ((= code 10)
-               (forms-scan (1- n) rest :between t 0 nil nil forms package packages))
+               (forms-scan (1- n) rest :between t 0 nil nil forms package packages aids))
               ((forms-text-code-p code)
-               (forms-scan (1- n) rest :top-comment t 0 nil nil forms package packages))
+               (forms-scan (1- n) rest :top-comment t 0 nil nil forms package packages aids))
               (t *forms-error*)))
        ((eq mode :word)
         (if (and (not endp) (forms-word-code-p code))
-            (forms-scan (1- n) rest :word nil depth nil (cons c out) forms package packages)
-          (forms-scan (1- n) chars :code nil depth nil out forms package packages)))
+            (forms-scan (1- n) rest :word nil depth atom (cons c out) forms package packages aids)
+          (if (forms-head-p (coerce (cdr (reverse out)) 'string) atom package packages aids)
+              (forms-scan (1- n) chars :code nil depth nil out forms package packages aids)
+            *forms-error*)))
        ((eq mode :code)
         (cond
          (endp *forms-error*)
          ((or (= code 32) (= code 10))
-          (forms-scan (1- n) rest :code t depth nil out forms package packages))
+          (forms-scan (1- n) rest :code t depth nil out forms package packages aids))
          ((= code 59)
-          (forms-scan (1- n) rest :comment t depth nil out forms package packages))
+          (forms-scan (1- n) rest :comment t depth nil out forms package packages aids))
          ((and ws (or (= code 41)
                       (and (eql (car out) #\() (not (eql (cadr out) #\\)))))
           ; Whitespace after an opening parenthesis or before a closing one.
@@ -268,109 +333,140 @@
             (cond
              ((= code 40)
               (forms-scan (1- n) rest :code nil (1+ depth) nil (cons c out) forms package
-                          packages))
+                          packages aids))
              ((= code 41)
               (if (< 1 depth)
                   (forms-scan (1- n) rest :code nil (1- depth) nil (cons c out) forms package
-                              packages)
+                              packages aids)
                 (let* ((text (coerce (reverse (cons c out)) 'string))
-                       (read (reader-reader-form (reader-reader-init text)))
-                       (after (if (failure-p read) read (forms-after read package packages))))
-                  (if (failure-p after)
-                      after
-                    (forms-scan (1- n) rest :between nil 0 nil nil
-                                (if (car after)
-                                    (cons (string-append text *forms-line-feed*) forms)
-                                  forms)
-                                (cadr after) (cddr after))))))
+                       (read (reader-reader-form-in-packages (reader-reader-init text) packages))
+                       (after (if (failure-p read) read (forms-after read package packages)))
+                       (source (and (not (failure-p after)) (car after)
+                                    (forms-for-prover read text packages))))
+                  (cond ((failure-p after) after)
+                        ((failure-p source) source)
+                        (t (forms-scan (1- n) rest :between nil 0 nil nil
+                                       (if source (cons source forms) forms)
+                                       (cadr after) (cddr after) aids))))))
              ((= code 34)
-              (forms-scan (1- n) rest :string nil depth nil (cons c out) forms package packages))
+              (forms-scan (1- n) rest :string nil depth nil (cons c out) forms package packages aids))
              ((= code 35)
-              (forms-scan (1- n) rest :sharp nil depth nil (cons c out) forms package packages))
+              (forms-scan (1- n) rest :sharp nil depth nil (cons c out) forms package packages aids))
              ((or (= code 58) (= code 124) (reader-plain-code-p code))
               (forms-scan (1- n) rest (if (= code 124) :bars :atom) nil depth
-                          (list c) out forms package packages))
+                          (list c) out forms package packages aids))
              (t *forms-error*))))))
        ((eq mode :comment)
         (cond (endp *forms-error*)
               ((= code 10)
-               (forms-scan (1- n) rest :code t depth nil out forms package packages))
+               (forms-scan (1- n) rest :code t depth nil out forms package packages aids))
               ((forms-text-code-p code)
-               (forms-scan (1- n) rest :comment t depth nil out forms package packages))
+               (forms-scan (1- n) rest :comment t depth nil out forms package packages aids))
               (t *forms-error*)))
        ((eq mode :atom)
         (if (and (not endp)
                  (or (= code 58) (= code 124) (reader-plain-code-p code)))
             (forms-scan (1- n) rest (if (= code 124) :bars :atom) nil depth
-                        (cons c atom) out forms package packages)
+                        (cons c atom) out forms package packages aids)
           (let ((text (forms-atom-text (reverse atom) depth package packages)))
             (if (failure-p text)
                 text
               (forms-scan (1- n) chars :code nil depth nil (revappend text out) forms
-                          package packages)))))
+                          package packages aids)))))
        ((eq mode :bars)
         (cond (endp *forms-error*)
               ((= code 124)
                (forms-scan (1- n) rest :atom nil depth (cons c atom) out forms package
-                           packages))
+                           packages aids))
               ((= code 92)
                (forms-scan (1- n) rest :bars-escape nil depth (cons c atom) out forms package
-                           packages))
+                           packages aids))
               (t (forms-scan (1- n) rest :bars nil depth (cons c atom) out forms package
-                             packages))))
+                             packages aids))))
        ((eq mode :bars-escape)
         (if (or (= code 124) (= code 92))
-            (forms-scan (1- n) rest :bars nil depth (cons c atom) out forms package packages)
+            (forms-scan (1- n) rest :bars nil depth (cons c atom) out forms package packages aids)
           *forms-error*))
        ((eq mode :string)
         (cond (endp *forms-error*)
               ((= code 34)
-               (forms-scan (1- n) rest :code nil depth nil (cons c out) forms package packages))
+               (forms-scan (1- n) rest :code nil depth nil (cons c out) forms package packages aids))
               ((= code 92)
                (forms-scan (1- n) rest :string-escape nil depth nil (cons c out) forms package
-                           packages))
+                           packages aids))
               (t (forms-scan (1- n) rest :string nil depth nil (cons c out) forms package
-                             packages))))
+                             packages aids))))
        ((eq mode :string-escape)
         (if (or (= code 34) (= code 92))
-            (forms-scan (1- n) rest :string nil depth nil (cons c out) forms package packages)
+            (forms-scan (1- n) rest :string nil depth nil (cons c out) forms package packages aids)
           *forms-error*))
        ((eq mode :sharp)
         (cond ((= code 92)
-               (forms-scan (1- n) rest :char nil depth nil (cons c out) forms package packages))
+               (forms-scan (1- n) rest :char nil depth nil (cons c out) forms package packages aids))
               ((= code 67)
-               (forms-scan (1- n) rest :open nil depth nil (cons c out) forms package packages))
-              (t (forms-scan (1- n) chars :code nil depth nil out forms package packages))))
+               (forms-scan (1- n) rest :open nil depth nil (cons c out) forms package packages aids))
+              (t (forms-scan (1- n) chars :code nil depth nil out forms package packages aids))))
        ((eq mode :char)
         (if endp
             *forms-error*
           (forms-scan (1- n) rest :char-end nil depth nil (cons c out) forms package
-                      packages)))
+                      packages aids)))
        ((eq mode :char-end)
         (if (member code '(32 10 59 41))
-            (forms-scan (1- n) chars :code nil depth nil out forms package packages)
+            (forms-scan (1- n) chars :code nil depth nil out forms package packages aids)
           *forms-error*))
        ((eq mode :open)
         (if (= code 40)
-            (forms-scan (1- n) rest :complex nil depth nil (cons c out) forms package packages)
-          (forms-scan (1- n) chars :code nil depth nil out forms package packages)))
+            (forms-scan (1- n) rest :complex nil depth nil (cons c out) forms package packages aids)
+          (forms-scan (1- n) chars :code nil depth nil out forms package packages aids)))
        ((eq mode :complex)
         (cond (endp *forms-error*)
               ((= code 41)
-               (forms-scan (1- n) rest :code nil depth nil (cons c out) forms package packages))
+               (forms-scan (1- n) rest :code nil depth nil (cons c out) forms package packages aids))
               ((forms-text-code-p code)
                (forms-scan (1- n) rest :complex nil depth nil (cons c out) forms package
-                           packages))
+                           packages aids))
               (t *forms-error*)))
        (t *forms-error*)))))
 
-; The forms of TEXT, each as its canonical text followed by a line feed, and
-; the packages declared once they are read, as (FORMS . PACKAGES); or a
-; failure of the kind "value" when TEXT is not in the format. PACKAGES are
-; those declared before TEXT. The text begins with no current package.
-(defun forms-text-read (text packages)
+; The statement data of TEXT and the resulting packages, as (FORMS . PACKAGES).
+; A read error gives a failure of the kind "value". PACKAGES are the packages
+; declared before TEXT, and the text begins with no current package. AIDS
+; selects proof aids in place of statement events.
+(defun forms-text-read (text packages aids)
   (let ((chars (coerce text 'list)))
-    (forms-scan (+ 2 (* 2 (len chars))) chars :between t 0 nil nil nil nil packages)))
+    (forms-scan (+ 2 (* 2 (len chars))) chars :between t 0 nil nil nil nil packages aids)))
+
+; The ground source ends with the quoted reclassification records.
+(defun forms-initial-upgrades (ground)
+  (and (stringp ground)
+       (let ((position (text-find ground "(defconst ACL2::*BOYMOO-INITIAL-UPGRADES* ")))
+         (and (<= 0 position)
+              (let* ((text (seq-slice ground position :none))
+                     (source (if (text-ends-with text *forms-line-feed*) (seq-slice text 0 -1) text))
+                     (read (reader-reader-form (reader-reader source)))
+                     (data (and (not (failure-p read)) (cadar read)))
+                     (value (cadr data)))
+                (and (equal (car data) '("sym" "ACL2" "*BOYMOO-INITIAL-UPGRADES*"))
+                     (consp value) (equal (car value) *proof-quote*)
+                     (cadr value)))))))
+
+(defun forms-resolve-upgrades (forms ground catalog loaded)
+  (if (endp forms)
+      nil
+    (let ((text (car forms)))
+      (if (text-starts-with text "(verify-termination ")
+          (let* ((catalog (if loaded catalog (forms-initial-upgrades ground)))
+                 (read (reader-reader-form (reader-reader (seq-slice text 0 -1))))
+                 (entry (and (not (failure-p read)) (assoc-equal (cadar read) catalog))))
+            (if entry
+                (let ((rest (forms-resolve-upgrades (cdr forms) ground catalog t)))
+                  (if (failure-p rest)
+                      rest
+                    (cons (proof-form "define" (cdr entry)) rest)))
+              *forms-error*))
+        (let ((rest (forms-resolve-upgrades (cdr forms) ground catalog loaded)))
+          (if (failure-p rest) rest (cons text rest)))))))
 
 ; The number of forms that end in the characters CHARS, added to COUNT, for a
 ; text in which every form has data, as the proofs that the sets write do.

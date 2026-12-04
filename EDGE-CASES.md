@@ -27,7 +27,7 @@ Its line `checks/expected/edge.txt is what ACL2 says on each entry of EDGE-CASES
 - **Single-threaded object.** An object, such as ACL2's `state`, of which only one copy exists while ACL2 runs, and which the logic treats as a list.
 - **Hidden package.** A package that reaches ACL2's world only because a book that was included locally declared it. ACL2 keeps it, so that its symbols can stand in events that remain, but states no axiom about it and treats its name as that of no package.
 - **Trust tag.** A name declared by `defttag`, which lets the events after it do things that the logic does not cover, such as changing the Lisp under ACL2.
-- **Statement, library, checker, runner, program text.** A statement is one form of ACL2 Core, a word and data between parentheses ([`spec/formats.md`](spec/formats.md), sections 1 and 4), that says what an event of a book adds. The library is the statements of ACL2's own built-in functions. A checker checks proofs of statements ([`spec/logic.md`](spec/logic.md)). A runner computes the value of a term with no variables, from program text: definitions and attachments ([`spec/language.md`](spec/language.md), section 4).
+- **Statement, library, checker, runner, program text.** A statement is an ACL2 event of the form specified by `spec/formats.md`, section 4. The library is the statements of ACL2's own built-in functions. A checker checks proofs of statements ([`spec/logic.md`](spec/logic.md)). A runner computes the value of a term with no variables, from program text: definitions and attachments ([`spec/language.md`](spec/language.md), section 4).
 
 ## How an entry reads
 
@@ -75,7 +75,7 @@ In the third column, "Yes" means that ACL2 Core gives ACL2's answer; "Yes, and a
 | 5.5 What ACL2's reader refuses | 5 | No counterpart |
 | 5.6 Reading that depends on the host Lisp | 5 | No counterpart |
 | 5.7 Bad atoms | 5 | Yes |
-| 6.1 Names | 6 | Yes, except names the host Lisp uses and untouchable functions: not yet |
+| 6.1 Names | 6 | Native event admission applies ACL2's name checks |
 | 6.2 The termination machine and ruler-extenders | 6 | Yes |
 | 6.3 Measures that ACL2 guesses | 6 | Yes |
 | 6.4 Well-founded relations other than `o<` | 6 | Yes |
@@ -86,15 +86,15 @@ In the third column, "Yes" means that ACL2 Core gives ACL2's answer; "Yes, and a
 | 6.9 `defun-sk` | 6 | Yes |
 | 6.10 Redundant events | 6 | Yes |
 | 6.11 `local` | 6 | Yes |
-| 6.12 Tests that leave nothing in a statement | 6 | No |
+| 6.12 Declaration and rule-class tests | 6 | Native definitions and theorems give the ACL2 settings for admission |
 | 6.13 Single-threaded objects in the logic | 6 | Yes |
 | 6.14 `loop$` and lambda objects | 6 | Not yet |
-| 7.1 The packages ACL2 starts with | 7 | Not yet |
-| 7.2 The names of packages | 7 | Yes, except for the host Lisp: not yet |
+| 7.1 The packages ACL2 starts with | 7 | Initial packages and facts come from startup |
+| 7.2 The names of packages | 7 | Native package admission applies ACL2's name tests |
 | 7.3 Imports are sorted and have no repeats | 7 | Yes |
 | 7.4 `defpkg` only at the top level | 7 | Yes |
 | 7.5 A symbol written with one package that belongs to another | 7 | Yes |
-| 7.6 Hidden packages | 7 | Yes |
+| 7.6 Hidden packages | 7 | Native declaration and evaluator behavior. Direct references to hidden symbols fail admission. |
 | 8.1 `defaxiom` | 8 | Yes |
 | 8.2 `skip-proofs` | 8 | Yes, and asks more |
 | 8.3 Books with no certificate | 8 | Yes, and asks more |
@@ -128,7 +128,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** Four `defaxiom` events give the imports of `ACL2`, `KEYWORD`, `ACL2-INPUT-CHANNEL` and `ACL2-OUTPUT-CHANNEL`. None gives those of `COMMON-LISP`, so the axioms do not say what `(intern-in-package-of-symbol "BM-NEW" 'car)` is.
 - **ACL2.** Its source says that it "pretends that no symbols are imported" into `COMMON-LISP`. It computes with that and proves theorems by it.
 - **Example.** `(pkg-imports "COMMON-LISP")` gives `NIL`, and `(intern-in-package-of-symbol "BM-NEW" 'car)` gives `COMMON-LISP::BM-NEW`. ACL2 proves `(equal (pkg-imports "COMMON-LISP") nil)`.
-- **ACL2 Core.** The ground theory states it as its fifth `package` form ([`spec/logic.md`](spec/logic.md), sections 3 and 10).
+- **ACL2 Core.** The startup declaration for `COMMON-LISP` gives an empty import list. See [the ground theory](spec/logic.md#3-the-ground-theory).
 - **Check.** Forms 1.2.
 
 ### 1.3 `intern-in-package-of-symbol` at a symbol of a hidden package
@@ -136,7 +136,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** ACL2 states no axiom about the imports of a hidden package (entry 7.6), so the axiom `symbol-package-name-intern-in-package-of-symbol` cannot be applied at one of its symbols.
 - **ACL2.** Its evaluator interns from the imports it keeps for the package, and its prover proves theorems by it. A function defined in a book can return a symbol of a hidden package.
 - **Example.** `build/edge-hidden.lisp` defines `bm-hidden-symbol`, whose value is the symbol `FOO` of the hidden package `BM-HIDDEN`, which imports `COMMON-LISP::CAR` and `ACL2::BM-HIDDEN-IMPORT`. `(intern-in-package-of-symbol "CAR" (bm-hidden-symbol))` gives `COMMON-LISP::CAR`; with `"BM-HIDDEN-IMPORT"` it gives `ACL2::BM-HIDDEN-IMPORT`; the symbol made from `"NEW"` has the name `"NEW"`. ACL2 proves `(equal (intern-in-package-of-symbol "CAR" (bm-hidden-symbol)) 'car)`.
-- **ACL2 Core.** Computes the same, from the imports that the `hidden-package` statement declares ([`spec/language.md`](spec/language.md), section 3; [`spec/logic.md`](spec/logic.md), section 6). The argument of `spec/logic.md`, section 6, already lets every package of an input, the hidden ones among them, import what its statement declares.
+- **ACL2 Core.** The evaluator computes the result from the imports in the hidden package declaration. The argument for the package rules in [the logic specification](spec/logic.md), section 6, includes those imports.
 - **Check.** Forms 1.3.
 
 ### 1.4 The case of the characters that are not standard
@@ -144,7 +144,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** ACL2 defines `char-upcase`, `char-downcase`, `upper-case-p`, `lower-case-p` and `alpha-char-p` by a table on the 96 standard characters. On the other 160 it calls five functions, `char-upcase-non-standard` and its siblings, introduced by `partial-encapsulate`: their constraints are unknown.
 - **ACL2.** It runs the Common Lisp functions of the same names, those of the host. Its prover evaluates the five functions in the same way and proves theorems by it. ACL2 starts with 44 functions with unknown constraints; the others are those of entry 1.5, the two behind `apply$` (entry 3.2), and functions of ACL2's own machinery, such as `magic-ev-fncall` and `canonical-pathname`.
 - **Example.** `(char-upcase (code-char 233))` gives `(code-char 201)`, `(char-downcase (code-char 201))` gives `(code-char 233)`, and `(upper-case-p (code-char 201))` gives `T`. ACL2 proves `(equal (char-upcase (code-char 233)) (code-char 201))`. The constraint it keeps is `(:unknown-constraints ...)`, on `alpha-char-p-non-standard`, and no function is attached.
-- **ACL2 Core.** A checker cannot prove the theorem: the five functions are `constrain` statements whose formulas are those ACL2 states, and a checker never runs code. A runner stops at a call of them, as at any function with no definition and no attachment ([`spec/language.md`](spec/language.md), section 4). This can be followed: the five functions on the 160 characters are 800 values, each of which ACL2 computes and proves as the two theorems above show, and the library could hold them as theorems. Whether it should is undecided (`PLAN.md`). They depend on the Lisp under ACL2.
+- **ACL2 Core.** A checker cannot prove the theorem: the library gives the constraints that ACL2 holds for the five functions, and a checker never runs code. A runner stops at a call of them, as at any function with no definition and no attachment ([`spec/language.md`](spec/language.md), section 4). This can be followed: the five functions on the 160 characters are 800 values, each of which ACL2 computes and proves as the two theorems above show, and the library could hold them as theorems. Whether it should is undecided (`PLAN.md`). They depend on the Lisp under ACL2.
 - **Check.** Forms 1.4, among them the forms `count` and `stored` that list the 44 functions.
 
 ### 1.5 Double-floats
@@ -178,7 +178,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** A function defined with `defun-nx`, or with `:non-executable t`, has the equation of its body. ACL2 stores the body wrapped as `(return-last 'progn (throw-nonexec-error 'f (cons x 'nil)) body)`, which equals `body` because `return-last` gives its last argument and `throw-nonexec-error` is defined to be `'nil`. `defun-sk` defines its function in the same way (entry 6.9).
 - **ACL2.** `throw-nonexec-error` reports an error, so a call of such a function has no value.
 - **Example.** After `(defun-nx bm-nx (x) (cons x x))`, `(bm-nx 3)` has no value: "ACL2 cannot ev the call of non-executable function BM-NX". ACL2 proves `(equal (bm-nx 3) '(3 . 3))`.
-- **ACL2 Core.** The statement holds the body as ACL2 stores it. A runner evaluates both arguments of `return-last`, reaches `throw-nonexec-error`, which has no program text, and stops ([`spec/language.md`](spec/language.md), section 4).
+- **ACL2 Core.** The definition retains `:non-executable t` in logic mode and gives the body as ACL2 stores it. A runner reaches `throw-nonexec-error` in the `return-last` term and stops ([`spec/language.md`](spec/language.md), section 4).
 - **Check.** Forms 2.3.
 
 ### 2.4 Guard violations under each setting of guard checking
@@ -210,7 +210,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** A single-threaded object is a list, and its functions are defined with `nth` and `update-nth`. ACL2 stores the body of `update-bm-arri` as `(update-nth-array '0 i v bm-st)`, which extends a list that is too short: ACL2 proves `(equal (update-nth 5 7 '(0 0 0)) '(0 0 0 nil nil 7))`.
 - **ACL2.** At run time the object is an array of fixed size, of which only one copy exists. ACL2 checks the guards of its functions even under `:none`, it refuses a call of the function that creates the object, at its top level and in the body of a definition that can be run, though not in a theorem, it refuses a constant where the object should stand, it refuses to resize an array not declared resizable, and it refuses a call of `swap-stobjs` at its top level.
 - **Example.** With `bm-st` holding an array of three integers, `(update-bm-arri 5 7 bm-st)`, `(create-bm-st)`, `(update-bm-arri 1 7 '((0 0 0) 0))` and `(resize-bm-arr 5 bm-st)` have no value under `:none`. `(defun bm-make-st () (create-bm-st))` is refused, and ACL2 proves `(equal (bm-fld (create-bm-st)) 0)`. With `bm-s1` and `bm-s2` congruent, `(mv-let (bm-s1 bm-s2) (swap-stobjs bm-s1 bm-s2) (mv bm-s1 bm-s2))` has no value, and ACL2 proves that `swap-stobjs` gives its two arguments in the other order.
-- **ACL2 Core.** No term of ACL2 Core names a live object, so no input corresponds. A runner given `(update-bm-arri '1 '7 '((0 0 0) 0))` computes the logical value, where ACL2 refuses the form; to refuse it too, program text would have to say which arguments are single-threaded, which is undecided (`PLAN.md`). A checker admits a `define` whose body calls `create-bm-st`; ACL2's refusal leaves no event, as in entry 6.12.
+- **ACL2 Core.** Core program definitions can retain `:stobjs` declarations for native ACL2 admission. Runners compute on data. For `(update-bm-arri '1 '7 '((0 0 0) 0))`, the runner uses the logical value of the data, and the ACL2 evaluator requires a live object. The checker reasons about the logical definitions, including bodies that call `create-bm-st`.
 - **Check.** Forms 2.7.
 
 ### 2.8 `pkg-imports` and `pkg-witness` on a name that is no package
@@ -252,7 +252,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** A function introduced by `defstub` or `encapsulate` has only its constraint.
 - **ACL2.** At its top level it runs the attachment in place of the function. It uses no attachment in a proof or in a `defconst`. It refuses an attachment to a function that the recognizer of a single-threaded object calls, directly or through other functions, because the attachment could make the recognizer false of the live object.
 - **Example.** With `bm-s-impl`, which gives `(cons x x)`, attached to `bm-s`, `(bm-s 3)` gives `(3 . 3)`; ACL2 refuses to prove `(equal (bm-s 3) '(3 . 3))` and refuses `(defconst *bm-s* (bm-s 3))`. With the recognizer of `bm-st3` calling `bm-p`, `(defattach bm-p integerp)` is refused; the same attachment to `bm-p2`, which no recognizer calls, is accepted.
-- **ACL2 Core.** A runner uses the `attach` forms of program text where ACL2 uses attachments, and a checker never reads them ([`spec/language.md`](spec/language.md), section 4). The `attach` forms are the attachments ACL2 holds, so its restrictions on them carry over.
+- **ACL2 Core.** Program text uses ACL2 `defattach` events. The runner uses the attachments for execution as described in [the language specification](spec/language.md), section 4.
 - **Check.** Forms 3.1; the forms `run`, `plain`, `attachment` and the corresponding forms `refused` of `checks/expected/facts.txt`.
 
 ### 3.2 `apply$` and warrants
@@ -260,7 +260,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** `apply$` calls `apply$-userfn` on a function that is not primitive. `apply$-userfn` is constrained; a theorem about `(apply$ 'f args)` needs the hypothesis `(warrant f)`.
 - **ACL2.** At its top level it runs, in place of `apply$-userfn`, its attachment `doppelganger-apply$-userfn`, whose constraints are unknown and whose code is Common Lisp. It refuses a function with no warrant.
 - **Example.** With `bm-sq` squaring its argument and warranted, `(apply$ 'bm-sq '(3))` gives 9; ACL2 refuses to prove that it equals 9 and proves it under `(warrant bm-sq)`. `(apply$ 'bm-nobadge '(3))` has no value, since `bm-nobadge` has no warrant. `(apply$ 'car '((1 . 2)))` gives 1, and ACL2 proves it, because `car` is primitive.
-- **ACL2 Core.** A runner stops at `apply$-userfn`: its attachment has no program text. To give ACL2's value it would have to hold and trust the Common Lisp code beneath ACL2. This cannot be followed. The logic is the same in both: a function whose constraint ACL2 does not record is a `constrain` statement with the formulas ACL2 does hold, which may be none.
+- **ACL2 Core.** A runner stops at `apply$-userfn`: its attachment has no program text. To give ACL2's value it would have to hold and trust the Common Lisp code beneath ACL2. This cannot be followed. The logic is the same in both: a function whose constraint ACL2 does not record is recorded with the formulas ACL2 holds, which may be none.
 - **Check.** Forms 3.2; the forms `run`, `no-plain`, `attachment` and `constraint` for `apply$-userfn` of `checks/expected/facts.txt`.
 
 ### 3.3 Functions whose Common Lisp code is not their definition
@@ -430,7 +430,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** A definition needs only a new function symbol.
 - **ACL2.** It refuses a function named by a keyword or by a symbol of `COMMON-LISP`, a theorem named by a keyword, `T` or `NIL`, and any name in use (`checks/expected/facts.txt`). It also refuses a name that the Lisp under it defines, which depends on the host, and any event that calls a function it holds untouchable.
 - **Example.** `(defun load-acl2 (x) x)` and `(defun exit-lisp (x) x)` are refused: each name "has a function definition in raw Common Lisp". `(defun bm-not-in-the-lisp (x) x)` is accepted. A theorem that calls `big-n` is refused, because ACL2 holds `big-n` untouchable.
-- **ACL2 Core.** Follows ACL2's rules for names ([`spec/language.md`](spec/language.md), sections 5 and 6), with two exceptions. Names that the host Lisp defines are not in ACL2's world, so no `reserve` statement holds them, and they depend on the host. An untouchable function such as `big-n` is a `constrain` statement of the library, which a statement of a book may call. Whether the library should mark either is undecided (`PLAN.md`). No statement that ACL2 writes can take such a name or call such a function, so only a statement written by hand is affected.
+- **ACL2 Core.** ACL2 applies its name checks when it admits the document, including the tests for names used by the host Lisp and calls of untouchable functions. The checker applies the name and term rules in [the language specification](spec/language.md), sections 5 and 6.
 - **Check.** Forms 6.1; the forms `refused` and `accepted` about names of `checks/expected/facts.txt`.
 
 ### 6.2 The termination machine and ruler-extenders
@@ -438,7 +438,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** The definitional principle asks that a measure decrease at each recursive call, under the tests that rule it.
 - **ACL2.** Its termination machine decides which tests rule a call, by the ruler-extenders of the definition, and does not measure the executable half of an `mbe`. A definition whose only call of itself is in that half is not recursive: ACL2 asks no measure of it and stores no justification.
 - **Example.** ACL2 refuses `bm-r0`, whose recursion is ruled only by a test inside an argument of `cons`, and admits the same body with the ruler-extenders `:all`. It holds `bm-mbe-self`, defined as `(mbe :logic x :exec (bm-mbe-self x))`, and its own `string-append`, which calls itself in the executable half of its `mbe`, as not recursive.
-- **ACL2 Core.** Asks for exactly ACL2's measure conjectures, by the walk of [`spec/logic.md`](spec/logic.md), section 6, which records the calls and tests of ACL2's machine for all 523 definitions that call themselves in the world ACL2 starts with. A call in the executable half of an `mbe` does not make a `define` statement have obligations, as it does not make a definition recursive in ACL2.
+- **ACL2 Core.** Asks for exactly ACL2's measure conjectures, by the walk of [`spec/logic.md`](spec/logic.md), section 6, which records the calls and tests of ACL2's machine for all 523 definitions that call themselves in the world ACL2 starts with. A call in the executable half of an `mbe` does not make a definition statement have obligations, as it does not make a definition recursive in ACL2.
 - **Check.** Forms 6.2; the forms `agrees`, `rulers`, `obligation` and the corresponding forms `refused` of `checks/expected/facts.txt`.
 
 ### 6.3 Measures that ACL2 guesses
@@ -446,13 +446,13 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** A definition is admitted if some measure decreases.
 - **ACL2.** With no `:measure`, it guesses `(acl2-count v)` for one formal `v`, and refuses the definition if that fails, even when another measure succeeds.
 - **Example.** For `(defun bm-guess (x y) (if (consp y) (bm-guess x (cdr y)) x))` ACL2 stores the measure `(acl2-count y)`. It refuses `bm-up`, which counts `i` up to `n`, with no measure, and admits it with the measure `(nfix (- n i))`.
-- **ACL2 Core.** A `define` statement carries no measure; a proof gives one ([`spec/logic.md`](spec/logic.md), section 6). Both events of `bm-up`, had ACL2 admitted both, would be one statement.
+- **ACL2 Core.** A native definition can carry the measure ACL2 needs for admission. The checker's proof entry supplies the measure for its own obligations ([`spec/logic.md`](spec/logic.md), section 6).
 - **Check.** Forms 6.3.
 
 ### 6.4 Well-founded relations other than `o<`
 
 - **ACL2.** It admits a definition measured with another relation, once a theorem of the class `:well-founded-relation` embeds the relation in `o<`.
-- **ACL2 Core.** Such a definition is an ordinary `define`, and the embedding gives a measure under `o<` ([`spec/logic.md`](spec/logic.md), section 6).
+- **ACL2 Core.** The ACL2 event can declare its well-founded relation. The embedding gives a measure under `o<` for the checker's proof entry ([`spec/logic.md`](spec/logic.md), section 6).
 - **Example and check.** The forms `well-founded`, `justification`, `termination` and `obligation` for `bm-w` of `checks/expected/facts.txt`.
 
 ### 6.5 The body ACL2 stores
@@ -468,20 +468,20 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** The constraint of an `encapsulate` is what may be assumed of its constrained functions.
 - **ACL2.** A function defined, not locally, inside an `encapsulate` with a signature is usually an ordinary definition. Its equation becomes part of the constraint instead in cases such as these: when a constrained function of the `encapsulate` rules its recursion, or when an exported theorem that mentions a constrained function also mentions it. Such a function keeps its body, and its constraint is that of the `encapsulate`. One function of the world ACL2 starts with is of this kind, `apply$-equivalence`, which `defun-sk` defines in ACL2's source file `boot-strap-pass-2-b.lisp` (entry 6.9).
 - **Example.** In an `encapsulate` constraining `bm-k`, `bm-k2`, which recurs under the test `(consp x)` alone, is an ordinary definition with no constraint. `bm-k3`, which recurs under the test `(bm-k x)`, joins the constraint: the constraint of `bm-k` is its own theorem and the equation of `bm-k3`, whose origins ACL2 records as `(theorem bm-k-idempotent)` and `(defun bm-k3)`; the constraint of `bm-k3` is the name `BM-K`; and both are siblings. In an `encapsulate` constraining `bm-q`, `bm-q2` is not recursive, but the exported theorem `(equal (car (bm-q2 x)) (bm-q x))` mentions it, so its equation joins the constraint of `bm-q`.
-- **ACL2 Core.** Such a function, which ACL2 marks by holding the name of a function of the signature as its constraint, is a function of the `constrain` statement, and its equation is one of the statement's formulas; it has no `define` statement ([`spec/language.md`](spec/language.md), section 7; [`spec/logic.md`](spec/logic.md), section 7). A proof shows the constraint with witnesses, as for any `constrain`.
+- **ACL2 Core.** The function is included in the constraint event, with its equation among the constraint formulas. The proof supplies witnesses for the constraint ([`spec/language.md`](spec/language.md), section 7 and [`spec/logic.md`](spec/logic.md), section 6).
 - **Check.** Forms 6.6, among them the forms `count` and `stored` for the world ACL2 starts with.
 
 ### 6.7 Where the constraint of an `encapsulate` is stored
 
 - **ACL2.** It stores the constraint on one function of the `encapsulate`, in its property `constraint-lst-etc`; each of the others holds that function's name in its place. With the formulas it records the origin of each, such as `(theorem name)` for an exported theorem or `(defun f)` for a definition that joined the constraint.
 - **Example.** The constraint of `bm-m1` is `((equal (bm-m1 x) (bm-m2 x)))`, with the origin `(theorem bm-m1-m2)`, and that of `bm-m2` is `BM-M1`. In entry 1.4, `char-upcase-non-standard` holds `ALPHA-CHAR-P-NON-STANDARD`.
-- **ACL2 Core.** One `constrain` statement holds all the functions and the formulas, each with a name ([`spec/language.md`](spec/language.md), section 7). The origins are no part of the logic.
+- **ACL2 Core.** One `encapsulate` states the signatures and names the constraint formulas ([`spec/language.md`](spec/language.md), section 7).
 - **Check.** Forms 6.7, and the form `stored` of 1.4 for `char-upcase-non-standard`.
 
 ### 6.8 `defchoose` with `:strengthen`
 
 - **ACL2.** With `:strengthen t` it stores a stronger axiom, which says also that the chosen value depends only on the set of values that satisfy the formula.
-- **ACL2 Core.** The `choose` statement carries a second list of variables for that form ([`spec/logic.md`](spec/logic.md), section 6).
+- **ACL2 Core.** A strengthened `defchoose` uses ACL2's second list of variables for that axiom ([`spec/logic.md`](spec/logic.md), section 6).
 - **Example and check.** The forms `choose` and `choose-axiom` of `checks/expected/facts.txt`.
 
 ### 6.9 `defun-sk`
@@ -489,7 +489,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** `(defun-sk bm-exists (x) (exists y (equal y (cons x x))))` defines `bm-exists` by a function that chooses a witness.
 - **ACL2.** It expands to an `encapsulate` whose signature is the witness `bm-exists-witness`. Inside, a local `defchoose` makes the witness. Exported are the definition of `bm-exists`, which is not executable and joins the constraint (entry 6.6), and the theorem `bm-exists-suff`. So ACL2 stores no `defchoose` axiom for the witness; the constraint holds the equation of `bm-exists` and `(implies (equal y (cons x x)) (bm-exists x))`.
 - **Example.** The event that introduced `bm-exists-witness` is an `encapsulate` whose `defchoose` is inside `local`, followed by `defun-nx bm-exists` and `defthm bm-exists-suff`; ACL2 stores no `defchoose` axiom for the witness; the constraint of `bm-exists` is the name `BM-EXISTS-WITNESS`; the origins of the two formulas are `(defun bm-exists)` and `(theorem bm-exists-suff)`; the body of `bm-exists` begins with `throw-nonexec-error` (entry 2.3).
-- **ACL2 Core.** The event is one `constrain` statement, of the witness and of the function, with the two formulas. Its proof needs witnesses that satisfy them, and in general the only such witness is a choice function. A proof introduces one as ACL2 does, by a `choose` entry, which is admitted as a `choose` statement is, and defines the other function from it with a `define` entry ([`spec/logic.md`](spec/logic.md), section 6, "Entries of the proofs").
+- **ACL2 Core.** One `encapsulate` lists the witness and the function in its signatures and gives the two formulas. The checker's proof can introduce a choice function with a `choose` entry and define the other function from it with a `define` entry ([`spec/logic.md`](spec/logic.md), section 6).
 - **Check.** Forms 6.9.
 
 ### 6.10 Redundant events
@@ -502,21 +502,21 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 ### 6.11 `local`
 
 - **ACL2.** A local event is gone from a book as other books see it. It refuses a local `defaxiom` and a `defaxiom` inside `encapsulate`.
-- **ACL2 Core.** A local event becomes no statement; a proof may hold the lemmas and definitions it gave ([`spec/language.md`](spec/language.md), section 7).
+- **ACL2 Core.** The statements give the events visible from the book. The program carries native local events when its definitions need them for admission. A certificate can use the local lemmas and definitions as proof aids. See [the events of ACL2](spec/language.md#7-the-events-of-acl2).
 - **Example and check.** The forms `refused` and `accepted` about axioms of `checks/expected/facts.txt`.
 
-### 6.12 Tests that leave nothing in a statement
+### 6.12 Declaration and rule-class tests
 
 - **ACL2.** It refuses events for reasons that are not logical: a formal that is not used, or that only passes itself to a recursive call, unless declared; a theorem whose form cannot be a rule of the class asked for.
 - **Example.** It refuses `bm-irr`, whose formal `y` is irrelevant, and accepts it with `(declare (irrelevant y))`. It refuses `(defthm bm-same (equal (bm-k x) (bm-k x)))` as a rewrite rule that rewrites a term to itself, and accepts it with `:rule-classes nil`. `checks/expected/facts.txt` records the same for an unused formal.
-- **ACL2 Core.** Both events of each pair are one statement, which a checker admits. A declaration and a rule class are no part of a statement, so ACL2 Core cannot tell the two events apart and cannot follow. ACL2's refusal leaves no event, so no statement that ACL2 writes is affected.
+- **ACL2 Core.** Definitions use ACL2 declarations when admission requires them. A `defthm` uses `:rule-classes nil` to admit a formula without installing a rewrite rule. The checker uses the formulas and the logical definitions to construct its proof obligations.
 - **Check.** Forms 6.12.
 
 ### 6.13 Single-threaded objects in the logic
 
 - **ACL2.** `defstobj` defines the functions of a single-threaded object on lists, and `defabsstobj` defines each exported function as a call of its logical function.
 - **Example.** The body of `update-bm-arri` is `(update-nth-array '0 i v bm-st)`.
-- **ACL2 Core.** One `define` statement for each such function ([`spec/language.md`](spec/language.md), section 7). Entry 2.7 is what they do at run time.
+- **ACL2 Core.** The exported statements give the logical definitions of those functions. Entry 2.7 describes their use at run time ([`spec/language.md`](spec/language.md), section 7).
 - **Check.** The form `stored` labelled 2.7.
 
 ### 6.14 `loop$` and lambda objects
@@ -534,7 +534,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** Four `defaxiom` events give the imports of `ACL2`, `KEYWORD`, `ACL2-INPUT-CHANNEL` and `ACL2-OUTPUT-CHANNEL`. `ACL2-USER`, `ACL2-PC` and `BIB` are declared by `defpkg`, which stores an axiom for each. `COMMON-LISP` has none (entry 1.2).
 - **ACL2.** It starts with these eight packages. It accepts a `defpkg` of one of them with its own imports as redundant, and it holds no rule named `COMMON-LISP-PACKAGE`.
 - **Example.** ACL2 holds an axiom named `ACL2-USER-PACKAGE`. The list of packages, and the imports of each, are forms of `checks/expected/facts.txt`. It accepts `(defpkg "KEYWORD" nil)` and `(defpkg "COMMON-LISP" nil)`, each as redundant, and `(defthm common-lisp-package t :rule-classes nil)`.
-- **ACL2 Core.** The ground theory holds the first five; the library holds the other three as `package` statements ([`spec/logic.md`](spec/logic.md), sections 3 and 7). Only the four packages with an axiom give a fact, so `ACL2::COMMON-LISP-PACKAGE` is not in use, as in ACL2. A `package` statement of a package of the ground theory is refused, even one that is the same as a statement of the ground theory, since the ground theory is no input and a package may not be declared twice; ACL2 accepts such a `defpkg` as redundant. Following ACL2 is undecided (`PLAN.md`). No statement that ACL2 writes is affected.
+- **ACL2 Core.** The ground startup source installs all eight initial packages with ACL2's import lists. Its package declarations supply the seven named import facts. Ordinary documents use those packages directly. Redeclaring a startup package fails the document's admission in Boymoo. See [the ground theory](spec/logic.md#3-the-ground-theory).
 - **Check.** Forms 7.1; the forms `packages`, `package` and `imports` of `checks/expected/facts.txt`.
 
 ### 7.2 The names of packages
@@ -542,22 +542,31 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** A package name is a string; the axioms ask nothing more of it.
 - **ACL2.** It refuses the empty name, a name with a lower-case letter, `"LISP"`, a name that begins with `ACL2_*1*_`, a name whose rule `NAME-PACKAGE` would take a name in use, and the name of a package of the Lisp under it. Whether a character with a code from 128 to 255 is lower case is decided by the host.
 - **Example.** Refused: `""` and `"Bm-p3"` (`checks/expected/facts.txt`); `"LISP"`; `"ACL2_*1*_BM"`; `"IN"`, whose rule would be `IN-PACKAGE`, a macro; `"SB-EXT"` and `"CL-USER"`, packages of SBCL; `"BM"` followed by `(code-char 233)`. Accepted: `"BM-A::B"`, `"BM A"`, `"ACL2-PKG-BM"`, and `"BM"` followed by `(code-char 201)`.
-- **ACL2 Core.** Asks the same of a `package` statement, except for the names of host packages and for the case of characters 128 to 255 ([`spec/logic.md`](spec/logic.md), section 6). Those depend on the host; the second can be followed with the tables of entry 1.4, which is undecided (`PLAN.md`).
+- **ACL2 Core.** ACL2 applies its package name tests when it admits a `defpkg`, including the host's case rules. The checker applies the package declaration conditions of [the logic specification](spec/logic.md), section 6.
 - **Check.** The forms labelled 7.2; the forms `refused` about packages of `checks/expected/facts.txt`.
+
+On 2026-12-03, the Common Lisp host's `string-upcase` changed exactly
+character codes 97–122, 224–246 and 248–255 among the 256 ACL2 character
+codes. To check the byte rule on SBCL, run
+
+```sh
+sbcl --noinform --no-userinit --no-sysinit --non-interactive \
+  --eval '(format t "~{~d~^ ~}~%" (loop for i below 256 for s = (string (code-char i)) unless (string= s (string-upcase s)) collect i))'
+```
 
 ### 7.3 Imports are sorted and have no repeats
 
 - **The axioms.** The axiom a `defpkg` adds is `(equal (pkg-imports "NAME") 'imports)`.
 - **ACL2.** It sorts the imports by name and drops a symbol that is repeated; the axiom holds the sorted list. It refuses two different symbols with one name.
 - **Example.** Declared with `(car car)`, `BM-DUP` imports `(COMMON-LISP::CAR)`, and ACL2 stores the axiom `(equal (pkg-imports '"BM-DUP") '(car))`. Declared with `(zebra :apple car)`, `BM-ORDER` imports `(KEYWORD::APPLE COMMON-LISP::CAR ACL2::ZEBRA)`.
-- **ACL2 Core.** A `package` statement must give its imports in ACL2's order, and `pkg-imports` gives them in that order ([`spec/logic.md`](spec/logic.md), section 6).
+- **ACL2 Core.** A Core `defpkg` gives its imports in ACL2's order. The checker and runner use that order when computing `pkg-imports` ([`spec/logic.md`](spec/logic.md), section 6).
 - **Check.** Forms 7.3; the form `package` for `BM-P4` of `checks/expected/facts.txt`.
 
 ### 7.4 `defpkg` only at the top level
 
 - **ACL2.** `defpkg` is not one of its embedded events: it may not stand inside `encapsulate` or `progn`, nor be the expansion of `make-event`.
 - **Example.** A `defpkg` inside `encapsulate`, one inside `progn`, and one made by `make-event` are refused.
-- **ACL2 Core.** A `package` statement is a form of the statements, before the forms that use it ([`spec/logic.md`](spec/logic.md), section 6).
+- **ACL2 Core.** A `defpkg` is a top-level ACL2 command before the forms that use its package. In book admission ACL2 takes that declaration in the portcullis ([`spec/language.md`](spec/language.md) and [`spec/logic.md`](spec/logic.md), section 6).
 - **Check.** Forms 7.4.
 
 ### 7.5 A symbol written with one package that belongs to another
@@ -573,29 +582,29 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** None about a hidden package.
 - **ACL2.** It keeps the package, refuses `pkg-imports` and `pkg-witness` on its name (entry 2.8) and `symbol-package-name` on its symbols (2.9), computes `intern-in-package-of-symbol` at them (1.3), and accepts a later open declaration with the same imports.
 - **Example.** `BM-HIDDEN` is hidden; ACL2 cannot prove what it imports (`checks/expected/facts.txt`).
-- **ACL2 Core.** The `hidden-package` statement does each of these ([`spec/logic.md`](spec/logic.md), section 6; [`spec/language.md`](spec/language.md), section 4).
-- **Check.** Forms 1.3 and 2.9; the forms `hidden-package`, `no-plain` and the corresponding `refused` and `accepted` of `checks/expected/facts.txt`.
+- **ACL2 Core.** A hidden `defpkg` retains import information for evaluation with existing symbols. The reader rejects literal symbols of the hidden package. An ordinary `defpkg` with the same imports makes the package accessible again. See [hidden package declarations](spec/logic.md#hidden-package-declarations).
+- **Check.** Forms 1.3 and 2.9, and the hidden package results in `checks/expected/facts.txt`. On 2026-12-03, `python3 -B checks/admission.py checker/cases/accept-symbol-hidden-package/statements.txt` reported ACL2 8.7's refusal to read `BM-H::A`.
 
 ## 8. Ways a session leaves the axioms
 
 ### 8.1 `defaxiom`
 
 - **ACL2.** It adds the formula with no proof, and allows `defaxiom` only at the top level of a book. The certificate of a book has a mark `:axiomsp` (entry 8.3).
-- **ACL2 Core.** An `axiom` statement, which the verdict counts ([`spec/logic.md`](spec/logic.md), section 6).
+- **ACL2 Core.** A `defaxiom` introduces the formula, and the checker counts the assumption in its verdict ([`spec/logic.md`](spec/logic.md), section 6).
 - **Example and check.** The forms `refused` and `accepted` about axioms of `checks/expected/facts.txt`.
 
 ### 8.2 `skip-proofs`
 
 - **ACL2.** It admits the event inside without its proofs, and records that it did.
 - **Example.** `(skip-proofs (defthm bm-one-is-two (equal 1 2)))` is accepted. A definition of `bm-bad` whose recursion does not end is refused, and accepted under `skip-proofs`; after it ACL2 proves `NIL`. ACL2 records nothing of skipped proofs before such an event, and the event after it.
-- **ACL2 Core.** The event inside becomes its statement, which still needs its proof, or is skipped and counted ([`spec/language.md`](spec/language.md), section 7).
+- **ACL2 Core.** The event inside becomes its statement. When a native statements load needs `:ld-skip-proofsp t`, the admission check records the use. Boymoo's certificate supplies a proof or a `skip` entry, which is counted in the verdict. See [admission and proofs](spec/language.md).
 - **Check.** Forms 8.2.
 
 ### 8.3 Books with no certificate
 
 - **ACL2.** It includes a book with no certificate, admitting its theorems without proof, and records no certificate for it.
 - **Example.** Including `build/edge-false`, which states `(equal 1 2)`, is accepted, and ACL2 then proves `NIL`. The marks of the certified book `build/edge-hidden` are `((:skipped-proofsp) (:axiomsp) (:ttags))`; those of `build/edge-false` are `NIL`.
-- **ACL2 Core.** The statements of the book still need their proofs.
+- **ACL2 Core.** The inclusion check uses native certificates and disables uncertified inclusion and skipped proofs. The statements still need their Boymoo certificate for an `accepted` verdict.
 - **Check.** Forms 8.3.
 
 ### 8.4 Trust tags, `progn!` and raw Lisp
@@ -609,8 +618,8 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 
 - **ACL2.** After `(redef!)` it accepts a new definition of a function and keeps the theorems proved about the old one, and records the redefinition.
 - **Example.** With `bm-one` defined to give 1 and the theorem `(equal (bm-one) 1)`, a new definition giving 3 is accepted; `(bm-one)` gives 3, and ACL2 proves `NIL` from the old theorem.
-- **ACL2 Core.** The world holds one definition, the new one; the old theorem is a statement that needs a proof and has none.
-- **Check.** Forms 8.5.
+- **ACL2 Core.** An export from a world with redefinition holds the current definition and the earlier theorem as a separate statement with a proof obligation. A fresh session applies ACL2's usual rules for definitions and refuses a replacement `defun` without the redefinition setting. The runtime's preference for the last definition is tested separately.
+- **Check.** Forms 8.5 and the repeated-definition probes in `checks/expected/facts.txt`. On 2026-12-03, `python3 -B bootstrap/test/features.py build/bootstrap/core.macos build/runner/boymoo-run` passed all 24 cases, including selection of the last definition.
 
 ### 8.6 `make-event`
 
@@ -645,7 +654,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 ### 9.4 Choice
 
 - **ACL2.** `defchoose` adds an axiom that the axiom of choice, outside the logic, justifies.
-- **ACL2 Core.** The `choose` statement ([`spec/logic.md`](spec/logic.md), section 6).
+- **ACL2 Core.** A `defchoose` statement uses that axiom ([`spec/logic.md`](spec/logic.md), section 6).
 - **Example and check.** The forms `choose` of `checks/expected/facts.txt`.
 
 ### 9.5 Proof by evaluation

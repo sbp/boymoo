@@ -27,19 +27,19 @@
                      (cadr next)))))
         (steps-replay sforms sn scur (cadr read) (+ 1 pn) (cddr read) next input (cdr result)
                       (cons (list source pn line detail) records))))
-     ((not (boymoo::forms-remain-p sforms (boymoo::w-pkgs world))) (mv world records))
+     ((not (boymoo::core-forms-remain-p sforms (boymoo::w-pkgs world) scur)) (mv world records))
      (t
-      (let* ((next (boymoo::next-form sforms boymoo::*statement-words*
-                                      (boymoo::w-pkgs world) scur))
-             (line (car next))
+      (let* ((next (boymoo::next-core-form sforms boymoo::*statement-words* scur world))
+             (original (car next))
+             (line (boymoo::core-event-data original world))
              (result (if (and library
                               (not (boymoo::forms-remain-p pforms (boymoo::w-pkgs world))))
-                         (boymoo::admit line input world)
-                       (boymoo::prepare-statement line input world))))
+                         (boymoo::admit line original input world)
+                       (boymoo::prepare-statement line original input world))))
         (steps-replay
          (cadr next) (+ 1 sn) (cddr next) pforms pn pcur
          (and (cdr result) (list :entry (cdr result))) input (car result)
-         (if (boymoo::repeat-p line world)
+         (if (boymoo::repeat-p line original world)
              records
            (cons (list input sn line (not (null (cdr result))))
                  records))))))))
@@ -90,9 +90,9 @@
         (declare (ignore world))
         (reverse records)))))
 
-(defun steps-trace (library statements proofs library-proofs output state)
+(defun steps-trace (ground library statements proofs library-proofs output state)
   (declare (xargs :mode :program :stobjs state))
-  (mv-let (g state) (bm-file-string "spec/ground.txt" state)
+  (mv-let (g state) (bm-file-string ground state)
     (mv-let (l state) (bm-file-string library state)
       (mv-let (s state) (bm-file-string statements state)
         (mv-let (p state) (bm-file-string proofs state)

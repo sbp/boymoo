@@ -17,6 +17,7 @@ T = symbol("COMMON-LISP", "T")
 QUOTE = symbol("COMMON-LISP", "QUOTE")
 RULES = ("fact", "instantiate", "subsume", "cut", "substitute", "beta",
          "compute", "induct")
+READER_FUNCTIONS = (symbol("BOYMOO", "NEXT-CORE-FORM"), symbol("BOYMOO", "CORE-CONTROL"))
 SHARE_AT = 4096
 
 
@@ -121,6 +122,39 @@ def clear_caches():
     term_symbols.cache_clear()
 
 
+# The computed hint for a definition's measure conjecture, as events that
+# define it with names that begin with PREFIX.  For a goal with a literal
+# (o< ...) or (o-p ...), the hint uses each termination proof among NAMES
+# whose formula has that literal, or all of NAMES when none has one.  A name
+# that is not a symbol, such as a functional instance, is always used.  The
+# formula of a proof is a clause, a disjunction that ACL2 stores as nested
+# IF terms.
+def measure_hint_events(prefix):
+    literals, uses, hint = (prefix + "MEASURE-LITERALS", prefix + "MEASURE-USES",
+                            prefix + "MEASURE-HINT")
+    return f"""(local (defun {literals} (term)
+  (declare (xargs :mode :program))
+  (cond ((and (consp term) (eq (car term) 'if) (consp (cdr term))
+              (consp (cddr term)) (consp (cdddr term))
+              (or (equal (caddr term) ''t) (equal (caddr term) (cadr term))))
+         (append ({literals} (cadr term)) ({literals} (cadddr term))))
+        ((and (consp term) (member-eq (car term) '(o< o-p))) (list term))
+        (t nil))))
+(local (defun {uses} (clause names wrld)
+  (declare (xargs :mode :program))
+  (cond ((atom names) nil)
+        ((or (not (symbolp (car names)))
+             (intersectp-equal ({literals} (formula (car names) nil wrld)) clause))
+         (cons (car names) ({uses} clause (cdr names) wrld)))
+        (t ({uses} clause (cdr names) wrld)))))
+(local (defun {hint} (clause names wrld)
+  (declare (xargs :mode :program))
+  (let ((use ({uses} clause names wrld)))
+    (cond (use (list :use use))
+          ((intersectp-equal ({literals} (disjoin clause)) clause) (list :use names))
+          (t nil)))))"""
+
+
 class Book:
     def __init__(self, directory, records, nodes, refused):
         self.directory = directory
@@ -141,6 +175,7 @@ class Book:
         self.proof_steps = []
         self.measure_proofs = []
         self.function_names = {}
+        self.reader_definitions = set()
         self.choice_variables = {}
         self.native_constraint_hints = False
         self.expansion = False
@@ -324,6 +359,7 @@ class Book:
         names = [fn for fn, _, _ in definitions]
         if not self.admit(names, assumption, [body for _, _, body in definitions] + list(measures)):
             return
+        self.reader_definitions.update(set(READER_FUNCTIONS).intersection(names))
         forms = []
         present, matches = [], []
         for i, (name, formals, body) in enumerate(definitions):
@@ -333,8 +369,19 @@ class Book:
                 decl.append(":measure " + self.term(measures[i]))
                 decl.append(":well-founded-relation o<")
             if i == 0 and obligations:
-                theory = " :in-theory (theory 'minimal-theory)" if assumption is None else ""
-                decl.append(':hints (("Goal" :use ' + lisp_list(obligations) + theory + "))")
+                if assumption is None and all(isinstance(name, str) and not name.startswith("(")
+                                              for name in obligations):
+                    # Each goal of ACL2's measure conjecture uses only the
+                    # termination proofs that conclude one of its measure
+                    # literals (measure_hint_events).  Citing all of them in
+                    # the first goal makes ACL2 split on each one in turn.
+                    decl.append(':hints (("Goal" :in-theory (theory \'minimal-theory))'
+                                f" ({self.name('MEASURE-HINT')} clause '{lisp_list(obligations)} world))")
+                else:
+                    # Functional instances are cited in the first goal,
+                    # before ACL2 simplifies it.
+                    theory = " :in-theory (theory 'minimal-theory)" if assumption is None else ""
+                    decl.append(':hints (("Goal" :use ' + lisp_list(obligations) + theory + "))")
             fn, formal_text, body = self.atom(name), self.datum(formals), self.datum(body)
             if library:
                 known = f"(function-symbolp `{fn} world)"
@@ -445,11 +492,11 @@ class Book:
         elif word == "constrain":
             self.constrain(args, assumption=assumption, library=library)
         elif word == "choose":
-            fn, bound, free, body, free2 = args
+            fn, bound, free, body, free2, *options = args
             if not self.admit([fn], assumption, [body]):
                 return
-            strengthen = " :strengthen t" if free2 != NIL else ""
-            if strengthen:
+            strengthen = " :strengthen t" if free2 != NIL or options else ""
+            if free2 != NIL:
                 self.choice_variables[fn] = (list(elements(bound)), list(elements(free)),
                                              list(elements(free2)))
             name = self.atom(fn)
@@ -522,10 +569,15 @@ class Book:
                   " :well-founded-relation o< :ruler-extenders :all :verify-guards nil))\n"
                   f"  (if (o-p {rank}) (list {' '.join(calls)}) nil))")
         induction = lisp_list([scheme, rank, *variable_names])
+        # The premise clauses supply the reader facts used by this induction.
+        reader_calls = term_functions(conclusion).intersection(self.reader_definitions)
+        theory = ""
+        if reader_calls:
+            theory = " :in-theory " + lisp_list(["disable", *map(native_symbol, sorted(self.reader_definitions))])
         self.emit(f"(defthm {lemma} (implies (equal {rank} {measure_text}) {formula})\n"
                   "  :rule-classes nil\n"
                   f'  :hints (("Goal" :induct {induction})\n'
-                  f"          '(:use {lisp_list(facts)} :do-not-induct t)))")
+                  f"          '(:use {lisp_list(facts)} :do-not-induct t{theory})))")
         self.theorem(name, formula, use=(f"(:instance {lemma} ({rank} {measure_text}))",))
 
     def step(self, name, word, args, clause):
@@ -724,7 +776,7 @@ class Book:
         (t ({origin} formula (cdr constraints) (cdr origins))))))""")
         write_lisp(self.directory / "book.lisp",
                    [header, "(set-ignore-ok t)", "(set-irrelevant-formals-ok t)",
-                    "(set-bogus-mutual-recursion-ok t)"] + helpers +
+                    "(set-bogus-mutual-recursion-ok t)", measure_hint_events(self.prefix)] + helpers +
                    [f'\n; {source}\n(value-triple (cw "~%STEPS INPUT {source}~%"))\n{event}'
                     for source, event in self.items])
         packages = self.package_events()

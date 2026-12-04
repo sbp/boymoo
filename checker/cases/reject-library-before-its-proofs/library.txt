@@ -1,1 +1,1 @@
-(reserve "NO-NAME")
+(defmacro "NO-NAME" COMMON-LISP::NIL COMMON-LISP::NIL)

@@ -1,27 +1,39 @@
-; An entry for the test bootstrap/test/light-library.sh: compiled with the
-; forms of light-to-core.core in place of its entry, it writes the copies
-; of ACL2's definitions and constants that light-to-core holds, as ACL2 Core
-; text, so that the test can compare them with ACL2's own.
+; This entry is used by bootstrap/test/light-library.sh. It runs with the
+; definitions of light-to-core.core and writes its ACL2 definition and
+; constant records for comparison with ACL2's own data.
 
 (in-package "BOYMOO-LIGHT")
 
-; The forms (constant NAME VALUE) of the constants CONSTS, each
-; (NAME . VALUE), onto OUT, a list of characters in reverse order.
-(define NIL
-  (LIBRARY-TEST-CONSTANTS (CONSTS OUT)
+; Startup constant declarations for CONSTS, each (NAME . VALUE), onto OUT.
+(defun LIBRARY-TEST-CONSTANTS (CONSTS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP CONSTS)
         (LIBRARY-TEST-CONSTANTS (CDR CONSTS)
-                                (WR-FORM (QUOTE "constant") (LIST2 (CAR (CAR CONSTS)) (CDR (CAR CONSTS))) OUT))
-      OUT)))
+                                (WR-FORM (QUOTE "defconst")
+                                         (LIST2 (CAR (CAR CONSTS)) (TR-QUOTE (CDR (CAR CONSTS))))
+                                         OUT))
+      OUT))
 
-; The entry: INPUT is "builtins", "library" or "constants", and the value is
-; the define forms of LB-BUILTINS, those of LB-LIBRARY, or the constant
-; forms of LB-CONSTANTS.
-(define NIL
-  (LIBRARY-TEST-TEXT (INPUT)
+; Startup definition events for GROUPS, in order, onto OUT.
+(defun LIBRARY-TEST-DEFINES (GROUPS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (CONSP GROUPS)
+        (LIBRARY-TEST-DEFINES (CDR GROUPS)
+                              (MAIN-DEFINE-GROUP (CAR GROUPS) (QUOTE T) (QUOTE NIL) OUT))
+      OUT))
+
+; The entry: INPUT selects the builtins, library, constants or names from
+; the initial world of the Light compiler.
+(defun LIBRARY-TEST-TEXT (INPUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MODE KEYWORD::PROGRAM))
     (WR-FINISH
      (IF (EQUAL INPUT (QUOTE "constants"))
          (LIBRARY-TEST-CONSTANTS (LB-CONSTANTS) (QUOTE NIL))
-       (IF (EQUAL INPUT (QUOTE "builtins"))
-           (MAIN-DEFINES (LB-BUILTINS) (QUOTE NIL))
-         (MAIN-DEFINES (LB-LIBRARY) (QUOTE NIL)))))))
+       (IF (EQUAL INPUT (QUOTE "names"))
+           (WR-FORM (QUOTE "defconst")
+                    (LIST2 (QUOTE (SYM "ACL2" . "*BOYMOO-INITIAL-NAMES*"))
+                           (TR-QUOTE (SY-FROM-CORE (LB-STARTUP-NAMES-DATA))))
+                    (QUOTE NIL))
+         (IF (EQUAL INPUT (QUOTE "builtins"))
+             (LIBRARY-TEST-DEFINES (LB-BUILTINS) (QUOTE NIL))
+           (LIBRARY-TEST-DEFINES (LB-LIBRARY) (QUOTE NIL)))))))

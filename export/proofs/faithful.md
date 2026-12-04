@@ -27,33 +27,34 @@ session. The commit suite (`suite/jobs/proofs.py`) runs the two parts as
 separate jobs. On 2026-11-29, `sh test.sh --only proofs.export.faithful`
 passed them: the books in 30 seconds, part `1` in 241 and part `2` in 305.
 
-The proofs concern the data returned by `bx-library-forms` and
-`bx-book-export-forms`. The predicates read ACL2's properties directly
-and specify the transformations of those properties. For every
-returned statement, the proof traces its data to the event that
-produced it. This includes items released by an encapsulate and
-library statements that have been reordered.
+The proofs concern the internal records returned by `bx-library-forms`
+and `bx-book-export-forms`. The predicates read ACL2's properties directly
+and specify the transformations of those properties. For every returned
+record, the proof traces its data to the event that produced it. This
+includes items released by an encapsulate and the ordered records of the
+initial library. The export shell writes the native statement events
+specified in [the interchange formats](../../spec/formats.md#4-statements).
 
 ## Statement data
 
-Each theorem in this table assumes that the statement has the indicated
-word and is in the first result of either entry function. The table
-lists any additional hypotheses.
+Each theorem in this table assumes that a record in the first result of
+either entry function has the indicated tag. The table lists any
+additional hypotheses.
 
 | Theorem | Claim and additional hypotheses |
 |---|---|
-| `faithful-define-statement` | With `plist-worldp-with-formals`, a `define` statement carries every listed function's stored formals and unnormalized body and the first function's stored ruler-extenders. |
-| `faithful-define-ruler-extender-exception` | With `plist-worldp-with-formals` and a definition listed in the `define` statement, the shared ruler-extenders match that definition's exactly when they agree with the first function's stored ruler-extenders. |
-| `faithful-theorem-statement` | A `theorem` statement carries the ACL2 `theorem` property of its name. |
-| `faithful-axiom-statement` | An `axiom` statement carries the ACL2 `theorem` property of its name. |
-| `faithful-fact-statement-has-world-record` | With `faithful-fact-world-p`, a `theorem` or `axiom` statement has a formula present in its name's ACL2 `theorem` property. |
-| `faithful-package-statement` | With `faithful-package-world-p`, a `package` statement gives the recorded imports of an open package and agrees with its imports axiom. For `COMMON-LISP` the known package table suffices. |
-| `faithful-hidden-package-statement` | With `faithful-known-packages-p`, a `hidden-package` statement gives the recorded imports of a package that ACL2 holds hidden or whose hidden declaration is in a world landmark. |
-| `faithful-choose-statement` | With `plist-worldp-with-formals`, a `choose` statement gives its name's stored formals and reconstructs its stored choice axiom as specified below. |
-| `faithful-constrain-statement` | With `plist-worldp-with-formals` and `faithful-constraint-world-p`, a `constrain` statement lists exactly the recorded sibling functions with their stored arities, gives each formula a name and covers all and only the stored conjuncts when ACL2 records a constraint. |
-| `faithful-constrain-formula-source` | With `plist-worldp-with-formals`, `faithful-constraint-world-p`, `faithful-fact-world-p` and a formula pair in the `constrain` statement, the formula and its label have one of the sources described below. |
+| `faithful-define-statement` | With `plist-worldp-with-formals`, a `define` record carries every listed function's stored formals and unnormalized body and the first function's stored ruler-extenders. |
+| `faithful-define-ruler-extender-exception` | With `plist-worldp-with-formals` and a definition listed in the `define` record, the shared ruler-extenders match that definition's exactly when they agree with the first function's stored ruler-extenders. |
+| `faithful-theorem-statement` | A `theorem` record carries the ACL2 `theorem` property of its name. |
+| `faithful-axiom-statement` | An `axiom` record carries the ACL2 `theorem` property of its name. |
+| `faithful-fact-statement-has-world-record` | With `faithful-fact-world-p`, a `theorem` or `axiom` record has a formula present in its name's ACL2 `theorem` property. |
+| `faithful-package-statement` | With `faithful-package-world-p`, a `package` record gives the recorded imports of an open package and agrees with its imports axiom. For `COMMON-LISP` the known package table suffices. |
+| `faithful-hidden-package-statement` | With `faithful-known-packages-p`, a `hidden-package` record gives the recorded imports of a package that ACL2 holds hidden or whose hidden declaration is in a world landmark. |
+| `faithful-choose-statement` | With `plist-worldp-with-formals`, a `choose` record gives its name's stored formals and reconstructs its stored choice axiom as specified below. |
+| `faithful-constrain-statement` | With `plist-worldp-with-formals` and `faithful-constraint-world-p`, a `constrain` record lists exactly the recorded sibling functions with their stored arities, gives each formula a name and covers all and only the stored conjuncts when ACL2 records a constraint. |
+| `faithful-constrain-formula-source` | With `plist-worldp-with-formals`, `faithful-constraint-world-p`, `faithful-fact-world-p` and a formula pair in the `constrain` record, the formula and its label have one of the sources described below. |
 | `faithful-constrain-name-in-use` | With the hypotheses of `faithful-constrain-formula-source` and a formula name in use in ACL2's world, the pair gives the formula in the `theorem` property of that very name. |
-| `faithful-reserve-statement` | A `reserve` statement names a macro, constant, label, theory, single-threaded object or live object variable in ACL2's world. |
+| `faithful-reserve-statement` | A `reserve` record names a macro, constant, label, theory, single-threaded object or live object variable in ACL2's world. |
 
 A definition body is ACL2's `unnormalized-body`, including translated
 `return-last` applications. The ruler-extenders come from its
@@ -115,7 +116,7 @@ decoded symbol and purpose to read the stored choice axiom, defining
 equation or indexed conjunct. The source theorem's hypotheses are
 `plist-worldp-with-formals`, `faithful-constraint-world-p` and
 `faithful-fact-world-p`, together with a formula pair in a returned
-`constrain` statement.
+`constrain` record.
 
 | Theorem | Claim and hypotheses |
 |---|---|
@@ -227,19 +228,19 @@ recorded formula.
 
 - **Different ruler-extenders in one clique.** ACL2 admits
   `faithful-even` with `:all` and `faithful-odd` with `(cons)`.
-  The single `define` statement carries `:all`, and the notes name the
+  The single `define` record carries `:all`, and the notes name the
   clique. The format has one field for the entire group. The
   `different ruler-extenders` test checks this result.
 - **A nested encapsulate can give two statements for one stored
   constraint.** The inner signature function depends on the outer
   one, and ACL2 records their constraint under the outer function.
-  `bx-book-export-forms` returns two distinct `constrain` statements for that
+  `bx-book-export-forms` returns two distinct `constrain` records for that
   owner. Both use `|FAITHFUL-NESTED-OUTER constraint 2|` for the same
   conjunct. The `nested constraint shares a generated label` test
   checks the shared owner, label and formula, and the order
   diagnostic.
 
-The data proofs concern the emitted forms. With the constraint
+The data proofs concern the returned records. With the constraint
 outcome theorems, they account for signed encapsulates in the
 selected ranges. Completeness for other event kinds and the overall
 admission order are outside their scope. The proofs also leave

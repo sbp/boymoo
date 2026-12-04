@@ -69,7 +69,7 @@
 
 (defthm cg-put-entry-keeps-world
   (implies (and (guard-world-p w)
-                (guard-name-record-p entry))
+                (or (equal entry nil) (guard-name-record-p entry)))
            (guard-world-p (put-entry name entry w))))
 
 (defthm cg-set-string-facts-keeps-world
@@ -136,11 +136,3 @@
   :hints (("Goal" :use ((:instance cg-trie-get-keeps-value (kind :import)))
            :expand ((guard-trie-value-p (trie-get key node) :import))
            :in-theory (disable cg-trie-get-keeps-value))))
-
-(defthm cg-ground-form-keeps-world
-  (implies (and (guard-world-p w) (guard-ground-form-p form))
-           (guard-world-p (ground-form form w)))
-  :hints (("Goal" :in-theory (disable declare-package put-entry count-one
-                                     package-rule-name unit-fact guard-sized-clause-p
-                                     specials-trie import-trie set-specials set-acl2
-                                     set-sfacts guard-world-p))))

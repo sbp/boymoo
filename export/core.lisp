@@ -1747,12 +1747,8 @@
                                   (hons-acons u :pending done) acc notes
                                   (- fuel 1))))))))))))
 
-; ACL2's 84 axioms, the DEFAXIOM events of its source file axioms.lisp,
-; which the ground theory holds: 80 as the forms (clause NAME LITERAL) of
-; spec/ground.txt whose names are symbols, and four as package forms,
-; whose rules have these names (spec/logic.md, section 3).  An axiom of
-; the world not among them is not left to the ground theory: it has its
-; own statement.
+; The named ground axioms are the DEFAXIOM events in spec/ground.txt and
+; the axioms supplied by its package declarations (spec/logic.md, section 3).
 
 (defconst *bx-ground-axioms*
   '(car-cdr-elim car-cons cdr-cons cons-equal nonnegative-product closure
@@ -1783,7 +1779,12 @@
     completion-of-intern-in-package-of-symbol completion-of-numerator
     completion-of-realpart booleanp-bad-atom<= bad-atom<=-antisymmetric
     bad-atom<=-transitive bad-atom<=-total acl2-package keyword-package
-    acl2-input-channel-package acl2-output-channel-package))
+    acl2-input-channel-package acl2-output-channel-package
+    acl2-pc-package bib-package acl2-user-package))
+
+(defconst *bx-ground-packages*
+  '("COMMON-LISP" "KEYWORD" "ACL2" "ACL2-INPUT-CHANNEL" "ACL2-OUTPUT-CHANNEL"
+    "ACL2-PC" "BIB" "ACL2-USER"))
 
 (defun bx-not-ground (stmts ground)
   (declare (xargs :guard (and (bx-form-list-p stmts) (symbol-listp ground))))
@@ -1801,9 +1802,7 @@
              (and (equal (car (car stmts)) "define")
                   (subsetp-eq (bx-introduced (car stmts)) ground))
              (and (member-equal (car (car stmts)) '("package" "hidden-package"))
-                  (member-equal (car (cadr (car stmts)))
-                                '("COMMON-LISP" "KEYWORD" "ACL2"
-                                  "ACL2-INPUT-CHANNEL" "ACL2-OUTPUT-CHANNEL"))))
+                  (member-equal (car (cadr (car stmts))) *bx-ground-packages*)))
          (bx-not-ground (cdr stmts) ground))
         (t (cons (car stmts) (bx-not-ground (cdr stmts) ground)))))
 
@@ -2050,8 +2049,7 @@
          (fns (bx-add-arities (bx-arities (append prims ground-fns) wrld) nil))
          (names (bx-add-names (append '(t nil) prims ground-fns *bx-ground-axioms*)
                               nil))
-         (pkg-names '("COMMON-LISP" "KEYWORD" "ACL2"
-                      "ACL2-INPUT-CHANNEL" "ACL2-OUTPUT-CHANNEL"))
+         (pkg-names *bx-ground-packages*)
          (pkgs (bx-add-package-imports pkg-names
                                        (getpropc 'known-package-alist 'global-value
                                                  nil wrld)

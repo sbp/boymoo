@@ -10,7 +10,7 @@
 ;
 ;   (assign bx-ground-fns '(F ...))
 ;
-; with every function that a define form of spec/ground.txt defines, in
+; with every function defined in spec/ground.txt, in
 ; the order of the file, each written as the printer of the formats
 ; (checks/canon.lisp) writes a symbol.  Loading FILE into ACL2 sets the
 ; state global BX-GROUND-FNS, the argument GROUND-FNS of the exporter
@@ -23,16 +23,14 @@
 (program)
 (set-state-ok t)
 
-; The functions defined by the forms FORMS, each (WORD . DATA), in order.
-; The data of a define form are its ruler-extenders and then its
-; definitions, each (F FORMALS BODY).
+; The functions in the definitions of FORMS, in order.
 
 (defun bx-define-names (forms)
-  (cond ((endp forms) nil)
-        ((equal (car (car forms)) "define")
-         (append (strip-cars (cddr (car forms)))
-                 (bx-define-names (cdr forms))))
-        (t (bx-define-names (cdr forms)))))
+  (if (endp forms)
+      nil
+    (if (equal (caar forms) "defun")
+        (cons (cadar forms) (bx-define-names (cdr forms)))
+      (bx-define-names (cdr forms)))))
 
 (defun bx-write-ground-fns (file state)
   (let ((forms (bm-acl2-read-text "spec/ground.txt")))

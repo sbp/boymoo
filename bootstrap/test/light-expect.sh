@@ -13,13 +13,9 @@
 # its text and in the portcullis of its certificate. ACL2 certifies a copy
 # of it in WORK/cases/, and the exporter exports it there with
 # the commands of export/book.sh (bx-export-book of export/export.lsp); the
-# expected text, bootstrap/test/light-cases/NAME.expected, is then built as
-# light-oracle.sh builds the checker's: the package statements of
-# spec/ground.txt and of the book's statements, the define forms of
-# spec/ground.txt, the define forms of ACL2's library that the book reaches
-# (forms.sh reach, as checker/library.sh picks them, leaving out HARD-ERROR
-# and THROW-NONEXEC-ERROR as compiler/build.sh does), and the book's program
-# text, as canonical text. It needs acl2, ACL2 8.7, on the PATH. The tools of
+# expected text, bootstrap/test/light-cases/NAME.expected, is the book's
+# native program in canonical text.
+# It needs acl2, ACL2 8.7, on the PATH. The tools of
 # ROOT run under BOYMOO_SUITE, so that they build nothing outside this
 # directory.
 #
@@ -53,14 +49,6 @@ tool() {
     BOYMOO_SUITE=1 BOYMOO_SCRATCH=$scratch sh "$script" "$@"
   )
 }
-
-# HARD-ERROR and THROW-NONEXEC-ERROR are left out of the library's define
-# forms, as compiler/build.sh leaves them out, so that a call of either
-# stops a run, as in ACL2.
-printf '%s\n' \
-  '(define COMMON-LISP::NIL (ACL2::HARD-ERROR (ACL2::CTX ACL2::STR ACL2::ALIST) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))' \
-  '(define COMMON-LISP::NIL (ACL2::THROW-NONEXEC-ERROR (ACL2::FN ACL2::ACTUALS) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))' \
-  > "$dir/no-definition.core"
 
 for name in "$@"
 do
@@ -112,14 +100,7 @@ do
     exit 1
   fi
 
-  {
-    tool canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$dir/$name.statements"
-    tool canonicaliser/canonicalise.sh -w define spec/ground.txt
-    tool forms/forms.sh reach build/export/library.statements -k spec/ground.txt \
-      -k "$dir/no-definition.core" -k "$dir/$name.statements" -c "$dir/$name.statements"
-    tool canonicaliser/canonicalise.sh -p build/export/library.statements -p "$dir/$name.statements" \
-      "$dir/$name.program"
-  } > "$dir/$name.expected"
+  tool canonicaliser/canonicalise.sh "$dir/$name.program" > "$dir/$name.expected"
   cp "$dir/$name.expected" "$cases/$name.expected"
   echo "$name: $(tool forms/forms.sh count "$here/$cases/$name.expected") forms"
 done

@@ -108,8 +108,8 @@ def jobs(ctx):
     Job = ctx.Job
     out = []
 
-    # The checker: its six books certified and exported, its library and
-    # the ground theory as program text.  Only this job builds it under
+    # The checker: its six books certified and exported, and its startup
+    # library. Only this job builds it under
     # the suite (checker/build.sh).
     out.append(Job(
         'checker.build',
@@ -128,7 +128,6 @@ def jobs(ctx):
            for b in CHECKER_BOOKS for kind in ('lisp', 'cert', 'fasl', 'port')]
         + ['build/checker/checker.statements',
            'build/checker/checker.program',
-           'build/checker/ground.program',
            'build/checker/library.statements']
         + export_files('build/checker/acl2/check'),
         tools=['acl2'],
@@ -137,15 +136,17 @@ def jobs(ctx):
 
     # The compiled checker (compiler/build-checker.sh): its entry book
     # certified beside the checker's books and exported, and compiled by
-    # compiler-2.
+    # compiler-2. Fresh ACL2 admits the actual compiler input.
     out.append(Job(
         'checker.compiled',
-        ['sh', 'compiler/build-checker.sh'],
+        ['sh', '-c', 'sh compiler/build-checker.sh && '
+         'python3 -B checks/admission.py --timeout 900 "${BOYMOO_SCRATCH%/}/checker.input"'],
         'build',
         inputs=sorted(set(
             ['compiler/build-checker.sh', 'compiler/checker-entry.lisp',
              'compiler/readback.sh', 'compiler/target.sh', 'checker/build.sh',
-             'checker/library.sh', 'spec/ground.txt']
+             'checker/library.sh', 'checks/admission.py', 'checks/reader.py',
+             'checks/version.lsp', 'spec/ground.txt']
             + EXPORTER + CANONICALISE + FORMS)),
         deps=['checker.build', 'compiler.bootstrap', 'export.certify',
               'export.library', 'tools.compiled'],
@@ -153,11 +154,22 @@ def jobs(ctx):
                  'build/checker/acl2/checker-entry.lisp',
                  'build/checker/acl2/checker-entry.cert']
         + export_files('build/checker/acl2/checker-entry'),
-        # The jobs after it read the executable alone; the entry book's
-        # files are outputs so that a build from nothing removes them.
-        shared=['build/compiler/checker'],
-        tools=['acl2'],
-        cpu=1, mem=1500, est=15, timeout=900))
+        shared=['build/compiler/checker', 'build/checker/acl2/checker-entry.lisp',
+                'build/checker/acl2/checker-entry.cert'],
+        tools=['acl2', 'python3'],
+        cpu=1, mem=1500, est=20, timeout=1800))
+
+    out.append(Job(
+        'checks.admission.books.checker',
+        ['sh', 'checks/run.sh', 'admission-books', 'checker'],
+        'check',
+        inputs=['checks/run.sh', 'checks/admission.py', 'bootstrap/test/light-text.sh',
+                'checks/version.lsp', 'checker/*.lisp', 'compiler/checker-entry.lisp']
+        + ['build/checker/acl2/%s.%s' % (book, kind)
+           for book in (*CHECKER_BOOKS, 'checker-entry') for kind in ('lisp', 'cert')],
+        deps=['checker.build', 'checker.compiled'],
+        tools=['acl2', 'python3'],
+        cpu=1, mem=1500, est=6, timeout=900))
 
     # The cases on the three checkers, in slices.
     cases = case_directories(ctx)
@@ -251,7 +263,7 @@ def jobs(ctx):
         ['python3', 'checker-js/oracle.py', 'node'],
         'check',
         inputs=sorted(set(['checker-js/oracle.py', 'spec/ground.txt',
-                           'checks/expected/facts.txt'] + CHECKER_JS)),
+                           'checks/reader.py', 'checks/expected/facts.txt'] + CHECKER_JS)),
         tools=['node', 'python3'],
         cpu=1, mem=400, est=65, timeout=900))
 

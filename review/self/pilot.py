@@ -8,13 +8,14 @@ from descent import (
 )
 from lexer import LexerProofs
 from library import COUNT, GAP, LEN, Library, plus
-from proof import ONE, line, proof_entry, quote, read_lines, unique, write
+from proof import ONE, freeze, proof_entry, quote, read_forms, read_lines, reader, thaw, unique, write
 from termination import logical_body, obligation_cases, obligations, recursive_calls, selector_plan
 
 
 DECREMENTS = {
     b"NTH-ELEM": 0, b"REPLACE-NTH": 0, b"BUMP": 0, b"MV-NTH-TERMS": 1,
-    b"STRING-CHARS": 2, b"STRING-FORMS": 3,
+    b"STRING-CHARS": 2, b"STRING-FORMS": 3, b"CHOICE-FRESH-VARIABLE": 3,
+    b"CORE-MV-VARIABLE": 1,
 }
 INCREMENTS = {b"DIGIT-COUNT": (2, 9)}
 
@@ -71,6 +72,18 @@ def prove_definition(lib, definitions, measures, calls, lexer=None):
     return proof_entry("measure", name, fields, proofs)
 
 
+def logical_definition(form, definitions):
+    word, fields = form
+    bodies = [thaw(body) for _, _, body in definitions]
+    if word == b"defun":
+        fields = fields[:-1] + bodies
+    elif word == b"mutual-recursion":
+        fields = [definition[:-1] + [body] for definition, body in zip(fields, bodies)]
+    else:
+        raise ValueError("A definition requires a native definition event")
+    return reader.canonical([(word, fields)])
+
+
 def generate(statements, baseline, directory, logical):
     lib = Library()
     lib.build()
@@ -78,17 +91,20 @@ def generate(statements, baseline, directory, logical):
     recursive, changed, logical_lines = [], [], []
     seen = {}
     lexer = None
-    for raw, word, data in read_lines(statements):
-        if word != "define":
+    forms, packages = read_forms(statements)
+    for form in forms:
+        raw = reader.canonical([form])
+        word, data = reader.semantic(form, packages)
+        if word != b"define":
             logical_lines.append(raw)
             continue
         if raw in seen:
             logical_lines.append(seen[raw])
             continue
-        rulers, definitions = data[0], data[1:]
+        rulers, *definitions = freeze(data)
         stripped = tuple((fn, args, logical_body(body)) for fn, args, body in definitions)
         changed_names = tuple(old[0] for old, new in zip(definitions, stripped) if old != new)
-        seen[raw] = line("define", rulers, *stripped) if changed_names else raw
+        seen[raw] = logical_definition(form, stripped) if changed_names else raw
         logical_lines.append(seen[raw])
 
         calls = tuple(recursive_calls(rulers, definitions))

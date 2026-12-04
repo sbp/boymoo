@@ -17,7 +17,7 @@ typedef struct {
 typedef struct {
     V sym;
     long arity;                       /* -1 if not known */
-    const unsigned char *line, *end;  /* its define form, or NULL */
+    const unsigned char *line, *end;  /* its definition event, or NULL */
     int file, pos, built;
     long lineno, attach;              /* attach: a function, or -1 */
     long pkg;                         /* the current package of its form */
@@ -36,7 +36,7 @@ extern jmp_buf stop_trap;
 /* jit.c */
 void jit_prepare(const unsigned char *in, size_t n, int verbose);
 
-/* gen.c: the C of the unit of the define form whose functions are
+/* gen.c: the C of the unit of the definition group whose functions are
    UNIT[0..N), into the buffer out (out_len). */
 void gen_unit(const long *unit, size_t n, const char *uname);
 void code_counts(long k, size_t *nk, size_t *nc);

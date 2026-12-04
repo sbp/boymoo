@@ -14,13 +14,18 @@ CC = c99
 CFLAGS = -O1
 LDFLAGS =
 OUT = build/runner
-SRC = runner/sys.c runner/heap.c runner/num.c runner/data.c runner/eval.c runner/prelude.c
+GROUND = spec/ground.txt
+SRC = runner/sys.c runner/heap.c runner/num.c runner/data.c runner/eval.c runner/events.c runner/prelude.c
 
 all: $(OUT)/boymoo-run
 
-$(OUT)/boymoo-run: $(SRC) runner/run.h runner/prelude.h
+$(OUT)/boymoo-run: $(SRC) runner/run.h runner/prelude.h $(OUT)/ground-data.h
 	mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $(OUT)/boymoo-run $(SRC)
+	$(CC) $(CFLAGS) -I$(OUT) $(LDFLAGS) -o $(OUT)/boymoo-run $(SRC)
+
+$(OUT)/ground-data.h: $(GROUND)
+	mkdir -p $(OUT)
+	od -A n -v -t u1 $(GROUND) | awk '{ for (i = 1; i <= NF; i++) printf "%s,", $$i; print "" } END { print "0" }' > $(OUT)/ground-data.h
 
 clean:
-	rm -f $(OUT)/boymoo-run
+	rm -f $(OUT)/boymoo-run $(OUT)/ground-data.h

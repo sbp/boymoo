@@ -17,6 +17,7 @@ fi
 # (compiler/target.sh). It keeps its files in a new directory under
 # build/compiler, or under BOYMOO_SCRATCH if that is set.
 runner=${RUNNER:-build/runner/boymoo-run}
+compiler=${1-}
 export RUNNER="$runner"
 . compiler/target.sh
 need_machine_target compiler/test-symbols.sh
@@ -31,20 +32,21 @@ source=compiler/test-symbols.txt
 sh canonicaliser/canonicalise.sh -w package -w hidden-package "$source" > "$dir/packages"
 sh canonicaliser/canonicalise.sh -w define "$source" > "$dir/program"
 {
-  sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt
   cat "$source"
-  printf '\n(entry BOYMOO-SYMBOL-TEST::MAIN)\n'
+  entry_statement BOYMOO-SYMBOL-TEST::MAIN
   target_statement "$machine"
 } > "$dir/input"
-if [ "$#" -eq 1 ]; then
-    "$1" < "$dir/input" > "$dir/executable"
-else
-    if [ -z "${BOYMOO_SUITE-}" ]
-    then
-      sh compiler/build.sh
+compile_input() {
+    if [ -n "$compiler" ]; then
+        "$compiler" < "$1"
+    else
+        sh compiler/compile.sh "$1"
     fi
-    sh compiler/compile.sh "$dir/input" > "$dir/executable"
+}
+if [ -z "$compiler" ] && [ -z "${BOYMOO_SUITE-}" ]; then
+    sh compiler/build.sh
 fi
+compile_input "$dir/input" > "$dir/executable"
 chmod +x "$dir/executable"
 . checker/quote.sh
 
@@ -58,7 +60,7 @@ check() {
         printf ')\n'
     } > "$dir/term"
     reference_status=0
-    "$runner" -j -p spec/ground.txt -p "$dir/packages" \
+    "$runner" -j -w bootstrap/startup-library.lisp -p "$dir/packages" \
         "$dir/program" < "$dir/term" > "$dir/reference.out" 2> "$dir/reference.err" ||
         reference_status=$?
     native_status=0
@@ -100,5 +102,20 @@ printf 'W' > "$dir/stdin"
 check 'the witness query for a hidden package' 1 'pkg-witness of a string'
 printf 'H' > "$dir/stdin"
 check 'the import query for a hidden package' 1 'pkg-imports of a string'
-printf 'S' > "$dir/stdin"
-check 'the package name of a hidden symbol' 1 'symbol-package-name of a symbol'
+
+# The reader must reject a hidden literal even in an unused definition.
+cat > "$dir/hidden.program" <<'EOF'
+(defun ACL2::BOYMOO-HIDDEN-LITERAL COMMON-LISP::NIL (COMMON-LISP::QUOTE BOYMOO-SYMBOL-HIDDEN::ANCHOR))
+EOF
+status=0
+"$runner" -j -w bootstrap/startup-library.lisp -p "$dir/packages" "$dir/hidden.program" \
+    < /dev/null > "$dir/reference.out" 2> "$dir/reference.err" || status=$?
+[ "$status" -eq 2 ]
+test ! -s "$dir/reference.out"
+grep -Fq 'a symbol of a hidden package' "$dir/reference.err"
+cat "$dir/input" "$dir/hidden.program" > "$dir/hidden.input"
+status=0
+compile_input "$dir/hidden.input" > "$dir/rejected" 2> "$dir/compiler.err" || status=$?
+[ "$status" -eq 1 ]
+test ! -s "$dir/rejected"
+printf '%s\n' 'The runner and compiler reject a literal symbol of a hidden package.'

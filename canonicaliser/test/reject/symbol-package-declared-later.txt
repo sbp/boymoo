@@ -1,2 +1,2 @@
 (reserve P::X)
-(package "P" COMMON-LISP::NIL)
+(defpkg "P" (COMMON-LISP::QUOTE COMMON-LISP::NIL))

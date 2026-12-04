@@ -1,18 +1,11 @@
 ; The read-back check of the exporter.  ACL2 reads each file that
 ; export/export.lsp writes, with its own reader, and confirms that every
-; form is what its world holds: that each statement is the event of the
-; world with that name, and each form of program text the definition or
-; the attachment that the world holds.  The comparison is written here
-; from the specification, and uses nothing of the exporter
-; (export/core.lisp, export/export.lsp) and nothing of the printer but to
-; print the results.
+; form is what its world holds. The comparison reads ACL2 events and
+; compares their contents with the properties of the names they introduce.
+; It uses the printer only to write the results.
 ;
-; The files are read by ACL2's own reader, through checks/acl2-read.lsp,
-; since every text of ACL2 Core is a text that ACL2 reads as the same data
-; (spec/formats.md, section 2).  That ACL2's reading is the reading that
-; the specification gives is confirmed apart: checks/reader.py reads the
-; same files (export/run.sh), and checks/acl2-reads.lsp compares ACL2's
-; reading of them with the canonicaliser's.
+; The files are read through checks/acl2-read.lsp. The admission check in
+; checks/ verifies the separate requirement that ACL2 admit the events.
 ;
 ; Load this file, from the root of the repository, into the session in
 ; which the world to be checked is in place, and only after the number of
@@ -164,6 +157,45 @@
 ; RULERS of its form.  F may be a function of the ground theory when
 ; GROUND-OK.
 
+; The identity lambda marks an inserted MV-LIST around a call whose
+; ordinary result count is known. A source MV-LIST stays in the term.
+
+(defun rb-mv-list-producer (term wrld)
+  (and (consp term) (equal (car term) '(lambda (boymoo-mv-list-data) boymoo-mv-list-data))
+       (consp (cdr term)) (endp (cddr term))
+       (let ((arg (cadr term)))
+         (case-match arg
+           (('mv-list ('quote n) (fn . args))
+            (and (symbolp fn) (integerp n) (<= 2 n)
+                 (let ((results (getpropc fn 'stobjs-out nil wrld)))
+                   (and (equal (len results) n) (subsetp-eq results '(nil))
+                        (cons fn args)))))
+           (& nil)))))
+
+(mutual-recursion
+ (defun rb-body-without-mv-list (term wrld)
+   (cond ((or (variablep term) (fquotep term)) term)
+         ((flambda-applicationp term)
+          (let ((producer (rb-mv-list-producer term wrld)))
+            (if producer
+                (rb-body-without-mv-list producer wrld)
+              (cons (list 'lambda (lambda-formals (ffn-symb term))
+                          (rb-body-without-mv-list (lambda-body (ffn-symb term)) wrld))
+                    (rb-args-without-mv-list (fargs term) wrld)))))
+         (t (cons (ffn-symb term) (rb-args-without-mv-list (fargs term) wrld)))))
+ (defun rb-args-without-mv-list (args wrld)
+   (if (endp args)
+       nil
+     (cons (rb-body-without-mv-list (car args) wrld)
+           (rb-args-without-mv-list (cdr args) wrld)))))
+
+(defun rb-body-agrees-p (text body env wrld)
+  (or (equal text body)
+      (and (eq (rb-kind env) :book)
+           (termp text wrld)
+           (equal (rb-body-without-mv-list text wrld)
+                  (rb-body-without-mv-list body wrld)))))
+
 (defun rb-logic-def-msg (d rulers ground-ok env wrld)
   (let* ((f (car d))
          (range (if (and ground-ok (member-eq f (rb-ground env)))
@@ -177,7 +209,7 @@
            (rb-msg f "is constrained"))
           ((not (equal (cadr d) (getpropc f 'formals nil wrld)))
            (rb-msg f "has other formals"))
-          ((not (and body (equal (caddr d) body)))
+          ((not (and body (rb-body-agrees-p (caddr d) body env wrld)))
            (rb-msg f "has another body"))
           ((not (equal rulers (rb-rulers f wrld)))
            (rb-msg f "has other ruler-extenders"))
@@ -222,7 +254,7 @@
            (rb-msg f "has other formals"))
           ((not (equal rulers (rb-rulers f wrld)))
            (rb-msg f "has other ruler-extenders"))
-          (body (if (equal (caddr d) (rb-exec body))
+          (body (if (rb-body-agrees-p (caddr d) (rb-exec body) env wrld)
                     nil
                   (rb-msg f "has another body")))
           ((not (termp (caddr d) wrld))
@@ -423,18 +455,23 @@
          (rb-sharing-msg (cdr fns) c wrld))
         (t (rb-msg (car fns) "does not share the constraint of the first function"))))
 
-(defun rb-constrain-msg (pairs formulas env wrld)
+(defun rb-signature-msg (pairs env wrld)
   (let* ((fns (strip-cars pairs))
          (c (rb-constrainer (car fns) wrld))
-         (sibs (and c (getpropc c 'siblings nil wrld)))
-         (l (and c (rb-constraint c wrld))))
+         (sibs (and c (getpropc c 'siblings nil wrld))))
     (or (rb-constrained-fns-msg pairs env wrld)
         (and (null c) (rb-msg (car fns) "is not constrained"))
         (rb-sharing-msg (cdr fns) c wrld)
         (and (not (no-duplicatesp-eq fns))
              "a function stands twice in the form")
         (and sibs (not (rb-set-equal fns sibs))
-             "the functions of the form are not those that share the constraint")
+             "the functions of the form are not those that share the constraint"))))
+
+(defun rb-constrain-msg (pairs formulas env wrld)
+  (let* ((fns (strip-cars pairs))
+         (c (rb-constrainer (car fns) wrld))
+         (l (and c (rb-constraint c wrld))))
+    (or (rb-signature-msg pairs env wrld)
         (and (not (unknown-constraints-p l))
              (rb-cover-msg formulas l wrld nil))
         (and (not (no-duplicatesp-eq (strip-cars formulas)))
@@ -602,6 +639,33 @@
 ; if the statement is confirmed, and INTROS is the names that it introduces,
 ; when its data have the shape of its kind.
 
+(defun rb-upgrade-definitions (names wrld)
+  (if (endp names)
+      nil
+    (let ((name (car names)))
+      (cons (list name (formals name wrld)
+                  (getpropc name 'unnormalized-body nil wrld))
+            (rb-upgrade-definitions (cdr names) wrld)))))
+
+(defun rb-upgrade-data (data env wrld)
+  (let* ((name (car data))
+         (event (and (symbolp name) (get-event name wrld)))
+         (options (if (eq name 'cancel-dot-dots)
+                      '((declare (xargs :verify-guards nil)))
+                    nil))
+         (names (case (car event)
+                  (defun (list (cadr event)))
+                  (defuns (strip-cars (cdr event)))
+                  (otherwise nil))))
+    (and (eq (rb-kind env) :book) (equal (cdr data) options)
+         (consp names) (eq (car names) name)
+         (getpropc name 'predefined nil wrld)
+         (cons (rb-rulers name wrld) (rb-upgrade-definitions names wrld)))))
+
+(defun rb-fieldless-stobj-p (name wrld)
+  (and (symbolp name) (not (null name))
+       (equal (get-event name wrld) (list 'defstobj name))))
+
 (defun rb-check-statement (word data env wrld)
   (cond
    ((member-equal word '("package" "hidden-package"))
@@ -612,13 +676,23 @@
                       (cons :hidden (car data))
                     (car data))))
       (mv "the data are not those of a package statement" nil)))
-   ((equal word "define")
-    (if (rb-define-shape-p data)
-        (let ((fns (strip-cars (cdr data))))
-          (mv (or (rb-defs-msg (cdr data) (car data) :logic nil env wrld)
+   ((equal word "defstobj")
+    (let ((name (car data)))
+      (if (and (null (cdr data)) (rb-fieldless-stobj-p name wrld))
+          (let ((stobj (getpropc name 'stobj nil wrld)))
+            (mv (rb-range-msg name env wrld)
+                (list name (access stobj-property stobj :recognizer)
+                      (access stobj-property stobj :creator)
+                      (access stobj-property stobj :live-var))))
+        (mv "the native single-threaded object differs from ACL2's declaration" nil))))
+   ((member-equal word '("define" "verify-termination"))
+    (let ((definition (if (equal word "verify-termination") (rb-upgrade-data data env wrld) data)))
+      (if (rb-define-shape-p definition)
+        (let ((fns (strip-cars (cdr definition))))
+          (mv (or (rb-defs-msg (cdr definition) (car definition) :logic nil env wrld)
                   (rb-clique-msg fns wrld))
               fns))
-      (mv "the data are not those of a define form" nil)))
+        (mv "the data are not those of a definition or a reclassification" nil))))
    ((equal word "constrain")
     (if (and (= (len data) 2)
              (consp (car data))
@@ -678,9 +752,273 @@
             nil
           (rb-msg (car data) "does not have this attachment"))
       "the data are not those of an attach form"))
+   ((and (equal word "constrain") (null (cadr data)))
+    (if (and (= (len data) 2) (consp (car data)) (rb-pairs-shape-p (car data) t))
+        (rb-signature-msg (car data) env wrld)
+      "the data are not those of a constrained signature"))
+   ((member-equal word '("package" "hidden-package" "constrain" "choose" "verify-termination"
+                         "defstobj"))
+    (mv-let (message introductions)
+      (rb-check-statement word data env wrld)
+      (declare (ignore introductions))
+      message))
    (t "the word may not stand in program text")))
 
 ;;; 4. The files
+
+; Recover a setting from the definition's declarations.
+
+(defun rb-xarg-value (key args)
+  (cond ((endp args) nil)
+        ((eq key (car args)) (list (cadr args)))
+        (t (rb-xarg-value key (cddr args)))))
+
+(defun rb-xarg-items (key specs)
+  (cond ((endp specs) nil)
+        ((eq (caar specs) 'xargs)
+         (or (rb-xarg-value key (cdar specs))
+             (rb-xarg-items key (cdr specs))))
+        (t (rb-xarg-items key (cdr specs)))))
+
+(defun rb-definition-xarg (key body)
+  (cond ((endp (cdr body)) nil)
+        ((and (consp (car body)) (eq (caar body) 'declare))
+         (or (rb-xarg-items key (cdar body))
+             (rb-definition-xarg key (cdr body))))
+        (t (rb-definition-xarg key (cdr body)))))
+
+(defun rb-native-stobjs (places wrld)
+  (cond ((endp places) nil)
+        ((or (eq (car places) 'state) (rb-fieldless-stobj-p (car places) wrld))
+         (cons (car places) (rb-native-stobjs (cdr places) wrld)))
+        (t (rb-native-stobjs (cdr places) wrld))))
+
+(defun rb-definition-execution-p (def wrld)
+  (let* ((name (car def))
+         (declarations (cddr def))
+         (stobjs (car (rb-definition-xarg :stobjs declarations))))
+    (and (eq (or (car (rb-definition-xarg :mode declarations)) :logic)
+             (if (rb-program-p name wrld) :program :logic))
+         (eq (car (rb-definition-xarg :non-executable declarations))
+             (getpropc name 'non-executablep nil wrld))
+         (equal (if (and stobjs (symbolp stobjs)) (list stobjs) stobjs)
+                (rb-native-stobjs (getpropc name 'stobjs-in nil wrld) wrld)))))
+
+(defun rb-clique-execution-p (defs wrld)
+  (or (endp defs)
+      (and (rb-definition-execution-p (cdar defs) wrld)
+           (rb-clique-execution-p (cdr defs) wrld))))
+
+; Recover the translated value list and binding lambdas from a native
+; definition. ACL2 closes the lambdas with the body's extra variables.
+
+(defun rb-cons-term (args)
+  (if (endp args)
+      ''nil
+    (list 'cons (car args) (rb-cons-term (cdr args)))))
+
+(defun rb-mv-let-term (names ignored value body)
+  (let* ((extras (set-difference-eq (all-vars body) names))
+         (mv-var (genvar 'genvar "MV" nil (all-vars1 value extras)))
+         (projections (hide-ignored-actuals ignored names (mv-nth-list mv-var 0 (len names))))
+         (inner (cons (make-lambda (append names extras) body) (append projections extras))))
+    (cons (make-lambda (cons mv-var extras) inner) (cons value extras))))
+
+(defun rb-mv-let-declarations (names declarations)
+  (let ((ignored (and (alistp declarations) (cdr (assoc-eq 'ignore declarations)))))
+    (mv (and (symbol-listp ignored) (no-duplicatesp-eq ignored) (subsetp-eq ignored names)
+             (let ((ignorable (set-difference-eq names ignored)))
+               (equal declarations
+                      (append (and ignored (list (cons 'ignore ignored)))
+                              (and ignorable (list (cons 'ignorable ignorable)))))))
+        ignored)))
+
+(mutual-recursion
+ (defun rb-definition-term (term)
+   (cond ((or (variablep term) (fquotep term)) term)
+         ((and (eq (ffn-symb term) 'mv) (consp (cdr (fargs term))))
+          (rb-cons-term (rb-definition-terms (fargs term))))
+         ((eq (ffn-symb term) 'mv-let)
+          (case-match term
+            (('mv-let names value ('declare . declarations) body)
+             (if (and (symbol-listp names) (consp (cdr names)) (no-duplicatesp-eq names))
+                 (mv-let (ok ignored)
+                   (rb-mv-let-declarations names declarations)
+                   (if ok
+                       (rb-mv-let-term names ignored (rb-definition-term value) (rb-definition-term body))
+                     term))
+               term))
+            (& term)))
+         ((eq (ffn-symb term) 'let)
+          (case-match term
+            (('let (('state value)) body)
+             (make-lambda-term '(state) (list (rb-definition-term value))
+                               (rb-definition-term body)))
+            (& term)))
+         ((flambda-applicationp term)
+          (cons (list 'lambda (lambda-formals (ffn-symb term))
+                      (rb-definition-term (lambda-body (ffn-symb term))))
+                (rb-definition-terms (fargs term))))
+         (t (cons (ffn-symb term) (rb-definition-terms (fargs term))))))
+ (defun rb-definition-terms (terms)
+   (if (endp terms)
+       nil
+     (cons (rb-definition-term (car terms)) (rb-definition-terms (cdr terms))))))
+
+(defun rb-definition-data (args book-p)
+  (let ((term (car (last args))))
+    (list (car args) (cadr args) (if book-p (rb-definition-term term) term))))
+
+(defun rb-clique-data (defs book-p)
+  (if (endp defs)
+      nil
+    (cons (rb-definition-data (cdar defs) book-p)
+          (rb-clique-data (cdr defs) book-p))))
+
+(defun rb-signature-data (signatures)
+  (if (endp signatures)
+      nil
+    (cons (list (caaar signatures) (len (cdaar signatures)))
+          (rb-signature-data (cdr signatures)))))
+
+(defun rb-signature-stobjs (places)
+  (if (endp places)
+      nil
+    (cons (if (eq (car places) '*) nil (car places))
+          (rb-signature-stobjs (cdr places)))))
+
+(defun rb-native-signatures-match-p (signatures wrld)
+  (if (endp signatures)
+      t
+    (let* ((name (caaar signatures))
+           (inputs (getpropc name 'stobjs-in nil wrld))
+           (outputs (getpropc name 'stobjs-out nil wrld))
+           (result (caddar signatures))
+           (options (cdddr (car signatures)))
+           (in-places (rb-signature-stobjs (cdaar signatures)))
+           (out-places (rb-signature-stobjs (if (and (consp result) (eq (car result) 'mv))
+                                                (cdr result)
+                                              (list result)))))
+      (and (or (null options)
+               (equal options (list :formals (formals name wrld)
+                                    :guard (getpropc name 'guard ''t wrld))))
+           (or (not (or (consp (cdr outputs)) (consp (cdr out-places))
+                        (member-eq 'state inputs) (member-eq 'state outputs)
+                        (member-eq 'state in-places) (member-eq 'state out-places)))
+               (and (equal inputs in-places) (equal outputs out-places)))
+           (rb-native-signatures-match-p (cdr signatures) wrld)))))
+
+(defun rb-synp-argument (arg)
+  (if (and (consp arg)
+           (equal (car arg) '(lambda (boymoo-synp-data) boymoo-synp-data))
+           (consp (cdr arg)) (endp (cddr arg)) (quotep (cadr arg)))
+      (cadr arg)
+    arg))
+
+(mutual-recursion
+ (defun rb-statement-term (term)
+   (cond ((or (variablep term) (fquotep term)) term)
+         ((and (eq (ffn-symb term) 'synp) (= (len (fargs term)) 3))
+          (list 'synp (fargn term 1) (fargn term 2) (rb-synp-argument (fargn term 3))))
+         ((flambda-applicationp term)
+          (cons (list 'lambda (lambda-formals (ffn-symb term))
+                      (rb-statement-term (lambda-body (ffn-symb term))))
+                (rb-statement-terms (fargs term))))
+         (t (cons (ffn-symb term) (rb-statement-terms (fargs term))))))
+ (defun rb-statement-terms (terms)
+   (if (endp terms)
+       nil
+     (cons (rb-statement-term (car terms)) (rb-statement-terms (cdr terms))))))
+
+(defun rb-formula (args statements-p)
+  (list (car args) (if statements-p (rb-statement-term (cadr args)) (cadr args))))
+
+(defun rb-formula-data (events statements-p)
+  (cond ((endp events) nil)
+        ((eq (caar events) 'defthm)
+         (cons (rb-formula (cdar events) statements-p)
+               (rb-formula-data (cdr events) statements-p)))
+        (t (rb-formula-data (cdr events) statements-p))))
+
+(defun rb-warrant-formulas (events wrld)
+  (cond ((endp events) nil)
+        ((eq (caar events) 'defthm)
+         (let ((name (cadar events)))
+           (cons (list name (getpropc name 'theorem nil wrld))
+                 (rb-warrant-formulas (cdr events) wrld))))
+        (t (rb-warrant-formulas (cdr events) wrld))))
+
+(defun rb-warrant-data (data wrld)
+  (let* ((signatures (car data))
+         (witness (caaar signatures))
+         (warrant (caadr signatures)))
+    (and witness warrant (symbolp warrant)
+         (warrant-function-namep warrant wrld)
+         (equal (get-event warrant wrld) (cons 'encapsulate data))
+         (list "constrain"
+               (list (list witness (arity witness wrld)) (list warrant (arity warrant wrld)))
+               (rb-warrant-formulas (cdr data) wrld)))))
+
+(defun rb-event-data (form book-p statements-p wrld)
+  (let ((word (car form))
+        (data (cdr form)))
+    (cond ((equal word "defpkg")
+           (list (if (nth 4 data) "hidden-package" "package")
+                 (car data) (cadadr data)))
+          ((equal word "defun")
+           (if (or (not book-p) (rb-definition-execution-p data wrld))
+               (list "define" (car (rb-definition-xarg :ruler-extenders (cddr data)))
+                     (rb-definition-data data book-p))
+             (list :error word "a definition differs from ACL2's mode, execution or STATE declaration")))
+          ((equal word "mutual-recursion")
+           (if (or (not book-p) (rb-clique-execution-p data wrld))
+               (list* "define" (car (rb-definition-xarg :ruler-extenders (cdddar data)))
+                      (rb-clique-data data book-p))
+             (list :error word "a definition differs from ACL2's mode, execution or STATE declaration")))
+          ((equal word "encapsulate")
+           (or (and book-p (not statements-p) (rb-warrant-data data wrld))
+               (if (rb-native-signatures-match-p (car data) wrld)
+                   (list "constrain" (rb-signature-data (car data))
+                         (rb-formula-data (cdr data) statements-p))
+                 (list :error word "a signature differs from ACL2's stored arguments, results or guard"))))
+          ((equal word "defchoose")
+           (append (cons "choose" (take 4 data))
+                   (list (and (cadr (cddddr data))
+                              (generate-variable-lst-simple
+                               (caddr data) (append (cadr data) (caddr data)))))))
+          ((equal word "defthm") (cons "theorem" (rb-formula data statements-p)))
+          ((equal word "defaxiom") (cons "axiom" (rb-formula data statements-p)))
+          ((equal word "defmacro") (list "reserve" (car data)))
+          ((equal word "defattach")
+           (case-match data
+             (((source target) :system-ok t) (list "attach" source target))
+             (& (cons "attach" data))))
+          (t form))))
+
+(defun rb-warrant-table-p (form wrld)
+  (and (equal (car form) "table")
+       (let ((value (cadddr form)))
+         (case-match value
+           (('put-badge-userfn-structure-tuple-in-alist
+             ('make-badge-userfn-structure-tuple ('quote fn) 't ('quote badge)) & &)
+            (and (symbolp fn) (get-warrantp fn wrld) (equal badge (get-badge fn wrld))
+                 (equal (cdr form)
+                        `(badge-table :badge-userfn-structure
+                          (put-badge-userfn-structure-tuple-in-alist
+                           (make-badge-userfn-structure-tuple ',fn t ',badge)
+                           (cdr (assoc :badge-userfn-structure (table-alist 'badge-table world)))
+                           'defwarrant)
+                          :put))))
+           (& nil)))))
+
+(defun rb-proof-context-p (form wrld)
+  (or (rb-warrant-table-p form wrld)
+      (and (consp (cdr form)) (endp (cddr form))
+           (or (equal (car form) "in-theory")
+               (and (equal (car form) "local") (consp (cadr form))
+                    (let ((event (cadr form)))
+                      (or (member-eq (car event) '(defthm in-theory))
+                          (and (eq (car event) 'encapsulate) (null (cadr event))))))))))
 
 ; ITAB maps each name that a statement introduces, the name NAME of each
 ; package that a package statement declares, and (:HIDDEN . NAME) for each
@@ -706,18 +1044,24 @@
 (defun rb-forms (forms n file env wrld count ok attach bad itab)
   (if (endp forms)
       (mv count ok attach (reverse bad) itab)
-    (let ((form (car forms)))
-      (mv-let (msg intros)
-        (cond ((eq (car form) :error) (mv (caddr form) nil))
-              ((eq file :statements)
-               (rb-check-statement (car form) (cdr form) env wrld))
-              (t (mv (rb-check-program (car form) (cdr form) env wrld) nil)))
-        (rb-forms (cdr forms) (+ n 1) file env wrld
-                  (+ count 1)
-                  (if msg ok (+ ok 1))
-                  (if (equal (car form) "attach") (+ attach 1) attach)
-                  (if (and msg (< (len bad) 50)) (cons (cons n msg) bad) bad)
-                  (rb-note-intros intros (not msg) itab))))))
+    (let* ((book-p (eq (rb-kind env) :book))
+           (form (rb-event-data (car forms) book-p (and book-p (eq file :statements)) wrld)))
+      (if (or (and (member-equal (car form) '("set-ignore-ok" "set-irrelevant-formals-ok"
+                                             "set-bogus-mutual-recursion-ok"))
+                   (member-equal (cdr form) '((t) (nil) (:warn))))
+              (and (eq file :program) (rb-proof-context-p form wrld)))
+          (rb-forms (cdr forms) n file env wrld count ok attach bad itab)
+        (mv-let (msg intros)
+          (cond ((eq (car form) :error) (mv (caddr form) nil))
+                ((eq file :statements)
+                 (rb-check-statement (car form) (cdr form) env wrld))
+                (t (mv (rb-check-program (car form) (cdr form) env wrld) nil)))
+          (rb-forms (cdr forms) (+ n 1) file env wrld
+                    (+ count 1)
+                    (if msg ok (+ ok 1))
+                    (if (equal (car form) "attach") (+ attach 1) attach)
+                    (if (and msg (< (len bad) 50)) (cons (cons n msg) bad) bad)
+                    (rb-note-intros intros (not msg) itab)))))))
 
 ; Returns (mv count ok attach bad itab) for the file NAME.  COUNT is NIL if
 ; the file cannot be read.
@@ -830,9 +1174,7 @@
 (defun rb-complete-packages (states kind itab tally)
   (cond ((endp states) tally)
         ((and (eq kind :library)
-              (member-equal (car (car states))
-                            '("COMMON-LISP" "KEYWORD" "ACL2"
-                              "ACL2-INPUT-CHANNEL" "ACL2-OUTPUT-CHANNEL")))
+              (member-equal (car (car states)) *bx-ground-packages*))
          (rb-complete-packages (cdr states) kind itab tally))
         (t (rb-complete-packages
             (cdr states) kind itab

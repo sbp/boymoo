@@ -1,18 +1,17 @@
-# Well-formed exporter forms
+# Exporter record grammar
 
-The proofs cover the statement and program outputs of `bx-library-forms`
-and `bx-book-export-forms`. A form is the pair `(WORD ARGS)` as ACL2 data.
-`wf-statement-form-p` and `wf-program-form-p` recognize the data that
-the format tables specify. The statement recognizer includes the
-non-keyword name rule from the language and requires every formula
-in a constraint to have a name. The recognizers use the grammar in
-`well-formed-syntax.lisp` and ACL2's rules for translated terms and
-legal variables. The specification is in `spec/formats.md` and
-`spec/language.md`.
+The proofs cover the statement and program records returned by
+`bx-library-forms` and `bx-book-export-forms`. A record is the pair
+`(WORD ARGS)` as ACL2 data. `wf-statement-form-p` and `wf-program-form-p`
+recognize the record grammar in `well-formed-syntax.lisp`, using ACL2's
+rules for translated terms and legal variables. The statement recognizer
+requires non-keyword names and a name for every constraint formula.
+The admission check in `checks/admission.py` loads the native ACL2 events
+written by the exporter.
 
 ## Made-name reuse in nested constraints
 
-Two distinct `constrain` statements from one export can introduce the same
+Two distinct `constrain` records from one export can introduce the same
 made name. ACL2 associates both signatures in this example with the
 constraint owned by `WF-OUTER`. Each statement names the unnamed corollary
 from that owner and its position, so each introduces
@@ -61,8 +60,8 @@ interval is `(0, hi]` for the library and `(lo, hi]` for a book.
 | `well-formed-book-statements` | With the world property checks, the statements returned by `bx-book-export-forms` form a proper list whose members satisfy the statement recognizer, including its name rules. |
 | `well-formed-library-statement-with-names` | With the world property checks, every individual statement returned by `bx-library-forms` satisfies the statement recognizer, including its name rules. |
 | `well-formed-book-statement-with-names` | With the world property checks, every individual statement returned by `bx-book-export-forms` satisfies the statement recognizer, including its name rules. |
-| `well-formed-library-program` | With the world property checks, a property-list world with symbol attachment targets, well-shaped successful translations and ground functions with stored bodies, every program form returned by `bx-library-forms` has the shape of its format. |
-| `well-formed-book-program` | With the world property checks, a property-list world with symbol attachment targets and well-shaped successful translations, every program form returned by `bx-book-export-forms` has the shape of its format. |
+| `well-formed-library-program` | With the world property checks, a property-list world with symbol attachment targets, well-shaped successful translations and ground functions with stored bodies, every program record returned by `bx-library-forms` satisfies the program record recognizer. |
+| `well-formed-book-program` | With the world property checks, a property-list world with symbol attachment targets and well-shaped successful translations, every program record returned by `bx-book-export-forms` satisfies the program record recognizer. |
 | `well-formed-fresh-constraint-name` | For any inputs, `bx-fresh-name` returns `NIL` or a non-keyword symbol in the source function's package that `bx-in-use-p` finds unused in the supplied world. |
 | `constraint-statement-or-missing-name-note` | For any inputs, `bx-constrain-stmt` returns one item for the constraint. If a formula has name `NIL`, the item is a note with the functions followed by all non-`NIL` formula names. Otherwise the item is a `constrain` statement. |
 | `constraint-missing-name-note-names-introductions` | If any formula has name `NIL`, a name occurs in the note data exactly when it is among the functions or is a non-`NIL` formula name. This uses no world hypothesis. |
@@ -150,7 +149,7 @@ On 2026-11-28, run by `sh export/prove.sh`, ACL2 8.7 certified all six
 books and the script printed `all well-formedness checks passed`, in
 138 seconds by the clock of `export/prove.sh`.
 
-## Scope of recognition
+## Record fields
 
 The recognizers check the word, exact number and shape of fields, and
 proper lists. They check symbols for names, nonempty strings for
@@ -177,9 +176,8 @@ choice bodies refer only to their allowed variables. The checker is
 responsible for the proofs needed to admit statements. Dependencies
 between an attachment and the functions it names are a runner concern.
 
-The theorems concern the forms that are returned, including any forms
-returned when the library's ordering walk uses up its fuel. Completeness,
-order, faithfulness to the ACL2 events, and guard verification are
-separate properties. Notes and prover's aids are separate return
-values. Printing, reading and the bytes written to files are outside
-this data-level property.
+The theorems apply to the returned records, including the records returned
+when the library's ordering walk reaches its fuel limit. The structure,
+faithfulness, guard and round-trip proofs establish their respective
+properties of the core and printer. The native admission check verifies
+that ACL2 accepts the written events.

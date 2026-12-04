@@ -1,1 +1,1 @@
-(hidden-package "C-PKG" (ACL2::|a| ACL2::Z))
+(defpkg "C-PKG" (COMMON-LISP::QUOTE (ACL2::|a| ACL2::Z)) COMMON-LISP::NIL COMMON-LISP::NIL COMMON-LISP::T)

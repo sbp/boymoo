@@ -109,25 +109,31 @@ typedef struct {
     size_t len;
     int pkg;     /* the package whose symbol it is */
     int prim;    /* the number of the primitive it names, or -1 */
+    int startup; /* its name is occupied in the initial world */
+    int upgrade; /* the number of arguments to its supported verify-termination event */
+    int stobj;   /* a fieldless stobj name or its reserved live-variable name */
     long fn;     /* its function record, or -1 */
 } Sym;
 typedef struct {
     unsigned char *name;
     size_t len;
-    int declared, hidden;
+    int declared, hidden, startup;
     size_t imports;    /* index of its list of imports among the constants */
 } Pkg;
 extern Sym *syms;
 extern size_t nsyms;
 extern Pkg *pkgs;
-extern V S_QUOTE, S_LAMBDA, S_IF, S_LIST, S_RETURN_LAST, S_MBE1_RAW;
+extern V S_QUOTE, S_LAMBDA, S_IF, S_LIST, S_MV, S_RETURN_LAST, S_MBE1_RAW;
+extern V S_LET, S_MV_LET, S_STATE, S_DECLARE, S_IGNORE, S_IGNORABLE;
 void data_init(void);
 long pkg_find(const unsigned char *name, size_t len);
 V intern_in(int pkg, const unsigned char *name, size_t len);
-void declare_package(int hidden);   /* name and imports on the stack */
+void declare_package(int hidden, int startup);   /* name and imports on the stack */
 V mkstring(const unsigned char *s, size_t len);
 long current_package(void);         /* the package of bare symbols, or -1 */
 void set_current_package(long pkg);
+int current_package_has_symbol(const unsigned char *name, size_t len,
+                               const char *package, size_t package_len);
 void in_package(void);              /* (in-package NAME), NAME on the stack */
 const unsigned char *skip_space(const unsigned char *p, const unsigned char *e, long *lines);
 const unsigned char *form_end(const unsigned char *p, const unsigned char *e, long *lines);
@@ -148,11 +154,37 @@ enum { P_ACL2_NUMBERP, P_BAD_ATOM_LE, P_TIMES, P_PLUS, P_MINUS, P_RECIP,
        P_STRINGP, P_SYMBOL_NAME, P_SYMBOL_PACKAGE_NAME, P_SYMBOLP, NPRIMS };
 extern const char *const prim_pkg[NPRIMS], *const prim_name[NPRIMS];
 extern int prelude;                 /* whether the runner starts with the prelude (-j) */
-void index_define(const unsigned char *p, const unsigned char *e, int file, long line);  /* the form p..e */
+void index_definitions(const unsigned char *p, const unsigned char *e, int file, long line, int startup);
 void set_attach(void);              /* two symbols on the stack */
 void build_all(void);
 V run_term(void);                   /* the term on the stack */
 extern unsigned long defs_built;
+
+/* events.c: definition groups and program and package files */
+typedef struct {
+    const unsigned char *next, *end;
+    int single;
+} CoreDefinitions;
+typedef struct {
+    const unsigned char *name, *formals, *body, *end;
+} CoreDefinition;
+CoreDefinitions core_definitions(const unsigned char *p, const unsigned char *e);
+int core_next_definition(CoreDefinitions *group, CoreDefinition *definition);
+long core_definition_arity(CoreDefinition definition);
+int core_in_package(const unsigned char *p, const unsigned char *e);
+typedef enum { CORE_STARTUP, CORE_PACKAGES, CORE_PROGRAM } CoreTextKind;
+void load_core_text(const unsigned char *text, size_t size, CoreTextKind kind, int file);
+void load_ground(void);
+typedef struct {
+    V names, value, body;
+} CoreBinding;
+typedef struct CoreScope {
+    V names;                    /* a formal list or one bound name */
+    long first;                 /* first slot relative to the frame */
+    const struct CoreScope *outer;
+} CoreScope;
+int core_read_binding(V term, long arity, CoreBinding *binding);
+long core_scope_index(V name, const CoreScope *scope);
 
 /* sys.c: every contact with the system */
 enum { S_VALUE = 0, S_NO_VALUE = 1, S_INPUT = 2, S_MEMORY = 3 };

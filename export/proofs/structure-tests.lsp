@@ -2,6 +2,7 @@
 
 (logic)
 (set-verify-guards-eagerness 0)
+(defpkg "BOYMOO-STRUCTURE-TEST" nil)
 
 ; The test driver projects the declarations used by the order theorem
 ; directly from spec/ground.txt.
@@ -30,12 +31,14 @@
       (structure-test-packages (cdr packages) declarations
                                (structure-record-imports name imports table)))))
 
-(defun structure-test-ground-package-rules (packages)
-  (cond ((endp packages) nil)
-        ((equal (car packages) "COMMON-LISP")
-         (structure-test-ground-package-rules (cdr packages)))
-        (t (cons (structure-package-rule (car packages))
-                 (structure-test-ground-package-rules (cdr packages))))))
+; The named package axioms of the initial world. The import comparison
+; also checks the declarations of packages without a named axiom.
+(defun structure-test-ground-package-rules (packages wrld)
+  (if (endp packages)
+      nil
+    (let* ((name (structure-package-rule (car packages)))
+           (rest (structure-test-ground-package-rules (cdr packages) wrld)))
+      (if (getpropc name 'theorem nil wrld) (cons name rest) rest))))
 
 (defun structure-test-same-members-p (a b)
   (and (subsetp-equal a b) (subsetp-equal b a)))
@@ -53,7 +56,7 @@
          (packages (structure-test-packages *structure-ground-packages* package-decls
                                             (structure-ground-packages)))
          (rules (append (strip-cars (structure-test-select :axiom projection))
-                        (structure-test-ground-package-rules package-names)))
+                        (structure-test-ground-package-rules package-names wrld)))
          (names (structure-ground-names definitions)))
     (and (structure-ground-contextp definitions wrld signatures names packages)
          (structure-test-same-members-p package-names *structure-ground-packages*)
@@ -227,17 +230,17 @@
                      ((:not-in-use (structure-example-choice))))))))))
 
 (defun structure-test-import-shadowing ()
-  (let ((forms '(("package" ("ACL2-PC" (acl2::structure-example-import)))
+  (let ((forms '(("package" ("BOYMOO-STRUCTURE-TEST" (acl2::structure-example-import)))
                  ("theorem"
                   (structure-example-import-theorem
-                   (quote acl2-pc::structure-example-import))))))
+                   (quote boymoo-structure-test::structure-example-import))))))
     (mv-let (notes signatures names packages seen)
       (bx-check-stmts forms nil nil (structure-ground-packages) nil nil)
       (declare (ignore signatures names packages seen))
       (and (equal (bx-select :note notes)
                   '(("form that could not be admitted in order"
                      (nil structure-example-import-theorem
-                      ((:name-imported (acl2-pc::structure-example-import)))))))
+                      ((:name-imported (boymoo-structure-test::structure-example-import)))))))
            (not (structure-orderp forms nil nil (structure-ground-packages)))))))
 
 (defun structure-test-invalid-library ()

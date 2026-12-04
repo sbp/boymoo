@@ -1,7 +1,7 @@
 /* Definitions, the compiler and the machine that computes values
    (spec/language.md, section 4).
 
-   Loading program text only indexes each define form: the names of its
+   Loading program text only indexes each definition event: the names of its
    functions and their numbers of arguments, and the current package in
    force where it stands.  A line is read, with that package current, and
    compiled when one of its functions is first called.  The compiler
@@ -52,10 +52,10 @@ unsigned long defs_built;
 /* The prelude: five functions that the runner has from the start when
    it is run with -j: ash and binary-logxor, which num.c computes, and
    length, char and subseq, which runner/prelude.c computes, as in the
-   reference runner.  A define form of the program text for one of them
+   reference runner.  A definition event of the program text for one of them
    is read and not used: the runner computes ACL2's definition itself, as
    ACL2 computes these functions by the code of the Lisp under it.  Each
-   has no define form, so it is never compiled nor inlined: the
+   has no definition event, so it is never compiled nor inlined: the
    interpreter runs its code, one instruction O_JET, and natv calls
    jet_entry. */
 int prelude;
@@ -116,9 +116,12 @@ static long fn_of(V s)
     f->code.op = NULL;
     f->code.n = f->code.maxstack = 0;
     natv[nfns] = nat_interp;
-    for (j = 0; prelude && j < NJETS; j++)
+    for (j = 0; j < NJETS; j++)
         if (strlen(jet_name[j]) == y->len && memcmp(jet_name[j], y->name, y->len) == 0 &&
             strlen(jet_pkg[j]) == p->len && memcmp(jet_pkg[j], p->name, p->len) == 0) {
+            y->startup = 1;
+            if (!prelude)
+                break;
             f->arity = jet_arity[j];
             f->built = 1;
             f->code.op = jet_code[j];
@@ -130,84 +133,46 @@ static long fn_of(V s)
 
 static void bad(const char *what, V v) { stop(S_INPUT, what, v); }
 
-/* The first byte after the whitespace at P, which must be there and must
-   not end the list: NULL if there is none, or if ')' or the end of the
-   text follows it. */
-static const unsigned char *spaced(const unsigned char *p, const unsigned char *e)
+/* Records the names and arities of the definitions in the event P..E.
+   The bodies are read when the first function in the group is called. */
+void index_definitions(const unsigned char *p, const unsigned char *e, int file, long line, int startup)
 {
-    if (p == NULL || p == e || (*p != ' ' && *p != '\n' && *p != ';'))
-        return NULL;
-    p = skip_space(p, e, NULL);
-    return p == e || *p == ')' ? NULL : p;
-}
-
-/* The place after the datum at P, which must not be empty; NULL if there
-   is none. */
-static const unsigned char *skipped(const unsigned char *p, const unsigned char *e)
-{
-    const unsigned char *q = p == NULL ? NULL : skip_datum(p, e);
-    return q == p || q == e ? NULL : q;
-}
-
-/* Records the functions of the define form P..E, a form that form_end
-   has passed, from its '(' to its last ')'.  Its symbols are read with
-   the current package; its bodies are only skipped.  Where two forms
-   define one function, the later is in force (spec/formats.md,
-   section 5). */
-void index_define(const unsigned char *p, const unsigned char *e, int file, long line)
-{
-    const unsigned char *start = p, *q;
-    long k, n;
+    CoreDefinitions group = core_definitions(p, e);
+    CoreDefinition definition;
     int pos = 0;
-    V name;
-    p = skipped(spaced(p + 7, e), e);     /* the ruler-extenders */
-    if (p == NULL)
-        bad("not in the format: a define form", NOV);
-    while (*p != ')') {
-        p = spaced(p, e);
-        if (p == NULL || *p != '(')
-            bad("not in the format: a definition", NOV);
-        p = read_datum(p + 1, e);
+    while (core_next_definition(&group, &definition)) {
+        V name;
+        long k, arity;
+        read_datum(definition.name, definition.end);
         name = stk[--sp];
-        p = spaced(p, e);
-        if (!IS_SYM(name) || p == NULL)
+        if (!IS_SYM(name))
             bad("not in the format: a definition", NOV);
-        if (*p == '(') {
-            /* The formals: count the elements of the list. */
-            for (n = 1, q = skipped(p + 1, e); q != NULL && *q != ')'; n++)
-                q = skipped(spaced(q, e), e);
-            if (q == NULL)
-                bad("not in the format: the formals of a definition", NOV);
-            p = q + 1;
-        } else {
-            p = read_datum(p, e);
-            if (stk[--sp] != NIL)
-                bad("not in the format: the formals of a definition", NOV);
-            n = 0;
-        }
-        q = skipped(spaced(p, e), e);     /* the body */
-        if (q == NULL || *q != ')')
-            bad("not in the format: a definition", NOV);
-        p = q + 1;
+        arity = core_definition_arity(definition);
         if (syms[SYMIDX(name)].prim >= 0)
-            bad("a define form defines a primitive:", name);
+            bad("an event defines a primitive:", name);
+        if (syms[SYMIDX(name)].stobj)
+            bad("an event defines a single-threaded object's reserved name:", name);
         k = fn_of(name);
+        if (!startup && (syms[SYMIDX(name)].startup || syms[SYMIDX(name)].pkg == 0))
+            bad("an event defines an initial-world function or introduces one in COMMON-LISP:", name);
+        if (startup)
+            syms[SYMIDX(name)].startup = 1;
         if (fns[k].code.op != NULL && fns[k].code.op[0] == O_JET) {
-            pos++;             /* a function of the prelude stays the prelude's */
+            pos++;
             continue;
         }
-        if (fns[k].line == start)
-            bad("a define form defines a function twice:", name);
-        fns[k].line = start;   /* a later definition is in force */
+        if (fns[k].line == p)
+            bad("an event defines a function twice:", name);
+        fns[k].line = p;
         fns[k].end = e;
         fns[k].file = file;
         fns[k].lineno = line;
         fns[k].pkg = current_package();
         fns[k].pos = pos++;
-        fns[k].arity = n;
+        fns[k].arity = arity;
     }
-    if (pos == 0 || e - p != 1 || *p != ')')
-        bad("not in the format: a define form", NOV);
+    if (pos == 0)
+        bad("not in the format: a definition event", NOV);
 }
 
 void set_attach(void)
@@ -301,7 +266,7 @@ static V resolve(V s)
     return s;
 }
 
-static void comp(V x, V scope, int tail, int nest)
+static void comp(V x, const CoreScope *scope, int tail, int nest)
 {
     V h, args, y;
     long n, i, k, d;
@@ -310,9 +275,8 @@ static void comp(V x, V scope, int tail, int nest)
     if (nest > MAXNEST)
         bad("a term nested more deeply than the runner allows", NOV);
     if (IS_SYM(x)) {
-        for (i = 0, y = scope; IS_CONS(y) && CAR(y) != x; y = CDR(y))
-            i++;
-        if (!IS_CONS(y))
+        i = core_scope_index(x, scope);
+        if (i < 0)
             bad("not a term: a variable that is not bound:", x);
         emit(O_VAR);
         emit(i);
@@ -339,6 +303,7 @@ static void comp(V x, V scope, int tail, int nest)
         bad("not a term:", x);
     if (IS_CONS(h)) {
         V formals = IS_CONS(CDR(h)) ? CAR(CDR(h)) : NIL;
+        CoreScope locals = {formals, 0, NULL};
         if (CAR(h) != S_LAMBDA || length(h) != 3 || !variables(formals) ||
             length(formals) != n)
             bad("not a term:", x);
@@ -348,13 +313,13 @@ static void comp(V x, V scope, int tail, int nest)
             emit(O_REBIND);
             emit(n);
             depth = n;
-            comp(CAR(CDR(CDR(h))), formals, 1, nest + 1);
+            comp(CAR(CDR(CDR(h))), &locals, 1, nest + 1);
         } else {
             long d0 = depth - n, outer = fbase;
             emit(O_ENTER);
             emit(d0 - outer);
             fbase = d0;
-            comp(CAR(CDR(CDR(h))), formals, 0, nest + 1);
+            comp(CAR(CDR(CDR(h))), &locals, 0, nest + 1);
             fbase = outer;
             emit(O_LEAVE);
             emit(d0 - outer);
@@ -383,6 +348,55 @@ static void comp(V x, V scope, int tail, int nest)
         comp(CAR(CDR(CDR(args))), scope, tail, nest + 1);
         if (!tail)
             cb[l2] = (long)cb_n;
+        return;
+    }
+    if (h == S_MV) {
+        if (n < 2)
+            bad("not a term: MV needs at least two results:", x);
+        for (y = args; IS_CONS(y); y = CDR(y))
+            comp(CAR(y), scope, 0, nest + 1);
+        emit(O_CONST);
+        emit((long)add_const(NIL));
+        up(1);
+        for (i = 0; i < n; i++) {
+            emit(O_PRIM);
+            emit(P_CONS);
+            depth--;
+        }
+        if (tail)
+            emit(O_RET);
+        return;
+    }
+    if (h == S_LET || h == S_MV_LET) {
+        CoreBinding binding;
+        if (!core_read_binding(x, n, &binding))
+            bad("not a term: invalid binding:", x);
+        d = depth;
+        n = h == S_MV_LET ? length(binding.names) : 0;
+        if (h == S_MV_LET && (n < 2 || !variables(binding.names)))
+            bad("not a term: invalid MV-LET variables:", x);
+        comp(binding.value, scope, 0, nest + 1);
+        CoreScope locals = {binding.names, d - fbase + (h == S_MV_LET ? 1 : 0), scope};
+        for (i = 0; i < n; i++) {
+            emit(O_VAR);
+            emit(d - fbase);
+            up(1);
+            for (k = 0; k < i; k++) {
+                emit(O_PRIM);
+                emit(P_CDR);
+            }
+            emit(O_PRIM);
+            emit(P_CAR);
+        }
+        comp(binding.body, &locals, tail, nest + 1);
+        if (!tail) {
+            /* Replace the binding slots with the body's result. */
+            emit(O_ENTER);
+            emit(d - fbase);
+            emit(O_LEAVE);
+            emit(d - fbase);
+            depth = d + 1;
+        }
         return;
     }
     if (h == S_RETURN_LAST && n == 3 && IS_CONS(CAR(args)) && CAR(CAR(args)) == S_QUOTE &&
@@ -415,43 +429,46 @@ static void comp(V x, V scope, int tail, int nest)
 
 static void compile(V body, V formals, Code *c)
 {
+    CoreScope scope = {formals, 0, NULL};
     cb_n = 0;
     fbase = 0;
     depth = maxdepth = length(formals);
-    comp(body, formals, 1, 0);
+    comp(body, &scope, 1, 0);
     c->op = xalloc(NULL, 0, cb_n * sizeof(long));
     memcpy(c->op, cb, cb_n * sizeof(long));
     c->n = cb_n;
     c->maxstack = (size_t)maxdepth + 1;
 }
 
-/* Reads and compiles the define form of the function K, with the
-   current package that was in force where the form stands. */
+/* Reads and compiles the group in the package in force at its event. */
 static void build(long k)
 {
-    const unsigned char *p = fns[k].line + 7, *e = fns[k].end, *q;
+    CoreDefinitions group;
+    CoreDefinition definition;
     size_t base = sp, i;
-    long j, pkg = current_package();
-    V d;
-    Code c;
+    long pkg = current_package();
     set_place(fns[k].file, fns[k].lineno);
     set_current_package(fns[k].pkg);
-    while ((q = spaced(p, e)) != NULL)
-        p = read_datum(q, e);
+    group = core_definitions(fns[k].line, fns[k].end);
+    while (core_next_definition(&group, &definition)) {
+        read_datum(definition.name, definition.end);
+        read_datum(definition.formals, definition.end);
+        read_datum(definition.body, definition.end);
+    }
     set_current_package(pkg);
-    if (e - p != 1 || *p != ')')
-        bad("not in the format: a define form", NOV);
-    for (i = base + 1; i < sp; i++) {
-        d = stk[i];
-        if (length(d) != 3 || !IS_SYM(CAR(d)) || !variables(CAR(CDR(d))))
+    for (i = base; i < sp; i += 3) {
+        V name = stk[i], formals = stk[i + 1];
+        long j;
+        Code code;
+        if (!IS_SYM(name) || !variables(formals))
             bad("not in the format: a definition", NOV);
-        j = fn_of(CAR(d));
+        j = fn_of(name);
         if (fns[j].line != fns[k].line)
-            continue;   /* a later line defines it */
-        if (fns[j].arity != length(CAR(CDR(d))))
+            continue;
+        if (fns[j].arity != length(formals))
             bad("not in the format: a definition", NOV);
-        compile(CAR(CDR(CDR(d))), CAR(CDR(d)), &c);
-        fns[j].code = c;
+        compile(stk[i + 2], formals, &code);
+        fns[j].code = code;
         fns[j].built = 1;
         defs_built++;
     }
@@ -620,7 +637,7 @@ long fn_lookup(V s)
 char *trap_active;
 jmp_buf stop_trap;
 
-/* Builds the define form of K as a call would, but a stop is caught: it
+/* Builds the definition event of K as a call would, but a stop is caught: it
    is then left unbuilt, so that the call, when the interpreter makes it,
    stops as the reference does. */
 int try_build(long k)

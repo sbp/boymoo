@@ -1,7 +1,7 @@
 # H3 tactics
 
-H3 produces ACL2 Core proofs for theorem, definition, and constraint
-obligations. Slice tactics select a recipe by theorem name or formula
+H3 produces checker proof certificates for theorem, definition and
+constraint obligations in ACL2 Core statements. Slice tactics select a recipe by theorem name or formula
 shape. Book tactics look up facts, normalize terms, and try arithmetic,
 induction, measure, and witness recipes.
 

@@ -39,11 +39,14 @@
                     '(boymoo-core-hidden::acl2-pkg-witness))
     (let ((form (car forms)))
       (case (car form)
-        (define
+        (defun
          (core-test-program (cdr forms)
-                            (revappend (cddr form) definitions)
+                            (cons (list (cadr form) (caddr form) (car (last form)))
+                                  definitions)
                             attachments))
-        (attach
+        (mutual-recursion
+         (core-test-program (append (cdr form) (cdr forms)) definitions attachments))
+        (defattach
          (core-test-program (cdr forms) definitions
                             (cons (cdr form) attachments)))
         (otherwise (er hard 'core-test-program "Unknown form ~x0." form))))))

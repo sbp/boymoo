@@ -2,7 +2,7 @@
 
 H2 constructs certificates for definitions, constraints, and theorems in
 the canonical input format in `spec/formats.md`. The books use ACL2
-Core in the *BOYMOO-PROVER* package and load in the order of [ORDER](ORDER).
+Light in the *BOYMOO-PROVER* package and load in the order of [ORDER](ORDER).
 The [book responsibilities](OWNERS.md) and [signatures](sig/) describe
 the search operations and their data.
 

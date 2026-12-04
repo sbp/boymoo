@@ -24,9 +24,8 @@ F=build/runner-fast/boymoo-run-fast
 R=build/runner/boymoo-run
 make -f runner-fast/Makefile > /dev/null || exit 1
 make -f runner/Makefile > /dev/null || exit 1
-LIB="-p spec/ground.txt -p build/export/library.statements"
 PROG=build/export/library.program
-if [ ! -f $PROG ] || [ ! -f build/export/library.statements ]; then
+if [ ! -f "$PROG" ]; then
     echo "runner-fast/bench.sh: run sh runner/test.sh or sh export/run.sh first" >&2
     exit 1
 fi
@@ -68,7 +67,7 @@ status=0
 printf '%-10s %8s %8s %6s %s\n' book ref-cpu fast-cpu ratio value > $B/table.txt
 for b in $BOOKS; do
     E=build/export/books/$B/$b
-    A="$LIB -p $E.statements $PROG $E.program"
+    A="-w $PROG -p $E.statements $E.program"
     echo "(bench-$b)" | tr a-z A-Z | sed 's/^(/(ACL2::/' > $B/call.in
     "$F" $A < $B/call.in > /dev/null 2>&1
     "$R" $A < $B/call.in > $B/$b.ref.out 2> /dev/null

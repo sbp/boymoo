@@ -1149,18 +1149,11 @@
 (defun qir-out-string (s acc)
   (qir-out-chars s 0 (length s) acc))
 
-(defun qir-digits (n acc fuel)
-  (declare (xargs :measure (nfix fuel)))
-  (if (or (zp fuel) (not (natp n)) (< n 10))
-      (cons (code-char (+ 48 (nfix n))) acc)
-    (qir-digits (floor n 10) (cons (code-char (+ 48 (mod n 10))) acc)
-                (- fuel 1))))
-
 (defun qir-out-int (n acc)
   (let ((n (ifix n)))
     (if (< n 0)
-        (reverse-onto (qir-digits (- n) nil 400) (cons #\- acc))
-      (reverse-onto (qir-digits n nil 400) acc))))
+        (reverse-onto (natural-number-digits (- n) nil 400) (cons #\- acc))
+      (reverse-onto (natural-number-digits n nil 400) acc))))
 
 ; Writes the letters of S in lower case.
 (defun qir-out-lower (s i left acc)

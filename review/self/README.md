@@ -6,32 +6,22 @@ Run from the repository root.
 sh review/self/run.sh
 ```
 
-On 2026-11-28 the steps of this command after its two builds, run on
-the statements that `checker/build.sh` had exported, gave `accepted`
-on the JavaScript checker and on the reference runner, with the
-checker's library as the library and its proofs as the library's
-proofs. The 256 statements include 223 definitions and 108 entries
-with termination obligations. The generated source proofs cover all
-108 entries, with zero skips. The
-checker's library, which `checker/build.sh` writes to
-`build/checker/library.statements`, holds ACL2's definitions of `nth`
-and `char`; the generator writes the termination proof of `nth`, its
-one recursive definition, to `build/self/library/checker.proofs`, the
-library's proofs.
+The script builds the checker and reference runner. It joins
+`spec/ground.txt` and `build/checker/library.statements` as the
+initialization source in `build/self/startup`. The selected ACL2 library
+functions are available before proof checking. The generator writes
+certificates for the termination obligations of the checker and its
+logical-body projection. It passes the initialization source, the
+exported statements and the appropriate proofs to both checkers.
 
-The script builds the checker with `checker/build.sh` and the runner
-with `runner/Makefile`. The generator
-uses the exported statements and the clauses and definitions of
-`spec/ground.txt`. It writes the source and logical-body checks to
-`build/self/` and passes each input to both checkers. A checker reads
-the library's proofs first, so the source proofs leave out each helper
-entry that those already hold (`forms/forms.sh repeats`).
-With `BOYMOO_SCRATCH` set, it writes to that directory in place of
-`build/self/`. The commit suite (`sh test.sh`, `suite/README.md`) runs it
-as the job `review.self`; the suite sets `BOYMOO_SUITE` and has built the
-checker, the runner and the forms tool first, and the script then builds
-neither the checker nor the runner.
-[run.sh](run.sh)
+Both checkers must give `accepted` for each projection. The script reports
+the recursive entries proved and the number of skips. The output goes to
+`build/self/` or to `BOYMOO_SCRATCH` if set. The suite's `review.self` job
+uses the checker and runner built by its dependencies. [run.sh](run.sh)
+
+On 2026-12-03, `sh review/self/run.sh` with the built checker and runner
+proved 134 recursive entries with zero skips. Both the reference-runner
+and JavaScript checkers accepted the source and logical-body projections.
 
 ## Writing proofs
 
@@ -118,77 +108,33 @@ appropriate test. [descent.py](descent.py)
 
 ## Logical-body comparison
 
-The 14 functions containing `mbe`, in 13 statements, are listed in
-`build/self/mbe.tsv`.
+On 2026-12-03, `sh review/self/run.sh` listed 26 functions containing
+`mbe` in 25 statements in `build/self/mbe.tsv`.
 The run constructs a statement file in which each `mbe` is replaced
 by its logical half and checks the proofs for that file with both
-checkers. On 2026-11-28 both gave `accepted`. For each affected
-statement the two walks gave the same ordered obligations after
+checkers. Both gave `accepted`. For each affected statement the two
+walks gave the same ordered obligations after
 erasing nested `mbe` wrappers in clause terms.
 
-Twelve clauses differ in their exact text before that erasure.
-The entries of `CALLS-P`, `RENAME-CALLS` and `WALK` account for
-three, one and eight of these clauses, respectively. In eleven of
-the clauses the wrapper is in an argument of the measure comparison.
-In the remaining clause it is in a ruler test of `CALLS-P`.
+Fifteen clauses differ in their exact text before that erasure.
+`CALLS-P` accounts for three and the `WALK` and `RECORD` group for
+eight. `RENAME-CALLS`, `CORE-REMOVE-SIGNATURE`, `CORE-WITNESS-BODY-P`
+and `CORE-WITNESSES` each account for one.
 Section 6 of `spec/logic.md` skips the executable half during
 the walk. The terms copied from recorded arguments and tests retain
 their wrappers. Proofs of the exported statements cite the equation
 of `return-last` wherever a comparison needs the logical argument.
 
-Passing the logical-body proofs with the exported statements shows
-that the two differ. On 2026-11-28 both commands below gave
-`rejected proofs 1778`, a `substitute` step of the lemma
-`ACL2::SELF-LEX-BARE-UPPER`. `LEX-BARE` contains `mbe`, and the
-lemma's proof opens its logical body.
-
-```sh
-sh checker-js/check.sh build/checker/library.statements build/checker/checker.statements build/self/logical.proofs build/self/library/checker.proofs node
-sh checker/check.sh build/checker/library.statements build/checker/checker.statements build/self/logical.proofs build/self/library/checker.proofs
-```
+The two proof files correspond to their respective statement files.
+Pair `checker.proofs` with the exported checker statements and
+`logical.proofs` with `logical.statements`. Each proof step must match the
+term in the statements it checks, including any wrapper retained in that
+body.
 
 ## Measurements
 
-These are from the steps of `sh review/self/run.sh` after its two
-builds, run on 2026-11-28. `build/self/sizes.tsv` gives the number of
-steps in each obligation and the step total and byte size of each
-source entry, lemma and definition in the proofs. Entry bytes include
-the head and `qed` forms. Step counts count only rule applications.
-
-| Entries in the generated source proofs | Entries | Steps | Bytes |
-|---|---:|---:|---:|
-| Source measures and their 294 obligations | 108 | 3,237 | 881,011 |
-| Lemmas | 67 | 5,334 | 2,061,391 |
-| Definitions in the proofs | 2 | 0 | 252 |
-| All | 177 | 8,571 | 2,942,654 |
-
-53 of the lemmas and both definitions are entries of the library's
-proofs too, and are left out of the source proof file. `wc -lc` gives
-it 6,564 lines and 2,624,459 bytes, and the library's proofs 2,667
-lines and 318,530 bytes: those 55 entries and the measure of `nth`,
-two proofs of five steps in all. Of the 294 source obligations, 254
-take two or three steps, and 86 source entries take five steps in
-total. The ten lexer lemmas, those of `LEX-PLAIN`, `LEX-QUOTED`,
-`LEX-PART`, `LEX-SYMBOL-REST`, `LEX-BARE`, `LEX-SHARP`, `LEX-ATOM`
-and `SKIP-SPACE`, account for 2,470 steps and 1,666,153 bytes. Their
-proofs carry the translated branch terms through case splits and
-substitutions.
-
-| Source entry | Proofs | Steps | Bytes |
-|---|---:|---:|---:|
-| `TENS-UP-TO` | 2 | 106 | 30,758 |
-| `DIGIT-COUNT` | 2 | 70 | 23,261 |
-| `PARSE-LOOP` | 6 | 252 | 111,525 |
-| `WALK` | 22 | 1,322 | 398,744 |
-| `LOAD-GROUND` | 2 | 49 | 15,450 |
-| `RUN` | 3 | 150 | 82,610 |
-
-Each time is the elapsed wall time of one checker command of the run,
-measured with `/usr/bin/time -p` on 2026-11-28 with the checker
-exported and the runner compiled, the middle of three runs. It
-includes the checker wrappers and the whole input.
-
-| Input | JavaScript | Reference runner |
-|---|---:|---:|
-| Source | 0.26 s | 2.76 s |
-| Logical bodies | 0.24 s | 2.52 s |
+`build/self/sizes.tsv` records the number of steps for each obligation
+and step totals and byte sizes for each source entry, lemma and
+definition. Entry sizes include the head and the `qed` form. Step totals
+count rule applications. The checker commands also write the two verdicts
+and their timing files in the output directory.

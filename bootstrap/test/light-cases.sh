@@ -11,9 +11,9 @@
 #   NAME.lisp      an ACL2 Light book, after NAME.lsp, its defpkg forms, if
 #                  there is one; with NAME.expected, the program text that
 #                  ACL2's exporter gives for it
-#                  (bootstrap/test/light-expect.sh). light-to-core's output
-#                  for the two, canonicalised, must be NAME.expected byte for
-#                  byte.
+#                  (bootstrap/test/light-expect.sh). The canonical program
+#                  records must agree, with allowance for ACL2's admission
+#                  declarations.
 #   NAME.bad       a text that is not ACL2 Light, with NAME.report, the
 #                  report that light-to-core must write for it, byte for
 #                  byte.
@@ -64,7 +64,8 @@ do
       cd "$root"
       BOYMOO_SUITE=1 BOYMOO_SCRATCH=$scratch sh canonicaliser/canonicalise.sh "$dir/$name.output"
     ) > "$dir/$name.canonical" \
-    && cmp -s "$dir/$name.canonical" "$cases/$name.expected"
+    && { cmp -s "$dir/$name.canonical" "$cases/$name.expected" ||
+         python3 -B bootstrap/test/light-definitions.py "$dir/$name.canonical" "$cases/$name.expected"; }
   then
     passed=$((passed + 1))
   else

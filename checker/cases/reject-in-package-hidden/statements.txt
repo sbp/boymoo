@@ -1,2 +1,2 @@
 (in-package "H")
-(reserve ACL2::X)
+(ACL2::defmacro ACL2::X COMMON-LISP::NIL COMMON-LISP::NIL)

@@ -42,11 +42,6 @@ if [ -n "${BOYMOO_SUITE-}" ] && [ -n "${BOYMOO_SCRATCH-}" ]
 then
   work=${BOYMOO_SCRATCH%/}
 fi
-# No other script writes build/checker/ while this one does: it holds the
-# directory's lock (export/lock.sh), under which checker/build.sh goes on.
-. export/lock.sh
-lock_directory build/checker
-
 acl=build/checker/acl2
 book=$acl/checker-entry
 exported=build/export/books/$book
@@ -76,6 +71,11 @@ if [ -z "$compiler" ]; then
     done
     [ -z "$stale" ] || sh compiler/bootstrap.sh
 fi
+
+# The checker build holds the directory lock while certifying its books.
+# Hold it for the entry book and executable as well.
+. export/lock.sh
+lock_directory build/checker
 if ! cmp -s compiler/checker-entry.lisp "$book.lisp" ||
    [ ! -f "$book.cert" ] || [ "$acl/check.cert" -nt "$book.cert" ]; then
     cp compiler/checker-entry.lisp "$book.lisp"
@@ -90,7 +90,9 @@ if [ ! -f "$book.cert" ]; then
 fi
 
 if [ ! -s "$exported.program" ] || [ "$book.cert" -nt "$exported.program" ] ||
-  [ build/export/acl2/canon.cert -nt "$exported.program" ]
+  [ build/export/acl2/canon.cert -nt "$exported.program" ] ||
+  [ export/export.lsp -nt "$exported.program" ] || [ export/readback.lsp -nt "$exported.program" ] ||
+  [ spec/ground.txt -nt "$exported.program" ]
 then
     sh export/book.sh "$book"
 fi
@@ -101,15 +103,10 @@ then
     exit 2
 fi
 
-# The export includes the definitions of the checker and the entry book.
-# checker/library.sh and the canonicaliser pick out forms by reading them.
-sh checker/library.sh spec/ground.txt "$exported.statements" \
-  build/export/library.statements "$work/library.statements"
-sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt "$exported.statements" \
-  > "$work/packages"
+# The export contains the checker, its proof context and its entry.
 {
-  cat "$work/packages" build/checker/ground.program "$work/library.statements" "$exported.program"
-  printf '\n(entry BOYMOO::CHECKER-ENTRY)\n'
+  cat "$exported.program"
+  entry_statement BOYMOO::CHECKER-ENTRY
   target_statement "$machine"
 } > "$work/checker.input"
 

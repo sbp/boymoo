@@ -1,6 +1,6 @@
 ; Boymoo, the checker: lists, tries and decimal numbers.
 ;
-; The checker is written in ACL2 Core: every function it defines calls only
+; Every function in the checker calls only
 ; the 32 primitive functions, the 37 functions that the ground theory
 ; defines (spec/logic.md, section 3) and functions defined in these books.
 ; So it uses none of the list functions of ACL2's library, and defines the

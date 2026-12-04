@@ -12,13 +12,13 @@ The command checks `spec/example` and every case in `checker/cases` and
 and that has a step in `proofs.txt` or `library-proofs.txt`. It compares
 both checkers' verdicts with the recorded verdict. After the cases it
 checks the checker's own source using `build/checker/checker.statements`
-and `build/self/checker.proofs`, with the checker's library,
-`build/checker/library.statements`, and its proofs,
-`build/self/library/checker.proofs`, as the library inputs. It runs
-`sh review/self/run.sh` if any of the four is missing or empty,
-with output in `build/steps/self-build.log`. With `REVIEW_SELF` set to a
-directory where `sh review/self/run.sh` wrote its output, it reads the two
-proofs from there instead, and a missing or empty one is an error. With
+and `build/self/checker.proofs`. It installs the ground theory and the
+checker's selected initial library from `build/checker/library.statements`
+before checking that certificate. It runs `sh review/self/run.sh` if the
+source statements, selected initial library or certificate are missing
+or empty, with output in `build/steps/self-build.log`. `REVIEW_SELF` can
+name a directory containing the certificate from `sh review/self/run.sh`.
+With that option, the input files must already exist. With
 `BOYMOO_SCRATCH` set, everything below that the script writes under
 `build/steps/` goes to that directory instead. The commit suite
 (`sh test.sh`, `suite/README.md`) runs it as the job `review.steps`, after
@@ -34,7 +34,9 @@ name, input and the numbers of its forms, then gives separate totals for the cas
 the source as well as an overall total.
 The exit status is zero when every replayable proof certifies and every
 exclusion is accounted for. An unexpected ACL2 failure gives a nonzero
-exit status.
+exit status. This review certifies the generated book of proof steps.
+The acceptance check in `sh checks/run.sh` loads the actual Core and Light
+documents under the conditions in `spec/language.md`.
 
 The same command takes a library, statements, proofs and an optional
 fourth file for the library's proofs. An omitted fourth file means empty
@@ -49,7 +51,7 @@ The command creates `build/steps/empty` itself. It uses one ACL2 process at
 a time. Certification checks both the package commands and the certificate
 annotations. The certificate must have empty annotations for skipped
 proofs and trust tags. The only `defaxiom` events come from explicit input
-`axiom` statements.
+`defaxiom` statements.
 
 ## From the checker to the book
 
@@ -61,8 +63,8 @@ library statement with obligations is given at its `skip` or when the
 library's proofs have ended. After a step, `PROOF-FORM` holds the
 computed clause at the head of its history.
 The trace records that clause beside the number of the step's form in its
-input, counted as a verdict counts forms. The trace reads each input with
-the checker's `text-forms` and `next-form`, so an input may have any layout,
+input, counted as a verdict counts forms. The trace uses `next-core-form`
+for events and `next-form` for proof entries and steps. It supports
 comments, bare symbols and `in-package` forms. A cons in the
 trace has two references to earlier objects, so repeated subterms keep
 their sharing across records.
@@ -84,14 +86,14 @@ code or intern a symbol relative to a hidden package's witness.
 
 | Input | ACL2 event |
 | --- | --- |
-| `package` | A `defpkg` in the certification commands, with the declared imports. ACL2 reads packages before the book, so a package that opens after a hidden declaration is open throughout certification. |
-| `hidden-package` | An auxiliary book supplies a package witness. A second book includes the first locally and exports the witness, so ACL2 can intern in the package during certification while keeping it hidden. |
-| `define` | `defun` or `mutual-recursion`, with the stored body and ruler-extenders. Both halves of an `mbe` appear in the translated `return-last` form. For a `measure` entry the definitions use its measures with `o<`, and cite the last steps of the termination proofs. When every obligation is available the hint uses ACL2's minimal theory. A constant true test around a measured body supplies the single result signature when ACL2's translator requires a base branch. |
-| `constrain` | An `encapsulate` with one signature per function. Each local definition calls its witness on the signature's arguments. A multiple-value witness returns its results as a list using `mv-list`. Each exported theorem opens the local definitions and uses the corresponding witness proof. A constraint with no formulas can use constant witnesses. |
-| `choose` | A statement or proof entry becomes `defchoose` with the given bound and free variables, body and strengthening flag. A fact citation for strengthened choice instantiates ACL2's generated second set of variables with the names in the input. |
-| `theorem` and `lemma` | A named `defthm` uses the last step at `qed`. A `define` entry in the proofs is admitted at the point where the checker admits it. |
-| `axiom` | A `defaxiom` for the exact input formula. Proofs that cite it use the supplied assumption. |
-| `reserve` and repeated statements | These contribute no new ACL2 events. |
+| Ordinary `defpkg` | A `defpkg` in the certification commands, with the declared imports. ACL2 reads packages before the book, so a package that opens after a hidden declaration is open throughout certification. |
+| Hidden `defpkg` | An auxiliary book supplies a package witness. A second book includes the first locally and exports the witness, so ACL2 can intern in the package during certification while keeping it hidden. |
+| `defun`, `mutual-recursion` or a `define` proof entry | `defun` or `mutual-recursion`, with the stored body and ruler-extenders. Both halves of an `mbe` appear in the translated `return-last` form. For a `measure` entry the definitions use its measures with `o<`, and cite the last steps of the termination proofs. When every obligation is available the hints use ACL2's minimal theory, and a computed hint gives each goal of ACL2's measure conjecture only the termination proofs that conclude one of its `o<` or `o-p` literals, or all of them when none does. A constant true test around a measured body supplies the single result signature when ACL2's translator requires a base branch. |
+| `encapsulate` with signatures | An `encapsulate` with one signature per function. Each local definition calls its witness on the signature's arguments. A multiple-value witness returns its results as a list using `mv-list`. Each exported theorem opens the local definitions and uses the corresponding witness proof. A constraint with no formulas can use constant witnesses. |
+| `defchoose` or a `choose` proof entry | The replay states `defchoose` with the given bound and free variables, body and strengthening flag. A fact citation for strengthened choice instantiates ACL2's generated second set of variables with the names in the input. |
+| `defthm` or a `lemma` proof entry | A named `defthm` uses the last step at `qed`. A `define` entry in the proofs is admitted at the point where the checker admits it. |
+| `defaxiom` | A `defaxiom` for the exact input formula. Proofs that cite it use the supplied assumption. |
+| Name reservations and repeated statements | The checker has applied its name and duplication rules before proof replay. |
 
 Termination proofs can mention the functions whose admission they justify.
 In that case ACL2 first proves the steps about fresh, unconstrained
@@ -128,43 +130,37 @@ arguments and measure `m/s` under the tests `(o-p (m/s))` and
 `(o< (m/s) r)`. ACL2 admits the function using `o<`. The induction proves
 that `phi` holds when `r` equals `m`. It uses the first premise at the
 substitutions for the ordinal conditions, and the second premise with
-the induction hypotheses for `phi`. Instantiating `r` with `m` gives
-the exact step formula. With no substitutions the second premise gives
+the induction hypotheses for `phi`. For a conclusion about the native
+event reader, the hint can disable its definitions during induction and
+use the facts in the premises. Instantiating `r` with `m` gives the exact
+step formula. With no substitutions the second premise gives
 `phi` directly.
 
 ## Results
 
-On 2026-11-28, `sh review/steps/run.sh` with ACL2 8.7, with the default
-heap, took 113.58 seconds, exited with status 0 and printed
-`all replayable proofs passed`. This command gives ACL2 a heap of
-1,500 MB:
+On 2026-12-03, `sh review/steps/run.sh` in ACL2 8.7 certified all 443
+checker-source proofs and their 10,967 steps. It also certified 218 case
+proofs and their 665 steps. Fourteen provisional case proofs with 36
+steps were unavailable because their given context could not be admitted.
+Every replayable proof passed.
+
+On 2026-12-03, ACL2 8.7 certified one proof with one step for the package
+import order case. The package name contains the character with code 201.
+The verdict is `accepted`. Reproduce the proof-step check with
 
 ```sh
-SBCL_USER_ARGS="--dynamic-space-size 1500" sh review/steps/run.sh
+mkdir -p build/steps
+: > build/steps/empty
+sh review/steps/run.sh build/steps/empty \
+    checker-js/cases/package-code-order/statements.txt \
+    checker-js/cases/package-code-order/proofs.txt
 ```
 
-| Input | Proofs certified | Steps certified | Seconds |
-| --- | ---: | ---: | ---: |
-| Cases of `spec/example`, `checker/cases` and `checker-js/cases` | 239 of 256 | 704 of 741 | 80.04 |
-| Checker source with verdict `accepted` | 363 of 363 | 8,576 of 8,576 | 27.97 |
-| All inputs | 602 of 619 | 9,280 of 9,317 | 113.58 |
-
-The 17 proofs not certified are those of the cases below, whose context
-ACL2 could not admit; none failed. The source book replays the exported
-bodies and admits the definitions from those proofs in a fresh ACL2 world
-with the `BOYMOO` package. Its certificate has empty annotations for
-axioms, skipped proofs and trust tags.
+The check reports the number of certified, unavailable and failed proofs.
+It treats a step as unavailable when its context requests a definition,
+constraint or theorem that ACL2 cannot admit under the test conditions.
 
 ### Proofs whose context could not be admitted
-
-Three proofs of inputs with verdict `accepted` each have one unavailable
-step.
-
-| Case under `checker-js/cases/` | Forms of `proofs.txt` | Reason |
-| --- | --- | --- |
-| `library-lisp-function` | 2–3 | The proof cites the equation of the new `COMMON-LISP::C-NEW` supplied by the library. ACL2 admits functions in the Common Lisp package during bootstrap only. |
-| `library-proofs-lisp-recursive` | 2–3 | The proof cites the equation of the new `COMMON-LISP::C-LEN` supplied by the library. Its two termination proofs certify independently. ACL2 refuses to introduce the function in the Common Lisp package. |
-| `package-code-order` | 2–3 | The step computes the imports of the package named `"P\E9"`. ACL2 on the tested Lisp treats code 233 as lower case and refuses the package declaration. ACL2 Core tests only ASCII lower case. See `EDGE-CASES.md`, entry 7.2. |
 
 Four provisional proofs depend on equations of given identity functions.
 ACL2 fails to admit the constraints because the constant `nil` witnesses
@@ -172,8 +168,8 @@ leave the goal `(equal nil x)` for arbitrary `x`.
 
 | Case under `checker/cases/` | Input and proof forms | Given constraint |
 | --- | --- | --- |
-| `provisional-library-proofs-end-between-statements` | `proofs.txt` 5–6 | `ACL2::LIBRARY-IDENTITY` in form 3 of `library.txt`, given at the end of `library-proofs.txt`. |
-| `provisional-library-proofs-interleaved` | `library-proofs.txt` 6–7 and 9–10, and `proofs.txt` 2–3 | `LIBRARY-EXAMPLE::IDENTITY` in form 3 of `library.txt`, given by `skip` in form 4 of `library-proofs.txt`. |
+| `provisional-library-proofs-end-between-statements` | `proofs.txt` 5–7 | `ACL2::LIBRARY-IDENTITY` in form 3 of `library.txt`, given at the end of `library-proofs.txt`. |
+| `provisional-library-proofs-interleaved` | `library-proofs.txt` 6–7 and 9–10, and `proofs.txt` 2–4 | `LIBRARY-EXAMPLE::IDENTITY` in form 3 of `library.txt`, given by `skip` in form 4 of `library-proofs.txt`. |
 
 The following provisional proofs depend on given theorem `ACL2::G3`
 from form 2 of each library. At `X = Y = 0` its formula asks for
@@ -217,4 +213,3 @@ certifies.
 | `checker-js/cases/library-proofs-end-between-statements` | ACL2 refuses the new `COMMON-LISP::C-LEN` given at the end of the library's proofs. |
 | `checker-js/cases/library-proofs-partial` | ACL2 refuses the new `COMMON-LISP::C-LEN`, whose two termination proofs certify. The given `C-GIVEN-REC` recurses on the same argument with no base branch. |
 | `checker-js/cases/proof-local-skip` | The skipped local `C-LOCAL-REC` recurses on the same argument with no base branch. |
-| `checker-js/cases/witness-large-arity` | The two constraints require written parameter lists for arities of at least 9,007,199,254,740,992. The witness proof's formula contains no call of a function in those signatures. |

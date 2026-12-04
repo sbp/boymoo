@@ -32,9 +32,9 @@
                         (and digits (list (cons :ranks (reader-decimal digits 0))))))
       nil)))
 
-(defun prover-entry-result (ground library statements aids options)
-  (if (equal ground "")
-      (let ((proof (driver-prove library statements aids options)))
+(defun prover-entry-result (ground library statements aids options check)
+  (if (not check)
+      (let ((proof (driver-prove library statements aids (acons :ground ground options))))
         (and (stringp proof) proof))
     (let* ((result (driver-prove-checked ground library statements aids options))
            (proof (car result))
@@ -44,8 +44,11 @@
            proof))))
 
 (defun prover-entry (text)
-  (let* ((fields (prover-fields text 0 (length text) 6))
-         (options (and fields (prover-entry-options (fifth fields) (sixth fields)))))
-    (and options
+  (let* ((size (length text))
+         (fields (or (prover-fields text 0 size 7) (prover-fields text 0 size 6)))
+         (options (and fields (prover-entry-options (fifth fields) (sixth fields))))
+         (mode (seventh fields)))
+    (and options (or (not mode) (equal mode "unchecked"))
          (prover-entry-result (first fields) (second fields) (third fields)
-                              (fourth fields) (cdr options)))))
+                              (fourth fields) (cdr options)
+                              (and (not mode) (not (equal (first fields) "")))))))

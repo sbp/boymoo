@@ -77,7 +77,9 @@
 
 (defun h3-api-read-declaration (raw)
   (cond ((not (stringp raw)) '(:failure "failure" ""))
-        ((text-starts-with raw '("(define " "(constrain " "(theorem " "(axiom "))
+        ((text-starts-with raw '("(define " "(constrain " "(theorem " "(axiom "
+                                  "(defun " "(mutual-recursion " "(encapsulate "
+                                  "(defthm " "(defaxiom "))
          (h3-api-read raw))
         (t nil)))
 

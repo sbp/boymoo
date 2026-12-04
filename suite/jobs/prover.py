@@ -94,8 +94,8 @@ def table_job(Job, name, run, inputs, rows, est):
     if 'spec/example' in rows:
         inputs.append('spec/example/statements.txt')
     if any(r.startswith('library form ') for r in rows):
-        inputs.append('checks/reader.py')
-        deps.append('termination.measures')
+        inputs.extend(['checks/reader.py', 'forms/forms.sh'])
+        deps.extend(['termination.measures', 'tools.compiled'])
         tools.append('python3')
     if any(r != 'spec/example' for r in rows):
         deps.append('export.library')
@@ -159,13 +159,27 @@ def jobs(ctx):
         outputs=['build/compiler/prover', 'build/compiler/prover-build']
         + ['build/prover/driver/acl2/prover-entry.%s' % k
            for k in ('lisp', 'cert', 'fasl', 'port')],
-        # The jobs after it read the executable, and bootstrap.light the
-        # program text and the entry's statements that it compiled.
         shared=['build/compiler/prover',
-                'build/compiler/prover-build/program',
-                'build/compiler/prover-build/entry.statements'],
+                'build/compiler/prover-build/prover.input',
+                'build/compiler/prover-build/entry.statements']
+        + ['build/prover/driver/acl2/prover-entry.%s' % k
+           for k in ('lisp', 'cert', 'port')],
         tools=['acl2'],
         cpu=1, mem=3400, est=90, timeout=1200))
+
+    out.append(Job(
+        'checks.admission.books.prover',
+        ['sh', 'checks/run.sh', 'admission-books', 'prover'],
+        'check',
+        inputs=['checks/run.sh', 'checks/admission.py', 'bootstrap/test/light-text.sh',
+                'checks/version.lsp', 'prover/**/*.lisp', 'prover/**/ORDER',
+                'compiler/prover-entry.lisp']
+        + [path for path in outputs if '/acl2' in path]
+        + ['build/prover/driver/acl2/prover-entry.%s' % k
+           for k in ('lisp', 'cert', 'port')],
+        deps=['prover.build', 'prover.compiled'],
+        tools=['acl2', 'python3'],
+        cpu=1, mem=2000, est=240, timeout=1800))
 
     out.append(Job(
         'termination.measures',
@@ -252,13 +266,11 @@ def jobs(ctx):
     self_dir = 'build/suite/scratch/review.self'
     out.append(Job(
         'review.self', ['sh', 'review/self/run.sh'], 'build',
-        outputs=[self_dir + '/checker.proofs',
-                 self_dir + '/library/checker.proofs'],
+        outputs=[self_dir + '/checker.proofs'],
         inputs=['review/self/run.sh', 'review/self/*.py', 'checker/skips.py', 'checker/check.sh',
-                'checker/quote.sh', 'checker/build.sh', 'forms/forms.sh',
-                'compiler/frame.sh', 'checks/reader.py',
+                'checker/quote.sh', 'checker/build.sh', 'checks/reader.py',
                 'spec/ground.txt'] + CHECKER_JS,
-        deps=['checker.build', 'runner.build', 'tools.compiled'],
+        deps=['checker.build', 'runner.build'],
         tools=['python3', 'node'], cpu=1, mem=800, est=10, timeout=600))
 
     # sh review/steps/run.sh certifies in ACL2 each step of the proofs of

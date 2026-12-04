@@ -3,7 +3,7 @@
 # files, and then its books, each after the books it includes. From the root
 # of the repository:
 #
-#   sh bootstrap/test/light-text.sh ROOT COMPONENT
+#   sh bootstrap/test/light-text.sh [--files] ROOT COMPONENT
 #
 # ROOT is the directory that holds the components' sources, checker/,
 # compiler/ and prover/ (. from the root of the repository). The books stand
@@ -27,13 +27,22 @@
 #             2026-11-29 (the include-book-alist of its world after it
 #             included the certified entry, 466 books).
 #
-# Each file is followed by a line feed.
+# Each file is followed by a line feed. Its includes of books already in
+# the stream are omitted. With --files, it prints the source paths
+# relative to ROOT, one per line, in assembly order.
 
 set -eu
 
+list_only=no
+if [ "${1-}" = --files ]
+then
+  list_only=yes
+  shift
+fi
+
 if [ $# -ne 2 ]
 then
-  echo "usage: sh bootstrap/test/light-text.sh ROOT checker|compiler|prover" >&2
+  echo "usage: sh bootstrap/test/light-text.sh [--files] ROOT checker|compiler|prover" >&2
   exit 2
 fi
 root=$1
@@ -90,6 +99,12 @@ files() {
   fi
 }
 
+if [ "$list_only" = yes ]
+then
+  files
+  exit
+fi
+
 files \
   | while read -r file
     do
@@ -98,6 +113,6 @@ files \
         echo "light-text.sh: no file $root/$file" >&2
         exit 1
       fi
-      cat "$root/$file"
+      sed '/^(include-book /d' "$root/$file"
       printf '\n'
     done

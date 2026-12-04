@@ -1,1 +1,1 @@
-(choose ACL2::C-FN (ACL2::X) (ACL2::Y) ACL2::X (ACL2::X))
+(defchoose ACL2::C-FN (ACL2::X) (ACL2::Y) ACL2::X (ACL2::X))

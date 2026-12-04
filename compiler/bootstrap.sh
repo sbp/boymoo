@@ -5,11 +5,9 @@
 #     sh compiler/bootstrap.sh
 #
 # compiler/build.sh certifies and exports the books into build/compiler;
-# the input build/compiler/compiler.input is the compiler's program text,
-# after the package statements of the ground theory and of its statements,
-# with the entry BOYMOO-COMPILER::COMPILE-TEXT and then the target
-# statement for this machine (compiler/target.sh), so that each compiler
-# it writes is an executable for this machine. The reference runner,
+# the input build/compiler/compiler.input contains the compiler's program,
+# its standard input entry and the setting for this machine. Its entry
+# installs the startup source when the executable runs. The reference runner,
 # through compiler/compile.sh with a limit of 1,024 megabytes, runs the
 # compiler on that input and writes build/compiler/compiler-1; compiler-1
 # compiles the same input to compiler-2. The script prints the time of
@@ -36,12 +34,6 @@ need_machine_target compiler/bootstrap.sh
 
 dir=build/compiler
 
-# No other script writes build/compiler/ while this one does: it holds the
-# directory's lock (export/lock.sh) to its end, and the compiler/build.sh
-# it runs goes on under it.
-. export/lock.sh
-lock_directory "$dir"
-
 runner=${RUNNER:-build/runner/boymoo-run}
 if [ ! -x "$runner" ]; then
   echo "compiler/bootstrap.sh requires $runner" >&2
@@ -66,14 +58,16 @@ then
   sh compiler/build.sh -d "$dir" -x $books
 fi
 
-# The package statements of the ground theory and of the compiler's
-# statements, which the canonicaliser picks out by reading the forms.
+# The book build holds the directory lock during certification and export.
+# Hold it while bootstrapping from the exported program.
+. export/lock.sh
+lock_directory "$dir"
 input=$dir/compiler.input
-sh canonicaliser/canonicalise.sh -w package -w hidden-package \
-  spec/ground.txt "$dir/compiler.statements" > "$dir/packages"
+compiler_world_text > "$dir/startup.lisp.tmp"
+mv "$dir/startup.lisp.tmp" "$dir/startup.lisp"
 {
-  cat "$dir/packages" "$dir/ground.program" "$dir/library.statements" "$dir/compiler.program"
-  printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  cat "$dir/compiler.program"
+  compiler_entry_statement "$dir/startup.lisp"
   target_statement "$machine"
 } > "$input"
 

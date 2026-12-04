@@ -42,21 +42,20 @@ cp compiler/model/core.lisp compiler/model/package.lsp \
    checks/canon.lsp "$dir/"
 
 cat > "$dir/test.program" <<'PROGRAM'
-(define COMMON-LISP::NIL (ACL2::CORE-LOOP (ACL2::N ACL2::ACC) (COMMON-LISP::IF (COMMON-LISP::< (COMMON-LISP::QUOTE 0) ACL2::N) (ACL2::CORE-LOOP (ACL2::BINARY-+ (COMMON-LISP::QUOTE -1) ACL2::N) (ACL2::BINARY-+ (COMMON-LISP::QUOTE 1) ACL2::ACC)) ACL2::ACC)))
-(define COMMON-LISP::NIL (ACL2::CORE-PLUS-ONE (ACL2::X) ((COMMON-LISP::LAMBDA (ACL2::Y) (ACL2::BINARY-+ ACL2::Y (COMMON-LISP::QUOTE 1))) ACL2::X)))
-(define COMMON-LISP::NIL (ACL2::CORE-REDEFINED (ACL2::X) (COMMON-LISP::QUOTE 0)))
-(define COMMON-LISP::NIL (ACL2::CORE-REDEFINED (ACL2::X) ACL2::X))
-(define COMMON-LISP::NIL (ACL2::CORE-MBE (ACL2::X) (ACL2::RETURN-LAST (COMMON-LISP::QUOTE ACL2::MBE1-RAW) (ACL2::CORE-UNDEFINED ACL2::X) ACL2::X)))
-(define COMMON-LISP::NIL (COMMON-LISP::LENGTH (ACL2::X) (COMMON-LISP::QUOTE 999)))
-(attach ACL2::CORE-ATTACHED ACL2::CORE-UNDEFINED)
-(attach ACL2::CORE-ATTACHED ACL2::CORE-ALIAS)
-(attach ACL2::CORE-ALIAS ACL2::CORE-PLUS-ONE)
-(attach ACL2::CORE-LENGTH COMMON-LISP::LENGTH)
+(defun ACL2::CORE-LOOP (ACL2::N ACL2::ACC) (COMMON-LISP::IF (COMMON-LISP::< (COMMON-LISP::QUOTE 0) ACL2::N) (ACL2::CORE-LOOP (ACL2::BINARY-+ (COMMON-LISP::QUOTE -1) ACL2::N) (ACL2::BINARY-+ (COMMON-LISP::QUOTE 1) ACL2::ACC)) ACL2::ACC))
+(defun ACL2::CORE-PLUS-ONE (ACL2::X) ((COMMON-LISP::LAMBDA (ACL2::Y) (ACL2::BINARY-+ ACL2::Y (COMMON-LISP::QUOTE 1))) ACL2::X))
+(defun ACL2::CORE-REDEFINED (ACL2::X) (COMMON-LISP::QUOTE 0))
+(defun ACL2::CORE-REDEFINED (ACL2::X) ACL2::X)
+(defun ACL2::CORE-MBE (ACL2::X) (ACL2::RETURN-LAST (COMMON-LISP::QUOTE ACL2::MBE1-RAW) (ACL2::CORE-UNDEFINED ACL2::X) ACL2::X))
+(defattach ACL2::CORE-ATTACHED ACL2::CORE-UNDEFINED)
+(defattach ACL2::CORE-ATTACHED ACL2::CORE-ALIAS)
+(defattach ACL2::CORE-ALIAS ACL2::CORE-PLUS-ONE)
+(defattach ACL2::CORE-LENGTH COMMON-LISP::LENGTH)
 PROGRAM
 
 cat > "$dir/test.packages" <<'PACKAGES'
-(package "BOYMOO-CORE-VISIBLE" (COMMON-LISP::CAR))
-(hidden-package "BOYMOO-CORE-HIDDEN" (COMMON-LISP::CAR))
+(defpkg "BOYMOO-CORE-VISIBLE" (COMMON-LISP::QUOTE (COMMON-LISP::CAR)))
+(defpkg "BOYMOO-CORE-HIDDEN" (COMMON-LISP::QUOTE (COMMON-LISP::CAR)) COMMON-LISP::NIL COMMON-LISP::NIL COMMON-LISP::T)
 PACKAGES
 
 # The terms are given one at a time, so that each stays a term of its own
@@ -86,11 +85,10 @@ value_term '(ACL2::CORE-LENGTH (COMMON-LISP::QUOTE (1 . 2)))'
 value_term '(COMMON-LISP::CHAR (COMMON-LISP::QUOTE "ab") (COMMON-LISP::QUOTE -1))'
 value_term '(COMMON-LISP::SUBSEQ (COMMON-LISP::QUOTE (1 . 2)) (COMMON-LISP::QUOTE 18446744073709551616) (COMMON-LISP::QUOTE COMMON-LISP::NIL))'
 value_term '(ACL2::PKG-IMPORTS (COMMON-LISP::QUOTE "BOYMOO-CORE-VISIBLE"))'
-value_term '(ACL2::INTERN-IN-PACKAGE-OF-SYMBOL (COMMON-LISP::QUOTE "CAR") (COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X))'
+value_term '(ACL2::INTERN-IN-PACKAGE-OF-SYMBOL (COMMON-LISP::QUOTE "CAR") (COMMON-LISP::QUOTE BOYMOO-CORE-VISIBLE::X))'
 stop_term '(ACL2::CORE-UNDEFINED (COMMON-LISP::QUOTE 1))'
 stop_term '(ACL2::PKG-WITNESS (COMMON-LISP::QUOTE ""))'
 stop_term '(ACL2::PKG-IMPORTS (COMMON-LISP::QUOTE "BOYMOO-CORE-HIDDEN"))'
-stop_term '(ACL2::SYMBOL-PACKAGE-NAME (COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X))'
 
 cat "$dir/values.terms" "$dir/stops.terms" > "$dir/queries.terms"
 
@@ -111,8 +109,7 @@ fi
 printf 'ACL2 8.7 certified core.lisp in logic mode.\n'
 
 run() {
-    "$runner" -j -m 32 -p spec/ground.txt \
-        -p "$dir/test.packages" "$dir/test.program"
+    "$runner" -j -m 32 -p "$dir/test.packages" "$dir/test.program"
 }
 
 # The runner writes the value of each term; a stop gives the datum
@@ -156,5 +153,12 @@ then
   exit 1
 fi
 printf '%s values and %s no-value stops agree with boymoo-run -j.\n' "$values" "$stops"
+status=0
+printf '%s\n' '(COMMON-LISP::QUOTE BOYMOO-CORE-HIDDEN::X)' |
+  run > "$dir/hidden.out" 2> "$dir/hidden.err" || status=$?
+[ "$status" -eq 2 ]
+test ! -s "$dir/hidden.out"
+grep -Fq 'a symbol of a hidden package' "$dir/hidden.err"
+printf 'The runner rejects a literal symbol of a hidden package.\n'
 printf 'The model distinguishes fuel exhaustion from a value of NIL.\n'
 printf 'The certificate, log and results are in %s.\n' "$dir"

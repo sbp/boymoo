@@ -274,25 +274,26 @@
   :hints (("Goal" :expand ((record x rl rs st ss ctx acc)))))
 
 (local
- (defthm cg-next-form-shorter
+ (defthm cg-next-core-form-shorter
    (implies (consp forms)
-            (< (len (car (cdr (next-form forms words pkgs cur)))) (len forms)))
+            (< (len (car (cdr (next-core-form forms words cur w)))) (len forms)))
    :rule-classes :linear
-   :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
-                                       in-package-current)))))
+   :hints (("Goal" :in-theory (disable core-control core-control-form-p core-parse-form
+                                       form-chars)))))
 
 (local
- (defthm cg-forms-remain-are-cons
-   (implies (forms-remain-p forms pkgs) (consp forms))
+ (defthm cg-core-forms-remain-are-cons
+   (implies (core-forms-remain-p forms pkgs cur) (consp forms))
    :rule-classes :forward-chaining))
 
 ; On a successful read, every form has the shape required by ground-form.
 (defun cg-ground-forms-world (forms cur w)
   (declare (xargs :guard t :verify-guards nil :measure (len forms)
-                  :hints (("Goal" :in-theory (disable next-form forms-remain-p)))))
-  (if (forms-remain-p forms (w-pkgs w))
-      (let* ((next (next-form forms *ground-words* (w-pkgs w) cur))
-             (form (car next)))
+                  :hints (("Goal" :in-theory (disable next-core-form core-forms-remain-p
+                                                    ground-event-data)))))
+  (if (core-forms-remain-p forms (w-pkgs w) cur)
+      (let* ((next (next-core-form forms *ground-words* cur w))
+             (form (ground-event-data (car next) w)))
         (if form
             (cg-ground-forms-world (car (cdr next)) (cdr (cdr next)) (ground-form form w))
           :bad))
@@ -303,5 +304,5 @@
            (equal (load-ground forms cur w) (cg-ground-forms-world forms cur w)))
   :rule-classes nil
   :hints (("Goal" :induct (load-ground forms cur w)
-           :in-theory (disable next-form forms-remain-p guard-ground-form-p
-                               ground-form))))
+           :in-theory (disable next-core-form core-forms-remain-p ground-event-data
+                               guard-ground-form-p ground-form))))

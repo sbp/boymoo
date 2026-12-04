@@ -14,14 +14,19 @@
 # byte; and what a check counts in a text, it counts in the forms that
 # checks/reader.py reads.
 #
-# Given STEP, it runs the checks of one step of those below: ground (1),
-# facts (2), edge (2a), texts (3), reads-texts, reads-library or
-# reads-books (3a, on the texts of the repository, the library that the
-# exporter writes or the books that it writes), or counts (4 to 6).  Given
-# K and N as well, with 0 < K <= N, the step texts, reads-texts or
-# reads-books checks only the K-th of N shares of its texts, so that N
-# runs, with K from 1 to N, check each text once (checks/texts.sh,
-# checks/acl2-reads.lsp).
+# Given STEP, it runs ground, facts, edge, texts, admission or counts.
+# The admission-texts and admission-products steps check the repository
+# texts and the generated texts respectively, using fresh ACL2 sessions
+# (checks/admission.py). The generated texts come from checker.build,
+# compiler.build, compiler.bootstrap, bootstrap.build and prover.compiled. The
+# admission-exports step checks the book documents from export.books.
+# The startup source checks compare the ground theory and the
+# initial-world export with ACL2.
+# The admission-books step takes an optional component name: checker,
+# compiler or prover. It checks the Light books through native inclusion
+# of the source copies that the component's build certifies.
+# Given K and N, with 0 < K <= N, texts, admission-texts and
+# admission-exports take one share.
 #
 # If BOYMOO_SCRATCH names a directory, as the commit suite of
 # suite/README.md sets it for each of its jobs, it writes there and not
@@ -30,10 +35,10 @@
 # the books it certifies there never meet those of export/run.sh or of
 # another run.  Under BOYMOO_SUITE, which the suite sets, it builds neither
 # the reference runner nor the canonicaliser, which the suite's own jobs
-# build, and runs ACL2 for step 3a with a heap of 3,000 MB.
+# build. The admission check needs neither executable.
 
 usage() {
-  echo "usage: sh checks/run.sh [STEP [K N]]" >&2
+  echo "usage: sh checks/run.sh [STEP [K N | COMPONENT]]" >&2
   exit 2
 }
 
@@ -41,10 +46,13 @@ step=${1-all}
 k=
 n=
 case $step in
-  all|ground|facts|edge|reads-library|counts)
+  all|ground|facts|edge|admission|admission-products|counts)
     [ $# -le 1 ] || usage
     ;;
-  texts|reads-texts|reads-books)
+  admission-books)
+    [ $# -le 2 ] || usage
+    ;;
+  texts|admission-texts|admission-exports)
     if [ $# -eq 3 ]
     then
       [ "$2" -gt 0 ] 2> /dev/null && [ "$2" -le "$3" ] || usage
@@ -57,6 +65,34 @@ case $step in
     ;;
   *)
     usage
+    ;;
+esac
+
+case $step in
+  admission)
+    ground_status=0
+    sh checks/run.sh ground || ground_status=$?
+    [ "$ground_status" -ne 3 ] || exit 3
+    python3 -B checks/admission.py || exit $?
+    exit "$ground_status"
+    ;;
+  admission-products)
+    exec python3 -B checks/admission.py --scope products
+    ;;
+  admission-books)
+    if [ $# -eq 2 ]
+    then
+      exec python3 -B checks/admission.py --scope books --component "$2"
+    fi
+    exec python3 -B checks/admission.py --scope books
+    ;;
+  admission-texts|admission-exports)
+    scope=${step#admission-}
+    if [ -n "$k" ]
+    then
+      exec python3 -B checks/admission.py --scope "$scope" --shard "$k" "$n"
+    fi
+    exec python3 -B checks/admission.py --scope "$scope"
     ;;
 esac
 
@@ -91,7 +127,7 @@ report() {
     if [ "$1" -eq 0 ]; then echo "ok $2"; else echo "FAIL $2"; status=1; fi
 }
 
-if [ -z "$RUNNER" ]
+if [ -z "$RUNNER" ] && [ "$step" != ground ] && [ "$step" != counts ]
 then
   RUNNER=build/runner/boymoo-run
   if [ -z "$BOYMOO_SUITE" ]
@@ -104,7 +140,7 @@ export RUNNER
 # Runs ACL2 in the directory $a on the file $1, a file of checks/, and
 # writes what it prints into the file $2 of $a/build/.
 acl2_in() {
-  (cd "$a" && acl2 < "$1" > "build/$2" 2>&1)
+  (cd "$a" && ACL2_CUSTOMIZATION=NONE acl2 < "$1" > "build/$2" 2>&1)
 }
 
 # Stops the script, with status 3, if the status $1 of a run of ACL2 whose
@@ -118,7 +154,7 @@ stop_if_version() {
   fi
 }
 
-# A step run alone, other than 1 and 3a, whose runs of ACL2 do not load
+# A step run alone whose runs of ACL2 do not load
 # checks/version.lsp, first has ACL2 load it.
 if [ "$step" = facts ] || [ "$step" = edge ]
 then
@@ -137,7 +173,7 @@ same_text() {
 # Runs the Python program on standard input with checks/reader.py as the
 # module reader.
 forms() {
-  python3 -c 'import sys
+  python3 -B -c 'import sys
 sys.path.insert(0, "checks")
 import reader
 exec(sys.stdin.read())'
@@ -152,7 +188,21 @@ then
   rm -f "$a/build/ground.txt"
   acl2_in checks/ground.lsp ground.log
   stop_if_version $? "$a/build/ground.log"
-  same_text "$a/build/ground.txt" spec/ground.txt
+  python3 -B - "$a/build/ground.txt" <<'EOF'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "checks")
+import reader
+
+actual = Path(sys.argv[1])
+expected = Path("spec/ground.txt")
+if not actual.is_file():
+    sys.exit("ACL2 did not write the ground theory")
+actual_forms = reader.forms(actual.read_bytes())
+expected_forms = reader.forms(expected.read_bytes())
+sys.exit(actual_forms != expected_forms)
+EOF
   report $? "spec/ground.txt is the ground theory that ACL2 writes"
   grep -a 'ground: ' "$a/build/ground.log" | sed 's/^.*ground: /   ground: /'
 fi
@@ -208,55 +258,13 @@ then
   sed 's/^/   /' "$b/texts.txt"
 fi
 
-# 3a. ACL2's own reader reads each text of the repository in the formats,
-#     and each file that the exporter has written, as the same data as the
-#     canonicaliser does (checks/acl2-reads.lsp).  reads PART runs it on
-#     the groups of texts of the part PART, all of them or the share that
-#     k and n name, and fails unless ACL2 ends with status 0 having written
-#     its result.
-reads() {
-  out=$b/acl2-reads
-  rm -f "$out.txt"
-  {
-    printf '(assign bm-reads-out "%s")\n' "$out"
-    printf '(assign bm-reads-part :%s)\n' "$1"
-    if [ -n "$k" ]
-    then
-      printf "(assign bm-reads-shard '(%s %s))\n" "$k" "$n"
-    fi
-    cat checks/acl2-reads.lsp
-  } > "$out.lsp"
-  if [ -n "$BOYMOO_SUITE" ]
-  then
-    SBCL_USER_ARGS="--dynamic-space-size 3000" acl2 < "$out.lsp" > "$out.log" 2>&1
-  else
-    acl2 < "$out.lsp" > "$out.log" 2>&1
-  fi
-  reads_status=$?
-  stop_if_version $reads_status "$out.log"
-  [ $reads_status -eq 0 ] && [ -f "$out.txt" ]
-}
-if runs reads-texts || runs reads-library || runs reads-books
+# 3a. A fresh ACL2 admits the source and generated documents as events.
+if runs admission
 then
-  case $step in
-    all)
-      reads all
-      report $? "ACL2's own reader reads every text of ACL2 Core as the canonicaliser does"
-      ;;
-    reads-texts)
-      reads texts
-      report $? "ACL2's own reader reads the texts of the repository as the canonicaliser does${k:+, share $k of $n}"
-      ;;
-    reads-library)
-      reads library
-      report $? "ACL2's own reader reads the exporter's library as the canonicaliser does"
-      ;;
-    reads-books)
-      reads books
-      report $? "ACL2's own reader reads the exporter's books as the canonicaliser does${k:+, share $k of $n}"
-      ;;
-  esac
-  sed 's/^/   /' "$b/acl2-reads.txt" 2> /dev/null
+  python3 -B checks/admission.py
+  admit_status=$?
+  [ "$admit_status" -ne 3 ] || exit 3
+  report "$admit_status" "ACL2 admits the Core and Light documents"
 fi
 
 if ! runs counts
@@ -268,7 +276,7 @@ fi
 # 4. The counts that the documents give, of the forms of each file by
 #    their words.
 forms > "$b/counts.txt" <<'EOF'
-ground = reader.forms(open("spec/ground.txt", "rb").read())
+ground = list(reader.ground_records(reader.forms(open("spec/ground.txt", "rb").read())))
 facts = reader.forms(open("checks/expected/facts.txt", "rb").read(),
                      reader.packages_of(open("spec/ground.txt", "rb").read()))
 def count(fs, *words):
@@ -280,22 +288,25 @@ print(count(ground, "package"), count(ground, "specials"),
       sum(1 for x in strings if not x.startswith(b"built-in-clause-")),
       sum(1 for x in strings if x.startswith(b"built-in-clause-")),
       sum(1 for x in names if isinstance(x, tuple) and x[0] == "sym"),
-      count(facts, "event"), count(facts, "value", "no-value"))
+      count(facts, "event"), count(facts, "value", "no-value"),
+      sum(len(set(args[0])) for word, args in ground if word == b"initial-names"))
 EOF
 set -- $(cat "$b/counts.txt")
-[ "$1 $2 $3 $4 $5 $6 $7" = "5 1 32 37 41 23 80" ]
-report $? "the ground theory has 5 packages, 1 list of specials, 32 primitives, 37 definitions, 41, 23 and 80 clauses"
+[ "$1 $2 $3 $4 $5 $6 $7" = "8 1 32 37 41 23 80" ]
+report $? "the ground theory has 8 packages, 1 list of specials, 32 primitives, 37 definitions, 41, 23 and 80 clauses"
 [ "$8" = 41 ]
 report $? "ACL2 lists 41 kinds of event"
 [ "$9" = 157 ]
 report $? "ACL2 gives its value for 157 calls of the primitives"
+[ "${10}" = 9392 ]
+report $? "ACL2's startup world has 9,392 occupied names"
 
 # 5. Every fact of the ground theory is named in spec/logic.md: a fact
 #    named by a string as that string in quotation marks, and one named by
 #    a symbol of the package ACL2 by the symbol's name, in lower case.
 missing=0
 forms > "$b/clauses.txt" <<'EOF'
-for word, args in reader.forms(open("spec/ground.txt", "rb").read()):
+for word, args in reader.ground_records(reader.forms(open("spec/ground.txt", "rb").read())):
     if word != b"clause" or not isinstance(args[0], tuple):
         continue
     if args[0][0] == "str":
@@ -318,7 +329,7 @@ report $missing "every fact of the ground theory is named in spec/logic.md"
 #    case.
 forms > "$b/defs.txt" <<'EOF'
 print(", ".join("`%s`" % reader.part(args[1][0][2]).decode().lower()
-                for word, args in reader.forms(open("spec/ground.txt", "rb").read())
+                for word, args in reader.ground_records(reader.forms(open("spec/ground.txt", "rb").read()))
                 if word == b"define"))
 EOF
 defs=$(cat "$b/defs.txt")

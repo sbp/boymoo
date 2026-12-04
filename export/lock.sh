@@ -13,6 +13,8 @@
 # run that was killed leaves no lock that matters.  A script goes on at
 # once if its own process or one of its ancestors holds the lock, as when
 # export/book.sh, holding a lock, runs a script that takes it again.
+# The owner passes its recorded locks to child scripts in the environment,
+# so inheritance also works when process ancestry cannot be queried.
 # unlock_directory DIR gives the lock up if this process holds it; a script
 # that ends without calling it leaves a lock that the next one takes over.
 
@@ -43,6 +45,17 @@ lock_ancestor() {
   return 1
 }
 
+# Whether the recorded owner of lock path $1 passed its identity $2 down
+# to this script and its process still lives.
+lock_inherited() {
+  case ${BOYMOO_LOCK_OWNERS-} in
+    *"
+$1 $2
+"*) kill -0 "${2%% *}" 2>&- ;;
+    *) return 1 ;;
+  esac
+}
+
 # Removes the lock $lock_path, which the line $1 named when it was found
 # stale.  If another process took the lock over in the meantime, its lock
 # is put back.
@@ -69,7 +82,7 @@ lock_directory() {
     if [ -n "$lock_line" ]
     then
       lock_empty=0
-      if lock_ancestor "${lock_line%% *}"
+      if lock_inherited "$lock_path" "$lock_line" || lock_ancestor "${lock_line%% *}"
       then
         return 0
       fi
@@ -96,7 +109,12 @@ lock_directory() {
     fi
     sleep 1
   done
-  printf '%s %s\n' "$$" "$(lock_started $$)" > "$lock_path/pid"
+  lock_line="$$ $(lock_started $$)"
+  printf '%s\n' "$lock_line" > "$lock_path/pid" || return 1
+  BOYMOO_LOCK_OWNERS="${BOYMOO_LOCK_OWNERS-}
+$lock_path $lock_line
+"
+  export BOYMOO_LOCK_OWNERS
 }
 
 unlock_directory() {

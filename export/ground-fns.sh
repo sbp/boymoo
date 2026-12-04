@@ -11,7 +11,7 @@
 #
 #     (assign bx-ground-fns '(F ...))
 #
-# with every function that a define form of spec/ground.txt defines, in
+# with every function in the definition records of spec/ground.txt, in
 # the order of the file, as ACL2's own reader reads the text
 # (export/ground.lsp, through checks/acl2-read.lsp), so that no script
 # picks the forms out of the text by its lines. Loading the file into ACL2

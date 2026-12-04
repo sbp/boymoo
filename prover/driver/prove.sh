@@ -5,12 +5,11 @@
 #
 #     sh prover/driver/prove.sh [--sets A,B] [--ranks N] [--checked] LIBRARY STATEMENTS [AIDS]
 #
-# The script writes the six fields of the driver's input with
-# compiler/frame.sh and gives them to build/compiler/prover on its standard
-# input: the ground theory when --checked is given, the library, the
-# statements, the aids, the names of the sets that --sets gives, separated
-# by commas, and the decimal rank limit that --ranks gives.  An absent field
-# is empty (prover/README.md, "Executable driver").  The exit status is that
+# The script uses compiler/frame.sh for the driver's input and gives it
+# to build/compiler/prover on standard input. The fields give the ground
+# theory, library, statements, aids, comma-separated sets and rank limit.
+# Without --checked the last field selects unchecked proof generation.
+# An absent option is empty (prover/README.md, "Executable driver"). The exit status is that
 # of the driver: 0 when it wrote the proof text.  Its working files go to
 # build/prover/driver/, or to BOYMOO_SCRATCH when that is set.
 
@@ -119,13 +118,9 @@ frame_input() {
 
 printf '%s' "$set_names" > "$scratch/sets"
 printf '%s' "$rank_limit" > "$scratch/ranks"
+printf 'unchecked' > "$scratch/mode"
 {
-  if [ "$checked" -eq 1 ]
-  then
-    frame_field spec/ground.txt
-  else
-    printf '\000\000\000\000'
-  fi
+  frame_field spec/ground.txt
   frame_input "$1"
   frame_input "$2"
   if [ "$#" -eq 3 ]
@@ -136,5 +131,8 @@ printf '%s' "$rank_limit" > "$scratch/ranks"
   fi
   frame_field "$scratch/sets"
   frame_field "$scratch/ranks"
+  if [ "$checked" -eq 0 ]; then
+    frame_field "$scratch/mode"
+  fi
 } > "$scratch/frame"
 build/compiler/prover < "$scratch/frame"

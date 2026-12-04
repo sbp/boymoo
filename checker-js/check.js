@@ -1,6 +1,6 @@
 "use strict";
 
-function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
+function checkBoymoo(ground, library, statements, proofs, libraryProofs, startupAudit) {
     var PAIR = 1, SYMBOL = 2, STRING = 3, RATIONAL = 4, COMPLEX = 5, CHARACTER = 6;
     var limit = 67108864, over = limit + 1;
     var maxExact = 9007199254740991;
@@ -9,17 +9,37 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     var serial = 0, place;
     var packages = table(), symbols = table(), names = table(), functions = table();
     var primitives = table(), specials = table(), facts = table(), stringFacts = table();
+    var upgrades = table();
     var seen = table();
+    var bogusMutualRecursion = false;
     var skipped = 0, assumed = 0, givenDefinitions = 0, givenFacts = 0;
     var cl = "COMMON-LISP", acl2 = "ACL2", keyword = "KEYWORD";
     var nil = symbol(cl, "NIL"), truth = symbol(cl, "T");
     var quote = symbol(cl, "QUOTE"), lambda = symbol(cl, "LAMBDA");
+    var consSymbol = symbol(cl, "CONS"), mv = symbol(acl2, "MV");
+    var mvList = symbol(acl2, "MV-LIST"), mvListData = symbol(acl2, "BOYMOO-MV-LIST-DATA");
+    var synp = symbol(acl2, "SYNP"), synpData = symbol(acl2, "BOYMOO-SYNP-DATA");
+    var letSymbol = symbol(cl, "LET"), mvLet = symbol(acl2, "MV-LET");
+    var stateSymbol = symbol(acl2, "STATE"), hide = symbol(acl2, "HIDE");
+    var ignore = symbol(cl, "IGNORE"), ignorable = symbol(cl, "IGNORABLE");
     var equal = symbol(cl, "EQUAL"), not = symbol(cl, "NOT"), ifSymbol = symbol(cl, "IF");
     var listSymbol = symbol(cl, "LIST"), implies = symbol(acl2, "IMPLIES");
     var ord = symbol(acl2, "O-P"), lessOrd = symbol(acl2, "O<");
     var returnLast = symbol(acl2, "RETURN-LAST"), mbeRaw = symbol(acl2, "MBE1-RAW");
     var all = symbol(keyword, "ALL"), lambdas = symbol(keyword, "LAMBDAS");
     var pkgImports = symbol(acl2, "PKG-IMPORTS"), witnessName = "ACL2-PKG-WITNESS";
+    var star = symbol(cl, "*"), orSymbol = symbol(cl, "OR");
+    var primitiveArities = symbol(acl2, "*BOYMOO-PRIMITIVE-ARITIES*");
+    var commonLispSpecials = symbol(acl2, "*COMMON-LISP-SPECIALS-AND-CONSTANTS*");
+    var initialNames = symbol(acl2, "*BOYMOO-INITIAL-NAMES*");
+    var initialUpgrades = symbol(acl2, "*BOYMOO-INITIAL-UPGRADES*");
+    var initialNameOnly = {};
+    var declaration = symbol(cl, "DECLARE"), xargs = symbol(acl2, "XARGS");
+    var nativeDefun = symbol(cl, "DEFUN"), nativeDefthm = symbol(acl2, "DEFTHM");
+    var rulerExtenders = symbol(keyword, "RULER-EXTENDERS");
+    var ruleClasses = symbol(keyword, "RULE-CLASSES"), strengthen = symbol(keyword, "STRENGTHEN");
+    var wellFoundedRelation = symbol(keyword, "WELL-FOUNDED-RELATION");
+    var signatureFormals = symbol(keyword, "FORMALS"), signatureGuard = symbol(keyword, "GUARD");
     var quotedNil, quotedTrue;
     var plain = [];
     var plainAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+*/<=>!?$%&_^~.@";
@@ -116,7 +136,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     }
 
     function items(datum) {
-        need(datum.length >= 0, "Expected a true list");
+        need(datum && datum.length >= 0, "Expected a true list");
         var result = [];
         while (datum !== nil) {
             result.push(datum.car);
@@ -495,7 +515,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
 
     function exists(datum) {
         var pkg = packages[datum.pkg];
-        return pkg && !pkg.imported[datum.name];
+        return pkg && !pkg.hidden && !pkg.imported[datum.name];
     }
 
     // The text of one part of a symbol, as spec/formats.md, section 2, writes
@@ -515,7 +535,8 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     // current package, against which a symbol written without its package is
     // read. Each input starts with no current package.
     function input(name, text) {
-        return {input: name, text: text, pos: 0, number: 0, end: -1, currentPackage: null};
+        return {input: name, text: text, pos: 0, number: 0, end: -1, currentPackage: null,
+            native: name !== "proofs" && name !== "library-proofs"};
     }
 
     // The place of a rejection: the input, the number of the form, and the
@@ -743,19 +764,32 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     // Reads the form that begins at pos, after the whitespace before it, and
     // returns its word and data.
     function readForm(source) {
-        var wordStart, word, data = [], c = text.charCodeAt(pos);
+        var wordStart, word, home, qualified = false, data = [], c = text.charCodeAt(pos);
         need(isByte(c), "A byte other than 10 or 32 to 126 between forms");
         need(c === 40, "Expected a form, which begins with an opening parenthesis");
         need(pos > source.end, "Expected whitespace between two forms");
         pos += 1;
+        if (source.native && text.substr(pos, 6) === "ACL2::") {
+            if (pieces) {
+                pieces.push(text.slice(pieceStart, pos));
+                pieceStart = pos + 6;
+            }
+            pos += 6;
+            qualified = true;
+        }
         wordStart = pos;
         c = text.charCodeAt(pos);
-        while ((c >= 97 && c <= 122) || c === 45) {
+        while (isWordByte(c)) {
             pos += 1;
             c = text.charCodeAt(pos);
         }
         need(pos > wordStart, "Expected a format word");
         word = text.slice(wordStart, pos);
+        if (source.native && !qualified && source.currentPackage !== null) {
+            home = word === "defun" || word === "defmacro" || word === "in-package" ? cl : acl2;
+            need(intern(source.currentPackage, word.toUpperCase()).pkg === home,
+                "The form head does not name an ACL2 event in the current package");
+        }
         while (text.charCodeAt(pos) !== 41) {
             separator();
             data.push(datum());
@@ -776,7 +810,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     // form after it, so an error in it is an error of that form, or of one
     // more form after the last.
     function skipToForm(source) {
-        var form, pkg;
+        var form, pkg, head, end;
         text = source.text;
         reading = source;
         pos = source.pos;
@@ -786,12 +820,30 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             if (pos === text.length) {
                 return false;
             }
-            if (text.substr(pos, 11) !== "(in-package" || isWordByte(text.charCodeAt(pos + 11))) {
+            if (text.charAt(pos) !== "(") {
+                return true;
+            }
+            head = pos + 1;
+            if (source.native && text.substr(head, 6) === "ACL2::") {
+                head += 6;
+            }
+            end = head;
+            while (isWordByte(text.charCodeAt(end))) {
+                end += 1;
+            }
+            head = text.slice(head, end);
+            if (head !== "in-package" && !(source.native &&
+                    (head === "set-ignore-ok" || head === "set-irrelevant-formals-ok"))) {
                 return true;
             }
             locate(source, source.number + 1, pos);
             pieces = null;
             form = readForm(source);
+            if (head !== "in-package") {
+                need(form.data.length === 1 && (form.data[0] === nil || form.data[0] === truth ||
+                    form.data[0] === symbol(keyword, "WARN")), "Expected an ACL2 setting value");
+                continue;
+            }
             need(form.data.length === 1 && form.data[0].kind === STRING,
                 "An in-package statement takes one datum, a string");
             pkg = packages[form.data[0].value];
@@ -819,6 +871,9 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             pieces.push(text.slice(pieceStart, pos));
             canonical = pieces.length === 1 ? pieces[0] : pieces.join("");
             pieces = null;
+            if (form.word === "set-bogus-mutual-recursion-ok") {
+                return form;
+            }
             if (!admitted[canonical]) {
                 admitted[canonical] = true;
                 return form;
@@ -863,8 +918,8 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             sameRational(left, right));
     }
 
-    function checkTerm(root, scope, pending, findRecursiveCalls) {
-        var stack = [root, scope, findRecursiveCalls], recursive = false;
+    function checkTerm(root, scope, pending, findRecursiveCalls, requireCliqueCall) {
+        var stack = [root, scope, findRecursiveCalls], recursive = false, cliqueCall = false;
         var term, detect, operator, actuals, count, formals, executable;
         while (stack.length) {
             detect = stack.pop();
@@ -890,8 +945,11 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
                 count = pending ? pending[operator.id] : undefined;
                 if (count === undefined) {
                     count = functions[operator.id];
-                } else if (detect) {
-                    recursive = true;
+                } else {
+                    cliqueCall = true;
+                    if (detect) {
+                        recursive = true;
+                    }
                 }
             }
             need(term.length - 1 === count, "Unknown function or wrong number of arguments");
@@ -900,6 +958,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
                 stack.push(actuals.car, scope, detect && actuals !== executable);
             }
         }
+        need(!requireCliqueCall || cliqueCall, "A member of MUTUAL-RECURSION calls none of its functions");
         return recursive;
     }
 
@@ -912,13 +971,17 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
     }
 
     function fields(datum, length) {
-        need(datum.length === length, "Wrong number of elements in a list");
+        need(datum && datum.length === length, "Wrong number of elements in a list");
         return items(datum);
     }
 
-    function freshName(datum, isFunction, allowLisp) {
+    function freshName(datum, isFunction, allowLisp, audit) {
         need(datum.kind === SYMBOL && datum.pkg !== keyword, "Name must be a symbol other than a keyword");
-        need(!names[datum.id], "Name is already in use");
+        if (audit) {
+            need(names[datum.id] === initialNameOnly, "Name is outside the initial world or already installed");
+        } else {
+            need(!names[datum.id], "Name is already in use");
+        }
         if (isFunction) {
             need(datum !== quote && (allowLisp || datum.pkg !== cl), "Illegal function name");
         }
@@ -929,13 +992,20 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         return packages[pkg].imported[name] || symbol(pkg, name);
     }
 
-    function declarePackage(data, hidden, isGround) {
+    function declarePackage(data, hidden, isGround, audit) {
         need(data.length === 2 && data[0].kind === STRING, "Expected a package name and imports");
         var name = data[0].value, earlier = packages[name], imports = properSymbols(data[1]);
         var index, previous, imported = table(), item;
-        need(name.length && !/[a-z]/.test(name) && name !== "LISP" && name.indexOf("ACL2_*1*_") !== 0,
+        need(name.length && !/[a-z\xE0-\xF6\xF8-\xFF]/.test(name) &&
+            name !== "LISP" && name.indexOf("ACL2_*1*_") !== 0,
             "Illegal package name");
-        need(!earlier || (!hidden && earlier.hidden && sameDatum(earlier.list, data[1])),
+        if ((isGround || audit) && earlier && !earlier.initial &&
+                earlier.hidden === hidden && sameDatum(earlier.list, data[1])) {
+            return;
+        }
+        need(!audit, "Package is outside the initial world");
+        need(!earlier || (isGround && earlier.initial) ||
+            (!hidden && earlier.hidden && sameDatum(earlier.list, data[1])),
             "Package is already declared with this visibility or with different imports");
         for (index = 0; index < imports.length; index += 1) {
             item = imports[index];
@@ -959,7 +1029,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             quoted(packages[name].list)])];
     }
 
-    function prepareDefine(data, allowLisp) {
+    function prepareDefine(data, allowLisp, audit, mutual) {
         need(data.length >= 2, "Expected ruler-extenders and one or more definitions");
         var rulers = data[0], extenders = table(), pending = table();
         var definitions = [], known = [], definitionsFacts = [], recursive = false;
@@ -973,7 +1043,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         for (index = 1; index < data.length; index += 1) {
             def = fields(data[index], 3);
             fn = def[0];
-            freshName(fn, true, allowLisp);
+            freshName(fn, true, allowLisp, audit);
             formals = variableList(def[1]);
             known.push(fn);
             pending[fn.id] = formals.items.length;
@@ -981,7 +1051,8 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         }
         for (index = 0; index < definitions.length; index += 1) {
             def = definitions[index];
-            if (checkTerm(def.body, def.formals.scope, pending, true)) {
+            if (checkTerm(def.body, def.formals.scope, pending, true,
+                    mutual && definitions.length > 1 && !bogusMutualRecursion)) {
                 recursive = true;
             }
             definitionsFacts.push([def.fn, [call(equal, [call(def.fn, def.formals.items), def.body])]]);
@@ -993,20 +1064,21 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         };
     }
 
-    function prepareConstrain(data, allowLisp) {
+    function prepareConstrain(data, allowLisp, audit) {
         need(data.length === 2, "Expected function signatures and constraint formulas");
         var signatures = items(data[0]), formulas = items(data[1]);
         var known = [], pending = table(), newFacts = [], index, entry;
         need(signatures.length, "Expected at least one constrained function");
         for (index = 0; index < signatures.length; index += 1) {
             entry = fields(signatures[index], 2);
-            freshName(entry[0], true, allowLisp);
+            freshName(entry[0], true, allowLisp, audit);
             known.push(entry[0]);
             pending[entry[0].id] = arity(entry[1]);
         }
         for (index = 0; index < formulas.length; index += 1) {
             entry = fields(formulas[index], 2);
-            freshName(entry[0], false, false);
+            // ACL2's unnamed constraints have fresh certificate labels.
+            freshName(entry[0], false, false, audit && names[entry[0].id] === initialNameOnly);
             checkTerm(entry[1], null, pending, false);
             newFacts.push([entry[0], [entry[1]]]);
         }
@@ -1024,11 +1096,129 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         return bindings;
     }
 
+    function logicalCall(head, count, values, start) {
+        var result, index, subject, identity, formals;
+        if (head === mv && count >= 2) {
+            result = quotedNil;
+            for (index = count - 1; index >= 0; index -= 1) {
+                result = call(consSymbol, [values[start + index], result]);
+            }
+            return result;
+        }
+        if (head === synp && count === 3) {
+            subject = values[start + 2];
+            identity = subject.car;
+            if (subject.length === 2 && isCall(identity, lambda, 2)) {
+                formals = identity.cdr.car;
+                if (formals.length === 1 && formals.car === synpData && identity.cdr.cdr.car === synpData &&
+                        isCall(subject.cdr.car, quote, 1)) {
+                    values[start + 2] = subject.cdr.car;
+                }
+            }
+        }
+        return null;
+    }
+
+    function bindingIgnores(decl, formals) {
+        var clauses = items(decl), ignored = table(), clause, i, j;
+        need(clauses[0] === declaration, "Expected a binding declaration");
+        for (i = 1; i < clauses.length; i += 1) {
+            clause = items(clauses[i]);
+            need(clause[0] === ignore || clause[0] === ignorable, "Unexpected binding declaration");
+            for (j = 1; j < clause.length; j += 1) {
+                need(formals.indexOf(clause[j]) >= 0, "Expected a declared binding");
+                if (clause[0] === ignore) {
+                    ignored[clause[j].id] = true;
+                }
+            }
+        }
+        return ignored;
+    }
+
+    function nativeBinding(term) {
+        var args, bindings, binding, formals, body, ignored;
+        if (isCall(term, letSymbol, 2)) {
+            args = term.cdr;
+            bindings = args.car;
+            if (bindings.length === 1 && bindings.car.length === 2 && bindings.car.car === stateSymbol) {
+                binding = bindings.car;
+                return {formals: [stateSymbol], terms: [binding.cdr.car, args.cdr.car]};
+            }
+        } else if (isCall(term, mvLet, 3) || isCall(term, mvLet, 4)) {
+            args = term.cdr;
+            formals = properSymbols(args.car);
+            need(formals.length >= 2, "MV-LET binds at least two variables");
+            body = args.cdr.cdr.car;
+            if (term.length === 5) {
+                ignored = bindingIgnores(body, formals);
+                body = args.cdr.cdr.cdr.car;
+            }
+            return {formals: formals, terms: [args.cdr.car, body], ignored: ignored};
+        }
+        return null;
+    }
+
+    function logicalVariables(term, bound) {
+        var seen = table(), variables = [], stack = [term], args, i;
+        for (i = 0; i < bound.length; i += 1) {
+            seen[bound[i].id] = true;
+        }
+        while (stack.length) {
+            term = stack.pop();
+            if (term.kind === SYMBOL && term !== nil && term !== truth && !seen[term.id]) {
+                seen[term.id] = true;
+                variables.push(term);
+            } else if (term.kind === PAIR && term.length > 0 && term.car !== quote) {
+                args = items(term.cdr);
+                for (i = args.length - 1; i >= 0; i -= 1) {
+                    stack.push(args[i]);
+                }
+            }
+        }
+        return variables.reverse();
+    }
+
+    function logicalBinding(binding, value, body) {
+        var formals = binding.formals, ignored = binding.ignored;
+        var free = logicalVariables(body, formals), actuals = [value];
+        var mvVar = mv, avoid, i, projections, mvNth, projection;
+        if (formals.length > 1) {
+            avoid = logicalVariables(value, []).concat(free);
+            for (i = 0; avoid.indexOf(mvVar) >= 0; i += 1) {
+                mvVar = symbol(acl2, "MV" + i);
+            }
+            mvNth = symbol(acl2, "MV-NTH");
+            projections = [];
+            for (i = 0; i < formals.length; i += 1) {
+                projection = call(mvNth, [quoted(integer(i)), mvVar]);
+                projections.push(ignored && ignored[formals[i].id] ? call(hide, [projection]) : projection);
+            }
+            body = call(call(lambda, [list(formals.concat(free), nil), body]), projections.concat(free));
+            formals = [mvVar];
+        }
+        return call(call(lambda, [list(formals.concat(free), nil), body]), actuals.concat(free));
+    }
+
+    function projectedMvList(term) {
+        var head = term.car, formals, wrapped, count;
+        if (term.length !== 2 || !isCall(head, lambda, 2)) {
+            return false;
+        }
+        formals = head.cdr.car;
+        wrapped = term.cdr.car;
+        if (formals.length !== 1 || formals.car !== mvListData || head.cdr.cdr.car !== mvListData ||
+                !isCall(wrapped, mvList, 2) || !isCall(wrapped.cdr.car, quote, 1)) {
+            return false;
+        }
+        count = wrapped.cdr.car.cdr.car;
+        return isInteger(count) && compareRational(count, integer(2)) >= 0;
+    }
+
     // Traverse the term positions in postorder. Reuse a result for every
     // shared subterm. Substituting variables leaves a closed lambda body alone.
-    function rewrite(root, bindings, renames, sizeOnly) {
+    function rewrite(root, bindings, renames, sizeOnly, native) {
         var tasks = [root], values = [], memo = table(), task, term, result;
-        var actuals, body, index, start, head, rebuilt, used;
+        var actuals, body, index, start, head, rebuilt, used, binding;
         while (tasks.length) {
             task = tasks.pop();
             if (task.term) {
@@ -1051,18 +1241,27 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
                     } else if (renames && head.kind === SYMBOL && renames[head.id]) {
                         head = renames[head.id];
                     }
-                    used = changedPrefixLength(actuals, values, start);
-                    if (head === term.car && used === 0) {
-                        result = term;
+                    if (task.binding) {
+                        result = logicalBinding(task.binding, values[start], values[start + 1]);
+                    } else if (native && projectedMvList(term)) {
+                        result = values[start].cdr.cdr.car;
                     } else {
-                        rebuilt = term.cdr;
-                        for (index = 0; index < used; index += 1) {
-                            rebuilt = rebuilt.cdr;
+                        result = native && logicalCall(head, actuals.length, values, start);
+                    }
+                    if (!result) {
+                        used = changedPrefixLength(actuals, values, start);
+                        if (head === term.car && used === 0) {
+                            result = term;
+                        } else {
+                            rebuilt = term.cdr;
+                            for (index = 0; index < used; index += 1) {
+                                rebuilt = rebuilt.cdr;
+                            }
+                            for (index = used - 1; index >= 0; index -= 1) {
+                                rebuilt = cons(values[start + index], rebuilt);
+                            }
+                            result = cons(head, rebuilt);
                         }
-                        for (index = used - 1; index >= 0; index -= 1) {
-                            rebuilt = cons(values[start + index], rebuilt);
-                        }
-                        result = cons(head, rebuilt);
                     }
                 }
                 memo[term.id] = result;
@@ -1072,14 +1271,16 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
                 if (sizeOnly) {
                     result = result.size;
                 }
-            } else if (task.car === quote) {
+            } else if (task.car === quote || (native && (task.kind !== PAIR || task.length < 1))) {
                 result = sizeOnly ? task.size : task;
             } else if (memo[task.id] !== undefined) {
                 result = memo[task.id];
             } else {
-                actuals = items(task.cdr);
-                body = renames && task.car.kind === PAIR ? task.car.cdr.cdr.car : null;
-                tasks.push({term: task, actuals: actuals, body: body, start: values.length});
+                binding = native && nativeBinding(task);
+                actuals = binding ? binding.terms : items(task.cdr);
+                body = ((renames && task.car.kind === PAIR) || (native && isCall(task.car, lambda, 2))) ?
+                    task.car.cdr.cdr.car : null;
+                tasks.push({term: task, actuals: actuals, body: body, start: values.length, binding: binding});
                 if (body) {
                     tasks.push(body);
                 }
@@ -1091,6 +1292,10 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
             values.push(result);
         }
         return values[0];
+    }
+
+    function logicalTerm(term) {
+        return rewrite(term, null, null, false, true);
     }
 
     function changedPrefixLength(before, after, start) {
@@ -1128,13 +1333,13 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         return bind(bound, actuals);
     }
 
-    function admitChoose(data, allowLisp) {
+    function admitChoose(data, allowLisp, strengthened, audit) {
         need(data.length === 5, "Expected a choice name, bound variables, free variables, body and FREE2");
         var fn = data[0], bound = variableList(data[1]), free = variableList(data[2]);
         var body = data[3], free2 = variableList(data[4]).items;
         var index, v, invocation, substitution, basic, body1, invocation2;
         var substitution2, body2, d1, d2, d3;
-        freshName(fn, true, allowLisp);
+        freshName(fn, true, allowLisp, audit);
         need(bound.items.length && (data[4] === nil || free2.length === free.items.length),
             "Expected bound variables and a matching FREE2 list");
         for (index = 0; index < free.items.length; index += 1) {
@@ -1153,7 +1358,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         if (bound.items.length > 1) {
             basic = call(ifSymbol, [call(symbol(acl2, "TRUE-LISTP"), [invocation]), basic, quotedNil]);
         }
-        if (free2.length) {
+        if (strengthened || free2.length) {
             invocation2 = call(fn, free2);
             substitution2 = chooseArguments(bound.items, invocation2);
             body2 = applyBindings(body, bind(free.items, free2));
@@ -1189,14 +1394,290 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         need(form.data.length === count, "Wrong number of data on a " + form.word + " form");
     }
 
+    function quotedValue(datum) {
+        need(datum && isCall(datum, quote, 1), "Expected quoted event data");
+        return datum.cdr.car;
+    }
+
+    function definitionData(data) {
+        var rulers = nil, rulersFound = false, i, j, k, clauses, clause, key;
+        need(data.length >= 3, "Expected a function name, formals and body");
+        for (i = 2; i < data.length - 1; i += 1) {
+            clauses = items(data[i]);
+            need(clauses[0] === declaration, "Expected a definition declaration");
+            for (j = 1; j < clauses.length; j += 1) {
+                clause = items(clauses[j]);
+                if (clause[0] === xargs) {
+                    need(clause.length % 2 === 1, "Expected keyword-value pairs in XARGS");
+                    for (k = 1; k < clause.length; k += 2) {
+                        key = clause[k];
+                        need(key.kind === SYMBOL && key.pkg === keyword, "Expected an XARGS keyword");
+                        need(["RULER-EXTENDERS", "GUARD", "MEASURE", "WELL-FOUNDED-RELATION",
+                            "VERIFY-GUARDS", "NON-EXECUTABLE", "MODE", "STOBJS"].indexOf(key.name) >= 0,
+                            "Unexpected XARGS keyword");
+                        if (key === rulerExtenders) {
+                            need(!rulersFound, "Repeated ruler-extenders declaration");
+                            rulers = clause[k + 1];
+                            rulersFound = true;
+                        }
+                        need(key.name !== "MODE" || clause[k + 1] === symbol(keyword, "LOGIC"),
+                            "A statement definition must be in logic mode");
+                        need(key.name !== "VERIFY-GUARDS" || clause[k + 1].kind === SYMBOL,
+                            "VERIFY-GUARDS takes a symbol");
+                        need(key.name !== "NON-EXECUTABLE" || clause[k + 1] === nil || clause[k + 1] === truth,
+                            "NON-EXECUTABLE takes a Boolean value");
+                    }
+                } else {
+                    need(clause[0] === symbol(cl, "IGNORE") || clause[0] === symbol(cl, "IGNORABLE"),
+                        "Unexpected definition declaration");
+                    for (k = 1; k < clause.length; k += 1) {
+                        need(clause[k].kind === SYMBOL, "Expected a declared symbol");
+                    }
+                }
+            }
+        }
+        return [rulers, list([data[0], data[1], logicalTerm(data[data.length - 1])], nil)];
+    }
+
+    function theoremData(data, allowWellFoundedRelation) {
+        need(data.length === 4 && data[2] === ruleClasses && (data[3] === nil ||
+            (allowWellFoundedRelation && data[3] === wellFoundedRelation)),
+            "Expected a name, formula and supported rule class");
+        return [data[0], logicalTerm(data[1])];
+    }
+
+    function signatureMarker(value) {
+        return value === star || value === stateSymbol;
+    }
+
+    function signatureResult(value) {
+        return signatureMarker(value) || (value.kind === PAIR && value.length >= 3 && value.car === mv &&
+            items(value.cdr).every(signatureMarker));
+    }
+
+    function signatureOptions(signature) {
+        var first = signature[3], second = signature[5];
+        return signature.length === 3 || ((first === signatureFormals || first === signatureGuard) &&
+            (signature.length === 5 || (signature.length === 7 && first !== second &&
+             (second === signatureFormals || second === signatureGuard))));
+    }
+
+    // Native witness macros can have operands that are not term positions.
+    function checkWitnessBody(root, available) {
+        var pending = [root], term, head, count, args, index;
+        while (pending.length) {
+            term = pending.pop();
+            if (term.kind !== PAIR) {
+                continue;
+            }
+            head = term.car;
+            if (head === quote) {
+                need(term.length === 2, "Witness quotation takes one argument");
+                continue;
+            }
+            if (isCall(head, lambda, 2)) {
+                count = properSymbols(head.cdr.car).length;
+                pending.push(head.cdr.cdr.car);
+            } else {
+                need(head.kind === SYMBOL && head !== nil && head !== truth && head.pkg !== keyword,
+                    "Expected a function or macro in the witness body");
+                count = available[head.id];
+                if (count === undefined) {
+                    need(names[head.id], "A function or macro in the witness body is not known");
+                    count = functions[head.id];
+                    if (count === undefined) {
+                        continue;
+                    }
+                }
+            }
+            args = items(term.cdr);
+            need(sameArity(count, args.length), "Wrong number of arguments in the witness body");
+            for (index = 0; index < args.length; index += 1) {
+                pending.push(args[index]);
+            }
+        }
+    }
+
+    function constraintData(data) {
+        need(data.length > 0, "Expected an encapsulate signature list");
+        var signatures = items(data[0]), functions = [], formulas = [];
+        var known = table(), available = table(), i, j, sig, designator, fn, event, witness, def, arity, formals;
+        need(signatures.length > 0, "Expected at least one function signature");
+        for (i = 0; i < signatures.length; i += 1) {
+            sig = items(signatures[i]);
+            need(signatureOptions(sig), "Invalid encapsulate signature options");
+            designator = items(sig[0]);
+            need(sig[1] === symbol(acl2, "=>") && signatureResult(sig[2]) && designator.length > 0,
+                "Invalid encapsulate signature");
+            fn = designator[0];
+            need(fn.kind === SYMBOL && known[fn.id] === undefined, "Invalid or repeated signature name");
+            for (j = 1; j < designator.length; j += 1) {
+                need(signatureMarker(designator[j]), "Expected a signature argument marker");
+            }
+            arity = designator.length - 1;
+            known[fn.id] = arity;
+            functions.push(list([fn, integer(arity)], nil));
+        }
+        for (i = 1; i <= signatures.length; i += 1) {
+            event = fields(data[i], 2);
+            witness = items(event[1]);
+            need(event[0] === symbol(acl2, "LOCAL") && witness[0] === nativeDefun,
+                "Expected a local definition for each signature");
+            def = fields(definitionData(witness.slice(1))[1], 3);
+            fn = def[0];
+            formals = variableList(def[1]);
+            need(fn.kind === SYMBOL && available[fn.id] === undefined && known[fn.id] === formals.items.length,
+                "Local witness must match its function signature");
+            available[fn.id] = known[fn.id];
+            checkWitnessBody(def[2], available);
+        }
+        for (; i < data.length; i += 1) {
+            event = items(data[i]);
+            need(event[0] === nativeDefthm, "Expected an encapsulate formula");
+            formulas.push(list(theoremData(event.slice(1)), nil));
+        }
+        return [list(functions, nil), list(formulas, nil)];
+    }
+
+    function magnitudeText(limbs) {
+        var index = limbs.length - 1, text = index < 0 ? "0" : String(limbs[index]);
+        for (index -= 1; index >= 0; index -= 1) {
+            text += ("0000000" + limbs[index]).slice(-digitsPerLimb);
+        }
+        return text;
+    }
+
+    function choiceVariables(data) {
+        var bound = variableList(data[1]), free = variableList(data[2]);
+        var used = bound.scope, index, formal, root, number, name, pkg, generated = [];
+        for (index = 0; index < free.items.length; index += 1) {
+            used[free.items[index].id] = true;
+        }
+        for (index = 0; index < free.items.length; index += 1) {
+            formal = free.items[index];
+            root = formal.name.replace(/[0-9]+$/, "");
+            number = magnitude(formal.name.slice(root.length).replace(/^0+/, "") || "0");
+            if (!root || /^[*&]/.test(root)) {
+                root = "V" + root;
+            }
+            pkg = formal.pkg === cl ? acl2 : formal.pkg;
+            do {
+                number = addMagnitude(number, one);
+                name = intern(pkg, root + magnitudeText(number));
+            } while (used[name.id] || !variable(name));
+            used[name.id] = true;
+            generated.push(name);
+        }
+        return list(generated, nil);
+    }
+
+    // The checker keeps the signature, equations and formulas of an event
+    // in the form used by the admission and proof rules.
+    function eventData(form) {
+        var data = form.data, hidden, defs, index, member, decoded, rulers, strong;
+        switch (form.word) {
+        case "defpkg":
+            hidden = data.length === 5 && data[2] === nil && data[3] === nil && data[4] === truth;
+            need(data.length === 2 || hidden, "Invalid DEFPKG operands");
+            return {word: hidden ? "hidden-package" : "package", data: [data[0], quotedValue(data[1])]};
+        case "defun":
+            return {word: "define", data: definitionData(data)};
+        case "mutual-recursion":
+            need(data.length > 0, "Expected at least one definition");
+            defs = [];
+            for (index = 0; index < data.length; index += 1) {
+                member = items(data[index]);
+                need(member[0] === nativeDefun, "Expected a DEFUN in MUTUAL-RECURSION");
+                decoded = definitionData(member.slice(1));
+                if (index === 0) {
+                    rulers = decoded[0];
+                } else {
+                    need(sameDatum(rulers, decoded[0]), "Definitions must have the same ruler-extenders");
+                }
+                defs.push(decoded[1]);
+            }
+            return {word: "define", data: [rulers].concat(defs), mutual: true};
+        case "set-bogus-mutual-recursion-ok":
+            need(data.length === 1 && (data[0] === truth || data[0] === nil ||
+                data[0] === symbol(keyword, "WARN")), "Expected T, NIL or :WARN");
+            return form;
+        case "verify-termination":
+            need(data.length > 0 && data[0].kind === SYMBOL, "Expected a function to reclassify");
+            return form;
+        case "defstobj":
+            need(data.length === 1 && data[0].kind === SYMBOL,
+                "Expected the name of a fieldless single-threaded object");
+            return form;
+        case "defthm":
+            return {word: "theorem", data: theoremData(data, true)};
+        case "defaxiom":
+            return {word: "axiom", data: theoremData(data)};
+        case "defmacro":
+            need(data.length === 3 && data[1] === nil && data[2] === nil, "Invalid reserved-name macro");
+            return {word: "reserve", data: data.slice(0, 1)};
+        case "defchoose":
+            strong = data.length === 6 && data[4] === strengthen && data[5] === truth;
+            need(data.length === 4 || strong, "Invalid DEFCHOOSE operands");
+            return {word: "choose", data: data.slice(0, 3).concat([logicalTerm(data[3]),
+                strong ? choiceVariables(data) : nil]),
+                strengthened: strong};
+        case "encapsulate":
+            return {word: "constrain", data: constraintData(data)};
+        default:
+            reject("Word is not an ACL2 statement event");
+        }
+    }
+
+    function groundData(form) {
+        if (form.word !== "defconst") {
+            return eventData(form);
+        }
+        exactData(form, 2);
+        var name = form.data[0], value = quotedValue(form.data[1]);
+        if (name === primitiveArities) {
+            return {word: "primitives", data: [value]};
+        }
+        if (name === commonLispSpecials) {
+            return {word: "specials", data: [value]};
+        }
+        if (name === initialUpgrades) {
+            return {word: "initial-upgrades", data: [value]};
+        }
+        need(name === initialNames, "Unexpected startup constant");
+        return {word: "occupied", data: [value]};
+    }
+
+    function groundFact(form) {
+        var name = form.data[0], formula = form.data[1], index, clauseName;
+        var literals = formula.kind === PAIR && formula.car === orSymbol ? items(formula.cdr) : [formula];
+        if (form.word === "theorem" && name.kind === SYMBOL && name.pkg === acl2 &&
+                name.name.slice(0, 10) === "BM-CLAUSE-") {
+            clauseName = name.name.slice(10).toLowerCase();
+            need(!stringFacts[clauseName], "Ground fact is already in use");
+            stringFacts[clauseName] = literals;
+        } else {
+            freshName(name, false, true);
+            facts[name.id] = literals;
+        }
+        for (index = 0; index < literals.length; index += 1) {
+            checkTerm(literals[index], null, null, false);
+        }
+    }
+
     function loadGround(source) {
-        var form, data, values, index, pkg;
+        var form, data, values, index, pkg, primitive, record, args, id, occupied = table();
+        for (index = 0; index < 3; index += 1) {
+            pkg = [cl, acl2, keyword][index];
+            packages[pkg] = {initial: true, imported: table()};
+        }
         locate(source, 1, 0);
         while ((form = nextForm(source))) {
+            form = groundData(form);
             data = form.data;
             switch (form.word) {
             case "package":
-                declarePackage(data, false, true);
+            case "hidden-package":
+                declarePackage(data, form.word === "hidden-package", true);
                 break;
             case "specials":
                 exactData(form, 1);
@@ -1206,66 +1687,119 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
                     specials[values[index].id] = true;
                 }
                 break;
-            case "primitive":
-                exactData(form, 2);
-                freshName(data[0], true, true);
-                functions[data[0].id] = arity(data[1]);
-                primitives[data[0].id] = true;
+            case "primitives":
+                values = items(data[0]);
+                for (index = 0; index < values.length; index += 1) {
+                    primitive = fields(values[index], 2);
+                    freshName(primitive[0], true, true);
+                    functions[primitive[0].id] = arity(primitive[1]);
+                    primitives[primitive[0].id] = true;
+                }
+                break;
+            case "occupied":
+                values = properSymbols(data[0]);
+                for (index = 0; index < values.length; index += 1) {
+                    occupied[values[index].id] = true;
+                }
+                break;
+            case "initial-upgrades":
+                values = items(data[0]);
+                for (index = 0; index < values.length; index += 1) {
+                    record = items(values[index]);
+                    args = items(record[0]);
+                    need(args.length > 0 && args[0].kind === SYMBOL && record.length >= 3 &&
+                        fields(record[2], 3)[0] === args[0] && occupied[args[0].id] &&
+                        !upgrades[args[0].id], "Invalid initial-world reclassification");
+                    upgrades[args[0].id] = record;
+                }
                 break;
             case "define":
                 establish(prepareDefine(data, true));
                 break;
-            case "clause":
-                need(data.length, "Expected a ground fact name");
-                if (data[0].kind === STRING) {
-                    need(!stringFacts[data[0].value], "Ground fact is already in use");
-                    stringFacts[data[0].value] = data.slice(1);
-                } else {
-                    freshName(data[0], false, true);
-                    facts[data[0].id] = data.slice(1);
-                }
-                for (index = 1; index < data.length; index += 1) {
-                    checkTerm(data[index], null, null, false);
-                }
+            case "constrain":
+                establish(prepareConstrain(data, true));
+                break;
+            case "choose":
+                admitChoose(data, true, form.strengthened);
+                break;
+            case "reserve":
+                freshName(data[0], false, true);
+                break;
+            case "axiom":
+            case "theorem":
+                groundFact(form);
                 break;
             default:
                 reject("Unexpected ground word");
             }
         }
-        need(packages[cl] && packages[acl2] && packages[keyword] &&
+        need(!packages[cl].initial && !packages[acl2].initial && !packages[keyword].initial &&
             packages["ACL2-INPUT-CHANNEL"] && packages["ACL2-OUTPUT-CHANNEL"], "Missing ground package");
         for (pkg in packages) {
-            if (pkg !== cl) {
+            if (pkg !== cl && !packages[pkg].hidden) {
                 packageFact(pkg);
+            }
+        }
+        for (id in occupied) {
+            if (!names[id]) {
+                names[id] = initialNameOnly;
             }
         }
     }
 
+    function admitFieldlessStobj(name) {
+        need(variable(name) && name !== stateSymbol && name.name.indexOf("{WGS}") !== 0,
+            "Illegal single-threaded object name");
+        var recognizer = intern(name.pkg, name.name + "P");
+        var creator = intern(name.pkg, "CREATE-" + name.name);
+        var live = intern(name.pkg, "*THE-LIVE-" + name.name + "*");
+        var body = call(ifSymbol, [call(symbol(acl2, "TRUE-LISTP"), [name]),
+            call(ifSymbol, [call(symbol(cl, "="), [call(symbol(cl, "LENGTH"), [name]), quoted(zero)]),
+                quotedTrue, quotedNil]), quotedNil]);
+        freshName(name, false, false, false);
+        freshName(live, false, false, false);
+        establish(prepareDefine([nil, list([recognizer, list([name], nil), body], nil),
+            list([creator, nil, quotedNil], nil)], false));
+    }
+
     // A statement of the library takes its entry from the library's proofs.
-    function admit(form, proofInput, inLibrary) {
-        var data = form.data, statement;
+    function admit(form, proofInput, inLibrary, audit) {
+        form = eventData(form);
+        var data = form.data, statement, upgrade;
         switch (form.word) {
+        case "set-bogus-mutual-recursion-ok":
+            bogusMutualRecursion = data[0] !== nil;
+            return;
+        case "verify-termination":
+            upgrade = upgrades[data[0].id];
+            need(upgrade && sameDatum(upgrade[0], list(data, nil)),
+                "The reclassification does not match an initial-world program definition");
+            statement = prepareDefine(upgrade.slice(1), false, true);
+            break;
+        case "defstobj":
+            admitFieldlessStobj(data[0]);
+            return;
         case "package":
         case "hidden-package":
-            declarePackage(data, form.word === "hidden-package", false);
+            declarePackage(data, form.word === "hidden-package", false, audit);
             return;
         case "reserve":
             exactData(form, 1);
-            freshName(data[0], false, false);
+            freshName(data[0], true, audit, audit);
             return;
         case "define":
-            statement = prepareDefine(data, inLibrary);
+            statement = prepareDefine(data, audit, audit, form.mutual);
             break;
         case "constrain":
-            statement = prepareConstrain(data, inLibrary);
+            statement = prepareConstrain(data, audit, audit);
             break;
         case "choose":
-            admitChoose(data, inLibrary);
+            admitChoose(data, audit, form.strengthened, audit);
             return;
         case "theorem":
         case "axiom":
             exactData(form, 2);
-            freshName(data[0], false, false);
+            freshName(data[0], false, false, audit);
             checkTerm(data[1], null, null, false);
             if (form.word === "axiom" && inLibrary) {
                 givenFacts += 1;
@@ -1812,7 +2346,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs) {
         var libraryProofInput = input("library-proofs", libraryProofs || "");
         var form;
         while ((form = nextForm(libraryInput, seen))) {
-            admit(form, libraryProofInput, true);
+            admit(form, libraryProofInput, true, startupAudit);
         }
         finished(libraryProofInput);
         while ((form = nextForm(statementInput, seen))) {

@@ -1,2 +1,2 @@
-(package "P" ; a note
-COMMON-LISP::NIL)
+(defpkg "P" ; a note
+(COMMON-LISP::QUOTE COMMON-LISP::NIL))

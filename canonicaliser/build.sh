@@ -14,13 +14,10 @@
 # with no ACL2, MACHINE being the name of this machine's target
 # (compiler/target.sh, need_compiler), if that exists.  The two are the
 # same compiler and write the same executable.  With none of them, the
-# script says so and exits with status 1.  The compiler's input is the package statements of spec/ground.txt and the
+# script says so and exits with status 1. The compiler's input is the
 # program text of canonicaliser/package.core, canonicaliser.core and
-# entry.core, and for the forms tool also forms/forms.core and
-# forms/entry.core, then the entry form and the target statement for this
-# machine (compiler/target.sh).  The package statements are taken
-# from spec/ground.txt by the canonicaliser run on the reference runner,
-# since this script builds the compiled canonicaliser itself.  Each
+# entry.core, followed by forms/forms.core and forms/entry.core for the
+# forms tool. The entry and target settings follow (compiler/target.sh). Each
 # executable is written under a temporary name and then renamed.  It prints
 # nothing unless something fails, and then it exits with status 1.
 #
@@ -80,14 +77,12 @@ lock_directory "$dir"
 input=$out.input.$$
 trap 'rm -f "$input" "$out.tmp.$$"' 0
 {
-  TOOLS_ON_RUNNER=1 sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt \
-    || exit 1
   for f in "$@"
   do
     cat "$f"
     printf '\n'
   done
-  printf '(entry %s)\n' "$entry"
+  entry_statement "$entry"
   target_statement "$machine"
 } > "$input" || exit 1
 if ! "$compiler" < "$input" > "$out.tmp.$$" || [ ! -s "$out.tmp.$$" ]

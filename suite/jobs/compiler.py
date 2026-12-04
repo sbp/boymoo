@@ -45,23 +45,22 @@ FORMS = [
 # What compiler/build.sh reads with -x, but the books it certifies.
 COMPILER_BUILD = sorted(set(
     ['compiler/build.sh', 'compiler/package.lsp', 'compiler/readback.sh',
-     'checks/version.lsp', 'spec/ground.txt', 'checker/library.sh']
-    + CANONICALISE + FORMS + EXPORTER))
+     'checks/version.lsp', 'spec/ground.txt']
+    + EXPORTER))
 
 # What compiler/compile.sh reads, besides the outputs of compiler.build.
-COMPILE = ['compiler/compile.sh', 'compiler/decode.sh', 'checker/quote.sh']
+COMPILE = ['compiler/compile.sh', 'compiler/decode.sh', 'compiler/target.sh',
+           'checker/quote.sh', 'spec/ground.txt', 'bootstrap/startup-library.lisp']
 
 
 # The outputs of compiler/build.sh in DIR that the jobs after it read: the
 # program texts that compiler/compile.sh, compiler/bootstrap.sh,
 # compiler/test-numbers.sh and compiler/test-a64.sh give the reference
-# runner.  Its certificates and other exports are left out, so that a
-# change that leaves these texts the same, such as a comment in a book,
-# reruns no job after it.
+# runner. The Light book admission job also reads the compiler's certified
+# source copies from compiler.build.
 def compiler_texts(directory):
     return ['%s/%s' % (directory, name)
-            for name in ('compiler.statements', 'compiler.program',
-                         'ground.program', 'library.statements')]
+            for name in ('compiler.statements', 'compiler.program')]
 
 
 def compiler_books(root):
@@ -107,7 +106,7 @@ def jobs(ctx):
             '  mv %s.new %s' % (RUNNER, RUNNER),
             'fi'])],
         'build',
-        inputs=['runner/Makefile', 'runner/*.c', 'runner/*.h'],
+        inputs=['runner/Makefile', 'runner/*.c', 'runner/*.h', 'spec/ground.txt'],
         outputs=[RUNNER],
         tools=['cc', 'make'],
         cpu=1, mem=300, est=3, timeout=600))
@@ -153,25 +152,27 @@ def jobs(ctx):
         'build',
         inputs=books + COMPILER_BUILD,
         deps=['runner.build', 'export.certify', 'export.library'],
-        outputs=['build/compiler/acl2',
-                 'build/compiler/compiler.statements',
-                 'build/compiler/compiler.program',
-                 'build/compiler/ground.program',
-                 'build/compiler/library-needs.statements',
-                 'build/compiler/library.statements']
+        outputs=['build/compiler/acl2'] + compiler_texts('build/compiler')
         + export_files('build/compiler/acl2/compile'),
-        shared=compiler_texts('build/compiler'),
+        shared=compiler_texts('build/compiler') + ['build/compiler/acl2'],
         tools=['acl2'],
         cpu=1, mem=1500, est=30, timeout=1800))
+    out.append(Job(
+        'checks.admission.books.compiler',
+        ['sh', 'checks/run.sh', 'admission-books', 'compiler'],
+        'check',
+        inputs=books + ['checks/run.sh', 'checks/admission.py', 'bootstrap/test/light-text.sh',
+                         'checks/version.lsp', 'compiler/*.lisp', 'build/compiler/acl2'],
+        deps=['compiler.build'], tools=['acl2', 'python3'],
+        cpu=1, mem=1500, est=15, timeout=900))
     out.append(Job(
         'compiler.bootstrap',
         ['sh', 'compiler/bootstrap.sh'],
         'build',
-        inputs=['compiler/bootstrap.sh', 'compiler/target.sh',
-                'spec/ground.txt'] + COMPILE + CANONICALISE,
+        inputs=['compiler/bootstrap.sh'] + COMPILE,
         deps=['runner.build', 'compiler.build'],
         outputs=['build/compiler/compiler-1', 'build/compiler/compiler-2',
-                 'build/compiler/compiler.input', 'build/compiler/packages'],
+                 'build/compiler/compiler.input', 'build/compiler/startup.lisp'],
         cpu=1, mem=1300, est=100, timeout=1800))
 
     # The compiled canonicaliser and forms tool, built by compiler-2.
@@ -190,13 +191,13 @@ def jobs(ctx):
 
     # The compiler's tests.
     front = ['compiler/test-front.sh', 'compiler/decode.sh',
-             'compiler/target.sh', 'spec/ground.txt'] + CANONICALISE
+             'compiler/target.sh', 'spec/ground.txt', 'bootstrap/startup-library.lisp']
     out.append(Job(
         'compiler.front',
         ['sh', 'compiler/test-front.sh'],
         'check',
         inputs=front,
-        deps=['runner.build', 'compiler.bootstrap', 'tools.compiled'],
+        deps=['runner.build', 'compiler.bootstrap'],
         cpu=1, mem=500, est=6, timeout=600))
     for i in range(1, FRONT_REFERENCE_SLICES + 1):
         out.append(Job(
@@ -205,7 +206,7 @@ def jobs(ctx):
              '-s', '%d/%d' % (i, FRONT_REFERENCE_SLICES), '--reference'],
             'check',
             inputs=sorted(set(front + COMPILE)),
-            deps=['runner.build', 'compiler.build', 'tools.compiled'],
+            deps=['runner.build', 'compiler.build'],
             cpu=1, mem=700, est=25, timeout=1200))
     symbols = sorted(set(
         ['compiler/test-symbols.sh', 'compiler/test-symbols.txt',
@@ -237,9 +238,8 @@ def jobs(ctx):
         'compiler.targets',
         ['sh', 'compiler/test-targets.sh', '--macos'],
         'check',
-        inputs=['compiler/test-targets.sh', 'spec/ground.txt']
-        + CANONICALISE,
-        deps=['runner.build', 'compiler.bootstrap', 'tools.compiled'],
+        inputs=['compiler/test-targets.sh', 'compiler/target.sh'],
+        deps=['compiler.bootstrap'],
         cpu=1, mem=300, est=2, timeout=300))
 
     # The assembler against clang: the book a64 certified and exported in
@@ -250,12 +250,7 @@ def jobs(ctx):
         'build',
         inputs=['compiler/a64.lisp'] + COMPILER_BUILD,
         deps=['runner.build', 'export.certify', 'export.library'],
-        outputs=['build/compiler/a64/acl2',
-                 'build/compiler/a64/compiler.statements',
-                 'build/compiler/a64/compiler.program',
-                 'build/compiler/a64/ground.program',
-                 'build/compiler/a64/library-needs.statements',
-                 'build/compiler/a64/library.statements']
+        outputs=['build/compiler/a64/acl2'] + compiler_texts('build/compiler/a64')
         + export_files('build/compiler/a64/acl2/a64'),
         shared=compiler_texts('build/compiler/a64'),
         tools=['acl2'],
@@ -265,7 +260,7 @@ def jobs(ctx):
         ['sh', 'compiler/test-a64.sh'],
         'check',
         inputs=['compiler/test-a64.sh', 'compiler/decode.sh',
-                'checker/quote.sh', 'spec/ground.txt'],
+                'checker/quote.sh', 'spec/ground.txt', 'bootstrap/startup-library.lisp'],
         deps=['runner.build', 'compiler.a64'],
         tools=['cc'],
         cpu=1, mem=300, est=3, timeout=300))

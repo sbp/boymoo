@@ -16,9 +16,9 @@
 
 ; A witness specifies punctuation and the endpoints of atom and
 ; whitespace spans. It determines the list structure without reading
-; ahead. The reader's state for program text, TERMS, changes only when
-; an in-package statement closes, and that statement is not among the
-; forms that the reader returns.
+; ahead. The reader's state for program text, TERMS, changes when a package
+; declaration or switch closes. Its result contains the decoded forms
+; that affect compilation.
 (defun data-reader-event (event text position limit frames forms terms)
   (let ((byte (char text position))
         (next (1+ position))
@@ -30,13 +30,13 @@
       (:close
        (let* ((parent (cdr frames))
               (inside (consp parent))
-              (item (boymoo-compiler::read-item (car frames)))
-              (statement (and (not inside) (boymoo-compiler::read-in-package-p item terms))))
+              (item (boymoo-compiler::read-item (car frames))))
          (mv (and (equal byte #\)) (consp (cdar frames))
                   (data-reader-separator-p text next limit inside))
              next (if inside (boymoo-compiler::read-push item parent) nil)
-             (if (or inside statement) forms (cons item forms))
-             (if statement (boymoo-compiler::read-in-package item forms) terms))))
+             (if (or inside (boymoo-compiler::read-passive-event-p item terms))
+                 forms (cons item forms))
+             (if inside terms (boymoo-compiler::read-next-terms item forms terms)))))
       (:whitespace
        (mv (and (member-equal byte '(#\Space #\Newline #\;))
                 (natp end) (< position end) (<= end limit)
@@ -69,7 +69,8 @@
 (local
  (in-theory (disable char subseq boymoo-compiler::read-push boymoo-compiler::read-list-role
                      boymoo-compiler::read-item boymoo-compiler::read-token
-                     boymoo-compiler::read-in-package boymoo-compiler::read-in-package-p
+                     boymoo-compiler::read-next-terms
+                     boymoo-compiler::read-passive-event-p
                      boymoo-compiler::whitespace-end
                      boymoo-compiler::token-end data-token-span-p data-whitespace-span-p)))
 
@@ -104,14 +105,13 @@
             (equal (boymoo-compiler::read-forms text position limit frames forms terms fuel)
                    (let* ((parent (cdr frames))
                           (inside (consp parent))
-                          (item (boymoo-compiler::read-item (car frames)))
-                          (statement (and (not inside)
-                                          (boymoo-compiler::read-in-package-p item terms))))
+                          (item (boymoo-compiler::read-item (car frames))))
                      (boymoo-compiler::read-forms
                       text (1+ position) limit
                       (if inside (boymoo-compiler::read-push item parent) nil)
-                      (if (or inside statement) forms (cons item forms))
-                      (if statement (boymoo-compiler::read-in-package item forms) terms)
+                      (if (or inside (boymoo-compiler::read-passive-event-p item terms))
+                          forms (cons item forms))
+                      (if inside terms (boymoo-compiler::read-next-terms item forms terms))
                       (1- fuel)))))
    :rule-classes nil
    :hints (("Goal" :in-theory (disable boymoo-compiler::read-forms boymoo-compiler::compiler-error)
@@ -176,15 +176,21 @@
          (mv-let (ok result) (data-reader-events events text 0 size nil nil t)
            (and ok (equal result forms))))))
 
+; READ-PROGRAM reads the forms and then keeps the executable events
+; (BOYMOO-COMPILER::READ-EXECUTABLE-EVENTS).
 (defthmd data-read-program-from-spans
   (implies (data-program-spans-p text events forms)
-           (equal (boymoo-compiler::read-program text) forms))
+           (equal (boymoo-compiler::read-program text)
+                  (boymoo-compiler::read-executable-events
+                   (boymoo-compiler::reverse-onto forms nil) nil nil nil)))
   :hints (("Goal" :use ((:instance data-reader-events-fit-in-input
                                    (position 0) (limit (length text)) (frames nil) (forms nil) (terms t))
                         (:instance data-read-forms-from-spans
                                    (position 0) (limit (length text)) (frames nil) (forms nil) (terms t)
                                    (fuel (length text))))
-                  :in-theory (disable data-reader-events boymoo-compiler::read-forms mv-nth length))))
+                  :in-theory (disable data-reader-events boymoo-compiler::read-forms mv-nth length
+                                      boymoo-compiler::read-executable-events
+                                      boymoo-compiler::reverse-onto))))
 
 (defthmd data-read-constant-from-spans
   (let ((size (length text)))

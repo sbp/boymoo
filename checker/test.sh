@@ -8,15 +8,12 @@
 #   - spec/example, which must give accepted;
 #   - every case of checker/cases/, which must give the first line of its
 #     verdict.txt;
-#   - the tests that the checker is written in ACL2 Core: every function
-#     called in the define statements of its exported statements is a
-#     primitive, a function of the ground theory, one of its library or one
-#     of its own (checker/closed.py); and its own statements, with its
-#     library as the library and a skip for each obligation, give a
-#     provisional verdict;
+#   - the closure of the checker's exported definitions under function
+#     calls (checker/closed.py), and the provisional verdict on its own
+#     statements with its library and a skip for each obligation;
 #
-# and computes each of those verdicts again inside ACL2, with the same
-# functions, which must give the same line.  It prints a line for each set
+# The verdicts are checked again inside ACL2 with the same functions.
+# It prints a line for each set
 # and a last line that says whether all passed.  It writes what it ran and
 # what each gave to build/checker/test/.  It needs acl2, python3, and the
 # POSIX tools.
@@ -86,37 +83,8 @@ else
     failed=1
 fi
 
-# The checker in ACL2 Core
-statements=build/checker/checker.statements
-library=build/checker/library.statements
-if closed=$(python3 checker/closed.py spec/ground.txt "$library" "$statements"); then
-    echo "checker/closed.py: $closed"
-else
-    echo "checker/closed.py: FAILED, $closed"
-    failed=1
-fi
-# The number of forms of the files $@, read with checks/reader.py with the
-# packages of spec/ground.txt and the checker's statements.
-forms() {
-  python3 - "$statements" "$@" <<'PY'
-import sys
-sys.path.insert(0, "checks")
-import reader
-texts = [open(path, "rb").read() for path in sys.argv[1:]]
-packages = reader.packages_of(open("spec/ground.txt", "rb").read(), texts[0])
-print(sum(len(reader.forms(text, packages)) for text in texts[1:]))
-PY
-}
-
-python3 checker/skips.py "$library" "$statements" > "$t/self.proofs"
-v=$(run self "$library" "$statements" "$t/self.proofs")
-skips=$(forms "$t/self.proofs")
-python3 checker/skips.py "$t/empty" "$library" > "$t/library.proofs"
-given=$(forms "$t/library.proofs")
-if [ "$v" = "provisional skipped $skips assumed 0 given-definitions $given given-facts 0" ]; then
-    echo "the checker on its own statements: $v"
-else
-    echo "the checker on its own statements: FAILED, $v"
+# The exported definitions and the provisional self-check.
+if ! BOYMOO_SUITE=1 BOYMOO_SCRATCH="$t/self" RUNNER="$RUNNER" sh checker/test-self.sh; then
     failed=1
 fi
 

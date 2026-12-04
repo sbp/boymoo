@@ -26,8 +26,8 @@
 # compiler/target.sh chooses: the one that COMPILER names;
 # build/compiler/compiler-2; or the bootstrap's
 # build/bootstrap/core-to-native.MACHINE, which sh bootstrap/run.sh makes
-# with no ACL2. The entry statement is (entry ENTRY), and the target
-# statement is the one for this machine. Its working files go into a new
+# with no ACL2. The entry and target events are written by
+# compiler/target.sh. Its working files go into a new
 # directory under build/light-to-native/, which it removes.
 #
 # When the text is not ACL2 Light, or is one that ACL2 refuses for a reason
@@ -124,7 +124,7 @@ fi
 
 if ! {
   cat "$work/program.core"
-  printf '\n(entry %s)\n' "$entry"
+  entry_statement "$entry"
   target_statement "$machine"
 } | "$compiler" > "$work/executable" || [ ! -s "$work/executable" ]
 then

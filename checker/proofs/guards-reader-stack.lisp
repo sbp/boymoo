@@ -101,8 +101,25 @@
 ; The current package and the in-package forms (check.lisp).
 (verify-guards chars-at-p)
 
+(verify-guards form-head-p
+  :hints (("Goal" :in-theory (disable chars-at-p nth))))
+
 (verify-guards in-package-form-p
-  :hints (("Goal" :in-theory (disable chars-at-p))))
+  :hints (("Goal" :in-theory (disable form-head-p))))
+
+(verify-guards core-control-form-p
+  :hints (("Goal" :in-theory (disable form-head-p))))
+
+(verify-guards core-uppercase)
+
+(local
+ (defthm cg-lex-word-characters
+   (implies (character-listp acc)
+            (character-listp (car (lex-word chars acc))))))
+
+(local
+ (defthm cg-core-uppercase-characters
+   (character-listp (core-uppercase chars))))
 
 (local
  (defthm cg-package-record-found-is-cons
@@ -110,6 +127,15 @@
             (consp (trie-get key pkgs)))
    :hints (("Goal" :use ((:instance cg-package-record-of-lookup (node pkgs)))
             :in-theory (disable cg-package-record-of-lookup trie-get)))))
+
+(verify-guards core-parse-form
+  :hints (("Goal" :in-theory (disable parse-loop pair-of lex-word sym-parts
+                                     core-uppercase trie-get))))
+
+(defthm cg-core-parse-form-result-is-list
+  (true-listp (core-parse-form chars words pkgs cur))
+  :hints (("Goal" :in-theory (disable parse-loop pair-of lex-word sym-parts
+                                     core-uppercase trie-get))))
 
 (verify-guards in-package-current
   :hints (("Goal" :use ((:instance cg-package-record-of-lookup
@@ -119,6 +145,18 @@
 (defthm cg-in-package-current-is-current-package
   (guard-current-package-p (in-package-current form pkgs))
   :hints (("Goal" :in-theory (disable trie-get part-text))))
+
+(verify-guards core-control
+  :hints (("Goal" :in-theory (disable core-parse-form form-chars in-package-current))))
+
+(defthm cg-core-control-current-package
+  (implies (and (guard-current-package-p cur) (core-control x pkgs cur))
+           (guard-current-package-p (cdr (core-control x pkgs cur))))
+  :hints (("Goal" :in-theory (disable core-parse-form form-chars in-package-current
+                                     guard-current-package-p))))
+
+(verify-guards core-forms-remain-p
+  :hints (("Goal" :in-theory (disable core-control core-control-form-p))))
 
 (verify-guards forms-remain-p
   :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
@@ -144,3 +182,31 @@
        (consp (cdr (next-form forms words pkgs cur))))
   :hints (("Goal" :in-theory (disable parse-form form-chars in-package-form-p
                                      in-package-current))))
+
+(local
+ (defthm cg-core-definitions-result-is-list
+   (true-listp (core-definitions events rulers defs))
+   :hints (("Goal" :induct (core-definitions events rulers defs)
+            :in-theory (disable core-definition)))))
+
+(defthm cg-core-event-data-result-is-list
+  (true-listp (core-event-data form w))
+  :hints (("Goal" :in-theory (disable choice-generated-variables core-definitions
+                                     core-signatures core-witnesses))))
+
+(defthm cg-next-core-form-current-package
+  (implies (guard-current-package-p cur)
+           (guard-current-package-p (cdr (cdr (next-core-form forms words cur w)))))
+  :hints (("Goal" :in-theory (disable core-control core-control-form-p
+                                     core-parse-form form-chars guard-current-package-p))))
+
+(defthm cg-next-core-form-result-is-list
+  (true-listp (car (next-core-form forms words cur w)))
+  :hints (("Goal" :in-theory (disable core-control core-control-form-p
+                                     core-parse-form form-chars))))
+
+(defthm cg-next-core-form-shape
+  (and (consp (next-core-form forms words cur w))
+       (consp (cdr (next-core-form forms words cur w))))
+  :hints (("Goal" :in-theory (disable core-control core-control-form-p
+                                     core-parse-form form-chars))))

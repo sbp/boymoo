@@ -5,8 +5,8 @@
 #   sh checker/test-books.sh -r BOOK...
 #
 # Each BOOK is a name of export/books.txt, whose statements export/run.sh
-# wrote to build/export/books/BOOK.statements; the library is
-# build/export/library.statements.  For each BOOK:
+# wrote to build/export/books/BOOK.statements. The checker starts with
+# spec/ground.txt and build/export/library.statements. For each BOOK:
 #
 #   - three tools that write a skip for each obligation, checker/skips.py,
 #     checker-js/skips.js and the forms tool (sh forms/forms.sh skips),
@@ -75,13 +75,15 @@ then
 fi
 
 . compiler/frame.sh
-frame_field spec/ground.txt > "$work/ground.frame"
-frame_field "$library" > "$work/library.frame"
+startup=$work/startup
+{ cat spec/ground.txt && printf '\n' && cat "$library"; } > "$startup" || exit 2
+frame_field "$startup" > "$work/ground.frame"
+frame_field "$work/empty" > "$work/library.frame"
 if [ $runner -eq 1 ]
 then
   . checker/quote.sh
-  quote spec/ground.txt > "$work/q/ground"
-  quote "$library" > "$work/q/library"
+  quote "$startup" > "$work/q/ground"
+  quote "$work/empty" > "$work/q/library"
   quote "$work/empty" > "$work/q/library-proofs"
 fi
 
@@ -166,7 +168,7 @@ do
       "$work/q/library-proofs" | sed -n 1p)
   fi
   two=
-  if sh checker-js/check.sh "$library" "$statements" "$b.py" "$work/empty" node \
+  if BOYMOO_GROUND="$startup" sh checker-js/check.sh "$work/empty" "$statements" "$b.py" "$work/empty" node \
     > "$b.checker-js" 2> "$b.checker-js.err"
   then
     two=$(sed -n 1p "$b.checker-js")

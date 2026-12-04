@@ -2,7 +2,7 @@
 # The bootstrap as four runs:
 #
 #   alpha.native beta-to-alpha.alpha gamma-to-native.beta > gamma-to-native.alpha
-#   alpha.native gamma-to-native.alpha native core.gamma > core.native
+#   alpha.native gamma-to-native.alpha native STARTUP core.gamma > core.native
 #   core.native light-to-core.core core-to-native.light > core-to-native.core
 #   core.native core-to-native.core core-to-native.core > core-to-native.native
 #
@@ -22,7 +22,9 @@
 #
 # Each run takes its program and its inputs on standard input. alpha reads
 # its program, a zero byte, then the program's input. gamma-to-native reads a
-# target name and a line feed before the Gamma program. core.native reads
+# target name and a line feed before the Gamma program. The startup
+# declarations from spec/ground.txt and bootstrap/startup-library.lisp
+# stand as a Gamma string before core.gamma. core.native reads
 # program text, which ends with the line on which its entry statement ends:
 # after the entry statement, only spaces and a comment may stand on that line.
 # The rest of its input begins after the line feed that ends that line, and
@@ -31,22 +33,24 @@
 # The last two runs compile the many-pass compiler, core-to-native, from
 # its ACL2 Light source, with core.native interpreting each program.
 # light-to-core.core is a compiler from ACL2 Light to ACL2 Core, written in
-# ACL2 Core, whose text ends with its entry statement; LIGHT_TO_CORE names
+# ACL2 Core, whose text ends with its entry event. LIGHT_TO_CORE names
 # it, bootstrap/light-to-core.core unless that is set. core-to-native.light
 # is the text of the many-pass compiler in ACL2 Light: compiler/package.lsp
 # and then its books, in the order in which ACL2 takes them when it
 # includes compile.lisp (each book's include-book forms depth first, a book
 # already taken skipped), which is the order of the events that ACL2's
-# exporter writes. COMPILER_SOURCES names the directory that holds the
+# exporter writes. The assembled document omits includes of books it
+# already holds. COMPILER_SOURCES names the directory that holds the
 # books, compiler unless that is set. The third run writes
 # core-to-native.core, the compiler's program text, or else a line that
 # begins with !, which says which form of core-to-native.light is not ACL2
 # Light; the script then writes that line to standard error and stops with
-# status 1. In the fourth run, core-to-native.core with the entry statement
-# (entry BOYMOO-COMPILER::COMPILE-TEXT) after it is the program text, and
-# the same again is the rest of the input, which the many-pass compiler
-# compiles, followed by the target statement (target x64) for x64 or
-# (target linux) for a64 (compiler/target.sh, which also says which target
+# status 1. In the fourth run, core-to-native.core with an entry event for
+# BOYMOO-COMPILER::COMPILE-INPUT after it is the program text. The entry
+# definition supplies the initial world from build/bootstrap/startup.lisp.
+# The same program and entry stand in the rest of the input, which the
+# many-pass compiler compiles, followed by the target event when needed
+# (compiler/target.sh, which also says which target
 # this machine is), so that core-to-native.native is an executable for
 # the target that core.native is written for. Each of the last two runs writes its output
 # under a name of its own and renames it when the run ends, so that the
@@ -88,6 +92,7 @@ fi
 {
   cat "$out/gamma-to-native.alpha"
   printf '\0%s\n' "$native"
+  sh "$in/startup-gamma.sh" spec/ground.txt "$in/startup-library.lisp"
   cat "$in/core.gamma"
 } | $ALPHA > "$out/core.$native"
 chmod +x "$out/core.$native"
@@ -110,7 +115,7 @@ for book in package.lsp a64.lisp read.lisp index.lisp qir.lisp abi.lisp isel.lis
   linux.lisp runtime.lisp x64.lisp x64-runtime-memory.lisp x64-runtime-numbers.lisp \
   x64-runtime-primitives.lisp x64-runtime.lisp compile.lisp
 do
-  cat "$sources/$book"
+  sed '/^(include-book /d' "$sources/$book"
   printf '\n'
 done > "$out/core-to-native.light"
 
@@ -124,11 +129,13 @@ then
 fi
 mv "$out/core-to-native.core.$$" "$out/core-to-native.core"
 
+compiler_world_text > "$out/startup.lisp.$$"
+mv "$out/startup.lisp.$$" "$out/startup.lisp"
 {
   cat "$out/core-to-native.core"
-  printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  compiler_entry_statement "$out/startup.lisp"
   cat "$out/core-to-native.core"
-  printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  compiler_entry_statement "$out/startup.lisp"
   target_statement "$native"
 } | "$out/core.$native" > "$out/core-to-native.$native.$$"
 chmod +x "$out/core-to-native.$native.$$"

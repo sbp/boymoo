@@ -249,7 +249,8 @@
         (let ((n (lex-part (cdr (cdr rest)))))
           (if n
               (let ((rec (trie-get (car p) pkgs)))
-                (if (and rec (not (trie-get (car n) (prec-trie rec))))
+                (if (and rec (not (prec-hidden rec))
+                         (not (trie-get (car n) (prec-trie rec))))
                     (cons (text-symbol
                            (app (car (cdr p))
                                 (cons #\: (cons #\: (car (cdr n))))))

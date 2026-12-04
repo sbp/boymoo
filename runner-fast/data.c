@@ -32,8 +32,10 @@ size_t nsyms;
 static size_t syms_cap;
 Pkg *pkgs;
 static size_t npkgs, pkgs_cap;
-V S_QUOTE = NOV, S_LAMBDA = NOV, S_IF = NOV, S_LIST = NOV, S_RETURN_LAST = NOV,
-  S_MBE1_RAW = NOV;
+V S_QUOTE = NOV, S_LAMBDA = NOV, S_IF = NOV, S_LIST = NOV, S_MV = NOV,
+  S_RETURN_LAST = NOV, S_MBE1_RAW = NOV;
+V S_LET = NOV, S_MV_LET = NOV, S_STATE = NOV, S_DECLARE = NOV,
+  S_IGNORE = NOV, S_IGNORABLE = NOV;
 
 typedef struct { long pkg, sym; } Ent;   /* sym < 0: empty */
 static Ent *tab;
@@ -115,6 +117,7 @@ static V sym_new(long pkg, const unsigned char *s, size_t n)
     y->len = n;
     y->pkg = (int)pkg;
     y->prim = -1;
+    y->startup = 0;
     y->fn = -1;
     for (i = 0; i < NPRIMS; i++)
         if (is(k->name, k->len, prim_pkg[i]) && is(s, n, prim_name[i]))
@@ -124,7 +127,14 @@ static V sym_new(long pkg, const unsigned char *s, size_t n)
         if (is(s, n, "LAMBDA")) S_LAMBDA = v;
         if (is(s, n, "IF")) S_IF = v;
         if (is(s, n, "LIST")) S_LIST = v;
+        if (is(s, n, "LET")) S_LET = v;
+        if (is(s, n, "DECLARE")) S_DECLARE = v;
+        if (is(s, n, "IGNORE")) S_IGNORE = v;
+        if (is(s, n, "IGNORABLE")) S_IGNORABLE = v;
     } else if (is(k->name, k->len, "ACL2")) {
+        if (is(s, n, "MV")) S_MV = v;
+        if (is(s, n, "MV-LET")) S_MV_LET = v;
+        if (is(s, n, "STATE")) S_STATE = v;
         if (is(s, n, "RETURN-LAST")) S_RETURN_LAST = v;
         if (is(s, n, "MBE1-RAW")) S_MBE1_RAW = v;
     }
@@ -154,7 +164,7 @@ static long pkg_add(const unsigned char *name, size_t len)
     k->name = xalloc(NULL, 0, len + 1);
     memcpy(k->name, name, len);
     k->len = len;
-    k->declared = k->hidden = 0;
+    k->declared = k->hidden = k->startup = 0;
     k->imports = 0;
     return (long)npkgs++;
 }
@@ -184,6 +194,8 @@ void data_init(void)
 {
     look_init();
     pkg_add((const unsigned char *)"COMMON-LISP", 11);
+    pkg_add((const unsigned char *)"ACL2", 4);
+    pkg_add((const unsigned char *)"KEYWORD", 7);
     sym_new(0, (const unsigned char *)"NIL", 3);
     sym_new(0, (const unsigned char *)"T", 1);
 }
@@ -195,6 +207,8 @@ V intern_in(int pkg, const unsigned char *name, size_t len)
     return tab[i].sym >= 0 ? MKSYM(tab[i].sym) : sym_new(pkg, name, len);
 }
 
+static const char hidden_symbol[] = "not in the format: a symbol of a hidden package";
+
 /* The symbol written PKG::NAME, which must exist. */
 static V intern_text(const unsigned char *p, size_t pl, const unsigned char *s, size_t n)
 {
@@ -202,6 +216,8 @@ static V intern_text(const unsigned char *p, size_t pl, const unsigned char *s, 
     size_t i;
     if (k < 0)
         stop(S_INPUT, "not in the format: a symbol of a package that is not declared", NOV);
+    if (pkgs[k].hidden)
+        stop(S_INPUT, hidden_symbol, NOV);
     i = slot(k, s, n);
     if (tab[i].sym >= 0) {
         if (syms[tab[i].sym].pkg != k)
@@ -216,7 +232,7 @@ static V intern_text(const unsigned char *p, size_t pl, const unsigned char *s, 
 /* The current package: the package whose symbols a bare symbol names,
    or -1 when there is none.  It is state of the reader, which each text
    begins with none and the statement (in-package NAME) sets for the
-   forms after it; the define forms of program text, which are read when
+   forms after it; the definition events of program text, which are read when
    first called, are read with the current package in force where each
    stands (eval.c). */
 static long cur_pkg = -1;
@@ -229,6 +245,19 @@ long current_package(void)
 void set_current_package(long pkg)
 {
     cur_pkg = pkg;
+}
+
+int current_package_has_symbol(const unsigned char *name, size_t len,
+                               const char *package, size_t package_len)
+{
+    long home, sym;
+    if (cur_pkg < 0)
+        return 0;
+    home = pkg_find((const unsigned char *)package, package_len);
+    if (cur_pkg == home)
+        return 1;
+    sym = tab[slot(cur_pkg, name, len)].sym;
+    return sym >= 0 && syms[sym].pkg == home;
 }
 
 static unsigned char *buf1, *buf2;   /* names being read */
@@ -265,8 +294,11 @@ static V intern_bare(const unsigned char *s, size_t n)
     if (cur_pkg < 0)
         stop(S_INPUT, "not in the format: a symbol written without its package, where no package is current", NOV);
     i = slot(cur_pkg, s, n);
-    if (tab[i].sym >= 0)
+    if (tab[i].sym >= 0) {
+        if (pkgs[syms[tab[i].sym].pkg].hidden)
+            stop(S_INPUT, hidden_symbol, NOV);
         return MKSYM(tab[i].sym);
+    }
     if (!pkgs[cur_pkg].declared)
         stop(S_INPUT, "not in the format: a symbol of a package that is not declared", NOV);
     return sym_new(cur_pkg, s, n);
@@ -282,7 +314,7 @@ static size_t strbytes(V v, unsigned char **b, size_t *cap)
 }
 
 /* Declares a package; its name and its list of imports are on the stack. */
-void declare_package(int hidden)
+void declare_package(int hidden, int startup)
 {
     V name = stk[sp - 2], imps = stk[sp - 1], x;
     size_t n, i;
@@ -292,6 +324,8 @@ void declare_package(int hidden)
     n = strbytes(name, &buf1, &cap1);
     k = pkg_find(buf1, n);
     if (k >= 0 && pkgs[k].declared) {
+        if (!startup && pkgs[k].startup)
+            stop(S_INPUT, "an event redeclares an initial package:", name);
         if (!equal(consts[pkgs[k].imports], imps))
             stop(S_INPUT, "a package declared again with other imports:", name);
         if (!hidden)
@@ -317,6 +351,9 @@ void declare_package(int hidden)
         stop(S_INPUT, "a package's imports must be a true list:", name);
     pkgs[k].declared = 1;
     pkgs[k].hidden = hidden;
+    pkgs[k].startup = startup;
+    if (hidden)
+        look[':'] |= 1;
     pkgs[k].imports = add_const(imps);
     sp -= 2;
 }
@@ -410,6 +447,35 @@ static const unsigned char *closing(const unsigned char *p, const unsigned char 
     }
 }
 
+static int plain(int c);
+
+/* Checks the package prefix finishing at COLON. The form scanner passes
+   over strings, comments and character literals before it sees '::'. */
+static void check_readable_symbol(const unsigned char *start, const unsigned char *colon,
+                                  const unsigned char *bar_start, const unsigned char *bar_end)
+{
+    const unsigned char *name = colon;
+    size_t len;
+    long k;
+    if (bar_end != NULL && bar_end + 1 == colon) {
+        const unsigned char *p;
+        buf1 = grow(buf1, &cap1, 1, (size_t)(bar_end - bar_start));
+        for (p = bar_start + 1, len = 0; p < bar_end; p++) {
+            if (*p == '\\')
+                p++;
+            buf1[len++] = *p;
+        }
+        name = buf1;
+    } else {
+        while (name > start && plain(name[-1]))
+            name--;
+        len = (size_t)(colon - name);
+    }
+    k = pkg_find(name, len);
+    if (k >= 0 && pkgs[k].hidden)
+        bad(hidden_symbol);
+}
+
 /* The place after the form that begins with the '(' at P and ends where
    that parenthesis closes; NULL if the text ends first.  It adds the
    line feeds of the form to *LINES.  On the way it rejects every byte
@@ -424,6 +490,7 @@ static const unsigned char *closing(const unsigned char *p, const unsigned char 
    caller, so that the scan needs no other test for the end. */
 const unsigned char *form_end(const unsigned char *p, const unsigned char *e, long *lines)
 {
+    const unsigned char *start = p, *bar_start = NULL, *bar_end = NULL;
     size_t depth = 0;
     unsigned c;
     for (; p < e; p++) {
@@ -444,9 +511,17 @@ const unsigned char *form_end(const unsigned char *p, const unsigned char *e, lo
             if (--depth == 0)
                 return p + 1;
         } else if (c == '"' || c == '|') {
+            const unsigned char *open = p;
             p = closing(p + 1, e, c, 1, lines);
             if (p == NULL)
                 return NULL;
+            if (c == '|') {
+                bar_start = open;
+                bar_end = p;
+            }
+        } else if (c == ':' && e - p >= 2 && p[1] == ':') {
+            check_readable_symbol(start, p, bar_start, bar_end);
+            p++;
         } else if (c == ';') {
             for (p++; p < e && *p != '\n'; p++)
                 if (*p < 32 || *p > 126)

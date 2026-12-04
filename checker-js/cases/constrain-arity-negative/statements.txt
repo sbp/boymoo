@@ -1,1 +1,1 @@
-(constrain ((ACL2::C-FN -1)) COMMON-LISP::NIL)
+(encapsulate (((ACL2::C-FN -1) ACL2::=> COMMON-LISP::*)) )

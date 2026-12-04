@@ -4,14 +4,15 @@
 #
 #     sh checker/books.sh [COUNT]
 #
-# For each book, or for the first COUNT, the library is
-# build/export/library.statements, the statements are the book's, which
-# export/run.sh wrote, and the proofs skip every obligation: checker/skips.py
+# For each book, or for the first COUNT, the checker starts with
+# spec/ground.txt and build/export/library.statements. The statements are
+# the book's, and the proofs skip every obligation. checker/skips.py
 # writes them to build/checker/skips/BOOK.proofs.  It runs the checker on the
 # runner and writes build/checker/books.txt, a line for each book: its name,
 # a tab and the verdict.  It also writes build/checker/books-list.txt, the
-# list that checker/acl2-check.sh reads to compute the same verdicts in
-# ACL2.  At the end it prints the number of books and the time taken.
+# list that checker/acl2-check.sh reads with
+# BOYMOO_GROUND=build/checker/books.startup to compute the same verdicts
+# in ACL2. It prints the number of books and the time taken.
 
 if [ -z "$RUNNER" ]; then
     RUNNER=build/runner/boymoo-run
@@ -23,8 +24,12 @@ sh checker/build.sh || exit 2
 library=build/export/library.statements
 q=build/checker/quoted
 mkdir -p "$q" build/checker/skips
-quote spec/ground.txt > "$q/ground"
-quote "$library" > "$q/library"
+startup=build/checker/books.startup
+empty=build/checker/books.empty
+{ cat spec/ground.txt && printf '\n' && cat "$library"; } > "$startup" || exit 2
+: > "$empty"
+quote "$startup" > "$q/ground"
+quote "$empty" > "$q/library"
 
 sed 's/#.*//; s/[[:space:]]*$//; /^$/d' export/books.txt > build/checker/books.names
 if [ $# -gt 0 ]; then
@@ -50,7 +55,7 @@ while read -r book; do
     quote "$proofs" > "$q/proofs"
     verdict=$(run_check "$q/ground" "$q/library" "$q/statements" "$q/proofs" | sed -n 1p)
     echo "$book$tab$verdict" >> build/checker/books.txt
-    echo "$book $library $statements $proofs" >> build/checker/books-list.txt
+    echo "$book $empty $statements $proofs" >> build/checker/books-list.txt
     n=$((n + 1))
 done < build/checker/books.names
 end=$(date +%s)

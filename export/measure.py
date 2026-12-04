@@ -38,8 +38,8 @@ import sys
 sys.path.insert(0, "checks")
 import reader  # noqa: E402
 
-KINDS = ["package", "hidden-package", "define", "constrain", "choose",
-         "theorem", "axiom", "reserve"]
+KINDS = ["package", "hidden-package", "define", "verify-termination", "defstobj",
+         "constrain", "choose", "theorem", "axiom", "reserve"]
 
 
 def size(path):
@@ -91,15 +91,15 @@ def digest(t):
     return hashlib.sha256(t).digest()
 
 
-def symbol_costs(fs, texts):
+def symbol_costs(fs, statements, texts):
     """Of the bytes of the canonical text of the forms FS, whose texts are
     TEXTS: those of the package statements; of the other forms, the bytes
     of package names and their "::", and of these the bytes of ACL2:: and
     COMMON-LISP::; and the size of the canonical text compressed by
     gzip."""
     prefix = common = package_bytes = 0
-    for (word, args), t in zip(fs, texts):
-        if word in (b"package", b"hidden-package"):
+    for (_, args), (kind, _), t in zip(fs, statements, texts):
+        if kind in (b"package", b"hidden-package"):
             package_bytes += len(t)
             continue
         todo = list(args)
@@ -119,10 +119,11 @@ def symbol_costs(fs, texts):
 
 def counts(fs):
     c = dict.fromkeys(KINDS, 0)
-    for word, args in fs:
-        if word.decode() in c:
-            c[word.decode()] += 1
-    return len(fs), c
+    for word, _ in fs:
+        kind = word.decode()
+        if kind in c:
+            c[kind] += 1
+    return sum(c.values()), c
 
 
 def readback(fs):
@@ -159,19 +160,19 @@ def cause(log):
     return "unknown"
 
 
-def describe(prefix, name, fs, texts, rb_forms):
+def describe(prefix, name, fs, statements, texts, rb_forms):
     """The line of the summary for the files PREFIX.*, whose statements are
     the forms FS, with the canonical texts TEXTS, and whose read-back
     record holds the forms RB_FORMS; whether the read-back check confirmed
     them; and their counts, which the totals add up."""
     st = prefix + ".statements"
-    nstatements, c = counts(fs)
+    nstatements, c = counts(statements)
     rb, mismatches = readback(rb_forms)
     s_count, s_ok = rb.get("statements", (0, 0))
     p_count, p_ok = rb.get("program", (0, 0))
     confirmed = (bool(rb) and s_count == nstatements and s_ok == nstatements and
                  p_ok == p_count and mismatches == 0)
-    pre, common, pk, gz = symbol_costs(fs, texts)
+    pre, common, pk, gz = symbol_costs(fs, statements, texts)
     line = ("%s: %d statements (%s); bytes: statements %d, program %d,"
             " aids %d; read back: statements %d of %d, program %d of %d"
             " confirmed%s"
@@ -230,39 +231,44 @@ def made_names(form):
     return n
 
 
-def program_counts(program, texts):
-    """The define forms of a library's program text, the forms PROGRAM,
-    that are not among its statements, whose canonical texts are TEXTS,
-    after the 37 of the ground theory; the functions they define; and the
-    attach forms."""
-    stm = set(texts)
+def definition_names(forms):
+    return {item[0] for word, args in forms if word == b"define" for item in args[1:]}
+
+
+def program_counts(program, statements):
+    """Count the library's program-only definitions and attachments."""
+    known = definition_names(statements) | definition_names(reader.ground_records(reader.forms(GROUND)))
     prog = fns = attach = 0
-    for i, form in enumerate(program):
-        if form[0] == b"attach":
+    for form in program:
+        kind, args = reader.semantic(form)
+        if kind == b"attach":
             attach += 1
-        elif i >= 37 and text(form) not in stm:
-            prog += 1
-            fns += len(form[1]) - 1
+        elif kind == b"define":
+            new = sum(item[0] not in known for item in args[1:])
+            prog += bool(new)
+            fns += new
     return prog, fns, attach
 
 
 def library_part(d):
     """What the summary needs of the library in the directory D."""
     prefix = d + "/library"
+    table = packages(PACKAGES)
     lines, refused, read = read_files(
-        prefix, ["statements", "program", "notes", "readback"], packages(PACKAGES))
+        prefix, ["statements", "program", "notes", "readback"], table)
     library = read["statements"]
+    statements = [reader.semantic(form, table) for form in library]
     texts = [text(form) for form in library]
-    line, confirmed, part = describe(prefix, "library", library, texts,
+    line, confirmed, part = describe(prefix, "library", library, statements, texts,
                                      read["readback"])
     complete = ["library read back: " + text(form).decode().strip()
                 for form in read["readback"] if form[0] == b"complete"]
     seen = {}
-    for form, t in zip(library, texts):
+    for form, t in zip(statements, texts):
         seen.setdefault(t, made_names(form))
     return {"lines": lines, "refused": refused, "line": line, "part": part,
             "complete": complete, "made": sum(seen.values()),
-            "program": program_counts(read["program"], texts),
+            "program": program_counts(read["program"], statements),
             "notes": [args[0][1].decode() for word, args in read["notes"]
                       if word == b"note"]}
 
@@ -280,12 +286,14 @@ def book_part(task):
     if not os.path.exists(prefix + ".statements"):
         return {"name": name, "cause": cause(prefix + ".log"), "lines": [],
                 "refused": False}
+    table = packages(WITH_LIBRARY)
     lines, refused, read = read_files(
-        prefix, ["statements", "program", "aids", "notes", "readback"],
-        packages(WITH_LIBRARY))
+        prefix, ["statements", "program", "aids", "notes", "readback"], table)
     fs = read["statements"]
+    statements = [reader.semantic(form, table) for form in fs]
     texts = [text(form) for form in fs]
-    line, confirmed, part = describe(prefix, name, fs, texts, read["readback"])
+    line, confirmed, part = describe(prefix, name, fs, statements, texts,
+                                     read["readback"])
     aids = []
     for form in read["aids"]:
         aids.append((digest(text(form)), form[0].decode(),
@@ -294,7 +302,8 @@ def book_part(task):
     return {"name": name, "cause": None, "lines": lines, "refused": refused,
             "line": line, "confirmed": confirmed, "part": part,
             "statements": [(digest(t), form[0].decode(), made_names(form))
-                           for form, t in zip(fs, texts)],
+                           for form, t in zip(statements, texts)
+                           if form[0].decode() in KINDS],
             "aids": aids,
             "notes": sorted(set(args[0][1].decode() for word, args in read["notes"]
                                 if word == b"note"))}

@@ -72,13 +72,12 @@ if [ "$#" -eq 0 ]; then
     exported=$books/$dir/image/a64-test-image
     . compiler/readback.sh
     readback_agrees "$exported.readback"
-    sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program"
     sh checker/library.sh spec/ground.txt "$exported.statements" "$library" \
       "$dir/library.program"
 
     printf '%s\n' '(BOYMOO-COMPILER::A64-TEST-IMAGE)' |
-        timeout "$runner_limit" env time -p "$runner" -v -j -m 128 -p spec/ground.txt \
-            -p "$exported.statements" "$dir/ground.program" "$dir/library.program" \
+        timeout "$runner_limit" env time -p "$runner" -v -j -m 128 -w "$dir/library.program" \
+            -p "$exported.statements" \
             "$exported.program" > "$dir/image.string" 2> "$dir/runner.out"
     cat "$dir/runner.out"
 

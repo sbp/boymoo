@@ -1,6 +1,6 @@
 # T3 tactics
 
-T3 is a set of ACL2 Core books for proving recursive definition measures,
+T3 is a set of ACL2 Light books for proving recursive definition measures,
 constraints, and theorems. `prover/t3/ORDER` gives the book order after the
 shared `descent` book. T3 uses the `BOYMOO-PROVER` package and the `t3-`
 prefix. Argument and result forms are in `sig/`. The failure convention

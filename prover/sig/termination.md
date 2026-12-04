@@ -4,8 +4,8 @@
 
 ## Forms
 
-- A **definition** is `(name formals body)`. The functions that are defined together are a list of definitions, as a `define` statement gives them (`spec/formats.md`).
-- The **ruler extenders** of a `define` statement are its first datum: the symbol `KEYWORD::ALL`, or a list of symbols.
+- A **definition** is `(name formals body)`. The statement reader supplies one such list for a `defun` and a list of the members in order for `mutual-recursion`.
+- The **ruler extenders** come from the `xargs` declaration and are `KEYWORD::ALL` or a list of symbols. Each member of a group has the same ruler extenders. See section 4 of `spec/formats.md`.
 - A **signed test** is `(term holds)`: `holds` is `t` when the term is true where the test applies, and `nil` when it is false.
 - A **Call** is `(caller callee actuals tests)`: the symbols of the calling and the called function, the list of the actual arguments, and the list of the signed tests that rule the call, from the outermost. The actuals and the tests are written in the formals of the caller: the variables of the lambdas around the call are replaced by what they are bound to.
 - **Measures** are a table (`prover/sig/basics.md`) with entries `(name . measure)`.

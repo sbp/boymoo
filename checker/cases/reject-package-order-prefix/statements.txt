@@ -1,1 +1,1 @@
-(package "BM" (ACL2::BM-AB ACL2::BM-A))
+(defpkg "BM" (COMMON-LISP::QUOTE (ACL2::BM-AB ACL2::BM-A)))

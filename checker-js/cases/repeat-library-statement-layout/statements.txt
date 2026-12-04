@@ -1,2 +1,2 @@
-(reserve
-  ACL2::X) ; The statement of the library again.
+(defmacro
+  ACL2::X COMMON-LISP::NIL COMMON-LISP::NIL) ; The statement of the library again.

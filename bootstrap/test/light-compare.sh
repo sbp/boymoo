@@ -12,18 +12,17 @@
 # run under BOYMOO_SUITE so that they never build anything in ROOT; they
 # keep their temporary files in WORK/scratch/.
 #
-# For the prover, whose oracle holds only what its entry reaches, the output
-# is first cut down in the same way: its package statements, then the define
-# forms that BOYMOO-PROVER::PROVER-ENTRY reaches (forms.sh reach).
+# For the prover, the comparison uses the packages and the definitions that
+# BOYMOO-PROVER::PROVER-ENTRY reaches in each program (forms.sh reach).
 #
 # It writes into WORK/compare/: COMPONENT.oracle, the
 # oracle's canonical text, and COMPONENT.output, the output's; and, when
 # they differ, COMPONENT.missing, the forms of the oracle that the output
 # lacks, and COMPONENT.extra, the forms of the output that the oracle lacks,
 # each as canonical text, the first 40 runs of consecutive forms of each.
-# It prints one line saying whether the two are the same, and the numbers of
-# forms; it exits with status 0 when they are the same and 1 when they
-# differ or a text cannot be read.
+# It compares native event text first and then the program records with
+# proof declarations omitted. It prints a summary and exits
+# with status 1 when the program records differ or a text cannot be read.
 #
 # WORK is the directory of the working files of these tests, which
 # bootstrap/test/light-work.sh gives: build/light-to-core/ when the script
@@ -69,11 +68,14 @@ tool canonicaliser/canonicalise.sh "$output" > "$dir/$component.output" || {
 }
 if [ "$component" = prover ]
 then
-  {
-    tool canonicaliser/canonicalise.sh -w package -w hidden-package "$dir/prover.output"
-    tool forms/forms.sh reach -r BOYMOO-PROVER::PROVER-ENTRY "$dir/prover.output"
-  } > "$dir/prover.reached"
-  mv "$dir/prover.reached" "$dir/prover.output"
+  for program in "$dir/prover.oracle" "$dir/prover.output"
+  do
+    {
+      tool canonicaliser/canonicalise.sh -w package -w hidden-package "$program"
+      tool forms/forms.sh reach -r BOYMOO-PROVER::PROVER-ENTRY "$program"
+    } > "$dir/prover.reached"
+    mv "$dir/prover.reached" "$program"
+  done
 fi
 rm -f "$dir/$component.missing" "$dir/$component.extra"
 
@@ -84,6 +86,14 @@ then
   echo "$component: the output is the oracle, $got forms"
   exit 0
 fi
+if python3 -B bootstrap/test/light-definitions.py "$dir/$component.output" "$dir/$component.oracle" \
+  2> "$dir/$component.comparison"
+then
+  rm -f "$dir/$component.comparison"
+  echo "$component: $got forms with the oracle's program data"
+  exit 0
+fi
+cat "$dir/$component.comparison" >&2
 
 # Writes the forms of the text $1 whose numbers are not among those that
 # forms.sh find gives for the pattern $2, as runs of consecutive numbers,

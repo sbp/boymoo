@@ -1,1 +1,1 @@
-(theorem COMMON-LISP::C-LEN)
+(theorem ACL2::C-LEN)

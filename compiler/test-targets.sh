@@ -2,12 +2,10 @@ set -eu
 export LC_ALL=C
 
 # The compiler is the compiled compiler named as the argument, or the
-# many-pass compiler, build/compiler/compiler-2, if none is named. The
-# package statements of the ground theory are picked out by the
-# canonicaliser, with the runner that RUNNER names, if it is set. With
+# many-pass compiler, build/compiler/compiler-2, if none is named. With
 # --macos it runs only the macOS executable, and runs no docker command;
 # otherwise it runs the two Linux executables too, for aarch64 and for
-# x86-64 ((target x64)), through docker, when docker reaches Colima; the
+# x86-64, through docker, when docker reaches Colima; the
 # x86-64 one runs under Colima's emulation of x86-64. It keeps its files in
 # a new directory under build/compiler, or under BOYMOO_SCRATCH if that is
 # set.
@@ -184,13 +182,13 @@ check_run() {
     printf '%s executable echoed its input and exited with status 0.\n' "$target"
 }
 
+. compiler/target.sh
 {
-    sh canonicaliser/canonicalise.sh -w package -w hidden-package spec/ground.txt
-    printf '%s\n' '(define COMMON-LISP::NIL (ACL2::ECHO-INPUT (ACL2::INPUT) ACL2::INPUT))' \
-        '(entry ACL2::ECHO-INPUT)'
+    printf '%s\n' '(defun ACL2::ECHO-INPUT (ACL2::INPUT) ACL2::INPUT)'
+    entry_statement ACL2::ECHO-INPUT
 } > "$dir/echo.program"
-{ printf '(target linux)\n'; cat "$dir/echo.program"; } > "$dir/linux.program"
-{ printf '(target x64)\n'; cat "$dir/echo.program"; } > "$dir/x64.program"
+{ target_statement a64; cat "$dir/echo.program"; } > "$dir/linux.program"
+{ target_statement x64; cat "$dir/echo.program"; } > "$dir/x64.program"
 
 timeout 10 "$compiler" < "$dir/echo.program" > "$dir/macos"
 timeout 10 "$compiler" < "$dir/linux.program" > "$dir/linux"

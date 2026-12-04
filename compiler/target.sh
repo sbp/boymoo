@@ -3,8 +3,8 @@
 # writes, which read this file with the command ".". The compiler writes
 # an executable for arm64 macOS unless its input holds a target statement
 # (compiler/compile.lisp); these functions say which target this machine
-# is, which statement makes an executable for it, and which compiled
-# compiler to use.
+# is, how to write the program entry and target settings, and which
+# compiled compiler to use.
 
 # Writes the name of this machine's target: macos on macOS for arm64, x64
 # on Linux for x86-64, and a64 on Linux for aarch64. These are also the
@@ -27,20 +27,38 @@ machine_target() {
   esac
 }
 
-# Writes the target statement for the target named $1, between line
-# feeds, so that it may follow any program text, even one whose last line
-# is a comment with no line feed after it: nothing for macos, the
-# compiler's default, (target x64) for x64, and (target linux) for a64.
-# For any other name it writes nothing and returns status 1.
+# Writes the entry setting for the function named $1 between line feeds,
+# so that it may follow a comment with no closing line feed.
+entry_statement() {
+  printf '\n(ACL2::table ACL2::BOYMOO-PROGRAM KEYWORD::ENTRY (COMMON-LISP::QUOTE %s))\n' "$1"
+}
+
+# Writes the startup source shared by the two compiler builds.
+compiler_world_text() {
+  cat spec/ground.txt bootstrap/startup-library.lisp
+}
+
+# Installs the startup source in $1 at the compiler's standard input entry.
+compiler_entry_statement() (
+  . checker/quote.sh
+  printf '\n(ACL2::defun BOYMOO-COMPILER::COMPILE-INPUT (ACL2::INPUT) (BOYMOO-COMPILER::COMPILE-TEXT-IN-WORLD '
+  quote "$1"
+  printf ' ACL2::INPUT))\n'
+  entry_statement BOYMOO-COMPILER::COMPILE-INPUT
+)
+
+# Writes the target setting for the target named $1 between line feeds.
+# The compiler defaults to macos, for which the function writes nothing.
+# A name other than macos, x64 or a64 returns status 1.
 target_statement() {
   case "$1" in
     macos)
       ;;
     x64)
-      printf '\n(target x64)\n'
+      printf '\n(ACL2::table ACL2::BOYMOO-PROGRAM KEYWORD::TARGET KEYWORD::X64)\n'
       ;;
     a64)
-      printf '\n(target linux)\n'
+      printf '\n(ACL2::table ACL2::BOYMOO-PROGRAM KEYWORD::TARGET KEYWORD::LINUX)\n'
       ;;
     *)
       return 1

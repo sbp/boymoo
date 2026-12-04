@@ -33,11 +33,12 @@ fi
 
 compiler_input=build/compiler/compiler.input
 checker_input=build/compiler/checker-test/checker.input
+library_proofs=${BOYMOO_LIBRARY_PROOFS:-build/prover/library.proofs}
 [ -s "$compiler_input" ] || fail 'run sh compiler/bootstrap.sh first'
 if [ "$quick" -eq 0 ]; then
     [ -s "$checker_input" ] || fail 'run sh compiler/build-checker.sh first'
     [ -s build/export/library.statements ] || fail 'missing build/export/library.statements'
-    [ -s build/prover/library.proofs ] || fail 'missing build/prover/library.proofs'
+    [ -s "$library_proofs" ] || fail "missing $library_proofs"
 fi
 
 mkdir -p build/compiler/bench
@@ -72,11 +73,12 @@ printf 'benchmark\tcompiler\truns\telapsed_seconds\tpeak_resident_bytes\n' \
 . compiler/frame.sh
 
 frame_checker() {
+    frame_startup_audit &&
     frame_field spec/ground.txt &&
     frame_field build/export/library.statements &&
     frame_field "$dir/empty" &&
     frame_field "$dir/empty" &&
-    frame_field build/prover/library.proofs
+    frame_field "$library_proofs"
 }
 
 measure() {

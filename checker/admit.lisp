@@ -14,13 +14,15 @@
        (not (keyword-sym-p s))
        (not (name-entry s w))))
 
-; BOOK is true for a statement of the second input or an entry of either
-; proofs input, where a function may not be named by a symbol of COMMON-LISP.
+; BOOK is true after startup, when functions cannot be introduced in
+; COMMON-LISP.
 (defun new-fn-name-p (s book w)
   (declare (xargs :guard (true-listp w)))
   (and (new-name-p s w)
        (not (equal s '|COMMON-LISP::QUOTE|))
        (not (and book (cl-sym-p s)))))
+
+(defconst *initial-name-record* '(nil nil (:initial-name)))
 
 ; Puts an entry for each of the names NAMES, with ARITIES, and with FORM
 ; on the first.
@@ -119,7 +121,10 @@
   (declare (xargs :guard (character-listp cs)))
   (if (consp cs)
       (let ((n (char-code (car cs))))
-        (if (and (< 96 n) (< n 123)) t (lower-case-in-p (cdr cs))))
+        (or (and (<= 97 n) (<= n 122))
+            (and (<= 224 n) (<= n 246))
+            (and (<= 248 n) (<= n 255))
+            (lower-case-in-p (cdr cs))))
     nil))
 
 ; The trie of IMPORTS by NAMES, their names.  The value of each name is the
@@ -417,7 +422,7 @@
       (pair-up bound (mv-nth-terms 0 (len bound) call))
     (list (cons (car bound) call))))
 
-(defun choice-axiom (f bound free body free2)
+(defun choice-axiom (f bound free body free2 strengthen)
   (declare (xargs :guard (true-listp bound)))
   (let* ((call (cons f free))
          (s (choice-subst bound call))
@@ -426,7 +431,7 @@
                     (list '|COMMON-LISP::IF| (list '|ACL2::TRUE-LISTP| call)
                           implication *nil-term*)
                   implication)))
-    (if (equal free2 nil)
+    (if (not strengthen)
         basic
       (let* ((call2 (cons f free2))
              (s2 (choice-subst bound call2))
@@ -449,12 +454,14 @@
   (if (and (consp data) (consp (cdr data)) (consp (cdr (cdr data)))
            (consp (cdr (cdr (cdr data))))
            (consp (cdr (cdr (cdr (cdr data)))))
-           (equal (cdr (cdr (cdr (cdr (cdr data))))) nil))
+           (let ((tail (cdr (cdr (cdr (cdr (cdr data)))))))
+             (or (equal tail nil) (equal tail '(t)))))
       (let ((f (car data))
             (bound (car (cdr data)))
             (free (car (cdr (cdr data))))
             (body (car (cdr (cdr (cdr data)))))
-            (free2 (car (cdr (cdr (cdr (cdr data)))))))
+            (free2 (car (cdr (cdr (cdr (cdr data))))))
+            (strong (cdr (cdr (cdr (cdr (cdr data)))))))
         (if (and (new-fn-name-p f book w)
                  (consp bound)
                  (variable-list-p bound w) (distinct-p bound)
@@ -466,7 +473,7 @@
                           (equal (len free2) (len free))
                           (disjoint-p free2 (app bound free)))))
             (cons (put-entry f (list (len free)
-                                     (unit-fact (choice-axiom f bound free body free2))
+                                     (unit-fact (choice-axiom f bound free body free2 (or strong free2)))
                                      form)
                              w)
                   nil)
@@ -503,12 +510,12 @@
           "an axiom that may not be admitted"))
     "an axiom statement needs a name and a term"))
 
-(defun admit-reserve (data form w)
+(defun admit-reserve (data form book w)
   (declare (xargs :guard (true-listp w)))
   (if (and (consp data) (equal (cdr data) nil))
-      (if (new-name-p (car data) w)
+      (if (new-fn-name-p (car data) book w)
           (cons (put-entry (car data) (list nil nil form) w) nil)
-        "a reserved name that is in use or no name")
+        "a name that may not be reserved")
     "a reserve statement needs one name"))
 
 ; ---------------------------------------------------------------------------
@@ -532,7 +539,7 @@
           ((equal word :constrain) (total-car (total-car (car data))))
           (t (car data)))))
 
-(defun repeat-p (form w)
+(defun repeat-p (form original w)
   (declare (xargs :guard
                   (and (true-listp form)
                               (guard-world-p w))
@@ -540,38 +547,141 @@
   (let ((word (car form)))
     (if (or (equal word :package) (equal word :hidden-package))
         (and (stringp (car (cdr form)))
-             (member-p form
+             (member-p original
                        (prec-statements (trie-get (coerce (car (cdr form)) 'list)
                                                   (w-pkgs w)))))
       (let ((name (first-name form)))
         (and (symbolp name)
-             (equal (entry-statement (name-entry name w)) form))))))
+             (equal (entry-statement (name-entry name w)) original))))))
 
 ; ---------------------------------------------------------------------------
-; Check a statement of the library (:LIBRARY), a book statement
-; (:STATEMENTS) or a define or choose entry of either proofs input
-; (:PROOFS). Reserve the names of a statement with obligations. Store only
-; statements for the rule of repeated statements.
+(defun initial-statement-names (word data)
+  (declare (xargs :guard t :verify-guards nil))
+  (case word
+    (:define
+     (let ((defs (total-cdr data)))
+       (and (consp defs) (defs-shape-p defs) (list (def-names defs)))))
+    (:constrain
+     (let ((fns (total-car data)) (formulas (total-car (total-cdr data))))
+       (and (constrain-fns-p fns) (formulas-shape-p formulas)
+            (cons (def-names fns) (formula-names formulas)))))
+    ((:theorem :axiom :reserve :choose)
+     (and (consp data) (list (list (car data)))))
+    (otherwise nil)))
 
-(defun prepare-statement (form input w)
+; An unnamed startup constraint can have a fresh name in the certificate.
+(defun release-initial-names (names required w)
+  (declare (xargs :guard (true-listp w) :verify-guards nil))
+  (if (consp names)
+      (let* ((name (car names)) (entry (and (symbolp name) (name-entry name w))))
+        (cond ((equal entry *initial-name-record*)
+               (release-initial-names (cdr names) required (put-entry name nil w)))
+              ((and (not required) (symbolp name) (not entry))
+               (release-initial-names (cdr names) required w))
+              (t nil)))
+    w))
+
+(defun initial-package-statement-p (word data w)
+  (declare (xargs :guard (guard-world-p w) :verify-guards nil))
+  (let ((name (total-car data)))
+    (and (stringp name)
+         (let ((entry (trie-get (coerce name 'list) (w-pkgs w))))
+           (and (consp entry)
+                (equal (prec-hidden entry) (equal word :hidden-package))
+                (equal (prec-imports entry) (total-car (total-cdr data))))))))
+
+(defun admit-upgrade (data original w)
+  (declare (xargs :guard (and (true-listp data) (true-listp original) (guard-world-p w))
+                  :verify-guards nil))
+  (let* ((name (car data))
+         (entry (and (symbolp name) (entry-statement (name-entry name w))))
+         (upgrade (and (equal (total-car entry) :initial-definition) (total-cdr entry))))
+    (if (and (consp upgrade) (equal (car upgrade) data)
+             (consp (cdr upgrade)) (guard-definition-list-p (cddr upgrade)))
+        (let* ((definition (cdr upgrade))
+               (names (def-names (cdr definition)))
+               (world (release-initial-names (cdr names) t (put-entry name nil w))))
+          (if world
+              (admit-define definition original t world)
+            "the functions of a reclassification must be initial-world program functions"))
+      "the reclassification does not match an initial-world program definition")))
+
+(defun admit-fieldless-stobj (name original w)
+  (declare (xargs :guard (and (true-listp original) (guard-world-p w))
+                  :verify-guards nil))
+  (cond ((not (and (variable-p name w) (new-name-p name w)
+                   (not (equal name '|ACL2::STATE|))))
+         "a single-threaded object needs a new, legal variable name")
+        (t (let* ((parts (sym-parts name))
+                  (pkg (car parts))
+                  (root (cdr parts))
+                  (recognizer (intern-sym (app root '(#\P)) pkg w))
+                  (creator (intern-sym (app (coerce "CREATE-" 'list) root) pkg w))
+                  (live (intern-sym (app (coerce "*THE-LIVE-" 'list)
+                                        (app root '(#\*))) pkg w)))
+             (if (and (not (prefix-p (coerce "{WGS}" 'list) root))
+                      (new-name-p live w) (not (equal name live)))
+                 (admit-define
+                  (list nil
+                        (list recognizer (list name)
+                              (list '|COMMON-LISP::IF| (list '|ACL2::TRUE-LISTP| name)
+                                    (list '|COMMON-LISP::IF|
+                                          (list '|COMMON-LISP::=| (list '|COMMON-LISP::LENGTH| name)
+                                                '(|COMMON-LISP::QUOTE| 0))
+                                          '(|COMMON-LISP::QUOTE| t)
+                                          '(|COMMON-LISP::QUOTE| nil))
+                                    '(|COMMON-LISP::QUOTE| nil)))
+                        (list creator nil '(|COMMON-LISP::QUOTE| nil)))
+                  original t (put-entries (list name live) nil nil original w))
+               "a generated name of the single-threaded object is already in use")))))
+
+(defun prepare-new-statement (word data original input w)
+  (declare (xargs :guard (and (true-listp data) (true-listp original) (guard-world-p w))
+                  :verify-guards nil))
+  (let ((book (not (equal input :initial-library)))
+        (library (member-p input '(:library :initial-library))))
+    (cond ((equal word :bogus-mutual-recursion)
+           (cons (set-bogus (if (car data) t nil) w) nil))
+          ((equal word :verify-termination)
+           (admit-upgrade data original w))
+          ((equal word :defstobj)
+           (admit-fieldless-stobj (car data) original w))
+          ((equal word :package) (admit-package data original w))
+          ((equal word :hidden-package) (admit-hidden-package data original w))
+          ((equal word :define) (admit-define data original book w))
+          ((equal word :constrain) (admit-constrain data original book w))
+          ((equal word :choose)
+           (if (and (equal input :proofs) (not (equal (len data) 5)))
+               "a choice entry needs five data"
+             (admit-choose data original book w)))
+          ((equal word :theorem) (admit-theorem data original w))
+          ((equal word :axiom) (admit-axiom data original library w))
+          ((equal word :reserve) (admit-reserve data original book w))
+          (t "a word that may not stand here"))))
+
+; Reserve names for a statement with obligations. ORIGINAL is the parsed
+; ACL2 event for detecting repetitions and is NIL for a proof entry.
+; An audit introduces startup events into the prefix already checked.
+(defun prepare-statement (form original input w)
   (declare (xargs :guard (and (true-listp form)
+                              (true-listp original)
                               (guard-world-p w))
                   :verify-guards nil))
   (let ((word (car form))
-        (data (cdr form))
-        (library (equal input :library))
-        (stored (if (equal input :proofs) nil form)))
-    (if (and stored (repeat-p form w))
-        (cons w nil)
-      (cond ((equal word :package) (admit-package data stored w))
-            ((equal word :hidden-package) (admit-hidden-package data stored w))
-            ((equal word :define) (admit-define data stored (not library) w))
-            ((equal word :constrain) (admit-constrain data stored (not library) w))
-            ((equal word :choose) (admit-choose data stored (not library) w))
-            ((equal word :theorem) (admit-theorem data stored w))
-            ((equal word :axiom) (admit-axiom data stored library w))
-            ((equal word :reserve) (admit-reserve data stored w))
-            (t "a word that may not stand here")))))
+        (data (cdr form)))
+    (cond ((and original (repeat-p form original w)) (cons w nil))
+          ((not (equal input :initial-library))
+           (prepare-new-statement word data original input w))
+          ((member-p word '(:package :hidden-package))
+           (if (initial-package-statement-p word data w)
+               (cons w nil)
+             "a package outside the initial world"))
+          (t (let* ((names (initial-statement-names word data))
+                    (prefix (and (consp names) (release-initial-names (car names) t w)))
+                    (prefix (and prefix (release-initial-names (total-cdr names) nil prefix))))
+               (if prefix
+                   (prepare-new-statement word data original input prefix)
+                 "a name outside the initial world or already installed"))))))
 
 ; ---------------------------------------------------------------------------
 ; The obligations of termination (spec/logic.md, section 6)

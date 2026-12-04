@@ -2,7 +2,7 @@
 
 The signatures are in `prover/sig/termination.md`.
 
-The book proves nothing. It reads the definitions of a `define` statement and writes the clauses that a proof of termination has to end in; `prover/descent.lisp` and the tactics prove them.
+The book takes the definitions decoded from a native definition event and computes the clauses for the termination proof. `prover/descent.lisp` and the tactics prove those clauses.
 
 ## Rulers
 

@@ -2,8 +2,8 @@
 
 (set-verify-guards-eagerness 0)
 
-; The symbol facts of spec/ground.txt comprise the 80 symbol-named
-; clauses and the rules of the four packages that give an axiom.
+; The named axioms of spec/ground.txt come from its DEFAXIOM events and
+; the package declarations that supply an axiom in ACL2's initial world.
 
 (defconst *structure-ground-axioms*
   '(car-cdr-elim car-cons cdr-cons cons-equal nonnegative-product closure
@@ -34,11 +34,12 @@
     completion-of-intern-in-package-of-symbol completion-of-numerator
     completion-of-realpart booleanp-bad-atom<= bad-atom<=-antisymmetric
     bad-atom<=-transitive bad-atom<=-total acl2-package keyword-package
-    acl2-input-channel-package acl2-output-channel-package))
+    acl2-input-channel-package acl2-output-channel-package
+    acl2-pc-package bib-package acl2-user-package))
 
 (defconst *structure-ground-packages*
-  '("COMMON-LISP" "KEYWORD" "ACL2"
-    "ACL2-INPUT-CHANNEL" "ACL2-OUTPUT-CHANNEL"))
+  '("COMMON-LISP" "KEYWORD" "ACL2" "ACL2-INPUT-CHANNEL" "ACL2-OUTPUT-CHANNEL"
+    "ACL2-PC" "BIB" "ACL2-USER"))
 
 ; A statement is represented by (word arguments), as in the interchange
 ; format.  These definitions use the positions of fields in formats.md,

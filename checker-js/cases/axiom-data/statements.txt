@@ -1,1 +1,1 @@
-(axiom ACL2::X ACL2::Y ACL2::Z)
+(defaxiom ACL2::X ACL2::Y ACL2::Z)

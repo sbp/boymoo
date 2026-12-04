@@ -11,9 +11,8 @@
 # text differs from the copy, when it has no certificate, or when a book
 # before it in the list was certified again. Name every book that a book
 # includes before it. With -x, the exporter exports the last book, and DIR
-# receives compiler.statements, compiler.program, ground.program and
-# library.statements. With no BOOK, every book of the compiler is built
-# in order.
+# receives compiler.statements and compiler.program. With no BOOK, every
+# book of the compiler is built in order.
 #
 # Several builds can run at once when each has its own DIR. Each file it
 # writes into DIR is written under a new name and then renamed, so that a
@@ -22,11 +21,8 @@
 # Under BOYMOO_SUITE, which the suite of suite/README.md sets, the suite
 # runs it only when an input has changed, so with -x it exports the last
 # book every time.
-#
-# It runs before any compiled canonicaliser or forms tool can exist, so it
-# sets TOOLS_ON_RUNNER, by which canonicaliser/canonicalise.sh and
-# forms/forms.sh, and checker/library.sh through it, run on the reference
-# runner.
+# The export readback is inspected by the forms tool on the reference
+# runner before the compiled compiler and tools are built.
 set -eu
 TOOLS_ON_RUNNER=1
 export TOOLS_ON_RUNNER
@@ -91,12 +87,13 @@ done
 
 [ "$export_it" -eq 1 ] || exit 0
 
-# An export is written again when the book or the exporter's printer,
-# build/export/acl2/canon, is newer than it, and every time under
-# BOYMOO_SUITE.
-out=build/export/books/$acl/$top
+# An export is written again when its book, startup source, or writer
+# and readback code changes. The suite writes it every time.
+out=${EXPORT_BOOKS_DIR:-build/export/books}/$acl/$top
 if [ -n "${BOYMOO_SUITE-}" ] || [ "$stale" -eq 1 ] || [ ! -s "$out.program" ] ||
-  [ "$acl/$top.cert" -nt "$out.program" ] || [ build/export/acl2/canon.cert -nt "$out.program" ]
+  [ "$acl/$top.cert" -nt "$out.program" ] || [ build/export/acl2/canon.cert -nt "$out.program" ] ||
+  [ export/export.lsp -nt "$out.program" ] || [ export/readback.lsp -nt "$out.program" ] ||
+  [ spec/ground.txt -nt "$out.program" ]
 then
   sh export/book.sh "$acl/$top"
 fi
@@ -110,24 +107,4 @@ cp "$out.statements" "$dir/compiler.statements.tmp"
 mv "$dir/compiler.statements.tmp" "$dir/compiler.statements"
 cp "$out.program" "$dir/compiler.program.tmp"
 mv "$dir/compiler.program.tmp" "$dir/compiler.program"
-# The canonicaliser and checker/library.sh read the forms of each text,
-# whatever their layout.
-sh canonicaliser/canonicalise.sh -w define spec/ground.txt > "$dir/ground.program.tmp"
-mv "$dir/ground.program.tmp" "$dir/ground.program"
-
-# With no definition, a call of hard-error or throw-nonexec-error stops,
-# as in ACL2. The statements given to checker/library.sh define the two
-# functions before the compiler's statements, so that the library it
-# writes leaves out their definitions.
-lib=$dir/library.statements
-{
-  printf '%s\n' \
-    '(define COMMON-LISP::NIL (ACL2::HARD-ERROR (ACL2::CTX ACL2::STR ACL2::ALIST) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))' \
-    '(define COMMON-LISP::NIL (ACL2::THROW-NONEXEC-ERROR (ACL2::FN ACL2::ACTUALS) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))'
-  cat "$out.statements"
-} > "$dir/library-needs.statements.tmp"
-mv "$dir/library-needs.statements.tmp" "$dir/library-needs.statements"
-sh checker/library.sh spec/ground.txt "$dir/library-needs.statements" \
-  build/export/library.statements "$lib.tmp"
-mv "$lib.tmp" "$lib"
 unlock_directory "$dir"

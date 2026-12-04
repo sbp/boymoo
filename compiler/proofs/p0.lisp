@@ -42,6 +42,12 @@
             (equal (read-visible-package text (append forms older))
                    (read-visible-package text forms)))))
 
+(local
+ (defthm p0-next-terms-ignores-older-forms
+   (implies (p0-no-package-forms-p older)
+            (equal (read-next-terms item (append forms older) terms)
+                   (read-next-terms item forms terms)))))
+
 (defthmd p0-read-forms-keeps-accumulator
   (implies (and (p0-no-package-forms-p older)
                 (consp (read-forms text i end frames forms terms fuel)))
@@ -50,4 +56,5 @@
   :hints (("Goal" :induct (read-forms text i end frames forms terms fuel)
            :in-theory (disable read-after token-end read-push read-list-role read-token
                                read-item whitespace-end char subseq reverse-onto
+                               read-passive-event-p read-next-terms
                                decode-part package-prefix read-import-table))))

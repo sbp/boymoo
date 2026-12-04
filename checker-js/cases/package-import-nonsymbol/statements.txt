@@ -1,1 +1,1 @@
-(package "C-PKG" (1))
+(defpkg "C-PKG" (COMMON-LISP::QUOTE (1)))

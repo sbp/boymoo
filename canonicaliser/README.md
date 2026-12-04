@@ -1,6 +1,6 @@
 # The canonicaliser
 
-A text of ACL2 Core may be laid out freely, carry comments, write symbols without their package after an `in-package` statement, and so on, as `spec/formats.md` allows. Its **canonical text** is the one text that `spec/formats.md` defines for the same forms: each form followed by one line feed, single spaces where the format has its one space, every symbol written with its package, no comment and no `in-package` statement. The canonicaliser reads any text in the format and writes its canonical text, or rejects the text and names the form that fails. Two texts mean the same forms exactly when their canonical texts are the same bytes, so every comparison of texts in this repository compares canonical texts, and no tool relies on a writer to write canonical text.
+The canonicaliser reads the formats of `spec/formats.md` and writes their **canonical text**. Each form ends with a line feed and uses one space per separator. Native event heads are unqualified and lower case. Symbols in arguments use their home package. Canonical text omits comments and `in-package` events and preserves native declaration settings. Texts that hold the same forms in the same order have the same canonical text.
 
 The canonicaliser is written in ACL2 Core, as files of ACL2 Core text that are its source; it needs neither ACL2 nor Common Lisp to run. It runs compiled, by the many-pass compiler of `compiler/README.md`, as every component does; the reference runner runs it only where the compiler's own build needs it before any compiler exists, and as the reference that its tests compare the compiled canonicaliser with. Paths below are given from the root of the repository, from which every command is run.
 
@@ -8,13 +8,15 @@ The canonicaliser is written in ACL2 Core, as files of ACL2 Core text that are i
 
 | File | What it is |
 |---|---|
-| `canonicaliser.core` | The canonicaliser: program text of `define` forms, with the `in-package` statement that makes its symbols bare. Its first comment describes its entries and its data. |
+| `canonicaliser.core` | The canonicaliser: program text of `defun` and `mutual-recursion` events in its declared package. Its first comment describes its entries and its data. |
 | `entry.core` | The entry of the compiled canonicaliser, which reads its inputs from one framed string. |
-| `package.core` | The statement of its package, `BOYMOO-CANONICALISER`, which imports the symbols of `COMMON-LISP` and `ACL2` that its files and those of the forms tool use. |
+| `package.core` | The `defpkg` declaration for its package, `BOYMOO-CANONICALISER`, which imports the symbols of `COMMON-LISP` and `ACL2` that its files and those of the forms tool use. |
 | `build.sh` | Compiles the canonicaliser, or the forms tool (`forms/README.md`), into an executable. |
 | `canonicalise.sh` | Runs the compiled canonicaliser, building it when it is missing or stale. |
 | `test.sh` | Its tests. |
 | `test/accept/`, `test/reject/` | Texts for the tests, below. |
+
+`sh checks/run.sh admission-texts` certifies byte-identical copies of `canonicaliser.core` and `entry.core`. ACL2 records the package and definition dependencies in their certificates. Fresh ACL2 includes each book with proofs enabled and also loads the complete source in order.
 
 ## Running
 
@@ -22,9 +24,9 @@ The canonicaliser is written in ACL2 Core, as files of ACL2 Core text that are i
 sh canonicaliser/canonicalise.sh [-w WORD]... [-p FILE]... FILE...
 ```
 
-writes to standard output the canonical text of each `FILE`, one after another. The package and hidden-package statements of `spec/ground.txt`, of each file named by `-p`, in order, and of each `FILE` are in force in the files after them, so that a bare symbol can be resolved. A file named by `-p` is read and checked, and its canonical text is not written: to canonicalise a book's proofs, name the library and the book's statements with `-p`. Each file begins with no current package, as `spec/formats.md` says.
+writes the canonical text of each `FILE` in order. The initial package world and the package declarations in the supplied files provide context for files that follow. The canonicaliser reads and checks each `-p` file to establish its packages and writes the subject files' canonical forms.
 
-With `-w`, it writes only the forms whose word is one of the `WORD`s, though it reads and checks every form and takes in every package statement. This is how a tool selects forms by their kind, for example the definitions of the ground theory, `sh canonicaliser/canonicalise.sh -w define spec/ground.txt`, where a search of lines would be wrong: a form may span lines, and a line of canonical text may begin inside a string.
+With `-w`, it selects the named kinds of forms. The `define` selector matches `defun`, `defund` and `mutual-recursion`. The `package` and `hidden-package` selectors match the two forms of `defpkg`. The canonical output preserves each selected event's head. A form can span lines, including in canonical text.
 
 A text that breaks a rule of the format is rejected: the script writes the file, the number of the form that fails, counted from 1 without the `in-package` statements, and the reason, as in
 
@@ -40,11 +42,11 @@ to standard error, writes nothing to standard output, and exits with status 1. I
 
 ## What it checks
 
-Everything that makes a text one of the format and gives its forms their data: the bytes, whitespace and comments, where whitespace may stand and where it must, the text of every atom, the dot of a dotted list, bare symbols and the `in-package` statement; and that each symbol written with its package exists, by the rule of existence of `spec/language.md`, section 2. Its package must be declared, by the ground theory, by a file before it, or by an earlier `package` or `hidden-package` statement of its own text, and must import no symbol of its name: `ACL2::CAR` is rejected, since ACL2's reader reads it as `COMMON-LISP::CAR`, and so is a symbol of a package that nothing declares, which ACL2's reader cannot read. As a checker does, it holds the package `COMMON-LISP`, with no imports, before the ground theory, whose first statement declares that package with a symbol of it. So a form that it rejects for these reasons is rejected at the same number by a checker, and each file must be given after the files that declare the packages of its symbols, with `-p` if they are not to be written. It does not check what is a question for a checker or a runner: whether a word may stand in the file where it stands, or whether a statement has the data of its kind or is admissible. It takes in a `package` or `hidden-package` statement whose data are a string and a list of symbols; the first such statement for a name gives the package's imports, and a `package` statement for a name that only `hidden-package` statements have declared makes the package one that is not hidden.
+The canonicaliser checks the data syntax, layout and symbol rules of `spec/formats.md`, sections 1 and 2. It uses the initial world's packages and reads new declarations with `defpkg`. In an event document it rejects qualified literals of a hidden package. An ordinary declaration can open the package with the same imports. The reader also handles proof certificates and aids using their package context. `sh checks/run.sh admission` checks native ACL2 admission. `sh checks/texts.sh` compares the canonicalisation results.
 
 ## How it runs
 
-`sh canonicaliser/build.sh canonicalise` writes the executable `build/canonicaliser/canonicalise` when it is missing or older than one of its sources or than the compiler. The compiler is the executable that `COMPILER` names, if that is set; otherwise `build/compiler/compiler-2`, which `sh compiler/bootstrap.sh` makes with ACL2, if it exists; otherwise `build/bootstrap/core-to-native.MACHINE`, which `sh bootstrap/run.sh` makes with no ACL2, `MACHINE` being the name of this machine's target, if that exists (`need_compiler` in `compiler/target.sh`). The two are the same compiler and write the same executable, as `sh bootstrap/test/light-bootstrap.sh build/compiler/compiler-2` checks. With none of them the script says so and stops with status 1; under the suite it uses `compiler-2` alone, unless `COMPILER` is set. The compiler's input is the package statements of `spec/ground.txt`, which the canonicaliser on the reference runner picks out, since the compiled one is what is being built; then `package.core`, `canonicaliser.core` and `entry.core`; then the form `(entry BOYMOO-CANONICALISER::CANONICALISE-FRAMED)` and the target statement for this machine, which `compiler/target.sh` writes, so that the executable runs here. Building it takes less than a second.
+`sh canonicaliser/build.sh canonicalise` writes `build/canonicaliser/canonicalise` when it is missing or older than a source or the compiler. The command uses `COMPILER`, if set, or `build/compiler/compiler-2` from `sh compiler/bootstrap.sh`. Its fallback is `build/bootstrap/core-to-native.MACHINE` from `sh bootstrap/run.sh`, where `MACHINE` is this machine's target. The suite uses `build/compiler/compiler-2` by default. The compiler installs the startup environment. Its input joins `package.core`, `canonicaliser.core` and `entry.core` in order, followed by the native entry and target settings from `compiler/target.sh`.
 
 The executable reads its standard input as one string, a frame of fields, each its length in bytes as four bytes, the most significant first, and then its bytes (`compiler/frame.sh` writes them): the words named by `-w`, separated by single spaces; the number of the texts read for their package statements, in decimal; those texts, `spec/ground.txt` and the files named by `-p`; and the other files. It writes the canonical text, which never begins with `!`, or the line `!I N MESSAGE` when form `N` of text `I` fails, the texts numbered from 1 in that order, and `canonicalise.sh` writes the error report from it.
 
@@ -54,7 +56,7 @@ On the reference runner, `canonicalise.sh` writes the term
 (BOYMOO-CANONICALISER::CANONICALISE (COMMON-LISP::QUOTE (G P1 ... Pk)) (COMMON-LISP::QUOTE (F1 ... Fn)))
 ```
 
-in which `G`, the `Pi` and the `Fi` are the bytes of `spec/ground.txt`, of the files named by `-p` and of the other files, each as a string; with `-w` it calls `CANONICALISE-WORDS` instead, whose first argument is the list of the words, as strings. It runs the runner with `-p spec/ground.txt -p canonicaliser/package.core canonicaliser/canonicaliser.core`. The value is the canonical text as one string, which the script writes out byte for byte; or a list `(I N MESSAGE)`, as above.
+`G`, the `Pi` and the `Fi` are the byte strings of `spec/ground.txt`, the files named by `-p` and the subject files. The `-w` option calls `CANONICALISE-WORDS` with the word strings as its first argument. The reference runner installs its ground source and reads `-p canonicaliser/package.core canonicaliser/canonicaliser.core`. The result is the canonical text as one string or a list `(I N MESSAGE)` identifying a failure.
 
 `CANONICALISE-INPUT`, of one argument, is the entry for a runner that gives the rest of its input to its entry as one string: it canonicalises that one text, with no other texts, and its value is the canonical text or the list above, which is not a string.
 
@@ -62,7 +64,7 @@ The canonicaliser reads a text as the list of its characters, which the primitiv
 
 ## Speed
 
-Measured on 2026-11-28 with `time -l sh canonicaliser/canonicalise.sh FILE > /dev/null`, the executables already built, compiled and with `TOOLS_ON_RUNNER` set, on the files that `export/run.sh` writes for ACL2's library; each canonicalises to itself:
+Measured on 2026-11-28 with `time -l sh canonicaliser/canonicalise.sh FILE` with output discarded, the executables already built, compiled and with `TOOLS_ON_RUNNER` set, on the files that `export/run.sh` writes for ACL2's library; each canonicalises to itself:
 
 | File | Bytes | Compiled: real time, peak memory | On the runner: real time, peak memory |
 |---|---:|---:|---:|
@@ -75,6 +77,21 @@ Measured on 2026-11-28 with `time -l sh canonicaliser/canonicalise.sh FILE > /de
 sh canonicaliser/test.sh [-s I/N]
 ```
 
-runs the compiled canonicaliser and checks that each text of `test/accept/` gives the canonical text beside it, with the words of the `.w` file beside it, if there is one, given by `-w`, and that this canonical text canonicalises to itself; that each text of `test/reject/` is rejected at the form whose number is beside it; that the canonical text of the canonicaliser's own source, run as the canonicaliser, gives the same canonical text of that source; that the files of the repository that their writers write as canonical text (`spec/ground.txt`, `spec/example/`, `checks/expected/`, `compiler/bench/*.program` and `compiler/test-symbols.txt`) canonicalise to themselves; that the inputs of every case of `checker/cases` and `checker-js/cases` that is admitted in full canonicalise to a text that canonicalises to itself; and that the compiled canonicaliser and the canonicaliser on the reference runner write the same bytes, the same error reports and the same status on every text of `test/` and on `spec/ground.txt`. Each rule of the format that makes an error has a text in `test/reject/`. It writes into `build/canonicaliser/test/`, or into `BOYMOO_SCRATCH/test/` if `BOYMOO_SCRATCH` is set. With `-s I/N` it runs only the tests numbered I, I + N, I + 2N and so on of each group, so that N runs, with I from 1 to N, run each test once; the suite runs it in three such slices. Run on 2026-11-28, it printed `all canonicaliser tests passed`: 29 texts gave their canonical text, 83 were rejected at the form expected, the inputs of 180 cases canonicalised, 143 of them to themselves, and the two agreed on 113 texts.
+checks each accepted fixture against its canonical text and each rejected
+fixture against the expected form number. The fixtures exercise data syntax,
+layout, package resolution and native event heads. The command checks fixed points for the
+canonicaliser's source, the repository's canonical files and the inputs of
+accepted and provisional checker cases. It compares compiled and reference
+results on the reader fixtures and the startup source, including errors and
+exit statuses. The output goes to `build/canonicaliser/test/` or to
+`BOYMOO_SCRATCH/test/` if set. `-s I/N` limits each group to positions
+`I`, `I + N`, `I + 2N` and so on. On 2026-12-03, `sh canonicaliser/test.sh`
+passed 28 accepted files, 85 rejected files, 10 fixed-point files and
+170 checker case inputs. The compiled and reference versions agreed on
+all 114 comparison inputs.
+
+On 2026-12-03, `python3 -B checks/admission.py FILE...` admitted all 24
+native layout, macro, package-prelude and reach fixtures selected for the
+focused check, with proofs enabled.
 
 `checks/reader.py` is a second reader of the format, written apart from the canonicaliser in Python, for tests. `sh checks/texts.sh`, which `sh checks/run.sh` runs, gives every file of the repository in the format and every text of `test/` to both and checks that they write the same canonical text or reject the text at the same form.

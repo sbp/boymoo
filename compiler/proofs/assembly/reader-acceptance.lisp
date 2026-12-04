@@ -78,18 +78,25 @@
       (mv t (subseq text at end)))))
 
 ; An in-package statement names a visible package declared before it.
-(defun assembly-checked-read-in-package (form forms)
+(defun assembly-checked-read-in-package (form forms startup-packages)
   (let* ((text (cadr form))
          (package-statement (and (stringp text) (not (cddr form)) (equal (char text 0) #\")
-                                 (boymoo-compiler::read-visible-package text forms))))
+                                 (or (boymoo-compiler::read-visible-package text forms)
+                                     (boymoo-compiler::read-visible-package text startup-packages)))))
     (if package-statement
         (mv-let (ok name)
           (assembly-checked-decode-part text 0 (length text))
           (if ok
-              (mv t (cons (boymoo-compiler::package-prefix name)
+              (mv t (list (boymoo-compiler::package-prefix name)
                           (boymoo-compiler::read-import-table (caddr package-statement) nil)))
             (mv nil nil)))
       (mv nil nil))))
+
+(defun assembly-readable-package-switch-p (form forms terms)
+  (mv-let (ok package)
+    (assembly-checked-read-in-package form forms (cddddr terms))
+    (declare (ignore package))
+    ok))
 
 (defun assembly-reader-separator-p (text at end in-list)
   (if (< at end)
@@ -109,33 +116,40 @@
           ((equal byte #\|)
            (if (and (equal (boymoo-compiler::bar-end text (+ at 1) (- next (+ at 1)))
                            (- next 1))
-                    (consp terms))
+                    (car terms))
                (mv t (boymoo-compiler::read-bare-symbol atom terms))
              (mv nil nil)))
           ((boymoo-compiler::plain-symbol-part-p text at (- next at))
            (cond ((boymoo-compiler::number-text-p text at next) (mv t atom))
-                 ((and (not (boymoo-compiler::number-like-text-p text at next)) (consp terms))
+                 ((and (not (boymoo-compiler::number-like-text-p text at next)) (car terms))
                   (mv t (boymoo-compiler::read-bare-symbol atom terms)))
                  (t (mv nil nil))))
           (t (mv nil nil)))))
 
 (defun assembly-checked-read-token (text at next frames terms)
-  (let ((frame (car frames)))
-    (if (and (eq (car frame) :form)
-             (or (not (cdr frame)) (equal (cdr frame) '("target"))))
-        (mv t (subseq text at next))
-      (assembly-checked-read-atom text at next terms))))
+  (let ((event (boymoo-compiler::read-event-head-p frames)))
+    (mv-let (ok item)
+      (if event
+          (mv t (boymoo-compiler::read-event-head text at next terms))
+        (assembly-checked-read-atom text at next terms))
+      (if (and ok
+               (not (boymoo-compiler::read-hidden-symbol-p
+                     (if event (subseq text at next) item) (caddr terms))))
+          (mv t item)
+        (mv nil nil)))))
 
 (defun assembly-checked-read-forms (text at end frames forms terms fuel)
   (declare (xargs :measure (nfix fuel)
                   :hints (("Goal" :in-theory (disable assembly-checked-read-token assembly-scan-token
                                                       assembly-reader-separator-p
                                                       assembly-scan-whitespace
-                                                      assembly-checked-read-in-package
+                                                      assembly-readable-package-switch-p
                                                       boymoo-compiler::read-item
                                                       boymoo-compiler::read-list-role
                                                       boymoo-compiler::read-push
-                                                      boymoo-compiler::read-in-package-p)))))
+                                                      boymoo-compiler::read-in-package-p
+                                                      boymoo-compiler::read-next-terms
+                                                      boymoo-compiler::read-passive-event-p)))))
   (cond ((<= end at) (if (consp frames) (mv nil nil) (mv t forms)))
         ((zp fuel) (mv nil nil))
         (t
@@ -164,14 +178,14 @@
                          (assembly-checked-read-forms
                           text next end (boymoo-compiler::read-push item (cdr frames))
                           forms terms (1- fuel))
-                       (if (boymoo-compiler::read-in-package-p item terms)
-                           (mv-let (ok state)
-                             (assembly-checked-read-in-package item forms)
-                             (if ok
-                                 (assembly-checked-read-forms text next end nil forms state (1- fuel))
-                               (mv nil nil)))
+                       (if (and (boymoo-compiler::read-in-package-p item terms)
+                                (not (assembly-readable-package-switch-p item forms terms)))
+                           (mv nil nil)
                          (assembly-checked-read-forms
-                          text next end nil (cons item forms) terms (1- fuel)))))
+                          text next end nil
+                          (if (boymoo-compiler::read-passive-event-p item terms)
+                              forms (cons item forms))
+                          (boymoo-compiler::read-next-terms item forms terms) (1- fuel)))))
                  (mv nil nil))))
             ((consp frames)
              (mv-let (ok next)
@@ -187,10 +201,41 @@
                  (mv nil nil))))
             (t (mv nil nil)))))))
 
+; The pass over the forms read that keeps the executable events, as
+; BOYMOO-COMPILER::READ-EXECUTABLE-EVENTS does, with rejection as an
+; ordinary result: a reclassification of a function that is not an
+; initial-world upgrade, or a mutual recursion with a member that calls
+; none of its functions where ACL2's bogus mutual recursion is not allowed.
+(defun assembly-checked-executable-events (forms permissive upgrades acc)
+  (if (atom forms)
+      (mv t acc)
+    (let* ((form (car forms)) (head (car form)) (definitions (cddr form)))
+      (cond ((equal head "set-bogus-mutual-recursion-ok")
+             (assembly-checked-executable-events
+              (cdr forms) (not (equal (cadr form) boymoo-compiler::*nil-name*)) upgrades acc))
+            ((equal head "verify-termination")
+             (if (assoc-equal (cdr form) upgrades)
+                 (assembly-checked-executable-events (cdr forms) permissive upgrades acc)
+               (mv nil nil)))
+            ((equal head "fieldless-stobj")
+             (assembly-checked-executable-events
+              (cdr forms) permissive upgrades (cons (cons "define" (cdr form)) acc)))
+            ((and (equal head "define") (consp (cdr definitions)) (not permissive)
+                  (not (boymoo-compiler::read-clique-callers-p definitions
+                                                               (strip-cars definitions))))
+             (mv nil nil))
+            (t (assembly-checked-executable-events (cdr forms) permissive upgrades
+                                                   (cons form acc)))))))
+
 (defun assembly-checked-read-program (text)
   (let ((size (length text)))
     (if (stringp text)
-        (assembly-checked-read-forms text 0 size nil nil t size)
+        (mv-let (ok forms)
+          (assembly-checked-read-forms text 0 size nil nil t size)
+          (if ok
+              (assembly-checked-executable-events (boymoo-compiler::reverse-onto forms nil)
+                                                  nil nil nil)
+            (mv nil nil)))
       (mv nil nil))))
 
 (local (in-theory (disable char length subseq boymoo-compiler::find-char
@@ -199,7 +244,7 @@
                            boymoo-compiler::read-item boymoo-compiler::read-in-package-p
                            boymoo-compiler::read-visible-package boymoo-compiler::package-prefix
                            boymoo-compiler::read-import-table boymoo-compiler::bar-end
-                           boymoo-compiler::read-bare-symbol
+                           boymoo-compiler::read-bare-symbol boymoo-compiler::read-next-terms
                            boymoo-compiler::symbol-separator boymoo-compiler::number-text-p
                            boymoo-compiler::number-like-text-p
                            boymoo-compiler::plain-symbol-part-p
@@ -234,9 +279,9 @@
 
 (defthm assembly-accepted-in-package-agrees
   (mv-let (ok state)
-    (assembly-checked-read-in-package form forms)
+    (assembly-checked-read-in-package form forms startup-packages)
     (implies ok
-             (equal (boymoo-compiler::read-in-package form forms) state))))
+             (equal (boymoo-compiler::read-in-package form forms startup-packages) state))))
 
 (local (in-theory (disable assembly-checked-read-in-package boymoo-compiler::read-in-package)))
 
@@ -265,7 +310,10 @@
   (mv-let (ok item)
     (assembly-checked-read-token text at next frames terms)
     (implies ok
-             (equal (boymoo-compiler::read-token text at next frames terms) item))))
+             (equal (boymoo-compiler::read-token text at next frames terms) item)))
+  :hints (("Goal" :in-theory (disable boymoo-compiler::read-event-head
+                                      boymoo-compiler::read-event-head-p
+                                      boymoo-compiler::read-hidden-symbol-p))))
 
 (local (in-theory (disable assembly-reader-separator-p boymoo-compiler::read-after
                            assembly-checked-read-token boymoo-compiler::read-token)))
@@ -277,7 +325,17 @@
              (equal (boymoo-compiler::read-forms text at end frames forms terms fuel) result)))
   :hints (("Goal" :induct (assembly-checked-read-forms text at end frames forms terms fuel))))
 
-(local (in-theory (disable assembly-checked-read-forms boymoo-compiler::read-forms)))
+(defthm assembly-accepted-executable-events-agree
+  (mv-let (ok result)
+    (assembly-checked-executable-events forms permissive upgrades acc)
+    (implies ok
+             (equal (boymoo-compiler::read-executable-events forms permissive upgrades acc)
+                    result)))
+  :hints (("Goal" :induct (assembly-checked-executable-events forms permissive upgrades acc))))
+
+(local (in-theory (disable assembly-checked-read-forms boymoo-compiler::read-forms
+                           assembly-checked-executable-events
+                           boymoo-compiler::read-executable-events)))
 
 (defthm assembly-accepted-program-reader-agrees
   (mv-let (ok forms)

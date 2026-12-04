@@ -12,7 +12,7 @@
 # compiled after the package statements of FILE, which ROOT's canonicaliser
 # picks out (run under BOYMOO_SUITE, so that it builds nothing outside this
 # directory): no function may be defined twice, and every function that a
-# define form after the first in-package statement defines must be a symbol
+# definition event after the first in-package statement defines must be a symbol
 # of BOYMOO-LIGHT. Then a compiler of ACL2 Core compiles FILE into
 # WORK/light-to-core.native. COMPILER names the compiler of both programs:
 # build/bootstrap/core-to-native.MACHINE, the many-pass compiler that
@@ -69,7 +69,7 @@ fi
 {
   cat "$out/build-packages.core.$$"
   cat bootstrap/test/defined-names.core
-  printf '\n(entry BOYMOO-LIGHT::NAMES-CHECK)\n'
+  entry_statement ACL2::NAMES-CHECK
   target_statement "$machine"
 } > "$out/build-names.core.$$"
 "$compiler" < "$out/build-names.core.$$" > "$out/build-names.native.$$"

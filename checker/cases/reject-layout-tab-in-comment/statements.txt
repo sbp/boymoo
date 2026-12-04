@@ -1,3 +1,3 @@
-(reserve ACL2::X)
+(defmacro ACL2::X COMMON-LISP::NIL COMMON-LISP::NIL)
 ; a	note
-(reserve ACL2::Y)
+(defmacro ACL2::Y COMMON-LISP::NIL COMMON-LISP::NIL)

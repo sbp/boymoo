@@ -8,38 +8,35 @@
 # large quoted constants, deep nesting, strings and characters with line
 # feeds and other raw bytes, symbols between bars and long integers.
 #
-# python3 checker/runner-books.py, run on 2026-11-29 after sh export/run.sh,
-# measured each exported book and chose these, a few for each measurement
-# in turn, the largest first, as the comment at its head says; the comment
-# after each name gives the measurement for which it was chosen and its
-# value.  It writes the lines below exactly, and
-# python3 checker/runner-books.py -t writes every measurement of every book.
+# python3 -B checker/runner-books.py -t reports the measurements of the
+# current exports. The comment after each book names the measurement it
+# exercises.
 
-std/strings/pretty                               # bytes 2323064
-std/util/defmapping-tests-utils                  # bytes 2070610
-std/strings/top                                  # bytes 1938061
-kestrel/utilities/error-checking/top             # bytes 1823827
-std/basic/top                                    # statements 1997
-std/strings/letter-digit-uscore-chars            # statements 1818
-std/stobjs/tests/clone                           # statements 1789
-system/doc/acl2-doc                              # packages 31
-kestrel/crypto/primes/baby-jubjub-subgroup-prime # packages 20
-build/outer                                      # hidden 1
-misc/hidden-defpkg-checks/top                    # hidden 1
-kestrel/crypto/primes/secp256k1-field-prime      # homes 11
-kestrel/number-theory/portcullis                 # homes 8
-clause-processors/witness-cp                     # choose 9
-centaur/bitops/equal-by-logbitp                  # choose 9
-tools/top                                        # constrain 21
-std/basic/organize-symbols-by-pkg                # constrain 21
-misc/dft-ex                                      # axiom 6
-centaur/fty/fty-list                             # mbe 331
-centaur/fty/fty-sum                              # mbe 320
-system/apply/apply-prim                          # quoted 8702
-projects/apply/apply                             # quoted 8702
-system/pseudo-good-worldp                        # depth 79
-ihs/logops-lemmas                                # depth 71
-std/strings/dec-digit-char-listp                 # raw 330
-kestrel/event-macros/screen-printing             # raw 330
-arithmetic-5/top                                 # bars 355
-projects/numbers/pratt                           # digits 71
+std/strings/pretty                               # bytes
+std/util/defmapping-tests-utils                  # bytes
+std/strings/top                                  # bytes
+kestrel/utilities/error-checking/top             # bytes
+std/basic/top                                    # statements
+std/strings/letter-digit-uscore-chars            # statements
+std/stobjs/tests/clone                           # statements
+system/doc/acl2-doc                              # packages
+kestrel/crypto/primes/baby-jubjub-subgroup-prime # packages
+build/outer                                      # hidden
+misc/hidden-defpkg-checks/top                    # hidden
+kestrel/crypto/primes/secp256k1-field-prime      # homes
+kestrel/number-theory/portcullis                 # homes
+clause-processors/witness-cp                     # choose
+centaur/bitops/equal-by-logbitp                  # choose
+tools/top                                        # constrain
+std/basic/organize-symbols-by-pkg                # constrain
+misc/dft-ex                                      # axiom
+centaur/fty/fty-list                             # mbe
+centaur/fty/fty-sum                              # mbe
+system/apply/apply-prim                          # quoted
+projects/apply/apply                             # quoted
+system/pseudo-good-worldp                        # depth
+ihs/logops-lemmas                                # depth
+std/strings/dec-digit-char-listp                 # raw
+kestrel/event-macros/screen-printing             # raw
+arithmetic-5/top                                 # bars
+projects/numbers/pratt                           # digits

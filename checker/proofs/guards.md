@@ -1,11 +1,11 @@
 # Checker guards
 
-`check-four` requires strings for the ground theory and the four inputs.
+`check-four` and `check-startup-audit` require strings for the ground theory and the four inputs.
 `check` takes the ground theory, library, statements and proofs as strings
 and passes an empty string for the library's proofs. ACL2 proves that
 under these guards every call in the checker satisfies its callee's guard.
 With the guard books included and guard checking enabled, ACL2 can
-execute both functions and their callees in Common Lisp and obtain their
+execute these functions and their callees in Common Lisp and obtain their
 logical values.
 The reference runner evaluates the logical definitions in the exported
 program.
@@ -23,6 +23,7 @@ The arguments not listed in the table can be arbitrary ACL2 objects.
 | --- | --- |
 | `check` | Four strings holding the ground theory, library, statements and proofs. |
 | `check-four` | Five strings holding the ground theory, library, statements, proofs and library's proofs. |
+| `check-startup-audit` | The same five strings, with the verified initial library and its certificate. |
 | `initial-world` | `t`. |
 | `text-forms` | A string. |
 | `string-forms` | A string, natural positions `start` and `i`, a natural count `k` with `i` plus `k` the length of the string, a natural depth, and a true list. |
@@ -92,7 +93,7 @@ The arguments not listed in the table can be arbitrary ACL2 objects.
   well as their literals and individual sizes.
 
 The recognizers used in guards are definitions in the six checker
-books, in ACL2 Core. The proof books establish their properties and
+books, written in ACL2 Light. The proof books establish their properties and
 certify the function guards separately from the export of the checker.
 
 ## Executable bodies
@@ -138,10 +139,11 @@ runs the examples with guard checking enabled.
   `(equal (car '42) 'nil)`. ACL2's native `car` guard requires a cons
   or `NIL`. The executable alternative implements the total value
   required by [the primitive table](../../spec/language.md#3-the-primitive-functions).
-- `(define COMMON-LISP::NIL 7)` yields `rejected statements 1`.
+- `(defun ACL2::MALFORMED-DEFINITION 7 COMMON-LISP::NIL)` yields
+  `rejected statements 1`.
   Duplicate detection projects a first name before shape validation.
   The total projection of 7 yields `NIL`.
-- The alternate ground text `(package 42 COMMON-LISP::NIL)` followed
+- The alternate ground text `(defpkg 42 (COMMON-LISP::QUOTE COMMON-LISP::NIL))` followed
   by a line feed yields `the ground theory could not be read`. A
   numeric name cannot be coerced to a character list within ACL2's
   execution guard. The four-string entry handles this case by
@@ -165,67 +167,54 @@ checker's library (`build/checker/library.statements`, which
 checks the exported definition bodies, and those of the library; it and
 the script read the exported texts by their forms, with
 `checks/reader.py`, whatever their layout. The script
-also checks the declared guards of the two entries directly in the ACL2
-world: four strings for `check` and five for `check-four`.
+also checks the declared guards of `check` and `check-four` directly in
+the ACL2 world. The guard books verify `check-startup-audit` as well.
 
 ## Results
 
-On 2026-11-28 under ACL2 8.7, `sh checker/proofs/guards.sh --require-all`
-reported verified guards for all 233 checker functions. The certificate
-annotation, ACL2 Core, entry guard and ground world checks passed. The
-15 proof books have 2,390 lines and 93,251 bytes by `wc -lc
-checker/proofs/guards*.lisp`. The audit took 27 seconds of elapsed time.
-The export from `sh checker/build.sh` had 256 forms, which
-`checks/reader.py` read, in 295,480 bytes by `wc -c
-build/checker/checker.statements`. `checker/skips.py` with the checker's
-library as the library found 108 statements with obligations.
-
-On the same date, `sh checker/test.sh`, with `RUNNER` naming a build of the
-reference runner from `runner/` of that date, passed the 415 cases and the
-self-containment checks. ACL2 and the runner agreed on all 417 inputs.
-`sh export/proofs/round-trip.sh` passed with the round-trip books as
-written.
+On 2026-12-03 under ACL2 8.7, `sh checker/proofs/guards.sh --require-all`
+certified all 15 guard books and reported verified guards for every
+one of the 283 checker functions. The certificates excluded skipped proofs,
+added axioms and trust tags. The checks covered the entry guards,
+startup reading and closure of the exported definitions.
 
 ## Timing the largest book
 
-`sh export/run.sh std/strings/pretty` prepares the library and the book.
-From the repository root, generate the 2,500 skips, time the runner, and
-write one-case and six-case inputs for ACL2.
+`sh export/run.sh std/strings/pretty` prepares the native initial library
+and the book. Install the startup sources and time the ordinary book
+check on the runner and in ACL2.
 
 ```sh
 library=build/export/library.statements
 statements=build/export/books/std/strings/pretty.statements
 proofs=build/checker/pretty.proofs
+startup=build/checker/pretty-startup.txt
+empty=build/checker/pretty-empty.txt
 mkdir -p build/checker
+{ cat spec/ground.txt; printf '\n'; cat "$library"; } > "$startup"
+: > "$empty"
 python3 -B checker/skips.py "$library" "$statements" > "$proofs"
-time sh checker/check.sh "$library" "$statements" "$proofs"
-printf 'pretty %s %s %s\n' "$library" "$statements" "$proofs" > build/checker/pretty.list
+export BOYMOO_GROUND="$startup"
+time sh checker/check.sh "$empty" "$statements" "$proofs"
+printf 'pretty %s %s %s\n' "$empty" "$statements" "$proofs" > build/checker/pretty.list
 awk '{ for (i = 0; i < 6; i++) print }' build/checker/pretty.list > build/checker/pretty-six.list
 time sh checker/acl2-check.sh < build/checker/pretty.list
 time sh checker/acl2-check.sh < build/checker/pretty-six.list
 ```
 
 The ACL2 estimate subtracts the elapsed time of one check from that of
-six checks and divides by five. For the guard-enabled measurement,
-certify with `sh checker/proofs/guards.sh --require-all` and use the
-same `run-case` calls with this ACL2 prelude.
+six checks and divides by five. For a guard-enabled check, certify with
+`sh checker/proofs/guards.sh --require-all` and call
+`run-case-four-in-world` with the startup file and the same case data.
 
 ```lisp
 (include-book "build/checker/acl2/guards-entry")
 (ld "checker/acl2-run.lsp")
 (set-guard-checking t)
+(run-case-four-in-world "pretty" "build/checker/pretty-startup.txt"
+  "build/checker/pretty-empty.txt" "build/export/books/std/strings/pretty.statements"
+  "build/checker/pretty.proofs" "" state)
 ```
-
-On 2026-11-21, the library had 4,151 lines and 3,077,290 bytes and
-`std/strings/pretty` had 3,918 lines and 2,324,057 bytes by `wc -lc`.
-The skip file had 2,500 lines and 107,726 bytes. The median elapsed time
-of three runner shell invocations was 7.435 seconds. Each invocation
-gave `provisional skipped 2500 assumed 0 given-definitions 502 given-facts 371`.
-
-| ACL2 invocation | One case | Six cases | Seconds per check after subtracting startup |
-| --- | ---: | ---: | ---: |
-| `checker/acl2-check.sh` | 1.395 s | 7.308 s | 1.183 |
-| With the guard certificate and guard checking enabled | 1.370 s | 5.671 s | 0.860 |
 
 ## Unverified functions
 

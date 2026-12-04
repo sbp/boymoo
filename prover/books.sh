@@ -62,14 +62,14 @@ record_book() {
     fi
     rm -f "$base.raw"
 
-    set -- "$library" "$statements" "$base.proofs" "$library_proofs"
-    run_bounded sh compiler/check.sh "$@" > "$base.core" 2> "$base.core-errors"
+    set -- --startup-audit "$library" "$statements" "$base.proofs" "$library_proofs"
+    BOYMOO_GROUND=spec/ground.txt run_bounded sh compiler/check.sh "$@" > "$base.core" 2> "$base.core-errors"
     status=$?
     core=
     if [ "$status" -ne 0 ]; then core_report=$(stop_reason "$status")
     elif IFS= read -r core < "$base.core"; then core_report="gave $core"
     else core=; core_report='wrote no verdict'; fi
-    run_bounded sh checker-js/check.sh "$@" node > "$base.second" 2> "$base.second-errors"
+    BOYMOO_GROUND=spec/ground.txt run_bounded sh checker-js/check.sh "$@" node > "$base.second" 2> "$base.second-errors"
     status=$?
     second=
     if [ "$status" -ne 0 ]; then second_report=$(stop_reason "$status")

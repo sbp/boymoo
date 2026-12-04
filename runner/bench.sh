@@ -27,9 +27,8 @@ else
     make -f runner/Makefile > /dev/null || exit 1
 fi
 mkdir -p $B
-LIB="-p spec/ground.txt -p build/export/library.statements"
 PROG=build/export/library.program
-if [ ! -f $PROG ] || [ ! -f build/export/library.statements ]; then
+if [ ! -f "$PROG" ]; then
     echo "runner/bench.sh: run sh runner/test.sh or sh export/run.sh first" >&2
     exit 1
 fi
@@ -77,14 +76,14 @@ for b in $BOOKS; do
     proc=$(median < $B/$b.proc)
     # The runner: the whole process, and the reading of the program text.
     for i in 1 2 3; do
-        env time -p "$R" -v $LIB -p $E.statements $PROG $E.program < $B/$b.terms 2> $B/$b.err > $B/$b.out
+        env time -p "$R" -v -w $PROG -p $E.statements $E.program < $B/$b.terms 2> $B/$b.err > $B/$b.out
         sed -n 's/^real //p' $B/$b.err
     done > $B/$b.run
     run=$(median < $B/$b.run)
     peak=$(sed -n 's/.*peak memory \([0-9]*\) KB.*/\1/p' $B/$b.err | awk '{ printf "%.0f", $1 / 1024 }')
     echo "(COMMON-LISP::QUOTE 0)" > $B/load.in
     for i in 1 2 3; do
-        env time -p "$R" $LIB -p $E.statements $PROG $E.program < $B/load.in 2>&1 > /dev/null |
+        env time -p "$R" -w $PROG -p $E.statements $E.program < $B/load.in 2>&1 > /dev/null |
             sed -n 's/^real //p'
     done > $B/$b.load
     load=$(median < $B/$b.load)

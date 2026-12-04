@@ -26,6 +26,7 @@
 (defun rt-declared-symbol-p (package name pkgs)
   (let ((record (boymoo::trie-get (coerce package 'list) pkgs)))
     (and record
+         (not (boymoo::prec-hidden record))
          (not (rt-imports-name-p (coerce name 'list)
                                  (boymoo::prec-imports record))))))
 

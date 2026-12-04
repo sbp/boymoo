@@ -7,8 +7,8 @@
 #   sh bootstrap/test/light-bootstrap.sh REFERENCE
 #
 # core-to-native.MACHINE, the many-pass compiler compiled from its ACL2
-# Light source, is given core-to-native.core with the entry statement
-# (entry BOYMOO-COMPILER::COMPILE-TEXT) and the target statement for this
+# Light source, is given core-to-native.core with the entry definition
+# and setting from compiler/target.sh and the target event for this
 # machine after it and writes compiler-1;
 # compiler-1, given the same input, writes compiler-2; and compiler-2 must be
 # byte for byte REFERENCE, the compiler-2 that the same compiler made from
@@ -39,7 +39,7 @@ mkdir -p "$dir"
 
 {
   cat "$in/core-to-native.core"
-  printf '\n(entry BOYMOO-COMPILER::COMPILE-TEXT)\n'
+  compiler_entry_statement "$in/startup.lisp"
   target_statement "$machine"
 } > "$dir/compiler.input"
 

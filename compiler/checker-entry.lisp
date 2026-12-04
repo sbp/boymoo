@@ -24,14 +24,19 @@
             (let ((rest (checker-fields text stop end (- fields 1))))
               (and rest (cons (subseq text start stop) rest)))))))))
 
-(defun checker-verdict (ground library statements proofs library-proofs)
-  (let ((result (check-four ground library statements proofs library-proofs)))
-    (coerce (app (coerce (car result) 'list) (list #\Newline)) 'string)))
+(defun checker-verdict (result)
+  (coerce (app (coerce (car result) 'list) (list #\Newline)) 'string))
 
 (defun checker-entry (text)
   (let ((fields (checker-fields text 0 (length text) 5)))
     (if (consp fields)
-        (checker-verdict (first fields) (second fields) (third fields)
-                         (fourth fields) (fifth fields))
-      "invalid checker input frame
-")))
+        (checker-verdict
+         (check-four (first fields) (second fields) (third fields)
+                     (fourth fields) (fifth fields)))
+      (let ((fields (checker-fields text 0 (length text) 6)))
+        (if (equal (first fields) "initial-library-audit")
+            (checker-verdict
+             (check-startup-audit (second fields) (third fields) (fourth fields)
+                                  (fifth fields) (sixth fields)))
+          "invalid checker input frame
+")))))

@@ -73,22 +73,29 @@
 (defun driver-input (library statements aids options)
   (let* ((sets (cdr (assoc-eq :sets options)))
          (selection (assoc-eq :selected options))
-         (library-read (forms-text-read library *driver-ground-packages*))
+         (library-read (forms-text-read library *driver-ground-packages* nil))
          (statement-read (if (failure-p library-read)
                              library-read
-                           (forms-text-read statements (cdr library-read))))
+                           (forms-text-read statements (cdr library-read) nil)))
          (aid-read (if (failure-p statement-read)
                        statement-read
-                     (forms-text-read aids (cdr statement-read))))
-         (aid-index (if (failure-p aid-read) aid-read (prove-aids (car aid-read)))))
+                     (forms-text-read aids (cdr statement-read) t)))
+         (aid-index (if (failure-p aid-read) aid-read (prove-aids (car aid-read))))
+         (ground (cdr (assoc-eq :ground options)))
+         (library-forms (and (not (failure-p aid-index))
+                             (forms-resolve-upgrades (car library-read) ground nil nil)))
+         (statement-forms (and (not (failure-p aid-index))
+                               (forms-resolve-upgrades (car statement-read) ground nil nil))))
     (if (failure-p aid-index)
         aid-index
-      (let ((work (prove-prover-run
-                   (prove-options (or sets :none)
-                                  (cdr (assoc-eq :library-order options)) nil)
-                   (car library-read) (car statement-read) aid-index
-                   (if selection (cdr selection) :none))))
-        (if (failure-p work) work (cons (car library-read) work))))))
+      (cond ((failure-p library-forms) library-forms)
+            ((failure-p statement-forms) statement-forms)
+            (t (let ((work (prove-prover-run
+                            (prove-options (or sets :none)
+                                           (cdr (assoc-eq :library-order options)) nil)
+                            library-forms statement-forms aid-index
+                            (if selection (cdr selection) :none))))
+                 (if (failure-p work) work (cons library-forms work))))))))
 
 (defun driver-target-number (target)
   (prove-entry-number (prove-target-entry target)))
@@ -219,7 +226,7 @@
                      (t '(:failure "failure" "")))))))))
 
 (defun driver-prove-checked (ground library statements aids options)
-  (let ((entries (driver-search library statements aids options)))
+  (let ((entries (driver-search library statements aids (acons :ground ground options))))
     (if (failure-p entries)
         entries
       (driver-check 1000000 ground library statements entries

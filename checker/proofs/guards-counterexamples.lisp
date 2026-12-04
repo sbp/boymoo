@@ -16,11 +16,10 @@
 ; The compute rule uses the total value of CAR. On a number it gives
 ; NIL, although an integer is outside the ACL2 execution guard of CAR.
 (defthm cg-compute-car-on-an-integer
-  (equal (check "(primitive COMMON-LISP::CAR 1)
-(primitive COMMON-LISP::EQUAL 2)
+  (equal (check "(defconst ACL2::*BOYMOO-PRIMITIVE-ARITIES* (COMMON-LISP::QUOTE ((COMMON-LISP::CAR 1) (COMMON-LISP::EQUAL 2))))
 "
                 ""
-                "(theorem COMMON-LISP::GUARD-SAMPLE (COMMON-LISP::EQUAL (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)) (COMMON-LISP::QUOTE COMMON-LISP::NIL)))
+                "(defthm COMMON-LISP::GUARD-SAMPLE (COMMON-LISP::EQUAL (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)) (COMMON-LISP::QUOTE COMMON-LISP::NIL)) KEYWORD::RULE-CLASSES COMMON-LISP::NIL)
 "
                 "(theorem COMMON-LISP::GUARD-SAMPLE)
 (compute (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)))
@@ -32,9 +31,9 @@
 ; Duplicate detection can see a malformed definition. The total
 ; projection of 7 gives NIL, and admission rejects the statement.
 (defthm cg-malformed-definition-is-rejected
-  (equal (check "" "" "(define COMMON-LISP::NIL 7)
+  (equal (check "" "" "(defun ACL2::MALFORMED-DEFINITION 7 COMMON-LISP::NIL)
 " "")
-         '("rejected statements 1" "a define form needs ruler-extenders and definitions"))
+         '("rejected statements 1" "a definition that may not be admitted"))
   :rule-classes nil)
 
 (defthm cg-malformed-definition-has-no-first-name
@@ -55,7 +54,7 @@
           :rule-classes nil))))
 
 (defthm cg-ground-package-with-numeric-name
-  (equal (check "(package 42 COMMON-LISP::NIL)
+  (equal (check "(defpkg 42 (COMMON-LISP::QUOTE COMMON-LISP::NIL))
 " "" "" "")
          '("the ground theory could not be read" ""))
   :rule-classes nil)

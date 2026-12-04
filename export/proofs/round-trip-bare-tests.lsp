@@ -13,6 +13,13 @@
 
 (program)
 
+(defconst *rt-bare-test-words*
+  (append boymoo::*statement-words*
+          (boymoo::word-table '("theorem" "reserve" "set-ignore-ok"
+                                "set-irrelevant-formals-ok")
+                              '(:theorem :reserve :set-ignore-ok
+                                :set-irrelevant-formals-ok))))
+
 (defun rt-bare-test-certificate (name entries)
   (cond ((endp entries) nil)
         ((equal name (caddr (car entries))) (cadddr (car entries)))
@@ -67,7 +74,7 @@
 
 (defun rt-bare-test-lookups-p (pkg word args pkgs)
   (and (rt-word-p word)
-       (rt-word-admitted-p word boymoo::*statement-words*)
+       (rt-word-admitted-p word *rt-bare-test-words*)
        (true-listp args)
        (rt-format-datum-p args)
        (or (null args)
@@ -75,13 +82,13 @@
                 (rt-written-symbols-readable-in-p pkg args pkgs)))))
 
 (defun rt-bare-test-parse (text pkgs cur)
-  (boymoo::parse-form (coerce text 'list) boymoo::*statement-words* pkgs cur))
+  (boymoo::parse-form (coerce text 'list) *rt-bare-test-words* pkgs cur))
 
 (defun rt-bare-test-form-p (pkg word args pkgs)
   (and (rt-bare-test-lookups-p pkg word args pkgs)
        (or (null args) (rt-declarations-cover-written-symbols-p args pkgs))
        (let ((expected
-              (cons (cdr (boymoo::pair-of (coerce word 'list) boymoo::*statement-words*))
+              (cons (cdr (boymoo::pair-of (coerce word 'list) *rt-bare-test-words*))
                     (rt-datum-form args))))
          (and (equal (rt-bare-test-parse (bm-form word args) pkgs nil) expected)
               (equal (rt-bare-test-parse (bm-form-in pkg word args) pkgs
@@ -157,7 +164,7 @@
  (let* ((pkgs (rt-bare-test-package-table (@ rt-bare-startup-packages)
                                          (boymoo::initial-world)))
         (words (acons (coerce "in-package-more" 'list) :following-word
-                      boymoo::*statement-words*))
+                      *rt-bare-test-words*))
         (nl (string #\Newline))
         (args (list (cons 'car (intern-in-package-of-symbol
                                (coerce (list #\) #\; #\Newline) 'string) 'len))))
@@ -190,10 +197,10 @@
 ; rt-accepted-form-with-compatible-packages-reads-back.
 (defun rt-bare-test-export-forms (forms pkgs source-current print-current count)
   (if (boymoo::forms-remain-p forms pkgs)
-      (let* ((step (boymoo::next-form forms boymoo::*statement-words* pkgs source-current))
+      (let* ((step (boymoo::next-form forms *rt-bare-test-words* pkgs source-current))
              (source (car step)))
         (if source
-            (let ((word (rt-bare-test-word-for-tag (car source) boymoo::*statement-words*))
+            (let ((word (rt-bare-test-word-for-tag (car source) *rt-bare-test-words*))
                   (args (rt-native-datum (cdr source))))
               (if (and (rt-bare-test-lookups-p "ACL2" word args pkgs)
                        (equal (rt-datum-form args) (cdr source))
@@ -212,7 +219,7 @@
         (pkgs (rt-bare-test-package-table entries (boymoo::initial-world))))
     (if (and (stringp text)
              (rt-bare-test-current-p "ACL2" entries pkgs)
-             (not (boymoo::pair-of nil boymoo::*statement-words*))
+             (not (boymoo::pair-of nil *rt-bare-test-words*))
              (rt-compatible-package-table-p pkgs))
         (rt-bare-test-export-forms (boymoo::text-forms text) pkgs nil
                                    (rt-current-package "ACL2") 0)

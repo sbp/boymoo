@@ -1,14 +1,14 @@
 # Prover data and assembly
 
-The driver gives `prove-prover-run` the forms of its inputs, each as its
-canonical text followed by a line feed (`prover/driver/forms.lisp`), so two
-statements with the same data have the same text. It makes rows for
-statements absent from the library and from the statements before them, so
-a repeated statement is found by its data, never by its layout. Each
-obligation gets an entry with the number of its form in the statements, as
-a checker's verdict counts forms. Each selected obligation also gets a
-target. The target carries its aid forms in input order and its tactic order
-with rational seconds.
+The driver reads native ACL2 statements and passes their logical records
+to `prove-prover-run`, one qualified record and line feed at a time
+(`prover/driver/forms.lisp`). The records let it find repeated statements
+by their data. The original statement text goes to the checker when the
+driver checks a certificate. The driver makes rows for statements absent
+from the library and the earlier statements. Each proof obligation uses
+the same statement number as the checker's verdict. A selected obligation
+also gets a target with its aid forms in input order, tactic order and
+time bounds in rational seconds.
 
 The prefix keeps the earlier statements' forms in reverse order for
 constant-time additions. `prove-prefix-forms` gives them in input order.

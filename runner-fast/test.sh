@@ -50,20 +50,18 @@ mkdir -p $T
 
 RT=build/runner/test
 B=build/export/books/build/runner/test/book
-for f in build/export/library.program build/export/library.statements \
+for f in build/export/library.program \
          $RT/facts.terms $RT/facts.none $RT/facts.packages $RT/edge.terms $RT/edge.none \
          $RT/book.terms $RT/book.none $RT/lib.terms $RT/lib.none $RT/arith.terms $RT/arith.none \
          $RT/prelude.terms $RT/prelude.none $RT/large.terms $RT/large.none \
          $RT/text-1.program $RT/text-1.in $RT/text-1.status $B.statements $B.program \
-         build/checker/checker.statements build/checker/ground.program \
-         build/checker/library.statements build/checker/checker.program; do
+         build/checker/checker.statements build/checker/checker.program; do
     if [ ! -f $f ]; then
         echo "runner-fast/test.sh: no $f; run sh runner/test.sh and sh checker/build.sh first" >&2
         exit 1
     fi
 done
-LIB="-p spec/ground.txt -p build/export/library.statements"
-PROG=build/export/library.program
+PROG="-w build/export/library.program"
 
 status=0
 report() {
@@ -101,13 +99,13 @@ set_() {
     done < $RT/$name.none
     report $ok "$name: $name.terms ($(grep -c . < $RT/$name.terms) lines) whole and $name.none ($n lines) each line alone, the same on both runners"
 }
-set_ facts $LIB -p $RT/facts.packages $PROG
-set_ edge $LIB $PROG
-set_ book $LIB -p $B.statements $PROG $B.program
-set_ lib $LIB $PROG
-set_ arith $LIB $PROG
-set_ prelude -j $LIB $PROG
-set_ large -j $LIB $PROG
+set_ facts -p $RT/facts.packages $PROG
+set_ edge $PROG
+set_ book -p $B.statements $PROG $B.program
+set_ lib $PROG
+set_ arith $PROG
+set_ prelude -j $PROG
+set_ large -j $PROG
 
 # case NAME ARGS...: both runners on $T/case.in.
 case_() {
@@ -118,16 +116,16 @@ case_() {
 }
 Q='COMMON-LISP::QUOTE'
 echo "(ACL2::RT-DEEP ($Q 1000000))" > $T/case.in
-case_ "a recursion a million calls deep" $LIB -p $B.statements $PROG $B.program
+case_ "a recursion a million calls deep" -p $B.statements $PROG $B.program
 awk -v q=$Q 'BEGIN { for (i = 0; i < 1000; i++) printf "(ACL2::BINARY-+ (%s 1) ", q
                      printf "(%s 0)", q; for (i = 0; i < 1000; i++) printf ")"; print "" }' > $T/case.in
-case_ "a term nested a thousand levels deep" $LIB $PROG
+case_ "a term nested a thousand levels deep" $PROG
 awk -v q=$Q 'BEGIN { for (i = 0; i < 20000; i++) printf "(COMMON-LISP::CAR "
                      printf "(%s 0)", q; for (i = 0; i < 20000; i++) printf ")"; print "" }' > $T/case.in
-case_ "a term nested twenty thousand levels deep" $LIB $PROG
+case_ "a term nested twenty thousand levels deep" $PROG
 awk -v q=$Q 'BEGIN { printf "(%s ", q; for (i = 0; i < 1000000; i++) printf "("; printf "1"
                      for (i = 0; i < 1000000; i++) printf ")"; print ")" }' > $T/case.in
-case_ "a datum nested a million levels deep" $LIB $PROG
+case_ "a datum nested a million levels deep" $PROG
 N=$(awk 'BEGIN { printf "1"; for (i = 1; i < 1000000; i++) printf "0"; print "" }')
 {
     echo "($Q $N)"
@@ -138,11 +136,11 @@ N=$(awk 'BEGIN { printf "1"; for (i = 1; i < 1000000; i++) printf "0"; print "" 
     echo "(ACL2::BINARY-+ ($Q $N) (ACL2::UNARY-- ($Q $N)))"
     echo "(COMMON-LISP::< ($Q $N) (ACL2::BINARY-+ ($Q $N) ($Q 1/2)))"
 } > $T/case.in
-case_ "numbers of a million digits" $LIB $PROG
+case_ "numbers of a million digits" $PROG
 echo "(ACL2::RT-DEEP ($Q 100000000))" > $T/case.in
-case_ "a recursion that exhausts memory under -m 64" -m 64 $LIB -p $B.statements $PROG $B.program
+case_ "a recursion that exhausts memory under -m 64" -m 64 -p $B.statements $PROG $B.program
 echo "(ACL2::MAKE-LIST-AC ($Q 100000000) ($Q 1) ($Q COMMON-LISP::NIL))" > $T/case.in
-case_ "a list that exhausts memory under -m 64" -m 64 $LIB $PROG
+case_ "a list that exhausts memory under -m 64" -m 64 $PROG
 ok=0
 n=0
 for text in '(' '(ACL2::LEN' '#\4' '-0' '01' '2/4' '1/1' '#C(1 0)' '#c(1 2)' 'ACL2::CAR' \
@@ -151,7 +149,7 @@ for text in '(' '(ACL2::LEN' '#\4' '-0' '01' '2/4' '1/1' '#C(1 0)' '#c(1 2)' 'AC
             "(COMMON-LISP::CAR ($Q 1) ($Q 2))" "((COMMON-LISP::LAMBDA (ACL2::X) ACL2::Y) ($Q 1))" \
             "((COMMON-LISP::LAMBDA (ACL2::X ACL2::X) ACL2::X) ($Q 1) ($Q 2))" "(7 ($Q 1))"; do
     printf '%s\n' "$text" > $T/case.in
-    same $T/case.in $LIB $PROG || { ok=1; echo "   on: $text"; }
+    same $T/case.in $PROG || { ok=1; echo "   on: $text"; }
     n=$((n + 1))
 done
 report $ok "$n texts that are not in the format or terms that are not terms: the same on both runners"
@@ -163,7 +161,7 @@ n=0
 for p in $RT/text-*.program
 do
   c=${p%.program}
-  same $c.in -p spec/ground.txt -p build/export/library.statements $p && [ $rs -eq "$(cat $c.status)" ] \
+  same $c.in $p && [ $rs -eq "$(cat $c.status)" ] \
     || {
       ok=1
       echo "   on: $c"
@@ -171,33 +169,32 @@ do
   n=$((n + 1))
 done
 report $ok "$n cases of the layout, comments, bytes and bare symbols of the text: the same on both runners"
-printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::X))' > $T/case.program
+printf '(defun ACL2::F (ACL2::X) ACL2::X)' > $T/case.program
 echo "($Q 1)" > $T/case.in
-case_ "program text with no newline at its end" $LIB $T/case.program
-printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) ACL2::Y))\n' > $T/case.program
+case_ "program text with no newline at its end" $T/case.program
+printf '(defun ACL2::F (ACL2::X) ACL2::Y)\n' > $T/case.program
 printf "($Q 5)\n(ACL2::F ($Q 1))\n($Q 6)\n" > $T/case.in
-case_ "a variable not bound in a definition, called after a value" $LIB $T/case.program
-printf '(define COMMON-LISP::NIL (COMMON-LISP::CAR (ACL2::X) ACL2::X))\n' > $T/case.program
-case_ "a definition of a primitive" $LIB $T/case.program
+case_ "a variable not bound in a definition, called after a value" $T/case.program
+printf '(defun COMMON-LISP::CAR (ACL2::X) ACL2::X)\n' > $T/case.program
+case_ "a definition of a primitive" $T/case.program
 echo "($Q 1)" > $T/case.in
-case_ "-l: every definition of the library" -l $LIB $PROG
-case_ "-l -j: every definition of the library, with the prelude" -l -j $LIB $PROG
-# The prelude: called from a term and from a definition, which the fast
-# runner compiles, without -j and with it, and with define lines for two
-# of its functions, which with -j are read and not used.
-printf '(define COMMON-LISP::NIL (ACL2::F (ACL2::X) (ACL2::BINARY-+ (COMMON-LISP::ASH ACL2::X (%s 2)) (ACL2::BINARY-LOGXOR ACL2::X (%s 1)))))\n' $Q $Q > $T/case.program
-printf '(define COMMON-LISP::NIL (ACL2::G (ACL2::S) (COMMON-LISP::CONS (COMMON-LISP::CHAR ACL2::S (%s 1)) (COMMON-LISP::CONS (COMMON-LISP::LENGTH ACL2::S) (COMMON-LISP::SUBSEQ ACL2::S (%s 1) (%s COMMON-LISP::NIL))))))\n' $Q $Q $Q >> $T/case.program
+case_ "-l: every definition of the library" -l $PROG
+case_ "-l -j: every definition of the library, with the prelude" -l -j $PROG
+# The prelude from a term and from a compiled definition. An ordinary
+# redefinition of a prelude function is rejected.
+printf '(defun ACL2::F (ACL2::X) (ACL2::BINARY-+ (COMMON-LISP::ASH ACL2::X (%s 2)) (ACL2::BINARY-LOGXOR ACL2::X (%s 1))))\n' $Q $Q > $T/case.program
+printf '(defun ACL2::G (ACL2::S) (COMMON-LISP::CONS (COMMON-LISP::CHAR ACL2::S (%s 1)) (COMMON-LISP::CONS (COMMON-LISP::LENGTH ACL2::S) (COMMON-LISP::SUBSEQ ACL2::S (%s 1) (%s COMMON-LISP::NIL)))))\n' $Q $Q $Q >> $T/case.program
 printf "(COMMON-LISP::ASH ($Q 1) ($Q 3))\n(ACL2::F ($Q 5))\n(ACL2::G ($Q \"abc\"))\n" > $T/case.in
-case_ "the functions of the prelude without -j" $LIB $T/case.program
-case_ "the functions of the prelude with -j" -j $LIB $T/case.program
-printf '(define COMMON-LISP::NIL (COMMON-LISP::ASH (ACL2::I ACL2::C) (%s 77)))\n' $Q >> $T/case.program
-printf '(define COMMON-LISP::NIL (COMMON-LISP::CHAR (ACL2::S ACL2::N) (%s 77)))\n' $Q >> $T/case.program
-case_ "the functions of the prelude with -j and define lines for two of them" -j $LIB $T/case.program
+case_ "the functions of the prelude without -j" $T/case.program
+case_ "the functions of the prelude with -j" -j $T/case.program
+printf '(defun COMMON-LISP::ASH (ACL2::I ACL2::C) (%s 77))\n' $Q >> $T/case.program
+same $T/case.in -j $T/case.program && [ "$rs" -eq 2 ]
+report $? "both runners reject the ordinary redefinition of ASH"
 
 # (b) The arithmetic primitives near the edges of the paths in machine
 #     words.  Every call has a value, so the status must be 0.
 awk -v set=arith -f runner-fast/test/gen.awk > $T/arith.in || exit 1
-same $T/arith.in $LIB $PROG && [ $rs -eq 0 ]
+same $T/arith.in $PROG && [ $rs -eq 0 ]
 report $? "$(grep -c . < $T/arith.in) calls of the arithmetic primitives: the same on both runners (status $rs)"
 
 # (c) Calls of functions of the library on strings and integers, on which
@@ -207,16 +204,16 @@ report $? "$(grep -c . < $T/arith.in) calls of the arithmetic primitives: the sa
 #     while they hold data of their own, so that memory is collected
 #     inside compiled code many times.
 awk -v set=library -f runner-fast/test/gen.awk > $T/library.in || exit 1
-same $T/library.in $LIB $PROG && [ $rs -eq 0 ]
+same $T/library.in $PROG && [ $rs -eq 0 ]
 report $? "$(grep -c . < $T/library.in) calls of functions of the library on strings and integers: the same on both runners (status $rs)"
 awk -v set=loop -f runner-fast/test/gen.awk > $T/loop.in || exit 1
-same $T/loop.in $LIB $PROG && [ $rs -eq 0 ]
+same $T/loop.in $PROG && [ $rs -eq 0 ]
 report $? "$(grep -c . < $T/loop.in) calls of functions of the library that loop over the quotient and string-append: the same on both runners (status $rs)"
 
 # (d) The checker, on every case, as checker/check.sh runs it.
 . checker/quote.sh
 quote spec/ground.txt > $T/ground.q
-CHECK="-j -p spec/ground.txt -p build/checker/checker.statements build/checker/ground.program build/checker/library.statements build/checker/checker.program"
+CHECK="-j -w bootstrap/startup-library.lisp -p build/checker/checker.statements build/checker/checker.program"
 input() { if [ -f "$1" ]; then echo "$1"; else echo /dev/null; fi; }
 n=0
 ok=0
@@ -262,7 +259,7 @@ report $? "the checker's text-forms on five texts: the same on both runners (sta
 # (e) A recursion deeper than the fast runner's C stack holds.
 echo "(ACL2::RT-DEEP ($Q 10000000))" > $T/case.in
 echo 10000000 > $T/case.want
-same $T/case.in $LIB -p $B.statements $PROG $B.program && cmp -s $T/fast.out $T/case.want
+same $T/case.in -p $B.statements $PROG $B.program && cmp -s $T/fast.out $T/case.want
 report $? "a recursion ten million calls deep: 10000000 on both runners"
 
 if [ $status -eq 0 ]; then echo "all fast runner tests passed"; else echo "some fast runner tests failed"; fi

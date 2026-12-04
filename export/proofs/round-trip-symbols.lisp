@@ -32,11 +32,11 @@
         ((symbolp x) (not (equal (symbol-package-name x) "")))
         (t (or (rationalp x) (complex-rationalp x) (characterp x) (stringp x)))))
 
-; The reader requires a package record and a miss in its import index.
-; Both hidden and visible records are looked up the same way.
+; A qualified symbol needs a visible package and a miss in its import index.
 (defund rt-symbol-passes-index-p (package name pkgs)
   (let ((record (boymoo::trie-get (coerce package 'list) pkgs)))
     (and record
+         (not (boymoo::prec-hidden record))
          (not (boymoo::trie-get (coerce name 'list) (boymoo::prec-trie record))))))
 
 (defun rt-written-symbols-pass-index-p (x pkgs)

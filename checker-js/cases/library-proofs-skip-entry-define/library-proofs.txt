@@ -1,1 +1,1 @@
-(skip COMMON-LISP::C-LEN)
+(skip ACL2::C-LEN)

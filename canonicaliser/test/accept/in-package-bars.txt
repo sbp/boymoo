@@ -1,3 +1,3 @@
-(package "a b" COMMON-LISP::NIL)
-(in-package "a b")
-(reserve X)
+(defpkg "A B" (COMMON-LISP::QUOTE COMMON-LISP::NIL))
+(in-package "A B")
+(ACL2::defmacro X COMMON-LISP::NIL COMMON-LISP::NIL)

@@ -1,1 +1,1 @@
-(package "LISP" COMMON-LISP::NIL)
+(defpkg "LISP" (COMMON-LISP::QUOTE COMMON-LISP::NIL))

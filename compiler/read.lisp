@@ -242,15 +242,15 @@
 ; The reader of program text holds the current package as its state:
 ; T when there is none, or the pair of the text that begins every symbol
 ; of the current package P, "P::" as spec/formats.md writes the package
-; part, and a table from the text of each name part that P imports to the
+; part and a table from the text of each name part that P imports to the
 ; text of the symbol it imports. A bare symbol is a name part written
 ; alone. It means the symbol of that name that P imports, if there is
 ; one, and otherwise the symbol of that name in P. Its text is the text
 ; of that symbol, so that what follows the reader sees only symbols
 ; written with their packages.
 (defun read-bare-symbol (part terms)
-  (if (consp terms)
-      (or (table-tree-get part (cdr terms))
+  (if (car terms)
+      (or (table-tree-get part (cadr terms))
           (coerce (reverse-onto (reverse-onto (coerce (car terms) 'list) nil)
                                 (coerce part 'list))
                   'string))
@@ -302,15 +302,40 @@
 (defun read-in-package-p (form terms)
   (and terms (equal (car form) "in-package")))
 
-(defun read-in-package (form forms)
+(defun read-in-package (form forms startup-packages)
   (let* ((text (cadr form))
          (package-statement (and (stringp text) (not (cddr form)) (equal (char text 0) #\")
-                                 (read-visible-package text forms))))
+                                 (or (read-visible-package text forms)
+                                     (read-visible-package text startup-packages)))))
     (if package-statement
-        (cons (package-prefix (decode-part text 0 (length text)))
+        (list (package-prefix (decode-part text 0 (length text)))
               (read-import-table (caddr package-statement) nil))
       (compiler-error "An in-package statement that names no visible package declared before it: ~x0."
                       form))))
+
+(defun read-declared-package-p (name packages)
+  (and (consp packages)
+       (or (equal name (cadar packages))
+           (read-declared-package-p name (cdr packages)))))
+
+; The reader keeps the current package prefix and imports, the hidden
+; prefixes, the startup mode flag, and the installed package declarations.
+(defun read-next-terms (form forms terms)
+  (let ((head (car form)) (name (cadr form)) (hidden (caddr terms))
+        (startup (cadddr terms)) (startup-packages (cddddr terms)))
+    (cond ((read-in-package-p form terms)
+           (let ((package (read-in-package form forms startup-packages)))
+             (list* (car package) (cadr package) hidden startup startup-packages)))
+          ((and terms (stringp name) (equal (char name 0) #\")
+                (member-equal head '("package" "hidden-package")))
+           (if (read-declared-package-p name startup-packages)
+               (compiler-error "An ordinary event redeclares an initial package: ~x0." name)
+             (let* ((prefix (package-prefix (decode-part name 0 (length name))))
+                    (hidden (cond ((equal head "package") (remove-equal prefix hidden))
+                                  ((read-visible-package name forms) hidden)
+                                  (t (add-to-set-equal prefix hidden)))))
+               (list* (car terms) (cadr terms) hidden startup startup-packages))))
+          (t terms))))
 
 ; The text of an atom that is a datum. A string, a character or a
 ; complex rational, a symbol written with its package, a number, and the
@@ -334,14 +359,55 @@
                  (t (read-bare-symbol text terms))))
           (t (compiler-error "Not the text of a datum: ~x0." text)))))
 
-; The first element of a form is its word, and the compiler's form
-; (target linux) names its target by a word. Every other atom is a datum.
+(defun read-event-head-p (frames)
+  (and (member-eq (caar frames) '(:form :startup-form :function-form))
+       (not (cdar frames))))
+
+; Change the case of the ASCII letters in the given range.
+(defun read-event-case (chars first last shift acc)
+  (if (atom chars)
+      (coerce (reverse-onto acc nil) 'string)
+    (let* ((byte (car chars))
+           (code (char-code byte))
+           (byte (if (and (<= first code) (<= code last)) (code-char (+ code shift)) byte)))
+      (read-event-case (cdr chars) first last shift (cons byte acc)))))
+
+; The lexical event word, whose home is either COMMON-LISP or ACL2.
+(defun read-event-head (s i j terms)
+  (let* ((acl2 (and (<= (+ i 6) j) (equal (subseq s i (+ i 6)) "ACL2::")))
+         (common (and (<= (+ i 13) j) (equal (subseq s i (+ i 13)) "COMMON-LISP::")))
+         (start (cond (acl2 (+ i 6)) (common (+ i 13)) (t i)))
+         (word (read-event-case (coerce (subseq s start j) 'list) 65 90 32 nil))
+         (cl-event (member-equal word '("defun" "in-package" "defmacro")))
+         (home (if cl-event "COMMON-LISP::" "ACL2::")))
+    (cond (acl2 word)
+          (common (and cl-event word))
+          ((and terms (not (car terms))) word)
+          ((car terms)
+           (let ((name (read-event-case (coerce word 'list) 97 122 -32 nil)))
+             (and (equal (read-bare-symbol name terms) (concatenate 'string home name)) word)))
+          (t nil))))
+
+; A token that names a symbol in a hidden package cannot be read.
+(defun read-hidden-symbol-p (text hidden)
+  (and hidden
+       (let ((split (symbol-separator text)))
+         (and split (member-equal (subseq text 0 (+ split 2)) hidden)))))
+
+; The head of an event has the event's lexical spelling. The other
+; atoms are read as data in the current package.
 (defun read-token (s i j frames terms)
-  (let ((frame (car frames)))
-    (if (and (eq (car frame) :form)
-             (or (not (cdr frame)) (equal (cdr frame) '("target"))))
-        (subseq s i j)
-      (read-atom s i j terms))))
+  (let* ((event (read-event-head-p frames))
+         (item (if event (read-event-head s i j terms) (read-atom s i j terms))))
+    (if (and (caddr terms)
+             (read-hidden-symbol-p (if event (subseq s i j) item) (caddr terms)))
+        (compiler-error "Symbol is in a hidden package: ~x0." (subseq s i j))
+      item)))
+
+(defun read-unquote (form)
+  (and (equal (car form) *quote-name*)
+       (consp (cdr form)) (not (cddr form))
+       (cadr form)))
 
 ; The list after COMMON-LISP::QUOTE in a term is a quoted datum, and so
 ; is every list inside it. None of them is a term.
@@ -350,22 +416,30 @@
          (role (car frame))
          (items (cdr frame)))
     (cond ((not terms) nil)
-          ((not frame) :form)
+          ((not frame) (if (cadddr terms) :startup-form :form))
           ((eq role :term)
            (cond ((not items) :lambda)
                  ((and (equal (car items) *quote-name*) (not (cdr items))) :quote)
+                 ((and (equal (car items) "COMMON-LISP::LET") (not (cdr items)))
+                  :let-bindings)
+                 ((and (equal (car items) "ACL2::MV-LET") (not (cdr items))) nil)
                  (t :term)))
+          ((eq role :let-bindings) :let-binding)
+          ((and (eq role :let-binding) (consp items)) :term)
           ((or (eq role :quote) (eq role :quoted)) :quoted)
-          ((and (eq role :define-form) (consp (cdr items))) :definition)
-          ((and (or (eq role :definition) (eq role :lambda))
-                (consp (cdr items)))
+          ((eq role :mutual-form) :function-form)
+          ((and (or (eq role :defun-form) (eq role :function-form))
+                (consp (cddr items))) :term)
+          ((and (eq role :lambda) (consp (cdr items)))
            :term)
           (t nil))))
 
 (defun read-push (item frames)
-  (let ((role (if (and (eq (caar frames) :form) (not (cdar frames))
-                       (equal item "define"))
-                  :define-form
+  (let ((role (if (and (member-eq (caar frames) '(:form :startup-form)) (not (cdar frames)))
+                  (cond ((member-equal item '("defun" "defund")) :defun-form)
+                        ((equal item "mutual-recursion") :mutual-form)
+                        ((equal item "table") :table-form)
+                        (t (caar frames)))
                 (caar frames))))
     (cons (cons role (cons item (cdar frames))) (cdr frames))))
 
@@ -388,17 +462,303 @@
 (defun datum-text (datum)
   (coerce (reverse-onto (datum-chars datum nil) nil) 'string))
 
+(defun read-xargs-rulers (options rulers)
+  (cond ((atom (cdr options)) rulers)
+        ((equal (car options) "KEYWORD::RULER-EXTENDERS") (cadr options))
+        (t (read-xargs-rulers (cddr options) rulers))))
+
+(defun read-declared-rulers (declarations rulers)
+  (if (atom declarations)
+      rulers
+    (read-declared-rulers (cdr declarations)
+                          (if (equal (caar declarations) "ACL2::XARGS")
+                              (read-xargs-rulers (cdar declarations) rulers)
+                            rulers))))
+
+; The ruler extenders followed by the body of a function event.
+(defun read-function-body (forms rulers)
+  (cond ((atom forms) nil)
+        ((equal (caar forms) "COMMON-LISP::DECLARE")
+         (read-function-body (cdr forms) (read-declared-rulers (cdar forms) rulers)))
+        ((atom (cdr forms)) (cons rulers (car forms)))
+        (t nil)))
+
+(defun read-function-event (form)
+  (let ((body (read-function-body (cdddr form) *nil-name*)))
+    (and (member-equal (car form) '("defun" "defund")) body
+         (list (car body) (list (cadr form) (caddr form) (cdr body))))))
+
+(defun read-mutual-definitions (functions rulers)
+  (cond ((atom functions) nil)
+        ((and (consp (car functions)) (equal (caar functions) rulers))
+         (cons (cadar functions) (read-mutual-definitions (cdr functions) rulers)))
+        (t (list nil))))
+
+(defun read-program-setting (key value)
+  (cond ((equal key "KEYWORD::ENTRY") (list "entry" (read-unquote value)))
+        ((and (equal key "KEYWORD::TARGET") (equal value "KEYWORD::LINUX"))
+         '("target" "linux"))
+        ((and (equal key "KEYWORD::TARGET") (equal value "KEYWORD::X64"))
+         '("target" "x64"))
+        ((equal key "KEYWORD::HEAP-LIMIT") (list "heap-limit" value))
+        (t nil)))
+
+(defun read-table-event (form)
+  (let ((table (cadr form)) (key (caddr form)) (value (cadddr form)))
+    (cond ((and (equal table "ACL2::BOYMOO-PROGRAM")
+                (consp (cdddr form)) (not (cddddr form)))
+           (read-program-setting key value))
+          ((and (equal table "ACL2::BADGE-TABLE") (equal key "KEYWORD::BADGE-USERFN-STRUCTURE")
+                (equal (cddddr form) '("KEYWORD::PUT"))
+                (consp value)
+                (equal (car value) "ACL2::PUT-BADGE-USERFN-STRUCTURE-TUPLE-IN-ALIST"))
+           (cons "warrant-badge" (cdr form)))
+          (t nil))))
+
+; Ordinary DEFPKG uses symbol-name order. Startup packages carry the
+; initial world's recorded order.
+(defun read-ordered-imports-p (imports previous)
+  (cond ((atom imports) (not imports))
+        (t (let* ((text (car imports))
+                  (split (symbol-separator text))
+                  (name (and split (decode-symbol-part text (+ split 2) (length text))))
+                  (old-length (length previous))
+                  (new-length (length name))
+                  (common (if (< old-length new-length) old-length new-length)))
+             (and name
+                  (or (not previous)
+                      (table-string-less previous name 0 common)
+                      (and (< old-length new-length)
+                           (equal previous (subseq name 0 old-length))))
+                  (read-ordered-imports-p (cdr imports) name))))))
+
+(defun read-uppercase-package-p (chars)
+  (if (atom chars)
+      t
+    (let ((code (char-code (car chars))))
+      (and (not (or (and (<= 97 code) (<= code 122))
+                    (and (<= 224 code) (<= code 246))
+                    (<= 248 code)))
+           (read-uppercase-package-p (cdr chars))))))
+
+(defun read-reserved-package-p (name)
+  (let* ((prefix "ACL2_*1*_")
+         (size (length prefix)))
+    (or (equal name "LISP")
+        (and (<= size (length name)) (equal (subseq name 0 size) prefix)))))
+
+(defun read-package-event (form ordered)
+  (let* ((name (cadr form))
+         (package (and (stringp name) (equal (char name 0) #\")
+                       (decode-part name 0 (length name))))
+         (imports (read-unquote (caddr form)))
+         (options (cdddr form)))
+    (cond ((not package) nil)
+          ((equal package "") (compiler-error "An empty package name: ~x0." name))
+          ((read-reserved-package-p package)
+           (compiler-error "A package name is reserved by ACL2: ~x0." name))
+          ((not (read-uppercase-package-p (coerce package 'list)))
+           (compiler-error "A package name must be in upper case: ~x0." name))
+          ((or (equal imports *nil-name*)
+               (and (consp imports) (or (not ordered) (read-ordered-imports-p imports nil))))
+           (cond ((not options) (list "package" name imports))
+                 ((equal options '("COMMON-LISP::NIL" "COMMON-LISP::NIL" "COMMON-LISP::T"))
+                  (list "hidden-package" name imports))
+                 (t nil)))
+          (t nil))))
+
+(defun read-context-event-p (head)
+  (member-equal head '("defthm" "defaxiom" "defmacro" "local" "in-theory" "encapsulate"
+                       "defchoose" "set-ignore-ok" "set-irrelevant-formals-ok"
+                       "warrant-badge")))
+
+(defun read-stobj-function-name (prefix name)
+  (concatenate 'string prefix
+               (if (plain-symbol-part-p name 0 (length name))
+                   name
+                 (coerce (reverse-onto
+                          (cons #\| (bar-part-chars (coerce name 'list) (list #\|))) nil)
+                         'string))))
+
+(defun read-fieldless-stobj (form)
+  (let* ((symbol (cadr form))
+         (split (and (stringp symbol) (symbol-separator symbol))))
+    (and split (not (cddr form))
+         (let* ((prefix (subseq symbol 0 (+ split 2)))
+                (name (decode-symbol-part symbol (+ split 2) (length symbol)))
+                (size (length name)))
+           (and (not (member-equal prefix '("COMMON-LISP::" "KEYWORD::")))
+                (not (equal symbol "ACL2::STATE"))
+                (not (and (< 0 size)
+                          (or (equal (char name 0) #\&)
+                              (and (equal (char name 0) #\*)
+                                   (equal (char name (- size 1)) #\*)))))
+                (not (and (<= 5 size) (equal (subseq name 0 5) "{WGS}")))
+                (list "fieldless-stobj" *nil-name*
+                      (list (read-stobj-function-name prefix (concatenate 'string name "P"))
+                            (list symbol)
+                            (list "COMMON-LISP::EQUAL" symbol (list *quote-name* *nil-name*)))
+                      (list (read-stobj-function-name prefix (concatenate 'string "CREATE-" name))
+                            *nil-name* (list *quote-name* *nil-name*))))))))
+
+(defun read-other-event (form startup)
+  (let ((head (car form)))
+    (cond ((equal head "defpkg") (read-package-event form (not startup)))
+          ((equal head "defattach")
+           (let ((first (cadr form)))
+             (if (and (consp first) (equal (len first) 2)
+                      (equal (cddr form) '("KEYWORD::SYSTEM-OK" "COMMON-LISP::T")))
+                 (cons "attach" first)
+               (cons "attach" (cdr form)))))
+          ((equal head "set-bogus-mutual-recursion-ok")
+           (and (member-equal (cdr form) '(("COMMON-LISP::NIL") ("COMMON-LISP::T")
+                                           ("KEYWORD::WARN")))
+                form))
+          ((equal head "verify-termination") form)
+          ((equal head "defstobj") (read-fieldless-stobj form))
+          ((and startup (equal head "defconst"))
+           (cond ((equal (cadr form) "ACL2::*BOYMOO-INITIAL-NAMES*")
+                  (let ((names (read-unquote (caddr form))))
+                    (cond ((equal names *nil-name*) '("startup-names"))
+                          ((consp names) (cons "startup-names" names))
+                          (t nil))))
+                 ((equal (cadr form) "ACL2::*BOYMOO-INITIAL-UPGRADES*")
+                  (let ((records (read-unquote (caddr form))))
+                    (cond ((equal records *nil-name*) '("startup-upgrades"))
+                          ((consp records) (cons "startup-upgrades" records))
+                          (t nil))))
+                 (t form)))
+          ((or (equal head "in-package") (read-context-event-p head)) form)
+          (t nil))))
+
+; The logic value of MV is a proper list of its results.
+(defun read-multiple-values (results)
+  (if (consp results)
+      (list "COMMON-LISP::CONS" (car results) (read-multiple-values (cdr results)))
+    (list *quote-name* *nil-name*)))
+
+; Translated lambdas explicitly pass their captured variables as arguments.
+(mutual-recursion
+ (defun read-term-variables (term bound variables)
+   (declare (xargs :measure (acl2-count term)))
+   (cond ((atom term) (if (member-equal term bound) variables
+                       (add-to-set-equal term variables)))
+         ((equal (car term) *quote-name*) variables)
+         (t (read-argument-variables (cdr term) bound variables))))
+ (defun read-argument-variables (args bound variables)
+   (declare (xargs :measure (acl2-count args)))
+   (if (atom args)
+       variables
+     (read-argument-variables (cdr args) bound
+                              (read-term-variables (car args) bound variables)))))
+
+(defun read-state-let (term)
+  (let* ((bindings (cadr term))
+         (binding (car bindings))
+         (body (caddr term)))
+    (if (and (equal (length term) 3) (equal (length bindings) 1)
+             (equal (length binding) 2) (equal (car binding) "ACL2::STATE"))
+        (let* ((name (car binding))
+               (captures (read-term-variables body (list name) nil)))
+          (cons (list "COMMON-LISP::LAMBDA" (cons name captures) body)
+                (cons (cadr binding) captures)))
+      (compiler-error "Invalid STATE binding: ~x0." term))))
+
+(defun natural-number-digits (n digits fuel)
+  (declare (xargs :measure (nfix fuel)))
+  (if (or (zp fuel) (not (natp n)) (< n 10))
+      (cons (code-char (+ 48 (nfix n))) digits)
+    (natural-number-digits (floor n 10)
+                           (cons (code-char (+ 48 (mod n 10))) digits)
+                           (- fuel 1))))
+
+(defun read-natural-text (n)
+  (coerce (natural-number-digits n nil (+ 1 (nfix n))) 'string))
+
+; ACL2 tries MV, then MV0, MV1 and the remaining decimal suffixes.
+(defun read-result-name (avoid name suffix fuel)
+  (declare (xargs :measure (nfix fuel)))
+  (cond ((not (member-equal name avoid)) name)
+        ((zp fuel) (compiler-error "No fresh name for MV-LET: ~x0." avoid))
+        (t (read-result-name avoid
+                             (concatenate 'string "ACL2::MV" (read-natural-text suffix))
+                             (+ 1 suffix) (- fuel 1)))))
+
+(defun read-result-projections (formals results index ignored tail)
+  (if (atom formals)
+      tail
+    (let ((term (list "ACL2::MV-NTH" (list *quote-name* (read-natural-text index)) results)))
+      (cons (if (member-equal (car formals) ignored) (list "ACL2::HIDE" term) term)
+            (read-result-projections (cdr formals) results (+ 1 index) ignored tail)))))
+
+; A valid declaration returns T followed by the ignored variables.
+(defun read-mv-declarations (clauses formals ignored)
+  (cond ((not clauses) (cons t ignored))
+        ((and (consp clauses)
+              (member-equal (caar clauses) '("COMMON-LISP::IGNORE" "COMMON-LISP::IGNORABLE"))
+              (subsetp-equal (cdar clauses) formals))
+         (read-mv-declarations (cdr clauses) formals
+                               (if (equal (caar clauses) "COMMON-LISP::IGNORE")
+                                   (append (cdar clauses) ignored)
+                                 ignored)))
+        (t nil)))
+
+(defun read-mv-let (term)
+  (let* ((formals (cadr term))
+         (value (caddr term))
+         (last (cdddr term))
+         (declarations (cond ((equal (length last) 1) (list t))
+                             ((and (equal (length last) 2)
+                                   (equal (caar last) "COMMON-LISP::DECLARE"))
+                              (read-mv-declarations (cdar last) formals nil)))))
+    (if (and (consp (cdr formals)) declarations)
+        (let* ((body (if (cdr last) (cadr last) (car last)))
+               (captures (read-term-variables body formals nil))
+               (avoid (read-term-variables value nil captures))
+               (results (read-result-name avoid "ACL2::MV" 0 (+ 1 (len avoid))))
+               (projections (read-result-projections formals results 0 (cdr declarations) captures))
+               (inner (cons (list "COMMON-LISP::LAMBDA" (append formals captures) body)
+                            projections)))
+          (cons (list "COMMON-LISP::LAMBDA" (cons results captures) inner)
+                (cons value captures)))
+      (compiler-error "Invalid MV-LET binding: ~x0." term))))
+
+(defun read-term-item (item)
+  (cond ((equal (car item) "ACL2::MV")
+         (if (consp (cddr item))
+             (read-multiple-values (cdr item))
+           (compiler-error "MV needs at least two results: ~x0." item)))
+        ((equal (car item) "ACL2::MV-LET") (read-mv-let item))
+        ((equal (car item) "COMMON-LISP::LET") (read-state-let item))
+        (t item)))
+
 ; A closed list: its elements in order, or, for a quoted datum, its
 ; canonical text, which is how the data builder finds the datum.
 (defun read-item (frame)
   (let ((item (reverse-onto (cdr frame) nil)))
-    (if (eq (car frame) :quote) (datum-text item) item)))
+    (case (car frame)
+      (:quote (datum-text item))
+      (:term (read-term-item item))
+      (:function-form (read-function-event item))
+      (:defun-form (let ((function (read-function-event item)))
+                     (and function (cons "define" function))))
+      (:mutual-form (let ((functions (cdr item)))
+                      (list* "define" (caar functions)
+                             (read-mutual-definitions functions (caar functions)))))
+      (:table-form (read-table-event item))
+      (:form (read-other-event item nil))
+      (:startup-form (read-other-event item t))
+      (otherwise item))))
+
+(defun read-passive-event-p (item terms)
+  (or (read-in-package-p item terms)
+      (and (cadddr terms) (equal (car item) "defconst"))
+      (and terms (read-context-event-p (car item)))))
 
 ; Each open list holds its grammatical role and its elements in reverse
-; order. The parser returns completed forms in reverse order, without
-; the in-package statements. TERMS is NIL when the text is one datum,
-; whose lists are not terms, and is otherwise the state of the reader of
-; program text (read-bare-symbol).
+; order. The parser returns decoded forms in reverse order. TERMS is
+; NIL when the text is one datum, and otherwise holds the current
+; package and hidden package prefixes of the program reader.
 (defun read-forms (s i end frames forms terms fuel)
   (declare (xargs :measure (nfix fuel)))
   (cond ((<= end i)
@@ -426,10 +786,8 @@
                                       (read-push item (cdr frames))
                                       forms terms (- fuel 1))
                         (read-forms s (read-after s (+ i 1) end nil) end nil
-                                    (if (read-in-package-p item terms) forms (cons item forms))
-                                    (if (read-in-package-p item terms)
-                                        (read-in-package item forms)
-                                      terms)
+                                    (if (read-passive-event-p item terms) forms (cons item forms))
+                                    (read-next-terms item forms terms)
                                     (- fuel 1))))))
                  ((consp frames)
                   (let ((j (token-end s i end)))
@@ -438,6 +796,78 @@
                                 forms terms (- fuel 1))))
                  (t (compiler-error "Expected a form at byte ~x0." i)))))))
 
+; Whether TERM, or one of TERMS, calls one of NAMES, in the bodies of its
+; lambdas too.  The tests are written (if A t B) rather than (or A B), which
+; translates to (if A A B) and would evaluate a true A twice, once at each
+; level of nesting.
+(mutual-recursion
+ (defun read-clique-call-p (term names)
+   (declare (xargs :measure (acl2-count term)))
+   (and (consp term)
+        (not (equal (car term) *quote-name*))
+        (if (if (consp (car term))
+                (read-clique-call-p (caddar term) names)
+              (member-equal (car term) names))
+            t
+          (read-clique-arguments-call-p (cdr term) names))))
+ (defun read-clique-arguments-call-p (terms names)
+   (declare (xargs :measure (acl2-count terms)))
+   (and (consp terms)
+        (if (read-clique-call-p (car terms) names)
+            t
+          (read-clique-arguments-call-p (cdr terms) names)))))
+
+(defun read-clique-callers-p (definitions names)
+  (or (atom definitions)
+      (and (read-clique-call-p (caddar definitions) names)
+           (read-clique-callers-p (cdr definitions) names))))
+
+(defun read-executable-events (forms permissive upgrades acc)
+  (if (atom forms)
+      acc
+    (let* ((form (car forms)) (head (car form)) (definitions (cddr form)))
+      (cond ((equal head "set-bogus-mutual-recursion-ok")
+             (read-executable-events (cdr forms) (not (equal (cadr form) *nil-name*)) upgrades acc))
+            ((equal head "verify-termination")
+             (if (assoc-equal (cdr form) upgrades)
+                 (read-executable-events (cdr forms) permissive upgrades acc)
+               (compiler-error "No matching initial-world function to reclassify: ~x0." form)))
+            ((equal head "fieldless-stobj")
+             (read-executable-events (cdr forms) permissive upgrades
+                                     (cons (cons "define" (cdr form)) acc)))
+            ((and (equal head "define") (consp (cdr definitions)) (not permissive)
+                  (not (read-clique-callers-p definitions (strip-cars definitions))))
+             (compiler-error "A member of MUTUAL-RECURSION calls none of its functions: ~x0."
+                             (strip-cars definitions)))
+            (t (read-executable-events (cdr forms) permissive upgrades (cons form acc)))))))
+
 (defun read-program (s)
   (let ((n (length s)))
-    (read-forms s 0 n nil nil t n)))
+    (read-executable-events (reverse-onto (read-forms s 0 n nil nil t n) nil) nil nil nil)))
+
+(defun read-startup (s)
+  (let ((n (length s)))
+    (read-executable-events
+     (reverse-onto (read-forms s 0 n nil nil '(nil nil nil t) n) nil) t nil nil)))
+
+(defun read-startup-hidden (packages all-packages)
+  (if (atom packages)
+      nil
+    (let ((name (cadar packages))
+          (rest (read-startup-hidden (cdr packages) all-packages)))
+      (if (and (equal (caar packages) "hidden-package")
+               (not (read-visible-package name all-packages)))
+          (cons (package-prefix (decode-part name 0 (length name))) rest)
+        rest))))
+
+(defun read-startup-upgrades (forms)
+  (cond ((atom forms) nil)
+        ((equal (caar forms) "startup-upgrades") (cdar forms))
+        (t (read-startup-upgrades (cdr forms)))))
+
+(defun read-program-with-world (s startup-packages startup-upgrades)
+  (let ((n (length s))
+        (terms (list* nil nil (read-startup-hidden startup-packages startup-packages)
+                      nil startup-packages)))
+    (read-executable-events (reverse-onto (read-forms s 0 n nil nil terms n) nil)
+                            nil startup-upgrades nil)))

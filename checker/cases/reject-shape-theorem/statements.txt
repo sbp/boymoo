@@ -1,1 +1,1 @@
-(theorem ACL2::A)
+(defthm ACL2::A)

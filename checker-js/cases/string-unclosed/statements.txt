@@ -1,1 +1,1 @@
-(axiom ACL2::C-BAD (COMMON-LISP::QUOTE "abc))
+(defaxiom ACL2::C-BAD (COMMON-LISP::QUOTE "abc))

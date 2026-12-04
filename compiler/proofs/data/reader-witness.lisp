@@ -121,9 +121,13 @@
 (defthmd data-read-program-from-inferred-spans
   (mv-let (ok events forms) (data-infer-program-spans text)
     (declare (ignore events))
-    (implies ok (equal (boymoo-compiler::read-program text) forms)))
+    (implies ok (equal (boymoo-compiler::read-program text)
+                       (boymoo-compiler::read-executable-events
+                        (boymoo-compiler::reverse-onto forms nil) nil nil nil))))
   :hints (("Goal" :use (data-inferred-program-spans-validate
                         (:instance data-read-program-from-spans
                                    (events (mv-nth 1 (data-infer-program-spans text)))
                                    (forms (mv-nth 2 (data-infer-program-spans text)))))
-                  :in-theory (disable data-infer-program-spans data-program-spans-p))))
+                  :in-theory (disable data-infer-program-spans data-program-spans-p
+                                      boymoo-compiler::read-executable-events
+                                      boymoo-compiler::reverse-onto))))

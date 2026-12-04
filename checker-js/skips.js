@@ -126,7 +126,14 @@ function canonicalForms(text, packages = new Map()) {
         if (position === start) {
             throw new Error("Expected a datum in a form");
         }
-        if (qualified || isNumber(written) || (inList && written === ".")) {
+        if (qualified) {
+            const pkg = packages.get(symbolParts(written)[0]);
+            if (pkg && pkg.hidden) {
+                throw new Error("A symbol in a hidden package: " + written);
+            }
+            return null;
+        }
+        if (isNumber(written) || (inList && written === ".")) {
             return null;
         }
         if (written[0] !== "|" && ((/[0-9]/.test(written) && /^[0-9+\-.^_]/.test(written)) ||
@@ -143,13 +150,14 @@ function canonicalForms(text, packages = new Map()) {
     // Records the package of a package or hidden-package statement, or sets
     // the current package for an in-package statement, which is dropped.
     function statement(form) {
-        if (form.startsWith("(package ") || form.startsWith("(hidden-package ")) {
+        if (form.startsWith("(defpkg ")) {
             const data = readCanonicalForm(form);
+            const symbols = data[2][1];
             const imports = new Map();
-            for (const item of Array.isArray(data[2]) ? data[2] : []) {
+            for (const item of Array.isArray(symbols) ? symbols : []) {
                 imports.set(symbolParts(item)[1], item);
             }
-            packages.set(decode(data[1]), {hidden: data[0] === "hidden-package", imports});
+            packages.set(decode(data[1]), {hidden: data.length === 6, imports});
         } else if (form.startsWith("(in-package ")) {
             const name = decode(readCanonicalForm(form)[1]);
             if (!packages.has(name) || packages.get(name).hidden) {
@@ -177,7 +185,12 @@ function canonicalForms(text, packages = new Map()) {
                     throw new Error("Whitespace after an opening parenthesis at byte " + position);
                 }
                 if (depth === 1) {
-                    while (/[a-z-]/.test(text[position])) {
+                    if (text.startsWith("ACL2::", position)) {
+                        pieces.push(text.slice(segment, position));
+                        position += 6;
+                        segment = position;
+                    }
+                    while (position < text.length && /[a-z-]/.test(text[position])) {
                         position += 1;
                     }
                 }
@@ -269,6 +282,10 @@ function readCanonicalForm(text) {
     throw new Error("Expected a form");
 }
 
+function definition(form) {
+    return [form[1], form[2], form[form.length - 1]];
+}
+
 function callsDefinedFunction(definitions) {
     const names = new Set(definitions.map(definition => definition[0]));
     const pending = definitions.map(definition => definition[2]);
@@ -286,6 +303,14 @@ function callsDefinedFunction(definitions) {
             pending.push(term[3]);
             continue;
         }
+        if (operator === "COMMON-LISP::LET" && Array.isArray(term[1]) && Array.isArray(term[1][0])) {
+            pending.push(term[1][0][1], term[2]);
+            continue;
+        }
+        if (operator === "ACL2::MV-LET") {
+            pending.push(term[2], term[term.length - 1]);
+            continue;
+        }
         if (Array.isArray(operator)) {
             pending.push(operator[2]);
         }
@@ -296,11 +321,27 @@ function callsDefinedFunction(definitions) {
     return false;
 }
 
+// The records of ACL2::*BOYMOO-INITIAL-UPGRADES* among the canonical texts
+// of the ground theory's forms: each the event arguments, the ruler
+// extenders and the definitions of the group, each [name, formals, body].
+function upgradesOf(groundForms) {
+    for (const text of groundForms) {
+        const form = readCanonicalForm(text);
+        if (form[0] === "defconst" && form[1] === "ACL2::*BOYMOO-INITIAL-UPGRADES*" &&
+                Array.isArray(form[2]) && form[2][0] === "COMMON-LISP::QUOTE") {
+            return Array.isArray(form[2][1]) ? form[2][1] : [];
+        }
+    }
+    return [];
+}
+
 // The skips for a book, given the canonical texts of the forms of its
-// library, the packages that the ground theory and the library declare, and
-// the text of its statements. A statement that is the same as an earlier
-// one, the same canonical text, takes no entry.
-function skips(libraryForms, packages, book) {
+// library, the packages that the ground theory and the library declare, the
+// text of its statements, and the reclassification records of the ground
+// theory. A statement that is the same as an earlier one, the same canonical
+// text, takes no entry. A verify-termination statement is judged as the
+// definitions of the record whose arguments are its own.
+function skips(libraryForms, packages, book, upgrades = []) {
     const seen = new Set(libraryForms);
     const entries = [];
     for (const text of canonicalForms(book, new Map(packages))) {
@@ -308,17 +349,27 @@ function skips(libraryForms, packages, book) {
             continue;
         }
         seen.add(text);
-        if (text.startsWith("(theorem ")) {
-            entries.push(readCanonicalForm(text)[1]);
-        } else if (text.startsWith("(define ")) {
-            const definitions = readCanonicalForm(text).slice(2);
+        const form = readCanonicalForm(text);
+        let definitions;
+        if (form[0] === "defthm") {
+            entries.push(form[1]);
+        } else if (form[0] === "defun") {
+            definitions = [definition(form)];
+        } else if (form[0] === "mutual-recursion") {
+            definitions = form.slice(1).map(definition);
+        } else if (form[0] === "encapsulate" && form.some(event =>
+                Array.isArray(event) && event[0] === "ACL2::DEFTHM")) {
+            entries.push(form[1][0][0][0]);
+        } else if (form[0] === "verify-termination") {
+            const args = JSON.stringify(form.slice(1));
+            const record = upgrades.find(entry => JSON.stringify(entry[0]) === args);
+            if (record) {
+                definitions = record.slice(2);
+            }
+        }
+        if (definitions) {
             if (callsDefinedFunction(definitions)) {
                 entries.push(definitions[0][0]);
-            }
-        } else if (text.startsWith("(constrain ")) {
-            const form = readCanonicalForm(text);
-            if (Array.isArray(form[2]) && form[2].length) {
-                entries.push(form[1][0][0]);
             }
         }
     }
@@ -327,6 +378,7 @@ function skips(libraryForms, packages, book) {
 
 module.exports = skips;
 skips.canonicalForms = canonicalForms;
+skips.upgradesOf = upgradesOf;
 
 if (require.main === module) {
     if (process.argv.length !== 4) {
@@ -334,9 +386,9 @@ if (require.main === module) {
         process.exitCode = 2;
     } else {
         const packages = new Map();
-        canonicalForms(fs.readFileSync("spec/ground.txt", "latin1"), packages);
+        const ground = canonicalForms(fs.readFileSync("spec/ground.txt", "latin1"), packages);
         const library = canonicalForms(fs.readFileSync(process.argv[2], "latin1"), packages);
         const book = fs.readFileSync(process.argv[3], "latin1");
-        process.stdout.write(skips(library, packages, book));
+        process.stdout.write(skips(library, packages, book, upgradesOf(ground)));
     }
 }

@@ -22,12 +22,12 @@
     (list call (h4-book-choice-bind bound values nil))))
 
 (defun h4-book-choice-choice-formula (fields)
-  (proof-with-checked-results ((fields (proof-list-of-length fields 5)))
+  (proof-with-checked-results ((fields (proof-choice-fields fields)))
     (let* ((name (car fields))
            (bound (cadr fields))
            (free (if (equal (caddr fields) *proof-nil*) nil (caddr fields)))
            (body (cadddr fields))
-           (alternate (nth 4 fields))
+           (alternate (if (equal (nth 4 fields) *proof-nil*) nil (nth 4 fields)))
            (chosen (h4-book-choice-choice-formula-chosen free name bound))
            (call (car chosen))
            (bindings (cadr chosen)))
@@ -37,7 +37,7 @@
         (basic (if (< 1 (len bound))
                    (proof-ite (list (proof-sym "TRUE-LISTP" "ACL2") call) basic *proof-false*)
                  basic)))
-       (if (equal alternate *proof-nil*)
+       (if (not (proof-strengthened-choice-p fields))
            basic
          (let* ((other-choice (h4-book-choice-choice-formula-chosen alternate name bound))
                 (other (car other-choice))

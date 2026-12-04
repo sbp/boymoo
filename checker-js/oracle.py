@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, "checks")
+import reader
+
 
 CL = b"COMMON-LISP::"
 ACL2 = b"ACL2::"
@@ -159,17 +162,20 @@ def write(datum):
 
 
 def acl2_values():
-    declared = {}
+    package_table = reader.initial()
+    ground = reader.forms(Path("spec/ground.txt").read_bytes(), package_table)
+    declared = {name: (hidden, {key: reader.write(item) for key, item in imports.items()})
+                for name, (hidden, imports) in package_table.items()}
+    ground = reader.ground_records(ground)
     primitives = {
-        data[0]
-        for word, data in forms(Path("spec/ground.txt").read_bytes(), declared)
+        reader.write(data[0]) for word, data in ground
         if word == b"primitive"
     }
     values, refusals, found = [], [], set()
     packages = b""
     for word, data in forms(Path("checks/expected/facts.txt").read_bytes(), declared):
         if word == b"package" and data[0] == b'"BM-P4"':
-            packages += write([word] + data) + b"\n"
+            packages += form(b"defpkg", data[0], quote(write(data[1]))) + b"\n"
         if word in (b"value", b"no-value"):
             call = data[0]
             if isinstance(call, list) and call[0] in primitives:
@@ -230,7 +236,8 @@ def check(engine, directory, packages, values, expected):
     with statements.open("wb") as book, proofs.open("wb") as proof:
         for index, (term, value) in enumerate(values):
             name = ACL2 + b"ORACLE-" + str(index).encode("ascii")
-            book.write(form(b"theorem", name, form(CL + b"EQUAL", term, quote(value))) + b"\n")
+            book.write(form(b"defthm", name, form(CL + b"EQUAL", term, quote(value)),
+                            b"KEYWORD::RULE-CLASSES", NIL) + b"\n")
             proof.write(form(b"theorem", name) + b"\n" + form(b"compute", term) + b"\n(qed)\n")
     result = subprocess.check_output(["sh", "checker-js/check.sh", library, statements, proofs, engine])
     if result.splitlines()[0] != expected:

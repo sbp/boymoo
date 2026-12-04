@@ -1,2 +1,2 @@
-(reserve COMMON-LISP::CAR)
+(defmacro ACL2::X COMMON-LISP::NIL COMMON-LISP::NIL)
 (qed)

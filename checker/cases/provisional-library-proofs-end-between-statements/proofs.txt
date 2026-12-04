@@ -3,4 +3,5 @@
 (qed)
 (theorem ACL2::BOOK-IDENTITY-EQUATION)
 (fact ACL2::LIBRARY-IDENTITY-EQUATION)
+(substitute 1 1 1 1)
 (qed)

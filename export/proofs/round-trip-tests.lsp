@@ -220,17 +220,20 @@
         (rt-test-form "theorem" args pkgs))))
 (value-triple (cw "~%ROUND-TRIP-OK world-with-books~%"))
 
-; A record declared by a hidden-package statement permits a locally owned
-; name but excludes the names it imports.
+; The same owned name is readable in a visible package and is refused
+; when the declaration is hidden or missing.
 (assert-event
  (let* ((package (coerce "BM-HIDDEN" 'list))
         (imports (list 'boymoo::|COMMON-LISP::CAR|))
         (index (boymoo::trie-put (coerce "CAR" 'list) (list (car imports)) nil))
-        (pkgs (boymoo::trie-put package (list imports index t nil) nil))
-        (ok (coerce "(theorem BM-HIDDEN::FOO)" 'list))
-        (bad (coerce "(theorem BM-HIDDEN::CAR)" 'list)))
-   (and (equal (boymoo::parse-form ok *rt-test-words* pkgs nil)
+        (hidden (boymoo::trie-put package (list imports index t nil) nil))
+        (visible (boymoo::trie-put package (list imports index nil nil) nil))
+        (owned (coerce "(theorem BM-HIDDEN::FOO)" 'list))
+        (imported (coerce "(theorem BM-HIDDEN::CAR)" 'list)))
+   (and (equal (boymoo::parse-form owned *rt-test-words* visible nil)
                '(:theorem boymoo::|BM-HIDDEN::FOO|))
-        (not (boymoo::parse-form ok *rt-test-words* nil nil))
-        (not (boymoo::parse-form bad *rt-test-words* pkgs nil)))))
+        (not (boymoo::parse-form owned *rt-test-words* nil nil))
+        (not (boymoo::parse-form owned *rt-test-words* hidden nil))
+        (not (boymoo::parse-form imported *rt-test-words* visible nil))
+        (not (boymoo::parse-form imported *rt-test-words* hidden nil)))))
 (value-triple (cw "~%ROUND-TRIP-OK hidden-reader-package~%"))

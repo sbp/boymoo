@@ -145,4 +145,5 @@
            (guard-world-p (run sforms sn scur pforms pn pcur ctx input w)))
   :hints (("Goal" :induct (run sforms sn scur pforms pn pcur ctx input w)
            :in-theory (disable prepare-statement next-form forms-remain-p proof-form
+                               next-core-form core-forms-remain-p core-event-data
                                guard-proof-context-p rejected-p rejection))))

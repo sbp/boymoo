@@ -1,4 +1,4 @@
-(hidden-package "H" COMMON-LISP::NIL)
-(package "H" COMMON-LISP::NIL)
+(defpkg "H" (COMMON-LISP::QUOTE COMMON-LISP::NIL) COMMON-LISP::NIL COMMON-LISP::NIL COMMON-LISP::T)
+(defpkg "H" (COMMON-LISP::QUOTE COMMON-LISP::NIL))
 (in-package "H")
-(reserve X)
+(ACL2::defmacro X COMMON-LISP::NIL COMMON-LISP::NIL)

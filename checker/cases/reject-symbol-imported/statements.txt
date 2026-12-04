@@ -1,1 +1,1 @@
-(reserve ACL2::CAR)
+(defmacro ACL2::CAR COMMON-LISP::NIL COMMON-LISP::NIL)

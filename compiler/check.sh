@@ -3,7 +3,7 @@
 # compiler/README.md and run as an executable.  From the root of the
 # repository:
 #
-#     sh compiler/check.sh LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
+#     sh compiler/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
 #
 # The arguments are those of checker/check.sh: each is a file, which may be
 # empty, and the fourth input defaults to empty. The output is the verdict
@@ -14,13 +14,18 @@
 # frame`.
 #
 # It needs the compiled checker, build/compiler/checker, which
-# sh compiler/build-checker.sh writes. It writes the bytes of
-# spec/ground.txt and of the four inputs as the five fields of the
-# checker's input (compiler/frame.sh) and gives them to the checker on its
-# standard input.
+# sh compiler/build-checker.sh writes. BOYMOO_GROUND selects the startup
+# source, with spec/ground.txt as the default. The script writes the
+# startup source and the four inputs as fields of the checker's standard
+# input (compiler/frame.sh). A startup audit begins with a mode field.
 
+audit=
+if [ "${1-}" = --startup-audit ]; then
+    audit=1
+    shift
+fi
 if [ $# -ne 3 ] && [ $# -ne 4 ]; then
-    echo "usage: sh compiler/check.sh LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]" >&2
+    echo "usage: sh compiler/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]" >&2
     exit 2
 fi
 for f do
@@ -33,11 +38,19 @@ if [ ! -x build/compiler/checker ]; then
     echo "compiler/check.sh: run sh compiler/build-checker.sh first" >&2
     exit 2
 fi
+ground=${BOYMOO_GROUND:-spec/ground.txt}
+if [ ! -f "$ground" ]; then
+    echo "compiler/check.sh: no file $ground" >&2
+    exit 2
+fi
 
 export LC_ALL=C
 . compiler/frame.sh
 {
-    frame_field spec/ground.txt
+    if [ -n "$audit" ]; then
+        frame_startup_audit
+    fi
+    frame_field "$ground"
     frame_field "$1"
     frame_field "$2"
     frame_field "$3"

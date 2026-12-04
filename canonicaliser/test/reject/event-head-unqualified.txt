@@ -1,0 +1,3 @@
+(defpkg "P" (COMMON-LISP::QUOTE COMMON-LISP::NIL))
+(in-package "P")
+(defun F (X) X)

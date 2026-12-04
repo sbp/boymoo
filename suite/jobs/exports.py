@@ -2,8 +2,8 @@
 # export.library and export.books, which export ACL2's library and the 460
 # books of export/books.txt (export/run.sh without -m), the check
 # export.measure, which reads every exported file with checks/reader.py
-# and measures it (export/run.sh -m), and the steps of checks/run.sh, its
-# texts and the groups of checks/acl2-reads.lsp given out in shares.
+# and measures it (export/run.sh -m), and the data and admission checks
+# of checks/run.sh.
 #
 # Each check runs checks/run.sh with one step; under BOYMOO_SCRATCH it
 # writes only there, and certifies its own copies of the small books of
@@ -15,12 +15,10 @@
 EXPORT_JOBS = 6
 MEASURE_JOBS = 6
 
-# The shares of checks/texts.sh (984 texts, about 0.07 s each) and of the
-# groups of checks/acl2-reads.lsp: the texts of the repository (970
-# groups) and the books (460).
+# The shares of the reader agreement and ACL2 admission checks.
 TEXTS_SHARES = 4
-READS_TEXTS_SHARES = 4
-READS_BOOKS_SHARES = 8
+ADMISSION_SHARES = 4
+EXPORT_ADMISSION_SHARES = 5
 
 # What export/book.sh reads besides the certificates of export.certify;
 # under BOYMOO_SUITE it does not run export/certify.sh.
@@ -54,21 +52,23 @@ TEXTS = [
     'bootstrap/light-to-core.core',
 ]
 
-# The texts of the repository that checks/acl2-reads.lsp reads for the
-# part :texts, with each case's verdict.txt.
-READS_TEXTS = [
-    'spec/ground.txt', 'spec/example/statements.txt',
-    'spec/example/proofs.txt', 'checks/expected/facts.txt',
-    'checks/expected/edge.txt', 'canonicaliser/package.core',
-    'canonicaliser/canonicaliser.core', 'compiler/test-symbols.txt',
-    'compiler/bench/*.program', 'canonicaliser/test/accept',
-    'canonicaliser/test/reject', 'checker/cases', 'checker-js/cases',
-    'bootstrap/light-to-core.core',
+# Admission discovers source and fixture files under these directories.
+ADMISSION = ['checks/admission.py', 'checks/version.lsp']
+ADMISSION_TEXTS = [
+    'bootstrap', 'canonicaliser', 'checker', 'checker-js', 'compiler',
+    'forms', 'prover', 'spec',
 ]
-
-# What checks/acl2-reads.lsp loads.
-READS = ['checks/acl2-reads.lsp', 'checks/version.lsp', 'checks/canon.lsp',
-         'checks/canon.lisp', 'checks/acl2-read.lsp']
+ADMISSION_PRODUCTS = [
+    'build/export/library.statements', 'build/export/library.program',
+    'build/export/library.readback',
+    'build/checker/checker.statements', 'build/checker/checker.program',
+    'build/compiler/compiler.statements', 'build/compiler/compiler.program',
+    'build/compiler/compiler.input', 'build/bootstrap/core-to-native.light',
+    'build/bootstrap/core-to-native.core',
+    'build/prover/driver/export/driver.statements',
+    'build/prover/driver/export/driver.program',
+    'build/compiler/prover-build/prover.input',
+]
 
 
 def books(root):
@@ -145,9 +145,14 @@ def jobs(ctx):
         tools=['python3'],
         cpu=MEASURE_JOBS, mem=2000, est=40))
 
-    # Steps 1, 2 and 2a of checks/run.sh: what ACL2 writes and certifies,
-    # compared with the canonicaliser.
-    for step, est in (('ground', 5), ('facts', 8), ('edge', 8)):
+    # ACL2's initial world, printed as startup source.
+    out.append(Job(
+        'checks.ground', ['sh', 'checks/run.sh', 'ground'], 'check',
+        inputs=RUN + CHECKS_ACL2 + ['checks/reader.py', 'spec/ground.txt'],
+        tools=['acl2', 'python3'], cpu=1, mem=1200, est=75))
+
+    # What ACL2 writes and certifies, compared with the canonicaliser.
+    for step, est in (('facts', 8), ('edge', 8)):
         out.append(Job(
             'checks.' + step, ['sh', 'checks/run.sh', step], 'check',
             inputs=RUN + CHECKS_ACL2 + CANONICALISE
@@ -175,34 +180,32 @@ def jobs(ctx):
             tools=['python3'],
             cpu=1, mem=300, est=25))
 
-    # Step 3a: ACL2's reader against the canonicaliser, on the texts of
-    # the repository, on the library and on the books.
-    for k in range(1, READS_TEXTS_SHARES + 1):
+    # Step 3a: fresh ACL2 sessions admit source texts and generated texts.
+    for k in range(1, ADMISSION_SHARES + 1):
         out.append(Job(
-            'checks.reads.texts.%d' % k,
-            ['sh', 'checks/run.sh', 'reads-texts', str(k),
-             str(READS_TEXTS_SHARES)],
+            'checks.admission.texts.%d' % k,
+            ['sh', 'checks/run.sh', 'admission-texts', str(k), str(ADMISSION_SHARES)],
             'check',
-            inputs=RUN + READS + READS_TEXTS + CANONICALISE,
-            deps=['tools.compiled'],
-            tools=['acl2'],
-            cpu=1, mem=1000, est=30))
+            inputs=RUN + ADMISSION + ADMISSION_TEXTS,
+            tools=['acl2', 'python3'],
+            cpu=1, mem=1500, est=120, timeout=1800))
     out.append(Job(
-        'checks.reads.library', ['sh', 'checks/run.sh', 'reads-library'],
-        'check',
-        inputs=RUN + READS + CANONICALISE,
-        deps=['tools.compiled', 'export.library'],
-        tools=['acl2'],
-        cpu=1, mem=3000, est=15))
-    for k in range(1, READS_BOOKS_SHARES + 1):
+        'checks.admission.products', ['sh', 'checks/run.sh', 'admission-products'],
+        'check', inputs=RUN + ADMISSION + ADMISSION_PRODUCTS + ['checks/reader.py', 'spec/ground.txt'],
+        deps=['checks.ground', 'export.library', 'checker.build', 'compiler.bootstrap',
+              'bootstrap.build', 'prover.compiled'],
+        tools=['acl2', 'python3'],
+        cpu=1, mem=3000, est=45, timeout=1800))
+
+    # Load every ordinary book export as written.
+    documents = [p for p in files if p.endswith(('.statements', '.program'))]
+    for k in range(1, EXPORT_ADMISSION_SHARES + 1):
         out.append(Job(
-            'checks.reads.books.%d' % k,
-            ['sh', 'checks/run.sh', 'reads-books', str(k),
-             str(READS_BOOKS_SHARES)],
+            'checks.admission.exports.%d' % k,
+            ['sh', 'checks/run.sh', 'admission-exports', str(k), str(EXPORT_ADMISSION_SHARES)],
             'check',
-            inputs=RUN + READS + CANONICALISE,
-            deps=['tools.compiled', 'export.library', 'export.books'],
-            tools=['acl2'],
-            cpu=1, mem=1000, est=30))
+            inputs=RUN + ADMISSION + ['build/export/books.list'] + documents,
+            deps=['export.books'], tools=['acl2', 'python3'],
+            cpu=1, mem=3000, est=180, timeout=2400))
 
     return out

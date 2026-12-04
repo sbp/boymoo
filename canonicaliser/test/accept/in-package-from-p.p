@@ -1,2 +1,2 @@
 ; a file named by -p
-(package "Q" (COMMON-LISP::CAR))
+(defpkg "Q" (COMMON-LISP::QUOTE (COMMON-LISP::CAR)))

@@ -1,2 +1,2 @@
-(package "P" (ACL2::|a b|))
+(defpkg "P" (COMMON-LISP::QUOTE (ACL2::|a b|)))
 (reserve P::|a b|)

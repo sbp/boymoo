@@ -25,6 +25,7 @@ BUILD = Path(os.environ.get("BOYMOO_SCRATCH") or "build/steps")
 SELF = Path(os.environ.get("REVIEW_SELF") or "build/self")
 TOOLS = BUILD / "tools"
 EMPTY = BUILD / "empty"
+GROUND = Path("spec/ground.txt")
 VERSION = '(ld "checks/version.lsp")'
 QUIET = "(set-inhibit-output-lst '(warning warning! observation prove proof-tree event))"
 STRICT = ":uncertified-okp nil :defaxioms-okp nil :skip-proofs-okp nil :ttags nil"
@@ -87,10 +88,11 @@ def build_tools():
 
 
 class Case:
-    def __init__(self, name, inputs, expected=None):
+    def __init__(self, name, inputs, expected=None, ground=GROUND):
         self.name = name
         self.inputs = inputs
         self.expected = expected
+        self.ground = ground
         self.out = BUILD / name
         self.trace = self.out / "trace.txt"
 
@@ -105,7 +107,7 @@ def proof_words(case, path):
     packages of the ground theory, of the case's library and, for its proofs,
     of its statements in force, as a checker reads them."""
     library, statements = case.inputs[:2]
-    texts = [Path("spec/ground.txt").read_bytes(), library.read_bytes()]
+    texts = [case.ground.read_bytes(), library.read_bytes()]
     if path == case.inputs[2]:
         texts.append(statements.read_bytes())
     packages = reader.packages_of(*texts)
@@ -128,9 +130,8 @@ def self_input():
     library = Path("build/checker/library.statements")
     statements = Path("build/checker/checker.statements")
     proofs = SELF / "checker.proofs"
-    library_proofs = SELF / "library" / "checker.proofs"
     if not all(path.is_file() and path.stat().st_size
-               for path in (library, statements, proofs, library_proofs)):
+               for path in (library, statements, proofs)):
         if os.environ.get("REVIEW_SELF"):
             raise RuntimeError(f"The proofs of the checker's source are missing from {SELF}.")
         log = BUILD / "self-build.log"
@@ -141,7 +142,9 @@ def self_input():
                                     stderr=subprocess.STDOUT, env=environment)
         if result.returncode:
             raise RuntimeError(f"Could not build the checker's source proof. See {log}.")
-    return Case("self", [library, statements, proofs, library_proofs], "accepted")
+    startup = BUILD / "self.startup"
+    startup.write_bytes(GROUND.read_bytes() + b"\n" + library.read_bytes())
+    return Case("self", [EMPTY, statements, proofs, EMPTY], "accepted", startup)
 
 
 def collect(cases, log):
@@ -155,7 +158,7 @@ def collect(cases, log):
     for case in cases:
         case.out.mkdir(parents=True, exist_ok=True)
         case.trace.unlink(missing_ok=True)
-        args = [lisp_string(str(path)) for path in [*case.inputs, case.trace]]
+        args = [lisp_string(str(path)) for path in [case.ground, *case.inputs, case.trace]]
         commands.append(f"(steps-trace {' '.join(args)} state)")
     if not acl2(commands, log, timeout=300):
         raise RuntimeError(f"ACL2 could not collect the traces. See {log}.")
@@ -163,7 +166,8 @@ def collect(cases, log):
 
 def js_verdict(case):
     result = subprocess.run(["sh", "checker-js/check.sh", *(str(p) for p in case.inputs), "node"],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
+                            env=dict(os.environ, BOYMOO_GROUND=str(case.ground)))
     lines = result.stdout.splitlines()
     if result.returncode or not lines:
         raise RuntimeError("The JavaScript checker failed to produce a verdict.")
@@ -287,7 +291,7 @@ def replay(cases, log):
     totals = Counter()
     for case in cases:
         try:
-            packages = reader.packages_of(Path("spec/ground.txt").read_bytes(),
+            packages = reader.packages_of(case.ground.read_bytes(),
                                           *(path.read_bytes() for path in case.inputs[:2]))
             verdict, records, nodes = read_trace(case.trace, packages)
             other = js_verdict(case)

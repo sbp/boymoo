@@ -16,31 +16,20 @@ mkdir -p "$out" build/export
 if [ -z "${BOYMOO_SUITE-}" ]
 then
   sh checker/build.sh
-  make -s -f runner/Makefile
+  if [ -z "${RUNNER-}" ]
+  then
+    make -s -f runner/Makefile
+  fi
 fi
 
 statements=build/checker/checker.statements
 library=build/checker/library.statements
-
-# The library's proofs: those of the checker's library, the lines of ACL2's
-# library that the checker calls, read as statements.
-mkdir -p "$out/library"
-python3 -B checker/skips.py "$out/empty" "$library" > "$out/library/all-skips.proofs"
-python3 -B review/self/pilot.py "$library" "$out/library/all-skips.proofs" "$out/library"
-library_proofs=$out/library/checker.proofs
+startup=$out/startup
+{ cat spec/ground.txt && printf '\n' && cat "$library"; } > "$startup"
 
 python3 -B checker/skips.py "$library" "$statements" > "$out/all-skips.proofs"
 python3 -B review/self/pilot.py "$statements" "$out/all-skips.proofs" "$out"
 python3 -B review/self/pilot.py "$statements" "$out/all-skips.proofs" "$out" logical
-
-# A checker reads the library's proofs first, so the proofs leave out each
-# helper entry that those already hold (forms/forms.sh repeats).
-for stem in checker logical
-do
-  sh forms/forms.sh -p "$library" -p "$statements" repeats -k "$library_proofs" \
-    "$out/$stem.proofs" > "$out/$stem.proofs.tmp"
-  mv "$out/$stem.proofs.tmp" "$out/$stem.proofs"
-done
 
 # Time both checker commands with the build in place.
 check_pair() {
@@ -49,12 +38,12 @@ check_pair() {
     proofs=$3
     status=0
     {
-        time -p sh checker-js/check.sh "$library" "$input" "$proofs" "$library_proofs" node \
+        time -p env BOYMOO_GROUND="$startup" sh checker-js/check.sh "$out/empty" "$input" "$proofs" node \
             > "$out/$label.javascript.verdict"
     } 2> "$out/$label.javascript.time" || status=1
     {
-        time -p env RUNNER=build/runner/boymoo-run \
-            sh checker/check.sh "$library" "$input" "$proofs" "$library_proofs" \
+        time -p env BOYMOO_GROUND="$startup" RUNNER="${RUNNER:-build/runner/boymoo-run}" \
+            sh checker/check.sh "$out/empty" "$input" "$proofs" \
             > "$out/$label.runner.verdict"
     } 2> "$out/$label.runner.time" || status=1
 
@@ -73,7 +62,5 @@ check_pair() {
 
 check_pair source "$statements" "$out/checker.proofs"
 check_pair logical "$out/logical.statements" "$out/logical.proofs"
-# The number of forms of a text of skip entries (forms/forms.sh count).
-count=$(sh forms/forms.sh -p "$library" -p "$statements" count "$out/all-skips.proofs")
-library_count=$(sh forms/forms.sh -p "$library" count "$out/library/all-skips.proofs")
-printf 'Recursive entries proved: %s, and %s of the library\nSkips left: 0\n' "$count" "$library_count"
+count=$(wc -l < "$out/all-skips.proofs" | tr -d ' ')
+printf 'Recursive entries proved: %s\nSkips left: 0\n' "$count"

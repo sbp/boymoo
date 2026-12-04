@@ -11,6 +11,7 @@
 # uses that runner in place of build/runner/boymoo-run. It keeps its
 # temporary files in a new directory under build/compiler, or under
 # BOYMOO_SCRATCH if that is set.
+# BOYMOO_COMPILER_WORLD names a native startup source for the input.
 set -eu
 export LC_ALL=C
 
@@ -37,15 +38,22 @@ trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 
 . checker/quote.sh
+. compiler/target.sh
+world=${BOYMOO_COMPILER_WORLD-}
+if [ -z "$world" ]; then
+    world="$dir/startup.lisp"
+    compiler_world_text > "$world"
+fi
 {
-    printf '(BOYMOO-COMPILER::COMPILE-TEXT '
+    printf '(BOYMOO-COMPILER::COMPILE-TEXT-IN-WORLD '
+    quote "$world"
+    printf ' '
     quote "$1"
     printf ')\n'
 } > "$dir/input.term"
 
-"$runner" ${verbose:+"$verbose"} -j ${limit:+-m "$limit"} -p spec/ground.txt \
-    -p build/compiler/compiler.statements build/compiler/ground.program \
-    build/compiler/library.statements build/compiler/compiler.program \
+"$runner" ${verbose:+"$verbose"} -j ${limit:+-m "$limit"} -w bootstrap/startup-library.lisp \
+    -p build/compiler/compiler.statements build/compiler/compiler.program \
     < "$dir/input.term" > "$dir/output.string"
 
 . compiler/decode.sh

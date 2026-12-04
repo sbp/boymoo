@@ -48,55 +48,12 @@ void stop(int status, const char *msg, V v)
 
 static const char bad_byte[] = "not in the format: a byte that is neither a line feed nor from 32 to 126";
 
-/* Whether the form P..E has the word W: '(' and W, then whitespace or
-   ')'. */
-static int word(const unsigned char *p, const unsigned char *e, const char *w)
-{
-    size_t n = strlen(w);
-    return (size_t)(e - p) > n + 1 && memcmp(p + 1, w, n) == 0 && (SPACE(p[n + 1]) || p[n + 1] == ')');
-}
-
-/* Reads the data of the form P..E after its word, which is SKIP bytes
-   with its '(', and checks that there are COUNT of them. */
-static void form_data(const unsigned char *p, const unsigned char *e, size_t skip, int count)
-{
-    p += skip;
-    while (count-- > 0) {
-        if (!SPACE(*p))
-            stop(S_INPUT, "not in the format: a form has too few data", NOV);
-        p = skip_space(p, e, NULL);
-        if (*p == ')')
-            stop(S_INPUT, "not in the format: whitespace before ')'", NOV);
-        p = read_datum(p, e);
-    }
-    if (e - p != 1 || *p != ')')
-        stop(S_INPUT, SPACE(*p) && *skip_space(p, e, NULL) == ')'
-             ? "not in the format: whitespace before ')'" : "not in the format: a form has too many data", NOV);
-}
-
-/* The words of the ground theory and of statements other than those
-   that declare packages. */
-static const char *const skipped[] = {
-    "primitive", "specials", "clause", "define", "constrain", "choose",
-    "theorem", "axiom", "reserve", NULL};
-
-/* Reads a file: program text, whose define and attach forms it takes;
-   or, if PACKAGES, the ground theory or statements, whose package and
-   hidden-package statements it takes.  The file is a sequence of forms, each
-   from its '(' to where that parenthesis closes, with whitespace between
-   them and whitespace or none before the first and after the last.  A
-   stop names the line on which the form in error begins, or, for a byte
-   that may stand in no text in the whitespace before a form, the line of
-   that byte.  The file begins with no current package; the statement
-   (in-package NAME) sets it for the forms after it (data.c). */
-static void load(int file, int packages)
+/* Reads a file, leaving executable definition spans in its buffer. */
+static void load(int file, CoreTextKind kind)
 {
     FILE *f = fopen(files[file], "rb");
-    unsigned char *text = NULL, *end;
-    const unsigned char *p, *q, *e;
+    unsigned char *text = NULL;
     size_t n = 0, cap = 0, got;
-    long line = 1;
-    int i;
     if (f == NULL) {
         set_place(-1, 0);
         fprintf(stderr, "boymoo-run: cannot open %s\n", files[file]);
@@ -116,48 +73,10 @@ static void load(int file, int packages)
         exit(S_INPUT);
     }
     fclose(f);
-    end = text + n;
-    text[n] = 0;   /* form_end stops at it */
-    set_current_package(-1);
-    for (p = text; ; p = e) {
-        q = skip_space(p, end, &line);
-        set_place(file, line);
-        if (q < end && !ALLOWED(*q))
-            stop(S_INPUT, bad_byte, NOV);
-        if (q == end)
-            break;
-        if (q == p && p != text)
-            stop(S_INPUT, "not in the format: two forms with no whitespace between them", NOV);
-        if (*q != '(')
-            stop(S_INPUT, "not in the format: a form must begin with '('", NOV);
-        p = q;
-        e = form_end(p, end, &line);
-        if (e == NULL)
-            stop(S_INPUT, "not in the format: a form that the text ends before it is finished", NOV);
-        if (word(p, e, "in-package")) {
-            form_data(p, e, 11, 1);
-            in_package();
-        } else if (!packages && word(p, e, "define"))
-            index_define(p, e, file, place_line);
-        else if (!packages && word(p, e, "attach")) {
-            form_data(p, e, 7, 2);
-            set_attach();
-        } else if (packages && word(p, e, "package")) {
-            form_data(p, e, 8, 2);
-            declare_package(0);
-        } else if (packages && word(p, e, "hidden-package")) {
-            form_data(p, e, 15, 2);
-            declare_package(1);
-        } else {
-            for (i = 0; packages && skipped[i] != NULL && !word(p, e, skipped[i]); i++)
-                ;
-            if (!packages || skipped[i] == NULL)
-                stop(S_INPUT, "a form whose word may not stand in this file", NOV);
-        }
-    }
-    if (packages)
+    text[n] = 0;
+    load_core_text(text, n, kind, file);
+    if (kind == CORE_PACKAGES)
         xalloc(text, cap, 0);
-    set_place(-1, 0);
 }
 
 /* Standard input: a sequence of terms, with whitespace between them and
@@ -276,11 +195,11 @@ static size_t next_term(unsigned char **buf, size_t *cap, int first)
 
 static int usage(void)
 {
-    fputs("usage: boymoo-run [-l] [-v] [-j] [-m megabytes] [-p packages] ... program ...\n"
-          "Reads the packages of each file named by -p and the program text of each\n"
-          "other file, in order; then computes the value of each term of standard\n"
-          "input and writes it on a line of standard output.  With -j it starts with\n"
-          "the prelude: ash, binary-logxor, length, char and subseq, defined.\n", stderr);
+    fputs("usage: boymoo-run [-l] [-v] [-j] [-m megabytes] [-w world] [-p packages] [program ...]\n"
+          "Installs the initial world and any startup source named by -w. Reads the\n"
+          "packages of each file named by -p and the program text of each remaining\n"
+          "file, in order. Computes each term of standard input. With -j it uses the\n"
+          "prelude: ash, binary-logxor, length, char and subseq.\n", stderr);
     return S_INPUT;
 }
 
@@ -292,7 +211,7 @@ int main(int argc, char **argv)
     unsigned char *buf = NULL;
     size_t n, cap = 0;
     clock_t t0, t1, t2;
-    for (; i < argc && argv[i][0] == '-' && strcmp(argv[i], "-p") != 0; i++) {
+    for (; i < argc && argv[i][0] == '-' && strcmp(argv[i], "-p") != 0 && strcmp(argv[i], "-w") != 0; i++) {
         if (strcmp(argv[i], "-l") == 0)
             eager = 1;
         else if (strcmp(argv[i], "-v") == 0)
@@ -311,27 +230,25 @@ int main(int argc, char **argv)
     heap_init();
     data_init();
     t0 = clock();
+    load_ground();
     for (; i < argc; i++) {
-        if (strcmp(argv[i], "-p") == 0 && i + 1 < argc)
-            load(++i, 1);
+        if (strcmp(argv[i], "-w") == 0 && i + 1 < argc && nprog == 0)
+            load(++i, CORE_STARTUP);
+        else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc)
+            load(++i, CORE_PACKAGES);
         else if (argv[i][0] != '-') {
-            load(i, 0);
+            load(i, CORE_PROGRAM);
             nprog++;
         } else
             return usage();
     }
-    if (nprog == 0)
-        return usage();
     if (eager)
         build_all();
     t1 = clock();
     set_current_package(-1);
     while ((n = next_term(&buf, &cap, term_line == 0)) > 0) {
-        if (word(buf, buf + n, "in-package")) {
-            form_data(buf, buf + n, 11, 1);
-            in_package();
+        if (core_in_package(buf, buf + n))
             continue;
-        }
         if (read_datum(buf, buf + n) != buf + n)
             stop(S_INPUT, "not in the format: a term followed by text that is not whitespace", NOV);
         buf = xalloc(buf, cap, 0);   /* the term is read: its datum is on the stack */

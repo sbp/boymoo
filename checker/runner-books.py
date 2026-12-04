@@ -32,8 +32,8 @@ book, and measures each book:
 For each measurement in turn, in the order of CHOICES below, it chooses
 that many of the books not yet chosen with the largest value, among those
 whose value is not 0, the earlier name first among equals, and writes each
-with the measurement for which it was chosen.  The output is the list of
-checker/runner-books.txt.  This is a measurement for the tests and no part
+with the measurement for which it was chosen. The output uses the format of
+checker/runner-books.txt. This is a measurement for the tests and no part
 of the checker.
 """
 
@@ -86,9 +86,12 @@ def measure(path, base):
     forms = reader.forms(data, packages)
     m = dict((c, 0) for c in COLUMNS)
     m["bytes"] = len(reader.canonical(forms))
-    m["statements"] = len(forms)
     homes = set()
-    for word, args in forms:
+    for form in forms:
+        word, args = reader.semantic(form, packages)
+        if word in (b"set-ignore-ok", b"set-irrelevant-formals-ok"):
+            continue
+        m["statements"] += 1
         if word in (b"package", b"hidden-package"):
             m["packages"] += 1
             if word == b"hidden-package":

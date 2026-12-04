@@ -1,14 +1,19 @@
 # Compiled program benchmarks
 
-Run the benchmarks from the repository root on macOS after building the compiler and the checker's input with `sh compiler/bootstrap.sh` and `sh compiler/build-checker.sh`. The library check uses `build/export/library.statements` and `build/prover/library.proofs`.
+Run the benchmarks from the repository root on macOS with the compiler built by `sh compiler/bootstrap.sh`. For the checker workload, build its input with `sh compiler/build-checker.sh`. It takes the native startup export in `build/export/library.statements` and a complete startup certificate. The default certificate is `build/prover/library.proofs`. See `prover/README.md`, "Auditing the library", for those inputs.
 
 ```sh
 sh compiler/bench/run.sh [--quick] [REFERENCE [CANDIDATE]]
+BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh REFERENCE CANDIDATE
 ```
 
 `REFERENCE` is the compiled compiler whose executables are measured, by default `build/compiler/compiler-2`. With `CANDIDATE`, a second compiled compiler, each benchmark is also compiled and run with it, and the two compilers' executables must give the same output and error output, byte for byte. `--quick` skips the library check. To check the benchmark harness, give the same compiler twice.
 
-The compiler benchmark compiles the compiler's own input, `build/compiler/compiler.input`, and runs the resulting executable on that input. The checker benchmark gives the compiled checker the library check described in `compiler/README.md`, with the input framed by `compiler/frame.sh` and streamed through a pipe. The smaller benchmarks exercise a recursive call of eleven arguments, arithmetic on large fractions, allocation of temporary conses while keeping a list live under a 4 MiB heap limit, and a string slice with zero padding. Each successful run checks the exit status and the benchmark outputs. The checker must return `accepted` followed by a line feed. The smaller programs return a string after checking their results against a value in the program text.
+`BOYMOO_LIBRARY_PROOFS` selects the certificate for the checker workload. The harness uses `frame_startup_audit` from `compiler/frame.sh` and streams the frame for the native initial-library audit. The checker must return `accepted` followed by a line feed.
+
+The compiler benchmark compiles the compiler's own input, `build/compiler/compiler.input`, and runs the resulting executable on that input. The smaller benchmarks exercise a recursive call of eleven arguments, arithmetic on large fractions, allocation of temporary conses while keeping a list live under a 4 MiB heap limit, and a string slice with zero padding. Each checks its result and returns a string.
+
+On 2026-12-03, `python3 -B checks/admission.py compiler/bench/arithmetic.program compiler/bench/calls.program compiler/bench/conses.program` admitted all three countdown programs with proofs enabled. The native local inclusion of ACL2's `arithmetic-5/top` book supplies the arithmetic lemmas used in their termination proofs.
 
 Each invocation writes a new `build/compiler/bench/run.XXXXXX/` directory. `results.tsv` gives elapsed seconds and peak resident bytes, taking the median of three samples for each short benchmark and one sample for the checker. `samples.tsv` keeps each measurement and `run.tsv` records the compiler paths, timer and start time. After successful output comparisons the script removes the generated executables and the binary compiler output. It keeps the timing records and the first checker and small-program outputs. The script uses the system `time -l`, or Python's `wait4` and a monotonic clock when the system timer cannot report resource usage.
 
@@ -24,10 +29,31 @@ The `compile-prover` workload has the compiler compile the prover input. For eac
 
 ## Measurements
 
-Benchmarks on macOS on 2026-11-27 gave the results below for the executables that `build/compiler/compiler-2` writes. Its runtime sets the next old-space collection target to three halves of the bytes that survive a full copy when at least 128 MiB survive.
+On 2026-12-03 the complete paired benchmark matched all six outputs on
+macOS. Both compiled checkers gave `accepted` on the initial-library
+certificate containing the 873 obligations. The command uses `PROOFS`
+for that certificate.
 
 ```sh
-sh compiler/bench/run.sh
+BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh \
+  build/compiler/compiler-2 build/bootstrap/core-to-native.macos
+```
+
+The table gives the checker's single sample and the median of three runs
+for each other workload.
+
+| Workload | Reference seconds | Candidate seconds | Peak bytes on both |
+| --- | ---: | ---: | ---: |
+| Compiler | 3.063324 | 3.271485 | 91,684,864 |
+| Checker | 21.865280 | 20.246498 | 330,547,200 |
+| Calls | 0.006990 | 0.006258 | 1,982,464 |
+| Arithmetic | 0.039334 | 0.040545 | 3,047,424 |
+| Conses | 0.018515 | 0.016905 | 4,702,208 |
+| Strings | 0.004040 | 0.002868 | 2,015,232 |
+
+The following command on 2026-11-27 measured the compiled prover on macOS.
+
+```sh
 sh compiler/bench/prover.sh build/compiler/prover-build/prover.input build/export \
     misc/dft-ex build/choice misc/hidden-defpkg-checks/top \
     arithmetic/equalities std/basic/arith-equivs
@@ -35,18 +61,11 @@ sh compiler/bench/prover.sh build/compiler/prover-build/prover.input build/expor
 
 | Workload | Seconds | Peak bytes |
 | --- | ---: | ---: |
-| Checker library check | 13.06 | 331,808,768 |
-| Calls | 0.00 | 1,081,344 |
-| Arithmetic | 0.04 | 2,146,304 |
-| Conses | 0.02 | 3,801,088 |
-| Strings | 0.00 | 1,114,112 |
 | Prover on `misc/dft-ex` | 137.074442 | 1,129,086,976 |
 | Prover on `build/choice` | 13.015923 | 641,007,616 |
 | Prover on `misc/hidden-defpkg-checks/top` | 14.857133 | 581,615,616 |
 | Prover on `arithmetic/equalities` | 43.919263 | 628,129,792 |
 | Prover on `std/basic/arith-equivs` | 206.004227 | 794,116,096 |
-
-On 2026-11-28, `sh compiler/bench/run.sh --quick` gave 1.97 seconds and 58,851,328 peak bytes for the compiled compiler compiling its own input.
 
 ## Profiles
 
@@ -56,4 +75,20 @@ sh compiler/bench/profile.sh [-r RUNS] [-s SECONDS] DIR INPUT STDIN
 
 profiles the executable that the many-pass compiler writes from `INPUT`, run on `STDIN`, with `sample`, the sampling profiler of macOS. `DIR` is a build directory of `compiler/build.sh` with the certified books up to `compile` in `DIR/acl2/` and the compiler built from them as `DIR/compiler-2`, as `build/compiler` is after `sh compiler/bootstrap.sh`. The executables have no symbols, so ACL2 lays out the items of `INPUT` as the compiler does and writes the offset of every named label (`profile-labels.lsp`); `profile.py` then gives each sample to the label at or before its program counter. It prints the shares of the compiled functions together, of each routine of the runtime, of the collector and of the system calls, and the forty labels with the most samples. Samples in `sys:read` are left out, as the executable waits there for its input while `sample` attaches.
 
-Run on 2026-11-27 with `sh compiler/bench/profile.sh -r 1 -s 120 DIR build/compiler/checker-test/checker.input FRAMED`, where `FRAMED` is the library check of `compiler/README.md` framed by `compiler/frame.sh`, the compiled checker gave 19,221 samples: 49% in compiled code, 33% in the collector (`rt:forward-pointer` alone 17%), 2% in `sys:release`, and 11% outside the executable, in the system. The functions with the most samples were `BOYMOO::APP`, `STRING-CHARS`, `TRIE-CHILD`, `STRING-LINES` and `SUM`, each with 4% to 6%.
+To profile the startup audit, write the same mode and inputs as the checker benchmark.
+
+```sh
+. compiler/frame.sh
+: > build/empty
+certificate=${BOYMOO_LIBRARY_PROOFS:-build/prover/library.proofs}
+{
+  frame_startup_audit &&
+  frame_field spec/ground.txt &&
+  frame_field build/export/library.statements &&
+  frame_field build/empty &&
+  frame_field build/empty &&
+  frame_field "$certificate"
+} > build/checker-audit.frame
+sh compiler/bench/profile.sh -r 1 -s 120 build/compiler \
+  build/compiler/checker-test/checker.input build/checker-audit.frame
+```

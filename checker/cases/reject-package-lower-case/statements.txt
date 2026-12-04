@@ -1,1 +1,1 @@
-(package "Bm" COMMON-LISP::NIL)
+(defpkg "Bm" (COMMON-LISP::QUOTE COMMON-LISP::NIL))

@@ -247,7 +247,7 @@ fi
     i=$((i + 1))
   done
   printf ')))\n'
-} | "$RUNNER" $memory -p spec/ground.txt -p canonicaliser/package.core \
+} | "$RUNNER" $memory -p canonicaliser/package.core \
   canonicaliser/canonicaliser.core forms/forms.core > "$work.out"
 status=$?
 if [ $status -ne 0 ]

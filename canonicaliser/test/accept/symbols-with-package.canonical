@@ -1,2 +1,2 @@
-(package "..." COMMON-LISP::NIL)
+(defpkg "..." (COMMON-LISP::QUOTE COMMON-LISP::NIL))
 (reserve (COMMON-LISP::QUOTE (ACL2::12 ACL2::-0 ACL2::1.5 ACL2::. ...::X COMMON-LISP::+ COMMON-LISP::/=)))

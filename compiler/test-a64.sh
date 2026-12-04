@@ -117,8 +117,7 @@ printf 'aBc' > "$dir/payload"
     printf ' (COMMON-LISP::QUOTE COMMON-LISP::NIL))) (COMMON-LISP::QUOTE COMMON-LISP::NIL))))\n'
 } > "$dir/example.term"
 
-"${RUNNER:-build/runner/boymoo-run}" -j -p spec/ground.txt -p "$build/compiler.statements" \
-    "$build/ground.program" "$build/library.statements" \
+"${RUNNER:-build/runner/boymoo-run}" -j -w bootstrap/startup-library.lisp -p "$build/compiler.statements" \
     "$build/compiler.program" < "$dir/example.term" > "$dir/example.string"
 
 awk '

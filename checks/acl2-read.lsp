@@ -1,9 +1,7 @@
-; The forms of a text of ACL2 Core, as ACL2's own reader reads them.
-; Every text of ACL2 Core is a text that ACL2 reads as the same data
-; (spec/formats.md, section 2).  export/readback.lsp reads the files of the
-; exporter with this file, and checks/acl2-reads.lsp uses it to confirm
-; that ACL2 reads each text of ACL2 Core of the repository as the
-; canonicaliser does.  Load it, from the root of the repository, with
+; Data from serialized events and trace records, read with ACL2's readtable.
+; export/readback.lsp uses this reader to compare data with ACL2's world.
+; checks/admission.py checks event admission in a fresh ACL2 session.
+; Load the data reader from the root of the repository:
 ;
 ;   (ld "checks/acl2-read.lsp")
 ;
@@ -32,11 +30,9 @@
 ; How a form is read.  ACL2 reads with the reader of the Lisp under it,
 ; with ACL2's readtable, in the current package: READ-OBJECT does that, and
 ; then refuses any object that is not an object of ACL2's logic, a symbol
-; of a package that ACL2 keeps hidden among them.  This file calls the Lisp
-; reader as READ-OBJECT does and makes the same refusals, except
-; that it allows a symbol of a hidden package, which a text of ACL2 Core may
-; name (spec/language.md, section 2).  Calling the Lisp reader needs a
-; trust tag.
+; of a package that ACL2 keeps hidden among them.  This reader obtains
+; those symbols for data comparison when the package is available in
+; the Lisp world. Calling the Lisp reader needs a trust tag.
 ;
 ; Each text begins with no current package.  The Lisp reader always has
 ; one, so a text is read at first in a package that ACL2 does not know and
@@ -175,6 +171,19 @@
                   (format nil "the package ~a cannot be made: ~a"
                           (bm-acl2-read-chars name) (bm-acl2-read-chars c))))))))
 
+ ; Reconstructs the package declared by a DEFPKG event.
+ (defun bm-acl2-read-package-record (word data)
+   (when (equal word "defpkg")
+     (let ((imports (cadr data))
+           (options (cddr data)))
+       (when (and (consp imports)
+                  (eq (car imports) 'quote)
+                  (consp (cdr imports))
+                  (null (cddr imports))
+                  (or (null options) (equal options '(nil nil t))))
+         (bm-acl2-read-declare (if options "hidden-package" "package")
+                               (list (car data) (cadr imports)))))))
+
  ; Sets the current package for the statement (in-package . DATA), or
  ; returns why it cannot.
  (defun bm-acl2-read-in-package (data)
@@ -245,9 +254,7 @@
                 (let ((word (string-downcase (symbol-name (car obj))))
                       (data (cdr obj)))
                   (let ((why (or (bm-acl2-read-bad-object data)
-                                 (and (member word '("package" "hidden-package")
-                                              :test #'equal)
-                                      (bm-acl2-read-declare word data)))))
+                                 (bm-acl2-read-package-record word data))))
                     (when why (fail why))
                     (push (cons word data) forms)
                     (incf n))))))))))))

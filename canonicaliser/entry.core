@@ -1,6 +1,6 @@
 ; The entry of the compiled canonicaliser: program text that the compiler of
 ; compiler/README.md compiles after canonicaliser/package.core and
-; canonicaliser/canonicaliser.core, with the form (entry ...) that names
+; canonicaliser/canonicaliser.core, with an entry table event that names
 ; CANONICALISE-FRAMED. The executable reads its standard input as one
 ; string, gives it to that function, and writes the string it gives.
 ;
@@ -17,22 +17,22 @@
 ; first, fails for the reason MESSAGE; or the line "!frame" if the input is
 ; not a frame. Canonical text never begins with !.
 
-(in-package "BOYMOO-CANONICALISER")
+(ACL2::in-package "BOYMOO-CANONICALISER")
 
 ; == Frames ==
 
 ; The length of the field whose four bytes of length begin at POS of TEXT.
-(define NIL
-  (FIELD-SIZE (TEXT POS)
+(ACL2::defun FIELD-SIZE (TEXT POS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (BINARY-+ (BINARY-* (QUOTE 16777216) (CHAR-CODE (CHAR TEXT POS)))
               (BINARY-+ (BINARY-* (QUOTE 65536) (CHAR-CODE (CHAR TEXT (BINARY-+ POS (QUOTE 1)))))
                         (BINARY-+ (BINARY-* (QUOTE 256) (CHAR-CODE (CHAR TEXT (BINARY-+ POS (QUOTE 2)))))
-                                  (CHAR-CODE (CHAR TEXT (BINARY-+ POS (QUOTE 3)))))))))
+                                  (CHAR-CODE (CHAR TEXT (BINARY-+ POS (QUOTE 3))))))))
 
 ; The fields of TEXT from POS to END, as a list of strings, or the symbol
 ; BAD if they are not a frame.
-(define NIL
-  (FIELDS (TEXT POS END)
+(ACL2::defun FIELDS (TEXT POS END)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (< POS END)
         (IF (< END (BINARY-+ POS (QUOTE 4)))
             (QUOTE BAD)
@@ -45,82 +45,82 @@
            (BINARY-+ POS (QUOTE 4))
            (BINARY-+ (BINARY-+ POS (QUOTE 4)) (FIELD-SIZE TEXT POS))
            TEXT END))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
 ; The fields of the frame TEXT, or BAD.
-(define NIL
-  (FRAME-FIELDS (TEXT)
-    (FIELDS TEXT (QUOTE 0) (LENGTH TEXT))))
+(ACL2::defun FRAME-FIELDS (TEXT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (FIELDS TEXT (QUOTE 0) (LENGTH TEXT)))
 
 ; == Numbers and words ==
 
 ; The value of the decimal digits CHARS after the digits whose value is ACC.
-(define NIL
-  (DECIMAL-VALUE (CHARS ACC)
+(ACL2::defun DECIMAL-VALUE (CHARS ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CHARS)
         (DECIMAL-VALUE (CDR CHARS)
                        (BINARY-+ (BINARY-* (QUOTE 10) ACC)
                                  (BINARY-+ (CHAR-CODE (CAR CHARS)) (QUOTE -48))))
-      ACC)))
+      ACC))
 
-(define NIL
-  (FIELD-NUMBER (FIELD)
-    (DECIMAL-VALUE (COERCE FIELD (QUOTE LIST)) (QUOTE 0))))
+(ACL2::defun FIELD-NUMBER (FIELD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (DECIMAL-VALUE (COERCE FIELD (QUOTE LIST)) (QUOTE 0)))
 
 ; The powers of 10 from P up to N, the greatest first, before ACC.
-(define NIL
-  (POWERS (N P ACC)
+(ACL2::defun POWERS (N P ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (< N P)
         ACC
-      (POWERS N (BINARY-* (QUOTE 10) P) (CONS P ACC)))))
+      (POWERS N (BINARY-* (QUOTE 10) P) (CONS P ACC))))
 
 ; The digit of N at the power P, from 0 to 9, which is the number of times P
 ; may be taken from N, and what remains: (DIGIT . REST).
-(define NIL
-  (DIGIT-AT (N P D)
+(ACL2::defun DIGIT-AT (N P D)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (< N P)
         (CONS D N)
-      (DIGIT-AT (BINARY-+ N (UNARY-- P)) P (BINARY-+ D (QUOTE 1))))))
+      (DIGIT-AT (BINARY-+ N (UNARY-- P)) P (BINARY-+ D (QUOTE 1)))))
 
 ; The digits of N at the POWERS, the greatest first, reversed before ACC.
-(define NIL
-  (DIGITS-OF (N POWERS ACC)
+(ACL2::defun DIGITS-OF (N POWERS ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP POWERS)
         ((LAMBDA (DR POWERS ACC)
            (DIGITS-OF (CDR DR) (CDR POWERS)
                       (CONS (CODE-CHAR (BINARY-+ (QUOTE 48) (CAR DR))) ACC)))
          (DIGIT-AT N (CAR POWERS) (QUOTE 0)) POWERS ACC)
-      ACC)))
+      ACC))
 
 ; The decimal text of the integer N, at least 0, reversed before ACC.
-(define NIL
-  (DECIMAL-CHARS (N ACC)
+(ACL2::defun DECIMAL-CHARS (N ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (< N (QUOTE 1))
         (CONS (CODE-CHAR (QUOTE 48)) ACC)
-      (DIGITS-OF N (POWERS N (QUOTE 1) (QUOTE NIL)) ACC))))
+      (DIGITS-OF N (POWERS N (QUOTE 1) (QUOTE NIL)) ACC)))
 
 ; The words of CHARS, separated by single spaces, as strings; RW is the
 ; word so far, reversed.
-(define NIL
-  (WORDS-OF (CHARS RW)
+(ACL2::defun WORDS-OF (CHARS RW)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP CHARS)
         (IF (EQUAL (CHAR-CODE (CAR CHARS)) (QUOTE 32))
             (CONS (COERCE (REV RW (QUOTE NIL)) (QUOTE STRING)) (WORDS-OF (CDR CHARS) (QUOTE NIL)))
           (WORDS-OF (CDR CHARS) (CONS (CAR CHARS) RW)))
       (IF (CONSP RW)
           (CONS (COERCE (REV RW (QUOTE NIL)) (QUOTE STRING)) (QUOTE NIL))
-        (QUOTE NIL)))))
+        (QUOTE NIL))))
 
 ; The first N of XS, and the rest: (FIRST . REST).
-(define NIL
-  (SPLIT-AT (N XS ACC)
+(ACL2::defun SPLIT-AT (N XS ACC)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MEASURE (ACL2::ACL2-COUNT XS)))
     (IF (IF (< (QUOTE 0) N) (CONSP XS) (QUOTE NIL))
         (SPLIT-AT (BINARY-+ N (QUOTE -1)) (CDR XS) (CONS (CAR XS) ACC))
-      (CONS (REV ACC (QUOTE NIL)) XS))))
+      (CONS (REV ACC (QUOTE NIL)) XS)))
 
 ; The line "!I N MESSAGE" for the failure (I N MESSAGE).
-(define NIL
-  (FAILURE-TEXT (FAILURE)
+(ACL2::defun FAILURE-TEXT (FAILURE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (COERCE (CONS (CODE-CHAR (QUOTE 33))
                   (REV (DECIMAL-CHARS (CAR FAILURE) (QUOTE NIL))
                        (CONS (CODE-CHAR (QUOTE 32))
@@ -128,27 +128,21 @@
                                   (CONS (CODE-CHAR (QUOTE 32))
                                         (PREPEND (COERCE (CAR (CDR (CDR FAILURE))) (QUOTE LIST))
                                                  (CONS (CODE-CHAR (QUOTE 10)) (QUOTE NIL))))))))
-            (QUOTE STRING))))
+            (QUOTE STRING)))
 
 ; Whether VALUE is a failure (I N MESSAGE) rather than a value.
-(define NIL
-  (FAILUREP (VALUE)
+(ACL2::defun FAILUREP (VALUE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP VALUE)
         (IF (CONSP (CDR VALUE))
             (IF (CONSP (CDR (CDR VALUE)))
                 (STRINGP (CAR (CDR (CDR VALUE))))
               (QUOTE NIL))
           (QUOTE NIL))
-      (QUOTE NIL))))
+      (QUOTE NIL)))
 
-; == The entry ==
-
-(define NIL
-  (CANONICALISE-FRAMED (TEXT)
-    (CANONICALISE-FIELDS (FRAME-FIELDS TEXT))))
-
-(define NIL
-  (CANONICALISE-FIELDS (FIELDS)
+(ACL2::defun CANONICALISE-FIELDS (FIELDS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (IF (CONSP FIELDS) (CONSP (CDR FIELDS)) (QUOTE NIL))
         ((LAMBDA (WORDS SPLIT)
            ((LAMBDA (VALUE)
@@ -157,4 +151,10 @@
          (WORDS-OF (COERCE (CAR FIELDS) (QUOTE LIST)) (QUOTE NIL))
          (SPLIT-AT (FIELD-NUMBER (CAR (CDR FIELDS))) (CDR (CDR FIELDS)) (QUOTE NIL)))
       (QUOTE "!frame
-"))))
+")))
+
+; == The entry ==
+
+(ACL2::defun CANONICALISE-FRAMED (TEXT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (CANONICALISE-FIELDS (FRAME-FIELDS TEXT)))

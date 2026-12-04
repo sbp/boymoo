@@ -56,16 +56,15 @@ mkdir "$lock" || fail 'a compiled prover build is already running'
 trap 'rm -rf "$lock"; rm -f "$work/prover.tmp"' 0
 trap 'exit 2' HUP INT TERM
 
-# No other script writes build/prover/ while this one certifies its entry
-# there: it holds the directory's lock (export/lock.sh), under which
-# prover/driver/build.sh goes on.
-. export/lock.sh
-lock_directory build/prover
-
 if [ -z "${BOYMOO_SUITE-}" ]
 then
   sh prover/driver/build.sh
 fi
+
+# The driver build holds the directory lock while certifying its books.
+# Hold it for the entry book and executable as well.
+. export/lock.sh
+lock_directory build/prover
 if ! cmp -s compiler/prover-entry.lisp "$book.lisp" ||
    [ ! -s "$book.cert" ] || [ "$driver/acl2/driver.cert" -nt "$book.cert" ]; then
     cp compiler/prover-entry.lisp "$book.lisp"
@@ -84,7 +83,9 @@ fi
 
 out=$work/entry
 if [ ! -s "$out.program" ] || [ ! -s "$out.readback" ] || [ "$book.cert" -nt "$out.program" ] ||
-  [ build/export/acl2/canon.cert -nt "$out.program" ]
+  [ build/export/acl2/canon.cert -nt "$out.program" ] ||
+  [ export/export.lsp -nt "$out.program" ] || [ export/readback.lsp -nt "$out.program" ] ||
+  [ spec/ground.txt -nt "$out.program" ]
 then
     rm -f "$out.program" "$out.readback"
     {
@@ -132,20 +133,13 @@ elif [ -z "$compiler" ]; then
     [ -z "$stale" ] || sh compiler/bootstrap.sh
 fi
 
-# The package statements, and the define and attach forms that the entry
-# reaches, which the canonicaliser and the forms tool pick out by reading
-# the forms.
-library=build/export/library
-sh canonicaliser/canonicalise.sh -w package -w hidden-package \
-  spec/ground.txt "$library.statements" "$exported.statements" "$out.statements" > "$work/packages"
-sh forms/forms.sh -p "$library.statements" -p "$exported.statements" -p "$out.statements" \
-  reach -r "$entry" "$library.program" "$exported.program" "$out.program" > "$work/program"
+# The ordinary program contains its native proof context and entry.
 {
-  cat "$work/packages" "$work/program"
-  printf '\n(entry %s)\n' "$entry"
+  cat "$exported.program" "$out.program"
+  entry_statement "$entry"
   if [ "$limit" -ne 4096 ]
   then
-    printf '(heap-limit %s)\n' "$limit"
+    printf '(ACL2::table ACL2::BOYMOO-PROGRAM KEYWORD::HEAP-LIMIT %s)\n' "$limit"
   fi
   target_statement "$machine"
 } > "$work/prover.input"

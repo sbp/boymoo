@@ -1,4 +1,4 @@
-# H4 tactics in ACL2 Core
+# H4 tactics for ACL2 Core
 
 H4 constructs proof entries for statements in an ACL2 Core library or
 book. The books in `ORDER` use the shared term, proof and library

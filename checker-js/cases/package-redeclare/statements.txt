@@ -1,2 +1,2 @@
-(package "C-PKG" (COMMON-LISP::CAR))
-(package "C-PKG" COMMON-LISP::NIL)
+(defpkg "C-PKG" (COMMON-LISP::QUOTE (COMMON-LISP::CAR)))
+(defpkg "C-PKG" (COMMON-LISP::QUOTE COMMON-LISP::NIL))
