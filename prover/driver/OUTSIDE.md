@@ -3,13 +3,13 @@
 The host reads the library, statements and aids as text and passes those
 strings to the driver. `driver-prove` returns the proof file as a string
 in statement order. `driver-prove-checked` also takes the ground theory as
-text, calls the ACL2 Core checker and returns the proof text and verdict.
+text, calls the checker in `checker/src/` and returns the certificate and verdict.
 The host writes the proof bytes and reports the verdict. The compiled
-driver, `build/compiler/prover`, holds a small host: its entry,
-`compiler/prover-entry.lisp`, takes the inputs as the fields of one frame
-on standard input, calls `driver-prove`, or `driver-prove-checked` when the
-frame holds the ground theory, and writes the proof bytes;
-`sh prover/driver/prove.sh` writes the frame (`prover/README.md`,
+driver at `build/compiler/prover` reads a frame on standard input
+through `compiler/prover-entry.lisp`. It calls `driver-prove-checked`
+when the mode field is absent and the ground theory is present. It
+calls `driver-prove` for a generation request. In either case it writes
+the proof bytes. `sh prover/driver/prove.sh` writes the frame (`prover/README.md`,
 "Executable driver"). See the [driver signatures](sig/driver.md).
 
 ## Clocks and processes
@@ -67,7 +67,7 @@ from `driver-attempts`. Supply the retained certificates to
 
 To check with a separate process, the host writes the text from
 `driver-assemble-answers`, starts the checker with the input files, and
-reads its verdict and exit status. For a proof or statement rejection,
+reads its first verdict line and exit status. For a proof or statement rejection,
 call `driver-refuse-answers` with the verdict, assemble again and check
 the resulting text. For a statement rejection, first check the version
 assembled from an empty answer list. Proceed with certificate removal

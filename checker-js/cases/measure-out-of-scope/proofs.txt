@@ -1,1 +1,1 @@
-(measure ACL2::C-FN ACL2::Y)
+(by ACL2::Y)

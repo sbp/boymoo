@@ -37,19 +37,16 @@ shared books and the exporter's certified books.
 ```sh
 sh prover/h3/build.sh
 sh compiler/build-prover.sh
-sh compiler/build-checker.sh
 sh prover/h3/test.sh
 ```
 
-`sh compiler/build-prover.sh` builds the driver, once every set is built,
-and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
-The test runs `sh prover/driver/test.sh --sets H3 prover/h3/expected.tsv`:
-for each input of `prover/h3/expected.tsv` the compiled driver, with H3's
-tactics alone, writes a proof file, and the compiled checker in ACL2 Core
-and the JavaScript checker judge it. The two must give the same verdict,
-and the verdict and the number of obligations proved must be the table's.
-The table was recorded on 2026-11-24 with
-`sh prover/driver/test.sh --sets H3 --record`.
+`sh prover/h3/test.sh` runs the H3 table after the driver and
+checkers are built. It checks the verdict and obligation counts for
+each input on the compiled checker, reference runner and JavaScript
+checker.
+The table was verified on 2026-12-04 with
+`sh prover/driver/test.sh --record --sets H3 prover/h3/expected.tsv`.
+See `prover/README.md`, “Testing”.
 
 To evaluate terms from standard input, in the format of `spec/formats.md`,
 in ACL2 with the certified books, run the following command.

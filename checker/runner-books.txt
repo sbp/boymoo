@@ -1,42 +1,31 @@
-# The books of export/books.txt on which the tests run the checker on the
-# reference runner, one name on each line; text after # is a comment.  The
-# compiled checker and the JavaScript checker check every book, and the
-# reference runner checks every case; these books give the checker on the
-# reference runner, the trusted path, large and varied real inputs:
-# the largest statements, many packages, hidden packages and imports from
-# many packages, choose, constrain and axiom statements, many mbe terms,
-# large quoted constants, deep nesting, strings and characters with line
-# feeds and other raw bytes, symbols between bars and long integers.
-#
-# python3 -B checker/runner-books.py -t reports the measurements of the
-# current exports. The comment after each book names the measurement it
-# exercises.
+# A selection from export/books.txt for the reference runner.
+# Each comment describes a feature of the book's exported statements.
 
-std/strings/pretty                               # bytes
-std/util/defmapping-tests-utils                  # bytes
-std/strings/top                                  # bytes
-kestrel/utilities/error-checking/top             # bytes
-std/basic/top                                    # statements
-std/strings/letter-digit-uscore-chars            # statements
-std/stobjs/tests/clone                           # statements
-system/doc/acl2-doc                              # packages
-kestrel/crypto/primes/baby-jubjub-subgroup-prime # packages
-build/outer                                      # hidden
-misc/hidden-defpkg-checks/top                    # hidden
-kestrel/crypto/primes/secp256k1-field-prime      # homes
-kestrel/number-theory/portcullis                 # homes
-clause-processors/witness-cp                     # choose
-centaur/bitops/equal-by-logbitp                  # choose
-tools/top                                        # constrain
-std/basic/organize-symbols-by-pkg                # constrain
-misc/dft-ex                                      # axiom
-centaur/fty/fty-list                             # mbe
-centaur/fty/fty-sum                              # mbe
-system/apply/apply-prim                          # quoted
-projects/apply/apply                             # quoted
-system/pseudo-good-worldp                        # depth
-ihs/logops-lemmas                                # depth
-std/strings/dec-digit-char-listp                 # raw
-kestrel/event-macros/screen-printing             # raw
-arithmetic-5/top                                 # bars
-projects/numbers/pratt                           # digits
+std/strings/pretty                            # input size in bytes
+std/util/defmapping-tests-utils               # input size in bytes
+std/strings/top                               # input size in bytes
+kestrel/utilities/error-checking/top          # input size in bytes
+std/basic/top                                 # statement count
+std/strings/letter-digit-uscore-chars         # statement count
+std/stobjs/tests/clone                        # statement count
+system/doc/acl2-doc                           # package count
+kestrel/crypto/primes/baby-jubjub-subgroup-prime # package count
+build/outer                                   # hidden packages
+misc/hidden-defpkg-checks/top                 # hidden packages
+kestrel/crypto/primes/secp256k1-field-prime    # imported symbols
+kestrel/number-theory/portcullis               # imported symbols
+clause-processors/witness-cp                  # choice
+centaur/bitops/equal-by-logbitp                # choice
+tools/top                                     # constraints
+std/basic/organize-symbols-by-pkg             # constraints
+misc/dft-ex                                   # axioms
+centaur/fty/fty-list                          # executable branches
+centaur/fty/fty-sum                           # executable branches
+system/apply/apply-prim                       # quoted constants
+projects/apply/apply                          # quoted constants
+system/pseudo-good-worldp                     # nesting depth
+ihs/logops-lemmas                             # nesting depth
+std/strings/dec-digit-char-listp              # literal bytes
+kestrel/event-macros/screen-printing          # literal bytes
+arithmetic-5/top                              # barred symbols
+projects/numbers/pratt                        # integer size

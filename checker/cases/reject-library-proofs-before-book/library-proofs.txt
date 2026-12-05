@@ -1,2 +1,1 @@
-(theorem ACL2::PROVED-FACT)
-(qed)
+(by)

@@ -341,7 +341,7 @@
 (defun lemmas-propose-shared (lib step copies blocked)
   (let ((clause (proof-step-clause step)))
     (proof-with-checked-results
-     ((forms (proof-serialize step))
+     ((forms (proof-serialize-deductions step))
       (source (text-join "" forms))
       (prefix (proof-form "lemma" clause))
       (digest (siphash-hexdigest (concatenate 'string prefix source)))
@@ -351,10 +351,9 @@
      (if (lemmas-blocked-proof-p blocked header source)
          (cons nil lib)
        (proof-with-checked-results
-        ((qed (proof-form "qed" nil))
-         (fact (proof-form "fact" (list name))))
+        ((fact (proof-form "fact" (list name))))
         (if (<= (* (1- copies) (length source))
-                (+ (length header) (length qed) (* copies (length fact))))
+                (+ (length header) (1+ (length *proof-end-deduction*)) (* copies (length fact))))
             (cons nil lib)
           (proof-with-checked-results
            ((lib (if (lemmas-has-fact lib name)

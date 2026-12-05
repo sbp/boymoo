@@ -1,0 +1,588 @@
+; The syntax and execution of a proof entry. This file resolves
+; premises and term operands, runs each deduction, and checks that the
+; resulting clause proves its goal. rules.core implements the rule
+; conclusions. admission.core prepares the goals and publishes facts.
+;
+; A deduction context is (GOAL EARLIER . SYMBOLS). EARLIER holds wrapped
+; outer conclusions in reverse proof order. A conclusion is
+; (CLAUSE . DISTINCT), where DISTINCT marks a clause with no duplicates.
+; Each deduction returns (CONCLUSION . ROOM), or NIL on failure.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == References in operands ==
+
+; Return whether VALUE can name the goal or an earlier deduction in a
+; term reference (spec/formats.md, section 6).
+(ACL2::defun NONNEGATIVE-INTEGER-P (VALUE)
+  (IF (INTEGERP VALUE)
+      (IF (< VALUE (QUOTE 0)) (QUOTE NIL) (QUOTE T))
+    (QUOTE NIL)))
+
+; Return whether VALUE names a ground clause or a symbol-table position,
+; according to its syntactic position (spec/formats.md, section 6).
+(ACL2::defun NEGATIVE-INTEGER-P (VALUE)
+  (IF (INTEGERP VALUE) (< VALUE (QUOTE 0)) (QUOTE NIL)))
+
+; Return VALUE in a singleton list, replacing a negative integer by
+; its alias in SYMBOLS. An absent alias returns NIL
+; (spec/formats.md, section 6).
+(ACL2::defun EXPAND-SYMBOL-ALIAS (VALUE SYMBOLS)
+  (IF (NEGATIVE-INTEGER-P VALUE)
+      ((LAMBDA (ENTRY)
+         (IF ENTRY (CONS (CAR ENTRY) (QUOTE NIL)) (QUOTE NIL)))
+       (TAIL-AT-POSITION (UNARY-- VALUE) SYMBOLS))
+    (CONS VALUE (QUOTE NIL))))
+
+; Return the term named by SOURCE and PATH, in a singleton list, or NIL
+; on failure. SOURCE zero selects the goal. Every other source uses
+; the fixed outer-deduction context (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-TERM-REFERENCE (SOURCE PATH CONTEXT)
+  ((LAMBDA (SELECTED)
+     (IF SELECTED (CONS SELECTED (QUOTE NIL)) (QUOTE NIL)))
+   (TERM-AT-PATH
+    (IF (EQUAL SOURCE (QUOTE 0))
+        (CAR CONTEXT)
+      (CAR (ELEMENT-AT-POSITION SOURCE (CAR (CDR CONTEXT)))))
+    PATH)))
+
+; Resolve term references and aliases through term positions. Each
+; recursive call acts on an actual-argument subtree or its remaining
+; siblings. The application and its argument list have separate measure
+; values because one passes the argument list unchanged to the other
+; (spec/formats.md, section 6).
+(ACL2::mutual-recursion
+  ; Return the resolved TERM in a singleton list, or NIL on failure.
+  ; Reference results already have standard term syntax
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN RESOLVE-PROOF-TERM (TERM CONTEXT)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-* (QUOTE 2) (ACL2::ACL2-COUNT TERM))))
+    (IF (CONSP TERM)
+        (IF (NONNEGATIVE-INTEGER-P (CAR TERM))
+            (RESOLVE-TERM-REFERENCE (CAR TERM) (CDR TERM) CONTEXT)
+          (RESOLVE-PROOF-APPLICATION
+           (EXPAND-SYMBOL-ALIAS (CAR TERM) (CDR (CDR CONTEXT)))
+           (CDR TERM) CONTEXT))
+      (EXPAND-SYMBOL-ALIAS TERM (CDR (CDR CONTEXT)))))
+
+  ; Return an application with HEAD and resolved ARGUMENTS in a
+  ; singleton list. A lambda head and quoted data remain opaque
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN RESOLVE-PROOF-APPLICATION (HEAD ARGUMENTS CONTEXT)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE
+                  (BINARY-+ (QUOTE 1) (BINARY-* (QUOTE 2) (ACL2::ACL2-COUNT ARGUMENTS)))))
+    (IF HEAD
+        (IF (EQUAL (CAR HEAD) (QUOTE QUOTE))
+            (CONS (CONS (CAR HEAD) ARGUMENTS) (QUOTE NIL))
+          ((LAMBDA (RESOLVED HEAD)
+             (IF RESOLVED
+                 (CONS (CONS (CAR HEAD) (CAR RESOLVED)) (QUOTE NIL))
+               (QUOTE NIL)))
+           (RESOLVE-PROOF-TERMS ARGUMENTS CONTEXT (QUOTE NIL) (QUOTE NIL))
+           HEAD))
+      (QUOTE NIL)))
+
+  ; Return the resolved proper list TERMS in a singleton list. Preserve
+  ; written zeroes when KEEP-ZERO holds for rule 12. REVERSED accumulates
+  ; resolved terms (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN RESOLVE-PROOF-TERMS (TERMS CONTEXT KEEP-ZERO REVERSED)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-* (QUOTE 2) (ACL2::ACL2-COUNT TERMS))))
+    (IF (CONSP TERMS)
+        ((LAMBDA (FIRST TERMS CONTEXT KEEP-ZERO REVERSED)
+           (IF FIRST
+               (RESOLVE-PROOF-TERMS (CDR TERMS) CONTEXT KEEP-ZERO
+                                    (CONS (CAR FIRST) REVERSED))
+             (QUOTE NIL)))
+         (IF (IF KEEP-ZERO (EQUAL (CAR TERMS) (QUOTE 0)) (QUOTE NIL))
+             (QUOTE (0))
+           (RESOLVE-PROOF-TERM (CAR TERMS) CONTEXT))
+         TERMS CONTEXT KEEP-ZERO REVERSED)
+      (IF TERMS
+          (QUOTE NIL)
+        (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) (QUOTE NIL))))))
+
+; == Substitution operands ==
+
+; Return a pair (VARIABLE . TERM) after expansion and reference
+; resolution, or NIL. The rule checks the standard variable conditions
+; and distinctness later (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-PROOF-BINDING (VARIABLE TERM CONTEXT)
+  ((LAMBDA (VARIABLE TERM CONTEXT)
+     (IF (IF VARIABLE (SYMBOLP (CAR VARIABLE)) (QUOTE NIL))
+         ((LAMBDA (VALUE VARIABLE)
+            (IF VALUE (CONS (CAR VARIABLE) (CAR VALUE)) (QUOTE NIL)))
+          (RESOLVE-PROOF-TERM TERM CONTEXT) VARIABLE)
+       (QUOTE NIL)))
+   (EXPAND-SYMBOL-ALIAS VARIABLE (CDR (CDR CONTEXT))) TERM CONTEXT))
+
+; Return the expanded flat list of rule 2 variable/term pairs inside
+; a singleton list, or NIL. Consume two ITEMS at a time
+; (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-FLAT-BINDINGS (ITEMS CONTEXT REVERSED)
+  (IF (CONSP ITEMS)
+      (IF (CONSP (CDR ITEMS))
+          ((LAMBDA (BINDING ITEMS CONTEXT REVERSED)
+             (IF BINDING
+                 (RESOLVE-FLAT-BINDINGS
+                  (CDR (CDR ITEMS)) CONTEXT
+                  (CONS (CDR BINDING) (CONS (CAR BINDING) REVERSED)))
+               (QUOTE NIL)))
+           (RESOLVE-PROOF-BINDING (CAR ITEMS) (CAR (CDR ITEMS)) CONTEXT)
+           ITEMS CONTEXT REVERSED)
+        (QUOTE NIL))
+    (IF ITEMS
+        (QUOTE NIL)
+      (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) (QUOTE NIL)))))
+
+; Return the expanded proper list of standard pairs in one rule 8
+; substitution, wrapped in a singleton, or NIL. Each call consumes a
+; pair (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-INDUCTION-BINDINGS (PAIRS CONTEXT REVERSED)
+  (IF (CONSP PAIRS)
+      (IF (LIST-HAS-LENGTH-P (CAR PAIRS) (QUOTE 2))
+          ((LAMBDA (BINDING PAIRS CONTEXT REVERSED)
+             (IF BINDING
+                 (RESOLVE-INDUCTION-BINDINGS
+                  (CDR PAIRS) CONTEXT
+                  (CONS (CONS (CAR BINDING) (CONS (CDR BINDING) (QUOTE NIL)))
+                        REVERSED))
+               (QUOTE NIL)))
+           (RESOLVE-PROOF-BINDING (CAR (CAR PAIRS))
+                                  (CAR (CDR (CAR PAIRS))) CONTEXT)
+           PAIRS CONTEXT REVERSED)
+        (QUOTE NIL))
+    (IF PAIRS
+        (QUOTE NIL)
+      (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) (QUOTE NIL)))))
+
+; Return the expanded list of induction SUBSTITUTIONS in a singleton,
+; or NIL. Each call consumes one substitution (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-INDUCTION-SUBSTITUTIONS (SUBSTITUTIONS CONTEXT REVERSED)
+  (IF (CONSP SUBSTITUTIONS)
+      ((LAMBDA (FIRST SUBSTITUTIONS CONTEXT REVERSED)
+         (IF FIRST
+             (RESOLVE-INDUCTION-SUBSTITUTIONS
+              (CDR SUBSTITUTIONS) CONTEXT (CONS (CAR FIRST) REVERSED))
+           (QUOTE NIL)))
+       (RESOLVE-INDUCTION-BINDINGS (CAR SUBSTITUTIONS) CONTEXT (QUOTE NIL))
+       SUBSTITUTIONS CONTEXT REVERSED)
+    (IF SUBSTITUTIONS
+        (QUOTE NIL)
+      (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) (QUOTE NIL)))))
+
+; Return an expanded induction formula, measure and substitutions in
+; a singleton list, or NIL. All operands must resolve
+; (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-INDUCTION-OPERANDS (OPERANDS CONTEXT)
+  (IF (LIST-HAS-LENGTH-P OPERANDS (QUOTE 3))
+      ((LAMBDA (FORMULA MEASURE SUBSTITUTIONS)
+         (IF (IF FORMULA (IF MEASURE SUBSTITUTIONS (QUOTE NIL)) (QUOTE NIL))
+             (CONS (CONS (CAR FORMULA)
+                         (CONS (CAR MEASURE)
+                               (CONS (CAR SUBSTITUTIONS) (QUOTE NIL))))
+                   (QUOTE NIL))
+           (QUOTE NIL)))
+       (RESOLVE-PROOF-TERM (CAR OPERANDS) CONTEXT)
+       (RESOLVE-PROOF-TERM (CAR (CDR OPERANDS)) CONTEXT)
+       (RESOLVE-INDUCTION-SUBSTITUTIONS (CAR (CDR (CDR OPERANDS)))
+                                        CONTEXT (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; Return OPERANDS of rule TAG after resolving its term positions, in
+; a singleton list, or NIL. Other positions keep their written data
+; for the rule's shape check (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-RULE-OPERANDS (TAG OPERANDS CONTEXT)
+  (IF (EQUAL TAG (QUOTE 2))
+      (RESOLVE-FLAT-BINDINGS OPERANDS CONTEXT (QUOTE NIL))
+    (IF (EQUAL TAG (QUOTE 8))
+        (RESOLVE-INDUCTION-OPERANDS OPERANDS CONTEXT)
+      (IF (EQUAL TAG (QUOTE 12))
+          (RESOLVE-PROOF-TERMS OPERANDS CONTEXT (QUOTE T) (QUOTE NIL))
+        (IF (LIST-CONTAINS-P TAG (QUOTE (1 3 6 7)))
+            (RESOLVE-PROOF-TERMS OPERANDS CONTEXT (QUOTE NIL) (QUOTE NIL))
+          (CONS OPERANDS (QUOTE NIL)))))))
+
+; == Deductions and proof room ==
+
+; Return the number of leading premises of TAG, or NIL for a rule tag
+; that cannot head a deduction (spec/formats.md, section 6).
+(ACL2::defun RULE-PREMISE-COUNT (TAG)
+  (IF (LIST-CONTAINS-P TAG (QUOTE (0 2 3 12)))
+      (QUOTE 1)
+    (IF (LIST-CONTAINS-P TAG (QUOTE (4 5 8 9 10)))
+        (QUOTE 2)
+      (IF (LIST-CONTAINS-P TAG (QUOTE (1 6 7)))
+          (QUOTE 0)
+        (QUOTE NIL)))))
+
+; Return (WRAPPED . ROOM-LEFT) after charging the clause in WRAPPED,
+; or NIL on failure or budget overflow (spec/formats.md, section 8).
+(ACL2::defun CHARGE-PROOF-CLAUSE (WRAPPED ROOM)
+  (IF WRAPPED
+      ((LAMBDA (ROOM-LEFT WRAPPED)
+         (IF (< ROOM-LEFT (QUOTE 0))
+             (QUOTE NIL)
+           (CONS WRAPPED ROOM-LEFT)))
+       (CLAUSE-ROOM (CAR WRAPPED) ROOM) WRAPPED)
+    (QUOTE NIL)))
+
+; Return (CONCLUSION . ROOM-LEFT) for the atomic deduction REFERENCE, or
+; NIL. Named and ground facts are charged. Earlier deductions are reused
+; without a charge (spec/formats.md, sections 6 and 8).
+(ACL2::defun CHECK-ATOMIC-DEDUCTION (REFERENCE CONTEXT WORLD ROOM)
+  (IF (POSITIVE-INTEGER-P REFERENCE)
+      ((LAMBDA (ENTRY ROOM)
+         (IF ENTRY (CONS (CAR ENTRY) ROOM) (QUOTE NIL)))
+       (TAIL-AT-POSITION REFERENCE (CAR (CDR CONTEXT))) ROOM)
+    (IF (NEGATIVE-INTEGER-P REFERENCE)
+        (CHARGE-PROOF-CLAUSE (LOOKUP-GROUND-CLAUSE (UNARY-- REFERENCE) WORLD)
+                             ROOM)
+      (IF (IF (SYMBOLP REFERENCE) (QUOTE T) (STRINGP REFERENCE))
+          (CHARGE-PROOF-CLAUSE (LOOKUP-FACT REFERENCE WORLD) ROOM)
+        (QUOTE NIL)))))
+
+; Return (CONCLUSION . ROOM-LEFT) after applying TAG to its premises and
+; resolved OPERANDS, or NIL (spec/formats.md, sections 6 and 8).
+(ACL2::defun CHECK-RESOLVED-DEDUCTION (TAG PREMISES OPERANDS CONTEXT WORLD ROOM)
+  ((LAMBDA (RESOLVED TAG PREMISES CONTEXT WORLD ROOM)
+     (IF RESOLVED
+         (CHARGE-PROOF-CLAUSE (APPLY-RULE TAG PREMISES (CAR RESOLVED)
+                                          (CAR CONTEXT) WORLD ROOM)
+                              ROOM)
+       (QUOTE NIL)))
+   (RESOLVE-RULE-OPERANDS TAG OPERANDS CONTEXT)
+   TAG PREMISES CONTEXT WORLD ROOM))
+
+; Deduction recursion follows the nested premise subtrees strictly
+; contained in a tagged deduction. The premise loop also decreases
+; its count as it traverses the operands (spec/formats.md, section 6).
+(ACL2::mutual-recursion
+  ; Return (CONCLUSION . ROOM-LEFT) for a deduction in this fixed CONTEXT
+  ; and WORLD, or NIL (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN CHECK-DEDUCTION (DEDUCTION CONTEXT WORLD ROOM)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT DEDUCTION)))
+    (IF (CONSP DEDUCTION)
+        ((LAMBDA (COUNT DEDUCTION CONTEXT WORLD ROOM)
+           (IF (IF COUNT (PROPER-LIST-P (CDR DEDUCTION)) (QUOTE NIL))
+               (CHECK-DEDUCTION-PREMISES
+                (CAR DEDUCTION) (CDR DEDUCTION) COUNT (QUOTE NIL)
+                CONTEXT WORLD ROOM)
+             (QUOTE NIL)))
+         (RULE-PREMISE-COUNT (CAR DEDUCTION)) DEDUCTION CONTEXT WORLD ROOM)
+      (CHECK-ATOMIC-DEDUCTION DEDUCTION CONTEXT WORLD ROOM)))
+
+  ; Evaluate COUNT leading premises from OPERANDS, extending REVERSED
+  ; in evaluation order, then apply TAG. Nested premises see the same
+  ; CONTEXT and consume the same proof room (spec/formats.md, sections 6 and 8).
+  (COMMON-LISP::DEFUN CHECK-DEDUCTION-PREMISES
+    (TAG OPERANDS COUNT REVERSED CONTEXT WORLD ROOM)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT OPERANDS)))
+    (IF (EQUAL COUNT (QUOTE 0))
+        (CHECK-RESOLVED-DEDUCTION TAG (REVERSE-ONTO REVERSED (QUOTE NIL))
+                                   OPERANDS CONTEXT WORLD ROOM)
+      (IF (CONSP OPERANDS)
+          ((LAMBDA (RESULT TAG OPERANDS COUNT REVERSED CONTEXT WORLD)
+             (IF RESULT
+                 (CHECK-DEDUCTION-PREMISES
+                  TAG (CDR OPERANDS) (BINARY-+ COUNT (QUOTE -1))
+                  (CONS (CAR RESULT) REVERSED) CONTEXT WORLD (CDR RESULT))
+               (QUOTE NIL)))
+           (CHECK-DEDUCTION (CAR OPERANDS) CONTEXT WORLD ROOM)
+           TAG OPERANDS COUNT REVERSED CONTEXT WORLD)
+        (QUOTE NIL)))))
+
+; Return whether a successful deduction result proves GOAL
+; (spec/formats.md, section 6).
+(ACL2::defun DEDUCTION-PROVES-GOAL-P (RESULT GOAL)
+  (IF RESULT (CLAUSE-INCLUDED-P (CAR (CAR RESULT)) GOAL) (QUOTE NIL)))
+
+; Return whether the nonempty list DEDUCTIONS proves GOAL. Each step
+; consumes one outer deduction and records only its final clause
+; (spec/formats.md, section 6).
+(ACL2::defun CHECK-DEDUCTION-SEQUENCE (DEDUCTIONS GOAL EARLIER SYMBOLS WORLD ROOM)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT DEDUCTIONS)))
+  (IF (CONSP DEDUCTIONS)
+      ((LAMBDA (RESULT DEDUCTIONS GOAL EARLIER SYMBOLS WORLD)
+         (IF RESULT
+             (IF (CONSP (CDR DEDUCTIONS))
+                 (CHECK-DEDUCTION-SEQUENCE
+                  (CDR DEDUCTIONS) GOAL (CONS (CAR RESULT) EARLIER)
+                  SYMBOLS WORLD (CDR RESULT))
+               (IF (CDR DEDUCTIONS)
+                   (QUOTE NIL)
+                 (DEDUCTION-PROVES-GOAL-P RESULT GOAL)))
+           (QUOTE NIL)))
+       (CHECK-DEDUCTION (CAR DEDUCTIONS) (CONS GOAL (CONS EARLIER SYMBOLS))
+                        WORLD ROOM)
+       DEDUCTIONS GOAL EARLIER SYMBOLS WORLD)
+    (QUOTE NIL)))
+
+; Return whether a table with DATA = (SYMBOLS DEDUCTION ...) proves
+; GOAL, with a nonempty list of symbols and a nonempty deduction sequence
+; (spec/formats.md, section 6).
+(ACL2::defun CHECK-SYMBOL-TABLE-PROOF (DATA GOAL WORLD)
+  (IF (IF (CONSP DATA)
+          (IF (CONSP (CAR DATA)) (ALL-SYMBOLS-P (CAR DATA)) (QUOTE NIL))
+        (QUOTE NIL))
+      (CHECK-DEDUCTION-SEQUENCE
+       (CDR DATA) GOAL (QUOTE NIL) (CAR DATA) WORLD (PROOF-LIMIT))
+    (QUOTE NIL)))
+
+; Return whether one atomic or tagged deduction proves GOAL
+; with no earlier deductions and no aliases (spec/formats.md, section 6).
+(ACL2::defun CHECK-SINGLE-DEDUCTION (DEDUCTION GOAL WORLD)
+  (DEDUCTION-PROVES-GOAL-P
+   (CHECK-DEDUCTION DEDUCTION (CONS GOAL (QUOTE (NIL))) WORLD (PROOF-LIMIT))
+   GOAL))
+
+; Return whether PROOF proves GOAL in WORLD. Its first datum decides
+; table and one-deduction shorthand (spec/formats.md, section 6).
+(ACL2::defun CHECK-OBLIGATION-PROOF (PROOF GOAL WORLD)
+  (IF (CONSP PROOF)
+      (IF (EQUAL (CAR PROOF) (QUOTE 11))
+          (CHECK-SYMBOL-TABLE-PROOF (CDR PROOF) GOAL WORLD)
+        (IF (NONNEGATIVE-INTEGER-P (CAR PROOF))
+            (CHECK-SINGLE-DEDUCTION PROOF GOAL WORLD)
+          (CHECK-DEDUCTION-SEQUENCE
+           PROOF GOAL (QUOTE NIL) (QUOTE NIL) WORLD (PROOF-LIMIT))))
+    (CHECK-SINGLE-DEDUCTION PROOF GOAL WORLD)))
+
+; == By and lemma entries ==
+
+; Return (INPUTS . PROOFS) after taking COUNT entry operands from
+; DATA, or NIL when too few are present. REVERSED collects them
+; (spec/formats.md, section 6).
+(ACL2::defun SPLIT-ENTRY-OPERANDS (DATA COUNT REVERSED)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT DATA)))
+  (IF (EQUAL COUNT (QUOTE 0))
+      (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) DATA)
+    (IF (CONSP DATA)
+        (SPLIT-ENTRY-OPERANDS (CDR DATA) (BINARY-+ COUNT (QUOTE -1))
+                              (CONS (CAR DATA) REVERSED))
+      (QUOTE NIL))))
+
+; Return whether PROOFS and GOALS run out together and each proof
+; proves its goal. Each step consumes one of each (spec/formats.md, section 6).
+(ACL2::defun CHECK-OBLIGATION-PROOFS (PROOFS GOALS WORLD)
+  (IF (CONSP GOALS)
+      (IF (IF (CONSP PROOFS)
+              (CHECK-OBLIGATION-PROOF (CAR PROOFS) (CAR GOALS) WORLD)
+            (QUOTE NIL))
+          (CHECK-OBLIGATION-PROOFS (CDR PROOFS) (CDR GOALS) WORLD)
+        (QUOTE NIL))
+    (EQUAL PROOFS (QUOTE NIL))))
+
+; Return the world in which PENDING is published after exactly its
+; required proofs, or NIL (spec/formats.md, section 6).
+(ACL2::defun FINISH-PROVED-ENTRY (PENDING PREPARED PROOFS)
+  (IF (IF PREPARED
+          (CHECK-OBLIGATION-PROOFS PROOFS (CDR PREPARED) (CAR PREPARED))
+        (QUOTE NIL))
+      (FINISH-STATEMENT PENDING (CAR PREPARED))
+    (QUOTE NIL)))
+
+; Return the world after checking the by DATA for PENDING, or NIL.
+; Measures or witnesses precede the proofs (spec/formats.md, section 6).
+(ACL2::defun CHECK-BY-ENTRY (DATA PENDING WORLD)
+  ((LAMBDA (PARTS PENDING WORLD)
+     (IF PARTS
+         (FINISH-PROVED-ENTRY
+          PENDING (PREPARE-OBLIGATIONS PENDING (CAR PARTS) WORLD) (CDR PARTS))
+       (QUOTE NIL)))
+   (SPLIT-ENTRY-OPERANDS DATA (OBLIGATION-COUNT-INPUTS PENDING) (QUOTE NIL))
+   PENDING WORLD))
+
+; Return the world after checking a lemma with DATA =
+; (NAME PROOF LITERAL ...), or NIL (spec/formats.md, section 6).
+(ACL2::defun CHECK-LEMMA-ENTRY (DATA WORLD)
+  (IF (CONSP (CDR (CDR DATA)))
+      ((LAMBDA (PREPARED DATA)
+         (IF (IF PREPARED
+                 (CHECK-OBLIGATION-PROOF (CAR (CDR DATA))
+                                          (CDR (CDR DATA)) (CAR PREPARED))
+               (QUOTE NIL))
+             (FINISH-STATEMENT (CDR PREPARED) (CAR PREPARED))
+           (QUOTE NIL)))
+       (PREPARE-LEMMA (CAR DATA) (CDR (CDR DATA)) WORLD) DATA)
+    (QUOTE NIL)))
+
+; == Count sequence shape and continuation ==
+
+; A group is (CERTIFICATES . SELECTORS), with each selector held as
+; (FORMAL . REPETITIONS). Replacement of a group is ordered, and
+; repetitions are consumed one at a time without expanding the text.
+
+; Return (FORMAL . REPETITIONS) for a positive selector or a pair of
+; positive integers, or NIL (spec/formats.md, section 6).
+(ACL2::defun READ-COUNT-SELECTOR (DATA)
+  (IF (POSITIVE-INTEGER-P DATA)
+      (CONS DATA (QUOTE 1))
+    (IF (IF (LIST-HAS-LENGTH-P DATA (QUOTE 2))
+            (IF (POSITIVE-INTEGER-P (CAR DATA))
+                (POSITIVE-INTEGER-P (CAR (CDR DATA)))
+              (QUOTE NIL))
+          (QUOTE NIL))
+        (CONS (CAR DATA) (CAR (CDR DATA)))
+      (QUOTE NIL))))
+
+; Return (CERTIFICATES . REST) for the nonempty initial run of
+; negative integers from DATA, or NIL. REVERSED collects certificates
+; (spec/formats.md, section 6).
+(ACL2::defun READ-COUNT-CERTIFICATES (DATA REVERSED)
+  (IF (IF (CONSP DATA) (NEGATIVE-INTEGER-P (CAR DATA)) (QUOTE NIL))
+      (READ-COUNT-CERTIFICATES (CDR DATA) (CONS (CAR DATA) REVERSED))
+    (IF REVERSED
+        (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) DATA)
+      (QUOTE NIL))))
+
+; Return (SELECTORS . REST) for the nonempty run of selectors until
+; the next negative integer or exhaustion, or NIL for a bad run.
+; REVERSED collects decoded selectors (spec/formats.md, section 6).
+(ACL2::defun READ-COUNT-SELECTORS (DATA REVERSED)
+  (IF (IF (CONSP DATA)
+          (IF (NEGATIVE-INTEGER-P (CAR DATA)) (QUOTE NIL) (QUOTE T))
+        (QUOTE NIL))
+      ((LAMBDA (SELECTOR DATA REVERSED)
+         (IF SELECTOR
+             (READ-COUNT-SELECTORS (CDR DATA) (CONS SELECTOR REVERSED))
+           (QUOTE NIL)))
+       (READ-COUNT-SELECTOR (CAR DATA)) DATA REVERSED)
+    (IF REVERSED
+        (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) DATA)
+      (QUOTE NIL))))
+
+; A successful certificate scan that starts with an empty accumulator
+; consumes at least one element of DATA.
+(ACL2::local
+ (ACL2::DEFTHM COUNT-CERTIFICATE-REST-BOUND
+   (ACL2::IMPLIES
+    (READ-COUNT-CERTIFICATES DATA REVERSED)
+    (COMMON-LISP::<=
+     (BINARY-+ (IF REVERSED (QUOTE 0) (QUOTE 1))
+               (ACL2::ACL2-COUNT (CDR (READ-COUNT-CERTIFICATES DATA REVERSED))))
+     (ACL2::ACL2-COUNT DATA)))
+   KEYWORD::RULE-CLASSES KEYWORD::LINEAR))
+
+; A successful selector scan returns a suffix of DATA.
+(ACL2::local
+ (ACL2::DEFTHM COUNT-SELECTOR-REST-BOUND
+   (ACL2::IMPLIES
+    (READ-COUNT-SELECTORS DATA REVERSED)
+    (COMMON-LISP::<=
+     (ACL2::ACL2-COUNT (CDR (READ-COUNT-SELECTORS DATA REVERSED)))
+     (ACL2::ACL2-COUNT DATA)))
+   KEYWORD::RULE-CLASSES KEYWORD::LINEAR))
+
+; Return the groups from a count form's DATA, or NIL for a malformed
+; sequence. Each call takes a nonempty run of each kind before it
+; continues, and REVERSED collects the groups (spec/formats.md, section 6).
+(ACL2::defun READ-COUNT-GROUPS (DATA REVERSED)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT DATA)
+                KEYWORD::HINTS
+                (("Goal" KEYWORD::IN-THEORY
+                  (ACL2::DISABLE READ-COUNT-CERTIFICATES READ-COUNT-SELECTORS)))))
+  (IF (CONSP DATA)
+      ((LAMBDA (CERTIFICATES REVERSED)
+         (IF CERTIFICATES
+             ((LAMBDA (SELECTORS CERTIFICATES REVERSED)
+                (IF SELECTORS
+                    (READ-COUNT-GROUPS
+                     (CDR SELECTORS)
+                     (CONS (CONS (CAR CERTIFICATES) (CAR SELECTORS))
+                           REVERSED))
+                  (QUOTE NIL)))
+              (READ-COUNT-SELECTORS (CDR CERTIFICATES) (QUOTE NIL))
+              CERTIFICATES REVERSED)
+           (QUOTE NIL)))
+       (READ-COUNT-CERTIFICATES DATA (QUOTE NIL)) REVERSED)
+    (IF DATA (QUOTE NIL) (REVERSE-ONTO REVERSED (QUOTE NIL)))))
+
+; Return the GROUPS after consuming one entry of their first group.
+; Keep a repeated selector with its remaining count, or move to the
+; next selector or group (spec/formats.md, section 6).
+(ACL2::defun ADVANCE-COUNT-GROUPS (GROUPS)
+  ((LAMBDA (CERTIFICATES SELECTORS REMAINING-GROUPS)
+     ((LAMBDA (SELECTOR OTHER-SELECTORS CERTIFICATES REMAINING-GROUPS)
+        (IF (< (QUOTE 1) (CDR SELECTOR))
+            (CONS (CONS CERTIFICATES
+                        (CONS (CONS (CAR SELECTOR)
+                                    (BINARY-+ (CDR SELECTOR) (QUOTE -1)))
+                              OTHER-SELECTORS))
+                  REMAINING-GROUPS)
+          (IF OTHER-SELECTORS
+              (CONS (CONS CERTIFICATES OTHER-SELECTORS) REMAINING-GROUPS)
+            REMAINING-GROUPS)))
+      (CAR SELECTORS) (CDR SELECTORS) CERTIFICATES REMAINING-GROUPS))
+   (CAR (CAR GROUPS)) (CDR (CAR GROUPS)) (CDR GROUPS)))
+
+; == Count certificate checking ==
+
+; Return whether the ground clause numbered INDEX, with VARIABLE in
+; place of ACL2::X, is included in GOAL. Substituting one variable
+; for another preserves the clause size (spec/formats.md, section 6).
+(ACL2::defun CHECK-GROUND-CERTIFICATE (INDEX VARIABLE GOAL WORLD)
+  ((LAMBDA (FACT VARIABLE GOAL)
+     (IF FACT
+         (CLAUSE-INCLUDED-P
+          (SUBSTITUTE-CLAUSE
+           (CAR FACT) (CONS (CONS (QUOTE ACL2::X) VARIABLE) (QUOTE NIL)))
+          GOAL)
+       (QUOTE NIL)))
+   (LOOKUP-GROUND-CLAUSE (UNARY-- INDEX) WORLD) VARIABLE GOAL))
+
+; Return whether the certificates prove the nonempty list GOALS.
+; Consume one goal at each step. Reuse the last certificate when
+; needed and require every certificate to be used
+; (spec/formats.md, section 6).
+(ACL2::defun CHECK-COUNT-OBLIGATIONS (GOALS CERTIFICATES VARIABLE WORLD)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT GOALS)))
+  (IF (IF (CONSP GOALS)
+          (CHECK-GROUND-CERTIFICATE (CAR CERTIFICATES) VARIABLE
+                                    (CAR GOALS) WORLD)
+        (QUOTE NIL))
+      (IF (CONSP (CDR GOALS))
+          (CHECK-COUNT-OBLIGATIONS
+           (CDR GOALS) (IF (CDR CERTIFICATES) (CDR CERTIFICATES) CERTIFICATES)
+           VARIABLE WORLD)
+        (EQUAL (CDR CERTIFICATES) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; Return the world after proving PENDING with its prepared count
+; measure goals and CERTIFICATES, or NIL (spec/formats.md, section 6).
+(ACL2::defun FINISH-COUNT-ENTRY (PENDING PREPARED VARIABLE CERTIFICATES)
+  (IF (IF PREPARED
+          (CHECK-COUNT-OBLIGATIONS
+           (CDR PREPARED) CERTIFICATES VARIABLE (CAR PREPARED))
+        (QUOTE NIL))
+      (FINISH-STATEMENT PENDING (CAR PREPARED))
+    (QUOTE NIL)))
+
+; Return the world after checking the recursive definition PENDING
+; against the first selector in GROUP and its certificates, or NIL.
+; Exactly one function may be pending (spec/formats.md, section 6).
+(ACL2::defun CHECK-COUNT-ENTRY (GROUP PENDING WORLD)
+  (IF (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::DEFINE))
+          (EQUAL (OBLIGATION-COUNT-INPUTS PENDING) (QUOTE 1))
+        (QUOTE NIL))
+      ((LAMBDA (SELECTOR FORMALS CERTIFICATES PENDING WORLD)
+         ((LAMBDA (VARIABLE SELECTOR CERTIFICATES PENDING WORLD)
+            (IF VARIABLE
+                (FINISH-COUNT-ENTRY
+                 PENDING
+                 (PREPARE-OBLIGATIONS PENDING (CONS SELECTOR (QUOTE NIL))
+                                      WORLD)
+                 VARIABLE CERTIFICATES)
+              (QUOTE NIL)))
+          (ELEMENT-AT-POSITION SELECTOR FORMALS)
+          SELECTOR CERTIFICATES PENDING WORLD))
+       (CAR (CAR (CDR GROUP)))
+       (CAR (CDR (CAR (STATEMENT-DEFINITIONS PENDING))))
+       (CAR GROUP) PENDING WORLD)
+    (QUOTE NIL)))

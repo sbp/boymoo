@@ -17,13 +17,13 @@
 # Given STEP, it runs ground, facts, edge, texts, admission or counts.
 # The admission-texts and admission-products steps check the repository
 # texts and the generated texts respectively, using fresh ACL2 sessions
-# (checks/admission.py). The generated texts come from checker.build,
-# compiler.build, compiler.bootstrap, bootstrap.build and prover.compiled. The
+# (checks/admission.py). The generated texts come from compiler.build,
+# compiler.bootstrap, bootstrap.build and prover.compiled. The
 # admission-exports step checks the book documents from export.books.
 # The startup source checks compare the ground theory and the
 # initial-world export with ACL2.
-# The admission-books step takes an optional component name: checker,
-# compiler or prover. It checks the Light books through native inclusion
+# The admission-books step takes an optional component name, compiler
+# or prover. It checks the Light books through native inclusion
 # of the source copies that the component's build certifies.
 # Given K and N, with 0 < K <= N, texts, admission-texts and
 # admission-exports take one share.

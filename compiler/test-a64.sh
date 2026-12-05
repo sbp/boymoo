@@ -108,7 +108,7 @@ clang -arch arm64 -c "$dir/example.s" -o "$dir/example.o"
 otool -s __TEXT __text "$dir/example.o" > "$dir/example.text"
 
 printf 'aBc' > "$dir/payload"
-. checker/quote.sh
+. compiler/target.sh
 {
     printf '(BOYMOO-COMPILER::A64-BYTES (BOYMOO-COMPILER::REVERSE-ONTO (COMMON-LISP::QUOTE ('
     awk -F '|' '{ item[NR] = $2 } END { for (i = NR; i > 0; i--) printf "%s%s", (i == NR ? "" : " "), item[i] }' "$dir/examples"

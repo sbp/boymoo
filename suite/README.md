@@ -1,6 +1,6 @@
 # The commit suite
 
-`sh test.sh`, run from the root of the repository, is the one test to pass before a commit. It runs every test, check, proof and build of the repository as a set of jobs, in parallel, and skips each job whose inputs, deps and tools are unchanged since it passed. It ends with `suite: all passed` and status 0, or with `suite: failed` and a non-zero status.
+`sh test.sh`, run from the root of the repository, runs the registered tests, checks, proofs and builds. It schedules jobs within the core and memory budgets and skips each job whose inputs, dependencies and tools are unchanged since it passed. It ends with `suite: all passed` and status 0, or with `suite: failed` and a non-zero status.
 
 ```
 sh test.sh [--all] [--jobs N] [--mem MB] [--list] [--only PATTERN]... [--keep-going] [--verbose]
@@ -18,30 +18,23 @@ sh test.sh [--all] [--jobs N] [--mem MB] [--list] [--only PATTERN]... [--keep-go
 
 ## What it runs
 
-Each file `suite/jobs/AREA.py` defines a function `jobs(ctx)` that returns the jobs of one part of the repository, and `sh test.sh --list` prints them all. Together they run every check that these scripts make, at least once and on the same inputs:
+Run `sh test.sh --list` from the repository root to see the registered jobs. Each `suite/jobs/AREA.py` supplies the jobs for one area. To list the forms test and all its prerequisites, run `sh test.sh --list --only forms.test`. To run that selection with one job at a time, use `sh test.sh --jobs 1 --only forms.test`.
 
-- `checks/run.sh` checks the startup sources and runs fresh ACL2 admission for repository texts (`checks.admission.texts.*`), certified Light books (`checks.admission.books.*`), exported books (`checks.admission.exports.*`) and build products (`checks.admission.products`). The suite also runs `checks/texts.sh` and `checks/agree.sh`.
-- `export/run.sh`, with its read-back and its measure, and `export/prove.sh` with its five sets of proofs;
-- `runner/test.sh`, `canonicaliser/test.sh` and `forms/test.sh`;
-- `checker/test.sh`, `checker/proofs/guards.sh` and `checker-js/test.sh`, with the stress test and the oracle of `checker-js/README.md`;
-- `review/termination/run.sh`, `review/self/run.sh` and `review/steps/run.sh`;
-- `prover/test-all.sh`, after `prover/build-all.sh` and `compiler/build-prover.sh`;
-- the compiler's proofs (`compiler/proofs/certify.sh` and `certify-sets.sh`), its bootstrap, `compiler/test-front.sh` compiled and with `--reference`, `test-symbols.sh`, `test-numbers.sh`, `test-a64.sh`, `test-x64.sh`, `test-checker.sh`, the part of `test-targets.sh` that runs no container, and `compiler/model/core-test.sh` and `a64-test.sh`;
-- the bootstrap, `bootstrap/run.sh` for each of its five targets, the tests of its macOS `core.native` (`bootstrap/test/programs.py`, `features.py` and `text.py`), the tests of `bootstrap/light-to-core.core` (`bootstrap/test/light-test.sh` and the prover's comparison of `light-run.sh`) and its end-to-end check (`bootstrap/test/light-bootstrap.sh`).
+On 2026-12-05, `sh test.sh --jobs 1 --list --only forms.test` listed the forms test with its six prerequisites. `sh test.sh --jobs 1 --list --only checker.admission` listed the checker jobs through the final ACL2 source check.
 
-Work that several scripts repeat is done once, but every distinct comparison is made: every case by the checker on the reference runner, by the compiled checker, by `checker-js` and by the checker's functions inside ACL2, against its `verdict.txt`; every book of `export/books.txt` by the compiled checker and by `checker-js`, and the books of `checker/runner-books.txt` also by the checker on the reference runner, which must all agree; and the skips of every book written by `checker/skips.py`, `checker-js/skips.js` and the forms tool, which must have the same canonical text. Long scripts run in slices: each slice is a job, so that the slices run at once and a change reruns only the slices it touches.
+| Area | Scripts and checks |
+|---|---|
+| Startup and event admission | `checks/run.sh` checks startup agreement and compares the specified behavior with ACL2. Admission jobs check repository texts, certified Light books, exported books and generated native texts. The canonical reader comparison uses `checks/texts.sh`. |
+| Checker | `checker.build` compiles the ACL2 Core checker. `checker.cases.*` compares expected case verdicts with the compiled checker, the same source on the reference runner and the independent JavaScript checker. `checker.self` checks the closure and verdict of its own statement projection. `checker.admission` checks the Core sources in fresh ACL2. |
+| Exported books | `checker.books.*` uses `checker/test-books.sh` for the book verdicts. The Python, JavaScript and forms skip writers must agree on the certificate. The compiled and JavaScript checkers must agree on the verdict. The `checker.books.runner.*` jobs also check the selected books through the reference runner. |
+| Export and exporter proofs | The export jobs certify the exporter, write the startup library and export the manifest books with readback. The proof jobs run the ACL2 proof sets described in the exporter guide. |
+| Prover and review | The prover jobs certify its books, compile the driver and run its proof tables. The review jobs check the self certificate, replay deductions in ACL2 and compare termination obligations with ACL2's conjectures. |
+| Runner, compiler and tools | The jobs build the reference runner, the compiler, the canonicaliser and the forms tool. They compare the compiled tools with the reference runner, exercise the compiler's targets and ACL2 models and certify compiler proof books. |
+| Bootstrap | The jobs build the seed chain and test the native Core runner, Light-to-Core translation and compiler self-compilation. |
 
-`sh test.sh --only suite.` runs `suite/selftest.py`, the tests of the suite itself (see below).
+`sh test.sh --only suite.` selects the suite scheduler's own tests, described below.
 
-The suite leaves out, and nothing it runs replaces:
-
-- the Linux run of `compiler/test-targets.sh`, which needs docker;
-- the runs of the bootstrap's `core.native` for its targets other than macOS, which need Linux, an emulator or a WebAssembly runtime;
-- the prover's run on the library (`prover/library.sh`);
-- `prover/books.sh` with `-f`;
-- the benchmarks (`runner/bench.sh`, `runner/prelude.sh`, `compiler/bench/`);
-- the fast runner (`runner-fast/`), which nothing in the repository runs;
-- the checker on the reference runner on every book: `checks/agree.sh` runs it on all the books of `export/books.txt`, and the suite only on those of `checker/runner-books.txt`, which that file says how it chose; on every book the compiled checker and `checker-js` must agree, and the reference runner runs every case.
+Run `sh checks/agree.sh` for reference execution on every exported book. The suite uses reference execution on the books selected by its checker job definitions. Prover runs that generate the startup certificate or regenerate all book proofs, compiler and runner benchmarks, the fast runner tests and the container runs of `compiler/test-targets.sh` have separate commands in their component guides.
 
 ## How it decides what to skip
 
@@ -132,55 +125,11 @@ Everything the suite writes is under `build/suite/`:
 ## What it does not catch
 
 - A file that a job reads but does not name, directly or through its deps. This is the duty of each file of jobs.
-- A tool other than the five named in `tools`, such as `sed`, `awk`, `timeout` or `zsh`, beyond its place on the `PATH`, which enters every key: a tool changed in place under the same path is not seen.
+- A tool other than the five named in `tools`, such as `sed`, `awk` or `timeout`, can change at the same location without changing the job key. The `PATH` still enters every key.
 - A process that a job starts in a new session of its own (with `setsid`), which the suite cannot find to stop.
 - A build stopped half way, by a timeout or an interrupt, leaves its outputs as they were when it stopped, which may be incomplete, until the suite runs it again; scripts run by hand meanwhile see them so.
 - A test whose result depends on time or load, such as a time limit inside a script, can pass or fail on the same key; the suite records a pass and does not repeat it.
 
-## How long it takes
+## Run measurements
 
-The times below are those of runs on an Apple M1 (4 performance and 4 efficiency cores) with 16 GB of memory.
-
-**From nothing.** `sh test.sh --all --verbose`, run on 2026-11-29 from 03:20 to 03:41 with nothing else running, when every build's definition had changed since its last pass, so that every build started from nothing: 199 jobs passed in 1,235 seconds of wall time. The jobs took 9,626 core-seconds (the seconds of each job times the cores it declares), which is 1,203 seconds on 8 cores, and fewer than 7 of the 8 cores were busy in one minute of the run alone: the run is bound by the amount of work, not by its longest chain. That chain, by the times measured in the run, is 826 seconds:
-
-| Job | Seconds |
-|---|---:|
-| `export.certify` | 185 |
-| `export.library` | 4 |
-| `prover.build` | 333 |
-| `prover.compiled` | 178 |
-| `prover.test.h2.3` | 127 |
-
-Times for selected groups of jobs:
-
-| Jobs | Number | Core-seconds |
-|---|---:|---:|
-| `checker.books.*` | 86 | 1,737 |
-| `prover.build` | 1 | 1,331 |
-| `proofs.export.faithful.*` | 3 | 833 |
-| `export.books` | 1 | 778 |
-| `prover.test.*` | 14 | 765 |
-| `review.termination.*` | 9 | 593 |
-| `checker.cases.*` | 12 | 327 |
-| `proofs.export.guards` | 1 | 318 |
-| `proofs.export.well-formed` | 1 | 268 |
-
-The longest single jobs were `proofs.export.faithful.2` (456 seconds), `prover.build` (333), `proofs.export.faithful.1` (326), `proofs.export.guards` (318) and `proofs.export.well-formed` (268); each ends well before the run does. ACL2 runs two to five times more slowly with eight jobs at once than alone, since four of the eight cores are efficiency cores and memory is shared.
-
-**Unchanged.** `time -p sh test.sh`, run at once after that run: all 199 jobs unchanged since a passing run, in 3.9 seconds for the whole command.
-
-**One change.** Each of these runs, on 2026-11-29, followed a run that passed with nothing changed. A comment line was added at the end of one file, `sh test.sh --verbose` was run, the file was restored byte for byte (`cmp`), and `sh test.sh --verbose` was run again; the second run reran the same jobs.
-
-| Change | Jobs that ran | Wall time | On restoring |
-|---|---:|---:|---:|
-| a comment in `runner/eval.c` | 1 | 4 s | 4 s |
-| a comment in `export/export.lsp` | 45 | 556 s | 564 s |
-| a comment in `checker/base.lisp` | 37 | 227 s | 242 s |
-| a comment in `compiler/compile.lisp` | 1 | 25 s | 25 s |
-
-- `runner/eval.c`: `runner.build` alone. The runner came out the same bytes, so no job after it ran.
-- `export/export.lsp`: the 11 jobs that read it (`export.library`, `export.books`, `checker.build`, `compiler.build`, `compiler.a64`, `prover.build`, `proofs.export.guards`, `proofs.export.structure`, `proofs.export.well-formed`, `proofs.model.a64` and `runner.values`). The library and the books came out the same bytes, so no job that reads them ran again. The checker's, the compiler's and the prover's builds, which start from nothing on such a change, wrote new certificates, so the 33 jobs that use the checker's books ran again, with `prover.compiled`. The compiler's two builds, `compiler.build` and `compiler.a64`, share only the four program texts that the jobs after them give the reference runner (`compiler.statements`, `compiler.program`, `ground.program` and `library.statements`), and these came out the same bytes, so no job after them ran. The compiled checker and the compiled prover came out the same bytes, so no job after them ran either.
-- `checker/base.lisp`: `checker.build`, `proofs.export.round-trip` and `prover.build`, which built on its outputs (46 seconds), then the same 33 jobs that use the checker's books, and `prover.compiled`. The compiled checker and the compiled prover came out the same bytes, so the 80 jobs `checker.books.1` to `checker.books.80` and the 14 jobs `prover.test.*` did not run.
-- `compiler/compile.lisp`: `compiler.build` alone. Its new certificates are not among its shared outputs, and its four program texts came out the same bytes, so no job after it ran.
-
-**Nothing changed.** `time -p sh test.sh`, after those runs: all 199 jobs unchanged since a passing run, in 3.9 seconds.
+`sh test.sh --verbose` reports jobs as they start and gives the critical path when the run finishes. `build/suite/times.json` records the last passing duration of each job, and `build/suite/last-run.json` records the measured critical path for the run. Run `sh test.sh --all --verbose` to measure every selected job without reuse of passing records.

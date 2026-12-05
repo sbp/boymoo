@@ -1,10 +1,11 @@
 #!/bin/sh
-# The bootstrap as four runs:
+# The bootstrap builds the compiler and then the checker:
 #
 #   alpha.native beta-to-alpha.alpha gamma-to-native.beta > gamma-to-native.alpha
 #   alpha.native gamma-to-native.alpha native STARTUP core.gamma > core.native
 #   core.native light-to-core.core core-to-native.light > core-to-native.core
 #   core.native core-to-native.core core-to-native.core > core-to-native.native
+#   core-to-native.native checker.core > checker.native
 #
 # Usage, from the root of the repository: sh bootstrap/run.sh [native]
 #
@@ -15,7 +16,7 @@
 # into build/bootstrap/. The first two runs use the alpha interpreter for
 # this machine, bootstrap/alpha.macos, alpha.x64 or alpha.a64 as above,
 # copied into build/bootstrap/ and made executable there, and ALPHA may name
-# another command to use instead. The last two runs are made
+# another command to use instead. The remaining runs are made
 # only where core.native runs here, that is, where native is the target of
 # this machine; the many-pass compiler has no target rv64 or wasm, so they
 # are not made for those.
@@ -30,7 +31,7 @@
 # The rest of its input begins after the line feed that ends that line, and
 # core.native gives it to the entry function as a string.
 #
-# The last two runs compile the many-pass compiler, core-to-native, from
+# The third and fourth runs compile the many-pass compiler, core-to-native, from
 # its ACL2 Light source, with core.native interpreting each program.
 # light-to-core.core is a compiler from ACL2 Light to ACL2 Core, written in
 # ACL2 Core, whose text ends with its entry event. LIGHT_TO_CORE names
@@ -56,7 +57,9 @@
 # under a name of its own and renames it when the run ends, so that the
 # output of the run before stays usable while a run goes on. Where
 # LIGHT_TO_CORE or COMPILER_SOURCES names no file or directory, the script
-# says so on standard error and makes only the first two runs.
+# says so on standard error and makes only the first two runs. The final
+# run gives the compiler the checker source files in ACL2 Core and uses
+# the same entry event as sh checker/build.sh.
 
 set -eu
 . compiler/target.sh
@@ -109,15 +112,8 @@ then
   exit 0
 fi
 
-for book in package.lsp a64.lisp read.lisp index.lisp qir.lisp abi.lisp isel.lisp \
-  rega.lisp emit.lisp x64-emit.lisp proofs/rega-check.lisp data.lisp resolve.lisp \
-  simplify.lisp lower.lisp expand.lisp rt-qir.lisp opt.lisp sha256.lisp macos.lisp \
-  linux.lisp runtime.lisp x64.lisp x64-runtime-memory.lisp x64-runtime-numbers.lisp \
-  x64-runtime-primitives.lisp x64-runtime.lisp compile.lisp
-do
-  sed '/^(include-book /d' "$sources/$book"
-  printf '\n'
-done > "$out/core-to-native.light"
+COMPILER_SOURCES=$sources sh bootstrap/test/light-text.sh . compiler \
+  > "$out/core-to-native.light"
 
 cat "$light" "$out/core-to-native.light" \
   | "$out/core.$native" > "$out/core-to-native.core.$$"
@@ -140,3 +136,5 @@ mv "$out/startup.lisp.$$" "$out/startup.lisp"
 } | "$out/core.$native" > "$out/core-to-native.$native.$$"
 chmod +x "$out/core-to-native.$native.$$"
 mv "$out/core-to-native.$native.$$" "$out/core-to-native.$native"
+
+COMPILER="$out/core-to-native.$native" sh checker/build.sh "$out/checker.$native"

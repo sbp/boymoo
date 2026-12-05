@@ -1,25 +1,18 @@
 """Confirms that the checker calls only what ACL2 Core allows it.
 
-Usage: python3 checker/closed.py GROUND LIBRARY STATEMENTS
+From the repository root, run python3 -B checker/closed.py GROUND LIBRARY STATEMENTS.
 
-GROUND is spec/ground.txt, LIBRARY the checker's library, which
-checker/build.sh writes from ACL2's, and STATEMENTS the exported statements
-of the checker.  Every function called in a body of a define statement of
-LIBRARY, at any depth outside a constant, must be one of the primitives of
-GROUND, one of the functions that GROUND defines or one that LIBRARY
-defines; and every function called so in STATEMENTS must be one of those or
-one that STATEMENTS defines.  It prints one line, "closed: N functions
-defined, each calling only primitives, ground functions, functions of the
-library and functions defined", or the names of the functions called that
-are none of these; the exit status is 0 only in the first case.  It reads
-the forms of the files with checks/reader.py, whatever their layout, with
-the packages that the three files declare.
+GROUND is spec/ground.txt. LIBRARY and STATEMENTS are the startup library
+selected for the checker and its projected statements. Each definition in
+LIBRARY may call primitives and functions defined by GROUND or LIBRARY.
+Definitions in STATEMENTS may also call functions defined by STATEMENTS.
+The exit status is 0 if all calls are available. Otherwise the command
+prints the names of the unavailable functions and exits with status 1.
 """
 
-import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checks"))
+sys.path.insert(0, "checks")
 import reader  # noqa: E402
 
 QUOTE = ("sym", b"COMMON-LISP", b"QUOTE")

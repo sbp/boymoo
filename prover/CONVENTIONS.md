@@ -27,7 +27,7 @@ Every book begins `(in-package "BOYMOO-PROVER")`, the package of `prover/package
 
 ## What a book may use
 
-- The functions that are there when ACL2 starts and are in logic mode, and the functions of the books before it. No `include-book` of a book outside `prover/`. No `state`, no stobj, no array, no `hons`, no `memoize`; `defmacro` for plain abbreviation only.
+- The functions that are there when ACL2 starts and are in logic mode, and the functions of the books before it. The tactic books use the shared prover books and their own sets. The driver's checked entry uses the native checker book. No `state`, no stobj, no array, no `hons`, no `memoize`; `defmacro` for plain abbreviation only.
 - No `mv` and no `mv-let`: return a list or a pair.
 - Every function is in logic mode, and ACL2 must admit it with at most a declared measure: no hint, no lemma. A recursion that has no such measure takes a counter (`prover/FAILURES.md`, "fuel").
 - No guard is verified. Each book has `(set-verify-guards-eagerness 0)` after its `in-package`, and its functions declare no guard.
@@ -40,8 +40,8 @@ Every book begins `(in-package "BOYMOO-PROVER")`, the package of `prover/package
 From the root, with ACL2 8.7:
 
 - `sh prover/build.sh` certifies the shared books and T1's and exports the last; `sh prover/SET/build.sh` does the same for a set, and `sh prover/driver/build.sh` for the driver, once every set is built.
-- `sh prover/build-all.sh` does all of that in order, the ten other sets four at a time, longest first. `sh compiler/build-prover.sh` then builds the driver and compiles it, with every set, to `build/compiler/prover`, and `sh compiler/build-checker.sh` compiles the checker in ACL2 Core to `build/compiler/checker`. `sh prover/test-all.sh` runs the driver's test and then the tests of the eleven sets, three at a time, longest first; the driver's table has inputs that are statements of the library, whose aids `sh review/termination/run.sh` writes in its first step, `sh review/termination/one.sh :library`, so one of those commands must have been run first.
+- `sh prover/build-all.sh` builds the tactic sets and driver. `sh compiler/build-prover.sh` compiles the driver and tactics to `build/compiler/prover`. `sh prover/test-all.sh` runs the driver and tactic tables. The driver's startup-event inputs use the aids in `build/termination/library.measures`, written by `sh review/termination/one.sh :library`.
 - `sh prover/SET/acl2-run.sh -v` (`sh prover/acl2-run.sh -v` for T1) reads terms from standard input, in the format of `spec/formats.md`, and prints the value of each, evaluated in ACL2 with the set's certified books; a term with no value prints `no value`.
-- **The checkers judge.** `sh prover/driver/test.sh` has the compiled driver write a proof file for each input of `prover/driver/expected.tsv`, and has the compiled checker in ACL2 Core (`compiler/check.sh`) and the JavaScript checker (`checker-js/check.sh`) judge it. The two must give the same verdict, and the verdict and the number of obligations proved must be the table's. `sh prover/SET/test.sh` (`sh prover/test.sh` for T1) is the same test with that set alone and the table `prover/SET/expected.tsv`; it needs the compiled driver and checker built.
+- `sh prover/driver/test.sh` generates a certificate for every input in `prover/driver/expected.tsv`. The compiled checker, the checker on the reference runner and the JavaScript checker must agree with the table. `sh prover/SET/test.sh` runs one set with the table in its directory. `sh prover/test.sh` runs T1.
 - **What makes a change right.** A proof is right when both checkers accept it, whatever its text. A change to a set is right when every row of the tables still holds, or holds with more obligations proved, in which case the row is written again with `sh prover/driver/test.sh --sets SET --record`.
 - ACL2 only admits the books and exports them. It never helps to find or to check a proof.

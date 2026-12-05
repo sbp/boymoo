@@ -73,7 +73,7 @@ input_at() {
   path=$(sed -n "$1p" "$work.paths")
 }
 
-input PACKAGES spec/ground.txt
+input GROUND spec/ground.txt
 while [ "$1" = -p ]
 do
   [ $# -ge 2 ] || usage
@@ -222,7 +222,11 @@ then
   then
     needs "$RUNNER" runner.build
   else
-    make -s -f runner/Makefile > /dev/null || exit 2
+    if ! make -s -f runner/Makefile > "$work.runner-build" 2>&1
+    then
+      cat "$work.runner-build" >&2
+      exit 2
+    fi
   fi
 fi
 memory=

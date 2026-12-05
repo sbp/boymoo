@@ -8,7 +8,7 @@
 ;
 ; The input is a frame, as for the compiled canonicaliser
 ; (canonicaliser/entry.core). Its fields are: the operation; FIRST and LAST,
-; in decimal; and then, for each input, its role (PACKAGES, ROOTS, CALLERS,
+; in decimal; and then, for each input, its role (GROUND, PACKAGES, ROOTS, CALLERS,
 ; KNOWN or SUBJECT) and its text, two fields.
 ;
 ; The value is the text that the operation writes, canonical text or
@@ -21,15 +21,17 @@
 ; The role whose name is the string NAME.
 (ACL2::defun ROLE-NAMED (NAME)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
-    (IF (EQUAL NAME (QUOTE "PACKAGES"))
-        (QUOTE PACKAGES)
-      (IF (EQUAL NAME (QUOTE "ROOTS"))
-          (QUOTE ROOTS)
-        (IF (EQUAL NAME (QUOTE "CALLERS"))
-            (QUOTE CALLERS)
-          (IF (EQUAL NAME (QUOTE "KNOWN"))
-              (QUOTE KNOWN)
-            (QUOTE SUBJECT))))))
+    (IF (EQUAL NAME (QUOTE "GROUND"))
+        (QUOTE GROUND)
+      (IF (EQUAL NAME (QUOTE "PACKAGES"))
+          (QUOTE PACKAGES)
+        (IF (EQUAL NAME (QUOTE "ROOTS"))
+            (QUOTE ROOTS)
+          (IF (EQUAL NAME (QUOTE "CALLERS"))
+              (QUOTE CALLERS)
+            (IF (EQUAL NAME (QUOTE "KNOWN"))
+                (QUOTE KNOWN)
+              (QUOTE SUBJECT)))))))
 
 ; The inputs that the fields FIELDS give, two fields each: a list of pairs
 ; (ROLE . TEXT).

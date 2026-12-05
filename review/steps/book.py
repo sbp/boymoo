@@ -1,8 +1,10 @@
 """Translate the checker's trace into ACL2 events."""
 
 from functools import lru_cache
+from itertools import islice
 import os
 import sys
+from typing import NamedTuple
 
 sys.path.insert(0, "checks")
 import reader
@@ -15,9 +17,8 @@ def symbol(package, name):
 NIL = symbol("COMMON-LISP", "NIL")
 T = symbol("COMMON-LISP", "T")
 QUOTE = symbol("COMMON-LISP", "QUOTE")
-RULES = ("fact", "instantiate", "subsume", "cut", "substitute", "beta",
-         "compute", "induct")
-READER_FUNCTIONS = (symbol("BOYMOO", "NEXT-CORE-FORM"), symbol("BOYMOO", "CORE-CONTROL"))
+NOT = symbol("COMMON-LISP", "NOT")
+MINIMAL = "(theory 'minimal-theory)"
 SHARE_AT = 4096
 
 
@@ -29,6 +30,12 @@ class Pair:
     def __init__(self, car, cdr):
         self.car, self.cdr = car, cdr
         self.size = min(SHARE_AT, 1 + datum_size(car) + datum_size(cdr))
+
+
+class Step(NamedTuple):
+    name: str
+    clause: object
+    reason: str = ""
 
 
 def datum_size(value):
@@ -43,20 +50,19 @@ def elements(value):
         raise ValueError("A list in the trace has a dotted tail.")
 
 
-def read_trace(path, packages):
-    """The verdict, the records and the nodes of the trace that
-    review/steps/trace.lsp writes: forms (atom D), (pair A D) and (root N),
-    read as whole forms, since a string or a character in an atom may hold a
-    line feed. Every symbol in the trace is written with its package, one of
-    the table PACKAGES (checks/reader.py's packages_of)."""
+def read_trace(path):
+    """Read the verdict and the directed acyclic graph of trace records."""
     nodes = []
     with path.open("rb") as trace:
-        for kind, args in reader.forms(trace.read(), packages):
+        for kind, args in reader.forms(trace.read()):
             if kind == b"pair":
                 car, cdr = args
                 nodes.append(Pair(nodes[car], nodes[cdr]))
             elif kind == b"atom":
                 nodes.append(args[0])
+            elif kind == b"symbol":
+                package, name = args
+                nodes.append(("sym", package[1], name[1]))
             elif kind == b"root":
                 root = nodes[args[0]]
                 return root.car[1].decode("ascii"), list(elements(root.cdr)), nodes
@@ -122,6 +128,52 @@ def clear_caches():
     term_symbols.cache_clear()
 
 
+def order_variables(clause):
+    """Visit each variable by first occurrence in a term position."""
+    variables = {}
+    todo = list(reversed(list(elements(clause))))
+    while todo:
+        term = todo.pop()
+        if not isinstance(term, Pair):
+            variables[term] = None
+        elif term.car != QUOTE:
+            todo.extend(reversed(list(elements(term.cdr))))
+    return variables
+
+
+def at_position(values, index):
+    return next(islice(elements(values), index - 1, index))
+
+
+def at_path(clause, path):
+    value = at_position(clause, path[0])
+    for index in path[1:]:
+        value = at_position(value.cdr, index)
+    return value
+
+
+def match_instances(pairs):
+    """Find the bindings for the premise theorem's simultaneous instance."""
+    bindings = {}
+    todo = list(pairs)
+    while todo:
+        pattern, value = todo.pop()
+        if not isinstance(pattern, Pair):
+            if bindings.setdefault(pattern, value) != value:
+                raise ValueError("A repeated variable has different values in a trace match.")
+        elif pattern.car == QUOTE:
+            if pattern is not value:
+                raise ValueError("Different constants in a trace match.")
+        else:
+            if not isinstance(value, Pair) or pattern.car != value.car:
+                raise ValueError("Different function positions in a trace match.")
+            args, actuals = list(elements(pattern.cdr)), list(elements(value.cdr))
+            if len(args) != len(actuals):
+                raise ValueError("Different arities in a trace match.")
+            todo.extend(zip(args, actuals))
+    return bindings.items()
+
+
 # The computed hint for a definition's measure conjecture, as events that
 # define it with names that begin with PREFIX.  For a goal with a literal
 # (o< ...) or (o-p ...), the hint uses each termination proof among NAMES
@@ -156,7 +208,7 @@ def measure_hint_events(prefix):
 
 
 class Book:
-    def __init__(self, directory, records, nodes, refused):
+    def __init__(self, directory, records, nodes, refused, ground_facts):
         self.directory = directory
         self.records = records
         self.packages = {}
@@ -168,14 +220,8 @@ class Book:
         self.items = []
         self.pending = None
         self.definition = None
-        self.entry = None
         self.proofs = []
-        self.current = []
-        self.obligations = []
-        self.proof_steps = []
-        self.measure_proofs = []
         self.function_names = {}
-        self.reader_definitions = set()
         self.choice_variables = {}
         self.native_constraint_hints = False
         self.expansion = False
@@ -185,7 +231,8 @@ class Book:
         self.admissions = {}
         self.omitted = {}
         self.missing = {}
-        self.uncertified = {}
+        self.ground_facts = ground_facts
+        self.proven = {}
         self.hidden = {}
         for rec in records:
             _, _, line, _ = elements(rec)
@@ -353,18 +400,19 @@ class Book:
         else:
             self.emit(text)
 
-    def define(self, args, measures=(), obligations=(), assumption=None, library=False):
+    def define(self, args, measures=(), obligations=(), assumption=None, library=False,
+               reclassify=None):
         rulers, *definitions = args
         definitions = [list(elements(definition)) for definition in definitions]
         names = [fn for fn, _, _ in definitions]
         if not self.admit(names, assumption, [body for _, _, body in definitions] + list(measures)):
             return
-        self.reader_definitions.update(set(READER_FUNCTIONS).intersection(names))
-        forms = []
+        forms, declarations = [], []
         present, matches = [], []
         for i, (name, formals, body) in enumerate(definitions):
-            decl = [":verify-guards nil", ":normalize nil",
-                    ":ruler-extenders " + self.datum(rulers)]
+            decl = [":verify-guards nil", ":ruler-extenders " + self.datum(rulers)]
+            if not reclassify:
+                decl.append(":normalize nil")
             if measures:
                 decl.append(":measure " + self.term(measures[i]))
                 decl.append(":well-founded-relation o<")
@@ -383,6 +431,7 @@ class Book:
                     theory = " :in-theory (theory 'minimal-theory)" if assumption is None else ""
                     decl.append(':hints (("Goal" :use ' + lisp_list(obligations) + theory + "))")
             fn, formal_text, body = self.atom(name), self.datum(formals), self.datum(body)
+            declarations.append(f"({fn} (declare (xargs {' '.join(decl)})))")
             if library:
                 known = f"(function-symbolp `{fn} world)"
                 present.append(known)
@@ -397,7 +446,9 @@ class Book:
                          f"  (declare (xargs {' '.join(decl)}))\n"
                          f"  {body})")
         text = forms[0] if len(forms) == 1 else "(mutual-recursion\n " + "\n ".join(forms) + ")"
-        if library:
+        if reclassify:
+            self.emit("(verify-termination\n " + "\n ".join(declarations) + ")")
+        elif library:
             self.reuse_or_admit(text, lisp_list(["or", *present]), lisp_list(["and", *matches]))
         else:
             self.emit(text)
@@ -483,12 +534,18 @@ class Book:
         return sys.maxsize
 
     def statement(self, word, args, pending, assumption=None, library=False):
-        if word in ("package", "hidden-package", "reserve"):
+        if word in ("package", "hidden-package", "reserve", "bogus-mutual-recursion"):
             return
         if pending:
             self.pending = (self.source, word, args)
         elif word == "define":
             self.define(args, assumption=assumption, library=library)
+        elif word == "verify-termination":
+            if self.admit(args[:1], assumption):
+                self.emit(lisp_list(["verify-termination", *map(self.datum, args[:-1])]))
+        elif word == "defstobj":
+            if self.admit(args[:1], assumption):
+                self.emit(f"(defstobj {self.atom(args[0])})")
         elif word == "constrain":
             self.constrain(args, assumption=assumption, library=library)
         elif word == "choose":
@@ -516,8 +573,7 @@ class Book:
     def instance(self, premise, substitution):
         name, clause, _ = premise
         variables = frozenset().union(*(term_variables(x) for x in elements(clause)))
-        bindings = [(var, term) for var, term in map(elements, elements(substitution))
-                    if var in variables]
+        bindings = [(var, term) for var, term in substitution if var in variables]
         if not bindings:
             return name
         return lisp_list([":instance", name,
@@ -535,114 +591,167 @@ class Book:
         return (f"(:instance {self.atom(name)}"
                 f" ,@(pairlis$ (generate-variable-lst-simple {formals} {avoid}) {targets}))")
 
-    def induction(self, name, args):
-        p, q, conclusion, measure, subs = args
-        first, second = self.current[p - 1], self.current[q - 1]
+    def induction(self, name, first, second, args):
+        conclusion, measure, subs = args
         formula = self.term(conclusion)
         if subs == NIL:
-            self.theorem(name, formula, use=(second[0],))
+            self.theorem(name, formula, use=(second.name,), theory=MINIMAL)
             return
 
         measure_text = self.term(measure)
         changed = term_variables(conclusion) | term_variables(measure)
-        variables = sorted(frozenset().union(*(term_variables(term)
-                                             for term in elements(second[1]))))
+        substitutions = [dict(map(elements, elements(sub))) for sub in elements(subs)]
+        substitutions = [{var: term for var, term in sub.items() if var in changed}
+                         for sub in substitutions]
+        variables = sorted(changed.union(*(term_variables(term)
+                                           for sub in substitutions for term in sub.values())))
         variable_names = [self.atom(v) for v in variables]
         rank = name + "-RANK"
         scheme = name + "-SCHEME"
         lemma = name + "-INDUCTION"
         calls = []
-        facts = [second[0]]
-        for sub in elements(subs):
-            substitution = {var: term for var, term in map(elements, elements(sub)) if var in changed}
+        facts = [second.name]
+        for substitution in substitutions:
             replacements = [self.term(substitution.get(v, v)) for v in variables]
-            bind = [f"({var} {term})" for v, var, term in
-                    zip(variables, variable_names, replacements) if v in substitution]
+            bind = [f"({var} {term})" for v, var, term in zip(variables, variable_names, replacements)
+                    if v in substitution]
             new_measure = f"(let {lisp_list(bind)} {measure_text})" if bind else measure_text
             call = lisp_list([scheme, new_measure, *replacements])
-            calls.append(f"(if (and (o-p {new_measure}) (o< {new_measure} {rank}))"
-                         f" {call} nil)")
-            facts.append(self.instance(first, sub))
+            calls.append(f"(if (and (o-p {new_measure}) (o< {new_measure} {rank})) {call} nil)")
+            facts.append(self.instance(first, substitution.items()))
         name_list = lisp_list([rank, *variable_names])
         self.emit(f"(defun {scheme} {name_list}\n"
                   f"  (declare (xargs :measure (if (o-p {rank}) {rank} 0)"
                   " :well-founded-relation o< :ruler-extenders :all :verify-guards nil))\n"
                   f"  (if (o-p {rank}) (list {' '.join(calls)}) nil))")
         induction = lisp_list([scheme, rank, *variable_names])
-        # The premise clauses supply the reader facts used by this induction.
-        reader_calls = term_functions(conclusion).intersection(self.reader_definitions)
-        theory = ""
-        if reader_calls:
-            theory = " :in-theory " + lisp_list(["disable", *map(native_symbol, sorted(self.reader_definitions))])
         self.emit(f"(defthm {lemma} (implies (equal {rank} {measure_text}) {formula})\n"
                   "  :rule-classes nil\n"
                   f'  :hints (("Goal" :induct {induction})\n'
-                  f"          '(:use {lisp_list(facts)} :do-not-induct t{theory})))")
-        self.theorem(name, formula, use=(f"(:instance {lemma} ({rank} {measure_text}))",))
+                  f"          '(:use {lisp_list(facts)} :do-not-induct t)))")
+        self.theorem(name, formula, use=(f"(:instance {lemma} ({rank} {measure_text}))",),
+                     theory=MINIMAL)
 
-    def step(self, name, word, args, clause):
+    def rewrite_step(self, name, tag, operands, first, second, formula):
+        if isinstance(operands[0], Pair):
+            path = tuple(elements(operands[0]))
+            index = operands[1] if len(operands) == 2 else 1
+        else:
+            path, index = operands, 1
+        equality = at_position(first.clause, index)
+        pattern = at_position(equality.cdr, 1 if tag == 5 else 2)
+        bindings = match_instances(((pattern, at_path(second.clause, path)),))
+        use = (self.instance(first, bindings), second.name)
+        test = self.term(equality)
+        bind = [f"({self.atom(var)} {self.term(term)})" for var, term in bindings if var != term]
+        if bind:
+            test = f"(let {lisp_list(bind)} {test})"
+        self.theorem(name, formula, use=use, extra=f":cases ({test}) :do-not-induct t",
+                     theory=MINIMAL)
+
+    def step(self, name, tag, operands, premises, clause):
         formula = self.clause(clause)
-        minimal = "(theory 'minimal-theory)"
-        if word == "fact":
-            citation = args[0]
+        if tag == "cite":
+            citation, = operands
+            if isinstance(citation, int):
+                citation = self.ground_facts[-citation - 1]
             if citation[0] == "str":
                 self.theorem(name, formula)
             else:
                 self.theorem(name, formula, use=(self.citation(citation),))
-        elif word == "instantiate":
-            p, sub = args
-            self.theorem(name, formula, use=(self.instance(self.current[p - 1], sub),),
-                         theory=minimal)
-        elif word == "subsume":
-            self.theorem(name, formula, use=(self.current[args[0] - 1][0],), theory=minimal)
-        elif word in ("cut", "substitute"):
-            p, q = args[:2]
-            extra = ":do-not-induct t"
-            if word == "substitute":
-                equality = next(elements(self.current[p - 1][1]))
-                extra += f" :cases ({self.term(equality)})"
-            self.theorem(name, formula,
-                         use=(self.current[p - 1][0], self.current[q - 1][0]),
-                         extra=extra, theory=minimal if word == "substitute" else None)
-        elif word in ("beta", "compute"):
+        elif tag in ("relative", 3):
+            self.theorem(name, formula, use=(premises[0].name,), theory=MINIMAL)
+        elif tag in (1, 6, 7):
             self.theorem(name, formula, extra=":do-not-induct t")
-        elif word == "induct":
-            self.induction(name, args)
-        self.current.append((name, clause, None))
-
-    def replay_proof(self, proof_input, lines, prefix=""):
-        self.current = []
-        for source, number, word, args, clause in lines:
-            self.source = source
-            reason = self.unavailable(elements(clause))
-            if not reason:
-                if word == "fact":
-                    reason = self.missing.get(args[0])
-                elif word in ("instantiate", "subsume", "cut", "substitute", "induct"):
-                    count = 1 if word in ("instantiate", "subsume") else 2
-                    reason = next((self.current[n - 1][2] for n in args[:count]
-                                   if self.current[n - 1][2]), None)
-            if reason:
-                self.current.append((None, clause, reason))
-                if not prefix:
-                    self.uncertified[proof_input, number] = reason
+        elif tag in (0, 2, 12):
+            premise, = premises
+            if tag == 0:
+                literals = [lit for lit in elements(premise.clause)
+                            if not (isinstance(lit, Pair) and lit.car == QUOTE
+                                    and lit.cdr.car == NIL)]
+                substitution = match_instances(zip(literals, (at_position(clause, i) for i in operands)))
+            elif tag == 2:
+                substitution = zip(operands[::2], operands[1::2])
             else:
-                self.step(self.proof_name(proof_input, prefix + str(number)), word, args, clause)
-        return self.current[-1][0]
+                substitution = [(var, term) for var, term in
+                                zip(order_variables(premise.clause), operands) if term != 0]
+            self.theorem(name, formula, use=(self.instance(premise, substitution),), theory=MINIMAL)
+        elif tag in (4, 10):
+            first, second = premises
+            i, j = operands or (1, 1)
+            pattern, target = at_position(first.clause, i), at_position(second.clause, j)
+            if tag == 4:
+                assert target.car == NOT
+                target = target.cdr.car
+            else:
+                assert pattern.car == NOT
+                pattern = pattern.cdr.car
+            bindings = match_instances(((pattern, target),))
+            self.theorem(name, formula, use=(self.instance(first, bindings), second.name),
+                         extra=":do-not-induct t", theory=MINIMAL)
+        elif tag in (5, 9):
+            self.rewrite_step(name, tag, operands, *premises, formula)
+        elif tag == 8:
+            self.induction(name, *premises, operands)
+        else:
+            raise ValueError(f"Unknown deduction in the trace: {tag}.")
 
-    def admit_measured(self, proof_input, args):
-        source, _, definition = self.definition or self.pending
+    def replay_proof(self, prefix, trace):
+        goal, records = elements(trace)
+        steps = {}
+        for ident, tag, operands, ids, clause in map(elements, elements(records)):
+            if not isinstance(tag, int):
+                tag = tag[2].decode("ascii").lower()
+            operands = tuple(elements(operands))
+            premises = [steps[i] for i in elements(ids)]
+            reason = self.unavailable(elements(clause)) or next((s.reason for s in premises if s.reason), None)
+            if tag == "cite":
+                reason = reason or self.missing.get(operands[0])
+            name = f"{prefix}-{ident}"
+            if not reason:
+                formula = self.clause(clause)
+                self.expansion = False
+                if formula in self.proven:
+                    name = self.proven[formula]
+                else:
+                    self.step(name, tag, operands, premises, clause)
+                    self.proven[formula] = name
+            steps[ident] = Step(name, clause, reason)
+        last = steps[next(reversed(steps))]
+        reason = last.reason or self.unavailable(elements(goal))
+        name = prefix + "-GOAL"
+        if not reason:
+            self.theorem(name, self.clause(goal), use=(last.name,), theory=MINIMAL)
+        return Step(name, goal, reason), tuple(step.reason for step in steps.values())
+
+    def add_proof(self, proof_input, number, kind, owner, trace, prefix, location):
+        self.source = location
+        goal, reasons = self.replay_proof(prefix, trace)
+        self.proofs.append((proof_input, number, kind, owner, reasons, goal.reason))
+        return goal
+
+    def admit_measured(self, proof_input, number, location, pending, traces, measures, library):
+        source, kind, definition = pending
+        reclassify = None
+        if kind == "verify-termination":
+            reclassify, *_, data = definition
+            _, *definition = elements(data)
         functions = [(fn, len(list(elements(formals))))
                      for fn, formals, _ in map(elements, definition[1:])]
         function_set = {fn for fn, _ in functions}
-        dependent = [
-            any(term_functions(term) & function_set
-                for _, _, _, _, clause in proof for term in elements(clause))
-            for proof in self.measure_proofs]
-        mapping = {}
+        owner = functions[0][0]
+
+        def needs_abstraction(trace):
+            goal, records = elements(trace)
+            clauses = [goal, *(at_position(record, 5) for record in elements(records))]
+            return any(term_functions(term) & function_set for clause in clauses
+                       for term in elements(clause))
+
+        dependent = [needs_abstraction(trace) for trace in traces]
+        base = self.proof_name(proof_input, f"{number}-{len(self.proofs) + 1}")
+        prefixes = [f"{base}-{i}" for i in range(1, len(traces) + 1)]
         if any(dependent):
-            number = self.measure_proofs[0][0][1]
-            mapping = {fn: symbol("ACL2", self.proof_name(proof_input, f"ABSTRACT-{number}-{i}"))
+            mapping = {fn: symbol("ACL2", f"{base}-ABSTRACT-{i}")
                        for i, (fn, _) in enumerate(functions)}
             self.source = source
             self.emit("(local (encapsulate\n ("
@@ -652,66 +761,45 @@ class Book:
                                      f" {lisp_list(self.name(f'ARG-{j}') for j in range(n))} nil))"
                                      for fn, n in functions) + "))")
         obligations = []
-        for proof, needs_abstraction in zip(self.measure_proofs, dependent):
-            if needs_abstraction:
+        for trace, abstract, prefix in zip(traces, dependent, prefixes):
+            if abstract:
                 self.function_names = mapping
+                self.source = location
                 first = len(self.items)
-                last = self.replay_proof(proof_input, proof, "ABSTRACT-")
+                goal, _ = self.replay_proof(prefix + "-ABSTRACT", trace)
                 self.function_names = {}
                 for i in range(first, len(self.items)):
                     position, event = self.items[i]
                     self.items[i] = (position, f"(local {event})")
-                bindings = lisp_list(f"({self.atom(abstract)} {self.atom(fn)})"
-                                     for fn, abstract in mapping.items())
-                obligations.append(f"(:functional-instance {last} {bindings[1:-1]})" if last else None)
+                bindings = " ".join(f"({self.atom(abstract_name)} {self.atom(fn)})"
+                                    for fn, abstract_name in mapping.items())
+                hint = f"(:functional-instance {goal.name} {bindings})"
             else:
-                obligations.append(self.replay_proof(proof_input, proof))
+                goal = self.add_proof(proof_input, number, "measure", owner, trace, prefix, location)
+                hint = goal.name
+            obligations.append(None if goal.reason else hint)
         self.source = source
-        hint = "some Boymoo termination premises were unavailable" if None in obligations else None
-        library = proof_input == "library-proofs" and self.definition is None
-        self.define(definition, args[1:], [name for name in obligations if name], hint, library)
-        for proof, needs_abstraction in zip(self.measure_proofs, dependent):
-            if needs_abstraction:
-                self.replay_proof(proof_input, proof)
-        self.measure_proofs = []
+        assumption = "some termination deductions were unavailable" if None in obligations else None
+        self.define(definition, measures, [name for name in obligations if name], assumption,
+                    library, reclassify)
+        for trace, abstract, prefix in zip(traces, dependent, prefixes):
+            if abstract:
+                self.add_proof(proof_input, number, "measure", owner, trace, prefix, location)
 
-    def qed(self, proof_input, number, source):
-        kind, args, remaining = self.entry
-        lines, self.proof_steps = self.proof_steps, []
-        self.proofs.append((proof_input, kind, args[0], lines[0][1], number, len(lines)))
-        if kind == "measure":
-            self.measure_proofs.append(lines)
-        else:
-            last = self.replay_proof(proof_input, lines)
-            self.obligations.append(last)
-        if remaining > 1:
-            self.entry = (kind, args, remaining - 1)
-            return
-        library = proof_input == "library-proofs"
-        if kind in ("lemma", "theorem"):
-            self.source = source
-            if last:
-                if self.admit(args[:1]):
-                    term = self.pending[2][1] if library and kind == "theorem" else None
-                    self.theorem(self.atom(args[0]), self.clause(lines[-1][-1]),
-                                 use=(last,), library_term=term)
-            else:
-                self.omit(args[:1], self.uncertified[proof_input, lines[-1][1]])
-        elif kind == "witness":
-            self.source, _, pending_args = self.pending
-            hint = "some Boymoo witness premises were unavailable" if None in self.obligations else None
-            self.constrain(pending_args, args[1:], self.obligations, hint, library)
-        elif kind == "measure":
-            self.admit_measured(proof_input, args)
-        self.obligations = []
-        self.entry = None
-        if self.definition:
-            self.definition = None
-        elif kind != "lemma":
-            self.pending = None
-        self.source = source
+    def admit_theorem(self, proof_input, number, kind, args, trace, location, library):
+        name, formula = args
+        prefix = self.proof_name(proof_input, f"{number}-{len(self.proofs) + 1}")
+        goal = self.add_proof(proof_input, number, kind, name, trace, prefix, location)
+        if goal.reason:
+            self.omit([name], goal.reason)
+        elif self.admit([name]):
+            self.theorem(self.atom(name), self.clause(goal.clause), use=(goal.name,),
+                         theory=MINIMAL, library_term=formula if library else None)
 
     def read_proofs(self, proof_input, number, word, args, detail):
+        location = self.source
+        entry = self.definition or self.pending
+        library = proof_input == "library-proofs" and self.definition is None
         if word == "define":
             if detail != NIL:
                 self.definition = (self.source, word, args)
@@ -719,21 +807,38 @@ class Book:
                 self.define(args)
         elif word == "choose":
             self.statement(word, args, False)
+        elif word == "lemma":
+            self.admit_theorem(proof_input, number, word, (args[0], None), detail, location, False)
         elif word == "skip":
-            self.source, kind, pending_args = self.definition or self.pending
-            library = proof_input == "library-proofs" and self.definition is None
+            self.source, kind, pending_args = entry
             assumption = "Boymoo took it from the library" if library else "Boymoo skipped its obligation"
             self.statement(kind, pending_args, False, assumption, library)
+        elif word in ("by", "c"):
+            self.source, kind, pending_args = entry
+            parameters, traces = map(lambda data: list(elements(data)), elements(detail))
+            if kind == "theorem":
+                self.admit_theorem(proof_input, number, kind, pending_args, traces[0], location, library)
+            elif kind in ("define", "verify-termination"):
+                self.admit_measured(proof_input, number, location, entry, traces, parameters, library)
+            elif kind == "constrain":
+                owner = pending_args[0].car.car
+                names = [self.proof_name(proof_input, f"{number}-{len(self.proofs) + i + 1}")
+                         for i in range(len(traces))]
+                goals = [self.add_proof(proof_input, number, "witness", owner, trace, name, location)
+                         for trace, name in zip(traces, names)]
+                self.source = entry[0]
+                proofs = [None if goal.reason else goal.name for goal in goals]
+                assumption = "some witness deductions were unavailable" if None in proofs else None
+                self.constrain(pending_args, parameters, proofs, assumption, library)
+            else:
+                raise ValueError(f"Unknown pending event {kind}.")
+        else:
+            raise ValueError(f"Unknown proof entry in the trace: {word}.")
+        if word in ("by", "c", "skip"):
             if self.definition:
                 self.definition = None
             else:
                 self.pending = None
-        elif word in ("theorem", "lemma", "measure", "witness"):
-            self.entry = (word, args, len(list(elements(detail))))
-        elif word == "qed":
-            self.qed(proof_input, number, self.source)
-        elif word in RULES:
-            self.proof_steps.append((self.source, number, word, args, detail))
 
     def render(self):
         for record in self.records:
@@ -774,11 +879,15 @@ class Book:
         ((equal formula (car constraints))
          (if (eq (caar origins) :theorem) (car origins) (cadar origins)))
         (t ({origin} formula (cdr constraints) (cdr origins))))))""")
-        write_lisp(self.directory / "book.lisp",
-                   [header, "(set-ignore-ok t)", "(set-irrelevant-formals-ok t)",
-                    "(set-bogus-mutual-recursion-ok t)", measure_hint_events(self.prefix)] + helpers +
-                   [f'\n; {source}\n(value-triple (cw "~%STEPS INPUT {source}~%"))\n{event}'
-                    for source, event in self.items])
+        events = [header, "(set-ignore-ok t)", "(set-irrelevant-formals-ok t)",
+                  "(set-bogus-mutual-recursion-ok t)", measure_hint_events(self.prefix), *helpers]
+        previous = None
+        for source, event in self.items:
+            if source != previous:
+                events.append(f'\n; {source}\n(value-triple (cw "~%STEPS INPUT {source}~%"))')
+                previous = source
+            events.append(event)
+        write_lisp(self.directory / "book.lisp", events)
         packages = self.package_events()
         if self.hidden:
             write_lisp(self.directory / "symbols.lisp",

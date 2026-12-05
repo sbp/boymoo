@@ -1,1 +1,1 @@
-(a-b-c) (qed) (any-word 1 2)
+(a-b-c) (end) (any-word 1 2)

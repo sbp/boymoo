@@ -715,7 +715,7 @@
            (number (car entry))
            (step (cadr entry))
            (uses (caddr entry))
-           (forms (and (< 1 uses) (proof-serialize step))))
+           (forms (and (< 1 uses) (proof-serialize-deductions step))))
       (cond
        ((failure-p forms) (cons forms generator))
        ((< 4 (len forms))

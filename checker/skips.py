@@ -3,18 +3,13 @@
 Usage: python3 checker/skips.py LIBRARY STATEMENTS > PROOFS
        python3 checker/skips.py LIBRARY STATEMENTS PROOFS [STATEMENTS PROOFS]...
 
-For each statement of STATEMENTS that has obligations (spec/formats.md,
-section 6) it writes the entry (skip NAME): NAME is the theorem's name, or
-the name of the first function of a define statement in which some body
-calls a function of the statement outside the executable half of an mbe,
-or of a constrain statement with at least one formula.  A verify-termination
-statement is judged as the define statement of its group in the record of
-ACL2::*BOYMOO-INITIAL-UPGRADES*, in spec/ground.txt, whose arguments are the
-statement's own.  A statement that
-repeats an earlier statement of LIBRARY or of STATEMENTS, with the same
-word and equal data (the same canonical text), takes no entry.  It reads
-the forms of the files with checks/reader.py, whatever their layout, with
-the packages that spec/ground.txt and the two files declare.
+Write one (skip) for each distinct statement with obligations, in statement
+order (spec/formats.md, sections 6 and 7). The obligations are theorems,
+recursive definitions and constraints with formulas. A verify-termination
+event uses the definition group of its matching record in the ground theory.
+Read the files with checks/reader.py using the packages of spec/ground.txt and
+the declarations in the inputs. Canonically identical statements of the
+library or earlier in the book take no entry.
 
 With two arguments it writes the proofs to standard output.  With pairs of
 STATEMENTS and PROOFS after LIBRARY it writes the proofs of each STATEMENTS,
@@ -64,38 +59,38 @@ def upgrades_of(ground, packages):
     return []
 
 
-def skips(seen, packages, statements, upgrades=()):
-    """The proofs of the text STATEMENTS, read after a library whose
-    statements have the canonical texts SEEN, with the table of packages
-    PACKAGES in force after that library, and the reclassification records
-    UPGRADES; the table is extended."""
-    seen, out = set(seen), []
+def distinct_statements(seen, packages, statements):
+    """Yield the decoded events in STATEMENTS whose canonical text is new."""
+    seen = set(seen)
     for form in reader.forms(statements, packages):
         text = reader.canonical([form])
         if text in seen:
             continue
         seen.add(text)
-        word, data = reader.semantic(form, packages)
-        name = None
-        if word == b"theorem":
-            name = data[0]
-        elif word == b"define":
-            defs = data[1:]
-            if any(calls(d[2], [e[0] for e in defs]) for d in defs):
-                name = defs[0][0]
-        elif word == b"constrain":
-            if data[1] != NIL:
-                name = data[0][0][0]
-        elif word == b"verify-termination":
-            for record in upgrades:
-                if record[0] == data:
-                    defs = record[2:]
-                    if any(calls(d[2], [e[0] for e in defs]) for d in defs):
-                        name = defs[0][0]
-                    break
-        if name is not None:
-            out.append(b"(skip " + reader.write(name) + b")\n")
-    return b"".join(out)
+        yield reader.semantic(form, packages)
+
+
+def has_obligations(word, data, upgrades):
+    """Whether the decoded statement consumes a proof entry."""
+    if word == b"theorem":
+        return True
+    if word == b"constrain":
+        return data[1] != NIL
+    if word == b"define":
+        definitions = data[1:]
+    elif word == b"verify-termination":
+        definitions = next((record[2:] for record in upgrades if record[0] == data), ())
+    else:
+        return False
+    names = {definition[0] for definition in definitions}
+    return any(calls(body, names) for _, _, body in definitions)
+
+
+def skips(seen, packages, statements, upgrades=()):
+    """Write the proof entries of STATEMENTS in the given library context."""
+    count = sum(has_obligations(word, data, upgrades)
+                for word, data in distinct_statements(seen, packages, statements))
+    return b"(skip)\n" * count
 
 
 def main(args):
@@ -119,4 +114,5 @@ def main(args):
     return 0
 
 
-sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

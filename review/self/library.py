@@ -3,7 +3,7 @@
 from proof import (
     CONSP, FALSE, INTEGERP, LESS, MINUS, NIL, NOT, ONE, ORDINALP,
     ORDINAL_LESS, PLUS, QUOTE, RESULT, TIMES, TRUE, ZERO, Proof, cl, eq, is_call,
-    ite, line, neg, proof_entry, quote, sym, write,
+    ite, line, neg, quote, serialize, sym, write,
 )
 
 X, Y, Z = map(sym, ("X", "Y", "Z"))
@@ -59,15 +59,14 @@ class Library(Proof):
     def lemma(self, name, claim, proof, *conditions):
         name = sym("SELF-" + name)
         clause = (claim,) + conditions
-        self.entries.append(proof_entry("lemma", name, (name,) + clause,
-                                        (self.subsume(proof, clause),)))
+        self.entries.append(line("lemma", name, serialize(self.subsume(proof, clause)), *clause))
         assert name not in self.facts
         self.facts[name] = clause
 
     def definition(self, name, formals, body):
         self.add_definition(name, formals, body)
         source = line("define", NIL, (name, formals, body))
-        self.entries.append(("define", name, [], source))
+        self.entries.append(source)
 
     def axiom(self, name, *args):
         return self.fact(sym(name), zip((X, Y, Z), args))

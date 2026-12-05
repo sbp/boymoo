@@ -9,16 +9,12 @@
 #     sh review/termination/run.sh --books [BOOK ...]
 #                                             the books named, or every book, without the library
 #
-# It needs what checker/build.sh needs, the books of the checker and the
-# printer certified by checker/build.sh and export/certify.sh, which it
-# runs, the files that export/run.sh
-# writes under build/export/ (the statements of the library and of each
-# book, and the prover's aids), the books build/outer and build/choice
-# that export/run.sh certifies, and timeout, xargs, sort, comm and the
-# usual POSIX tools.  It runs one ACL2 process for the library and one for
-# each book, TERMINATION_JOBS (2) at a time (review/termination/one.sh), and prints a line
-# for the ground theory, the library and each book, and a last line that
-# says whether every definition compared agreed.  It writes the same to
+# It reads the checker sources in build order, the certified printer,
+# and the statements and aids that export/run.sh writes. It uses one
+# ACL2 process for the library and a fresh process for each book
+# (review/termination/one.sh). TERMINATION_JOBS defaults to 1.
+# It prints a summary and whether every comparable definition agrees
+# with ACL2, and writes the same to
 # build/termination/summary.txt, and, for each target, a line for each
 # definition to build/termination/library.txt or
 # build/termination/books/BOOK.txt.
@@ -28,9 +24,11 @@
 # included; the library's files stay in build/termination/, where
 # prover/driver/test.sh reads library.measures.
 # Under the commit suite (suite/README.md), which sets BOYMOO_SUITE, the
-# suite certifies the checker and the printer and runs
+# suite certifies the printer and runs
 # sh review/termination/one.sh :library first, and this script does none
 # of them.
+
+set -eu
 
 library=1
 books=1
@@ -54,8 +52,7 @@ if [ ! -f build/export/library.statements ]; then
 fi
 if [ -z "${BOYMOO_SUITE-}" ]
 then
-  sh checker/build.sh || exit 2
-  sh export/certify.sh || exit $?
+  sh export/certify.sh --guards || exit $?
 fi
 
 # The directory of results, as a path from the root of the repository,
@@ -91,6 +88,7 @@ else
 fi
 results=build/termination/library.txt
 cases=$dir/cases
+case_log=$dir/cases.log
 
 start=$(date +%s)
 if [ "$library" -eq 1 ]
@@ -101,11 +99,24 @@ then
   fi
 
   # The book of cases, review/termination/cases.lisp, certified into the
-  # directory of results and exported as export/run.sh exports build/choice.
+  # repository build tree and exported by the same command as build/choice.
+  case $cases in
+    build/*) ;;
+    *)
+      mkdir -p build/termination
+      case_book_dir=$(mktemp -d build/termination/cases.XXXXXX)
+      trap 'rm -r "$case_book_dir"' 0
+      trap 'exit 1' HUP INT TERM
+      cases=$case_book_dir/cases ;;
+  esac
   rm -f "$cases".*
-  cp review/termination/cases.lisp "$cases.lisp"
-  echo "(certify-book \"$cases\" 0 nil)" \
-    | timeout 600 acl2 > "$cases.log" 2>&1
+  cp review/termination/cases.lisp "$cases.lisp" || exit $?
+  {
+      printf '%s\n' '(ld "checks/version.lsp")'
+      printf '%s\n' "(set-ld-error-action '(:exit 1) state)"
+      printf '(certify-book "%s" 0 nil)\n' "$cases"
+      printf '%s\n' '(good-bye)'
+  } | timeout 600 sh prover/tools/acl2.sh > "$case_log" 2>&1 || exit $?
   if [ -f "$cases.cert" ]
   then
     EXPORT_BOOKS_DIR=$exports sh export/book.sh "$cases" || exit $?
@@ -115,8 +126,7 @@ fi
 
 # The checker's world after the ground theory and the library is the same
 # for every book: one run of ACL2 writes it to library-world, and each run
-# on a book reads it there rather than admitting the library again.  If
-# that run fails, each book's run admits the library itself.
+# on a book reads it there to start in that world.
 if [ -s "$dir/books.list" ]
 then
   sh review/termination/one.sh :world || exit $?
@@ -125,7 +135,13 @@ then
     TERMINATION_WORLD=$dir/library-world
     export TERMINATION_WORLD
   fi
-  xargs -n 1 -P "${TERMINATION_JOBS:-2}" sh review/termination/one.sh < "$dir/books.list" || exit $?
+  if [ "${TERMINATION_JOBS:-1}" = 1 ]; then
+    while IFS= read -r book; do
+      sh review/termination/one.sh "$book" || exit $?
+    done < "$dir/books.list"
+  else
+    xargs -n 1 -P "$TERMINATION_JOBS" sh review/termination/one.sh < "$dir/books.list" || exit $?
+  fi
 fi
 end=$(date +%s)
 
@@ -142,7 +158,14 @@ counts() {
             else if ($5 == "agree-order") { o++; bad = 1 }
             else if ($5 == "differ") { d++; bad = 1 }
             else if ($5 == "no-justification") { nj++; bad = 1 }
-            else { nc++; why[$5 ($8 == "" ? "" : " " $8)]++ }
+            else if ($5 == "measure-unknown" || $5 == "loop$" ||
+                     ($5 == "relation" && $8 == "calls-agree")) {
+                nc++; why[$5 ($8 == "" ? "" : " " $8)]++
+            }
+            else {
+                unexpected[$5 ($8 == "" ? "" : " " $8)]++
+                bad = 1
+            }
         }
         $1 == "uncovered" && set != "ground" {
             if ($3 == "loop$" || $3 == "subversive") { nc++; why[$3]++ } else { u++; bad = 1 }
@@ -159,6 +182,7 @@ counts() {
             if (nj) s = s ", " nj " have obligations but no justification in ACL2"
             if (u) s = s ", " u " functions with a justification have no define with obligations"
             if (r) s = s ", " r " lines refused"
+            for (k in unexpected) s = s ", " unexpected[k] " unexpected result " k
             if (nc) {
                 s = s "; not comparable: " nc
                 sep = " ("
@@ -178,24 +202,25 @@ counts() {
 # words of each define line of the books' reports with the digest of its
 # statement, which the counts of the books in all use below.
 python3 -B review/termination/forms.py books "$dir" "$dir/books.list" \
-  "$dir/aids.tmp" "$dir/defines.tmp"
+  "$dir/aids.tmp" "$dir/defines.tmp" || exit $?
 
 # Whether each definition of the book of cases has the class that
 # review/termination/cases.txt gives.
 cases() {
     f=$dir/books/$cases.txt
     if [ ! -f "$f" ]; then
-        echo "bad cases: the book of cases was not certified, exported or compared; see $cases.log"
+        echo "bad cases: the book of cases was not certified, exported or compared; see $case_log"
         return
     fi
     sed 's/#.*//; /^$/d' review/termination/cases.txt | sort > "$dir/cases.want"
-    awk '$1 == "define" { print $4, $5 } $1 == "uncovered" { print $2, "uncovered", $3 }' "$f" |
+    awk '$1 == "define" { print $4, ($5 == "relation" ? $5 " " $8 : $5) }
+         $1 == "uncovered" { print $2, "uncovered", $3 }' "$f" |
         sort > "$dir/cases.got"
     n=$(wc -l < "$dir/cases.want" | tr -d ' ')
-    if [ "$(comm -23 "$dir/cases.want" "$dir/cases.got")" = "" ]; then
+    if cmp -s "$dir/cases.want" "$dir/cases.got"; then
         echo "cases: all $n definitions of review/termination/cases.lisp have the class that cases.txt gives"
     else
-        echo "bad cases: these definitions of review/termination/cases.lisp do not have the class that cases.txt gives: $(comm -23 "$dir/cases.want" "$dir/cases.got" | tr '\n' ';')"
+        echo "bad cases: the expected and observed classifications differ: $(comm -3 "$dir/cases.want" "$dir/cases.got" | tr '\n' ';')"
     fi
     rm -f "$dir/cases.want" "$dir/cases.got"
 }

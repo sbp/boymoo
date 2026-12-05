@@ -22,7 +22,7 @@ from uuid import uuid4
 
 
 VERSION_FILE = Path("checks/version.lsp")
-COMPONENTS = ("checker", "compiler", "prover")
+COMPONENTS = ("compiler", "prover")
 CORE_PROGRAMS = (
     ("canonicaliser/package.core", "canonicaliser/canonicaliser.core",
      "canonicaliser/entry.core"),
@@ -36,11 +36,15 @@ CORE_PORTCULLISES = {
     for i, name in enumerate(program)
     if i
 }
+FORM_TEST_LIBRARY = Path("forms/test/library.txt")
 FORM_TEST_DOCUMENTS = {
-    Path("forms/test/library.txt"): False,
-    Path("forms/test/library-statements.txt"): True,
-    Path("forms/test/lines.txt"): True,
-    Path("forms/test/statements.txt"): True,
+    FORM_TEST_LIBRARY: (False, ()),
+    Path("forms/test/callers.txt"): (False, (FORM_TEST_LIBRARY,)),
+    Path("forms/test/known.txt"): (False, (FORM_TEST_LIBRARY,)),
+    Path("forms/test/library-statements.txt"): (True, ()),
+    Path("forms/test/lines.txt"): (True, ()),
+    Path("forms/test/statements.txt"): (True, ()),
+    Path("forms/test/upgrades.txt"): (True, ()),
 }
 ERROR = re.compile(rb"ACL2 Error[^\n]*(?:\n(?!\n)[^\n]+){0,3}")
 SYSTEM_BOOKS = re.compile(rb'\(:SYSTEM \. "([^"]*)"\)')
@@ -82,28 +86,43 @@ def repository_files():
     return {path for path in paths if path.is_file()}
 
 
-def checker_documents(files):
+def checker_case_documents(files):
     for verdict in sorted(files):
         if (verdict.name != "verdict.txt" or len(verdict.parts) != 4
                 or verdict.parts[:2] not in (("checker", "cases"), ("checker-js", "cases"))):
             continue
         case = verdict.parent
         words = verdict.read_bytes().split()
-        role = "fixture" if words[:1] == [b"rejected"] else "document"
-        allow_skips = role == "document" or words[:2] in (
-            [b"rejected", b"proofs"], [b"rejected", b"library-proofs"],
-        )
-        # A case that allows the recorded retry has the bounds of the
-        # generated statements: 90 seconds for the load with proofs enabled
-        # and 900 for the retry.
-        bounds = {"timeout": 900, "proof_timeout": 90} if allow_skips else {}
+        failed_field = words[1] if len(words) == 3 and words[0] == b"rejected" else None
         library, statements = case / "library.txt", case / "statements.txt"
-        for path in (library, statements):
-            if path in files:
-                yield Document(path, statements=allow_skips, role=role, **bounds)
-        if library in files and statements in files and library.stat().st_size:
-            yield Document(statements, prior=(library,), statements=allow_skips, role=role,
-                           label=f"{statements} with its library", **bounds)
+        prior = (library,) if library in files and library.stat().st_size else ()
+        if library in files:
+            yield case_document(library, (), failed_field == b"library")
+        if statements in files:
+            fixture = failed_field in (b"library", b"library-proofs", b"statements")
+            yield case_document(statements, prior, fixture)
+
+
+def case_document(path, prior, fixture):
+    label = f"{path} with its library" if prior else ""
+    if fixture:
+        return Document(path, prior=prior, role="fixture", label=label)
+    return Document(path, prior=prior, statements=True, label=label,
+                    timeout=900, proof_timeout=90)
+
+
+def checker_sources():
+    sources = subprocess.check_output(["sh", "checker/build.sh", "--sources"], text=True)
+    return tuple(Path(name) for name in sources.splitlines())
+
+
+def checked_checker(scratch, sources):
+    for i, path in enumerate(sources):
+        yield Document(path, prior=sources[:i], certify=bool(i), timeout=120)
+    path = scratch / "checker.core"
+    with path.open("wb") as out:
+        subprocess.run(["sh", "checker/build.sh", "--program"], stdout=out, check=True)
+    yield Document(path, label="checker compilation input", timeout=120)
 
 
 def light_sources(component):
@@ -112,8 +131,6 @@ def light_sources(component):
         output = subprocess.check_output(
             ["sh", "bootstrap/test/light-text.sh", "--files", ".", area], text=True)
         sources.update(Path(name) for name in output.splitlines() if name.endswith(".lisp"))
-    if component in (None, "checker"):
-        sources.add(Path("compiler/checker-entry.lisp"))
     return sources
 
 
@@ -121,9 +138,7 @@ def certified_books(component):
     """The source and the copy certified by the component's normal build."""
     for path in sorted(light_sources(component)):
         area = path.parts[0]
-        if path.name == "checker-entry.lisp":
-            area, book = "checker", Path("build/checker/acl2") / path.name
-        elif path.name == "prover-entry.lisp":
+        if path.name == "prover-entry.lisp":
             area, book = "prover", Path("build/prover/driver/acl2") / path.name
         elif area == "prover" and path.parts[1] in ("b2", "h3"):
             book = Path("build/prover/acl2") / path.relative_to("prover")
@@ -144,18 +159,21 @@ def native_assemblies(scratch):
 
 def checked_texts(scratch):
     files = repository_files()
+    checker = checker_sources()
     yield Document(Path("spec/example/statements.txt"), statements=True)
     yield Document(Path("compiler/test-symbols.txt"))
-    yield from checker_documents(files)
+    yield from checker_case_documents(files)
+    yield from checked_checker(scratch, checker)
 
     for path in sorted(files):
         if path in FORM_TEST_DOCUMENTS:
-            yield Document(path, statements=FORM_TEST_DOCUMENTS[path])
+            statements, prior = FORM_TEST_DOCUMENTS[path]
+            yield Document(path, prior=prior, statements=statements)
             continue
         if path.parent == Path("forms/test") and path.name in (
-                "cases.txt", "library-proofs.txt", "proofs.txt", "skip-b.txt"):
+                "cases.txt", "counts.txt", "library-proofs.txt", "proofs.txt", "skip.txt"):
             continue
-        if path.suffix in (".core", ".program"):
+        if path.suffix in (".core", ".program") and path not in checker:
             portcullis = CORE_PORTCULLISES.get(path, ())
             yield Document(path, prior=portcullis, certify=bool(portcullis))
         if path.parent == Path("bootstrap/test/light-cases"):
@@ -181,8 +199,6 @@ def checked_texts(scratch):
 
 def checked_products():
     for path in (
-        "build/checker/checker.statements",
-        "build/checker/checker.program",
         "build/compiler/compiler.statements",
         "build/compiler/compiler.program",
         "build/compiler/compiler.input",
@@ -471,7 +487,7 @@ def relative_path(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", choices=("all", "texts", "products", "books", "exports"),
+    parser.add_argument("--scope", choices=("all", "texts", "products", "books", "exports", "checker"),
                         default="all")
     parser.add_argument("--component", choices=COMPONENTS)
     parser.add_argument("--shard", type=int, nargs=2, metavar=("K", "N"))
@@ -496,6 +512,8 @@ def main(argv=None):
         if args.files:
             documents = [Document(path, statements=args.allow_skipped_proofs,
                                   timeout=args.timeout or 90) for path in args.files]
+        elif args.scope == "checker":
+            documents.extend(checked_checker(scratch, checker_sources()))
         else:
             if args.scope in ("all", "texts"):
                 documents.extend(checked_texts(scratch))

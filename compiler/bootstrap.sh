@@ -41,21 +41,9 @@ if [ ! -x "$runner" ]; then
 fi
 export RUNNER="$runner"
 
-# The books of the compiler in order, as compiler/build.sh lists them; a
-# book that is not yet written is left out.
-books=
-for b in a64 x64 read index data sha256 macos linux runtime \
-    x64-runtime-memory x64-runtime-numbers x64-runtime-primitives x64-runtime \
-    qir rt-qir resolve simplify lower expand opt abi isel rega \
-    proofs/rega-check emit x64-emit compile; do
-    if [ -f "compiler/$b.lisp" ]; then
-        books="$books $b"
-    fi
-done
 if [ -z "${BOYMOO_SUITE-}" ]
 then
-  # shellcheck disable=SC2086
-  sh compiler/build.sh -d "$dir" -x $books
+  sh compiler/build.sh
 fi
 
 # The book build holds the directory lock during certification and export.

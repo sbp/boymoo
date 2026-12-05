@@ -1,3 +1,1 @@
-(theorem ACL2::C-GOAL)
-(fact 0)
-(qed)
+(by 0)

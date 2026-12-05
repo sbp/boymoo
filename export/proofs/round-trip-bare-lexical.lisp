@@ -1,135 +1,203 @@
-; A symbol name that the printer omits the package from is scanned as a
-; bare symbol, with the spelling of its name and the suffix intact.
+; A bare name uses the same byte classification in the printer and reader.
 
 (in-package "ACL2")
 
-(include-book "round-trip-atoms")
+(include-book "round-trip-symbols")
+(include-book "round-trip-numbers")
+
+(defund rt-atom-boundary-p (rest)
+  (and (consp rest) (or (equal (car rest) #\Space) (equal (car rest) #\)))))
+
+(defthm rt-atom-boundary-character
+  (implies (rt-atom-boundary-p rest)
+           (and (consp rest) (characterp (car rest))
+                (not (rt-plain-char-p (car rest)))))
+  :hints (("Goal" :in-theory (enable rt-atom-boundary-p))))
+
+(defthm rt-atom-boundary-is-not-colon
+  (implies (and (natp start) (integerp end)
+                (equal (rt-suffix text start) rest)
+                (rt-atom-boundary-p rest))
+           (not (boymoo-checker::symbol-separator-p text start end)))
+  :rule-classes nil
+  :hints (("Goal" :use ((:instance rt-car-of-known-suffix (suffix rest)))
+           :in-theory (enable rt-atom-boundary-p))))
 
 (local
- (defthm rt-bare-digit-test-agrees
+ (defun rt-name-induction (start chars)
+   (if (consp chars)
+       (rt-name-induction (1+ start) (cdr chars))
+     start)))
+
+(local
+ (defthm rt-reader-decimal-byte
+   (equal (boymoo-checker::decimal-byte-p (char-code c))
+          (and (<= 48 (char-code c)) (< (char-code c) 58)))))
+
+(local
+ (defthm rt-dot-code
    (implies (characterp c)
-            (equal (bm-digit-charp c)
-                   (boymoo::digit-char-in-p (list c))))))
+            (equal (equal (char-code c) 46) (equal c #\.)))
+   :hints (("Goal" :use ((:instance rt-equal-char-codes (x c) (y #\.)))
+            :in-theory (disable rt-equal-char-codes)))))
 
 (local
- (defthm rt-bare-digit-in-run-agrees
-   (implies (character-listp cs)
-            (equal (bm-has-digit-p cs) (boymoo::digit-char-in-p cs)))
-   :hints (("Goal" :induct (bm-has-digit-p cs)
-            :in-theory (disable bm-digit-charp)))))
+ (defthm rt-span-has-digit-at-end
+   (implies (natp end)
+            (not (boymoo-checker::span-has-digit-p text end end)))
+   :hints (("Goal" :expand ((boymoo-checker::span-has-digit-p text end end))))))
 
 (local
- (defthm rt-bare-dots-test-agrees
-   (equal (bm-only-dots-p cs) (boymoo::dots-p cs))))
-
-(defthm rt-bare-name-selects-readable-text
-  (implies (character-listp cs)
-           (equal (bm-bare-name-p cs)
-                  (not (and (consp cs)
-                            (rt-all-plain-p cs)
-                            (boymoo::number-like-p cs)))))
-  :hints (("Goal" :in-theory (disable bm-digit-charp bm-has-digit-p bm-only-dots-p
-                                     rt-all-plain-p))))
-
-; An accepted integer starts with a digit or a minus sign and has a
-; digit somewhere. A fraction starts with its integer numerator.
-(local
- (defthm rt-accepted-positive-starts-with-digit
-   (implies (boymoo::positive-value cs)
-            (and (consp cs) (boymoo::digit-char-in-p (list (car cs)))))
-   :hints (("Goal" :expand ((boymoo::digits-value cs 0))))))
+ (defthm rt-span-all-dots-at-end
+   (implies (natp end)
+            (boymoo-checker::span-all-dots-p text end end))
+   :hints (("Goal" :expand ((boymoo-checker::span-all-dots-p text end end))))))
 
 (local
- (defthm rt-digit-in-run-of-append
-   (equal (boymoo::digit-char-in-p (append x y))
-          (or (boymoo::digit-char-in-p x) (boymoo::digit-char-in-p y)))
-   :hints (("Goal" :induct (append x y)))))
+ (defthm rt-span-has-digit
+   (implies (and (natp start) (character-listp chars)
+                 (equal (rt-suffix text start) (append chars rest)))
+            (equal (boymoo-checker::span-has-digit-p text start
+                                                    (+ start (len chars)))
+                   (bm-has-digit-p chars)))
+   :rule-classes nil
+   :hints (("Goal" :induct (rt-name-induction start chars)
+            :in-theory (disable boymoo-checker::span-has-digit-p char))
+           ("Subgoal *1/1" :expand ((:free (end)
+                                     (boymoo-checker::span-has-digit-p text start end)))))))
 
 (local
- (defthm rt-accepted-integer-has-number-start
-   (implies (boymoo::integer-value cs)
-            (and (consp cs)
-                 (boymoo::digit-char-in-p cs)
-                 (or (boymoo::digit-char-in-p (list (car cs)))
-                     (equal (car cs) #\-))))
+ (defthm rt-span-all-dots
+   (implies (and (natp start) (character-listp chars)
+                 (equal (rt-suffix text start) (append chars rest)))
+            (equal (boymoo-checker::span-all-dots-p text start
+                                                   (+ start (len chars)))
+                   (bm-only-dots-p chars)))
+   :rule-classes nil
+   :hints (("Goal" :induct (rt-name-induction start chars)
+            :in-theory (disable boymoo-checker::span-all-dots-p char))
+           ("Subgoal *1/1" :expand ((:free (end)
+                                     (boymoo-checker::span-all-dots-p text start end)))))))
+
+(local
+ (defthm rt-first-name-character-code
+   (implies (characterp c)
+            (equal (boymoo-checker::list-contains-p (char-code c) '(43 45 46 94 95))
+                   (if (member-equal c '(#\+ #\- #\. #\^ #\_)) t nil)))
+   :hints (("Goal" :use ((:instance rt-equal-char-codes (x c) (y #\+))
+                        (:instance rt-equal-char-codes (x c) (y #\-))
+                        (:instance rt-equal-char-codes (x c) (y #\.))
+                        (:instance rt-equal-char-codes (x c) (y #\^))
+                        (:instance rt-equal-char-codes (x c) (y #\_)))
+            :in-theory (disable rt-equal-char-codes)))))
+
+(local
+ (defthm rt-qualification-of-plain-name
+   (implies (and (natp start) (character-listp chars)
+                 (consp chars) (rt-all-plain-p chars)
+                 (bm-bare-name-p chars)
+                 (equal (rt-suffix text start) (append chars rest)))
+            (not (boymoo-checker::part-requires-qualification-p
+                  text start (+ start (len chars)))))
+   :rule-classes nil
+   :hints (("Goal" :use (rt-span-all-dots
+                         (:instance rt-span-has-digit (start (1+ start)) (chars (cdr chars))))
+            :in-theory (disable boymoo-checker::span-has-digit-p boymoo-checker::span-all-dots-p
+                                boymoo-checker::list-contains-p bm-only-dots-p)
+            :expand ((bm-only-dots-p chars) (bm-has-digit-p chars))
+            :do-not-induct t))))
+
+(defthm rt-read-rational-needs-leading-digit
+  (implies (and (not (boymoo-checker::decimal-byte-p
+                      (boymoo-checker::text-byte text start end)))
+                (or (not (equal (boymoo-checker::text-byte text start end) 45))
+                    (not (boymoo-checker::decimal-byte-p
+                          (boymoo-checker::text-byte text (+ 1 start) end)))))
+           (not (boymoo-checker::read-rational-span text start end)))
+  :rule-classes nil
+  :hints (("Goal" :in-theory (e/d (boymoo-checker::read-rational-span
+                                   boymoo-checker::read-integer
+                                   boymoo-checker::read-unsigned-integer)
+                                 (rt-byte-at boymoo-checker::read-decimal-run)))))
+
+(local
+ (defthm rt-bare-plain-has-no-rational-value
+   (implies (and (natp start) (character-listp chars)
+                 (consp chars) (rt-all-plain-p chars)
+                 (bm-bare-name-p chars)
+                 (equal (rt-suffix text start) (append chars rest)))
+            (not (boymoo-checker::read-rational-span text start (+ start (len chars)))))
+   :rule-classes nil
    :hints (("Goal"
-            :use ((:instance rt-accepted-positive-starts-with-digit
-                             (cs (cdr cs)))
-                  rt-accepted-positive-starts-with-digit)
-            :expand ((boymoo::digit-char-in-p cs)
-                     (boymoo::digit-char-in-p (cdr cs)))
-            :in-theory (disable boymoo::digits-value boymoo::positive-value
-                                rt-accepted-positive-starts-with-digit)))))
+            :use ((:instance rt-read-rational-needs-leading-digit
+                             (end (+ start (len chars)))))
+            :in-theory (disable boymoo-checker::read-rational-span)
+            :expand ((bm-has-digit-p chars) (bm-has-digit-p (cdr chars)))
+            :do-not-induct t))))
 
 (local
- (defthm rt-integer-prefix-makes-run-number-like
-   (implies (boymoo::integer-value cs)
-            (boymoo::number-like-p (append cs rest)))
-   :hints (("Goal" :use rt-accepted-integer-has-number-start
-            :in-theory (disable boymoo::integer-value boymoo::digit-char-in-p
-                                boymoo::dots-p rt-accepted-integer-has-number-start)))))
+ (defthm rt-bare-atom-path
+   (implies (and (natp start) (integerp end) (< start end)
+                 (or (equal (car (rt-suffix text start)) #\|)
+                     (rt-plain-char-p (car (rt-suffix text start))))
+                 (equal (boymoo-checker::read-symbol-part text start end)
+                        (cons name stop))
+                 (not (boymoo-checker::symbol-separator-p text stop end))
+                 (implies (rt-plain-char-p (car (rt-suffix text start)))
+                          (and (not (boymoo-checker::read-rational-span text start stop))
+                               (not (boymoo-checker::part-requires-qualification-p text start stop)))))
+            (equal (boymoo-checker::read-input-atom text start end packages current)
+                   (boymoo-checker::read-bare-symbol name stop current)))
+   :rule-classes nil
+   :hints (("Goal" :use ((:instance rt-part-stop-of-plain-start (part name)))
+            :in-theory (e/d (boymoo-checker::read-input-atom)
+                            (boymoo-checker::symbol-separator-p
+                             boymoo-checker::read-rational-span
+                             boymoo-checker::part-requires-qualification-p
+                             boymoo-checker::read-hash-atom subseq))))))
 
 (local
- (defthm rt-split-slash-recovers-run
-   (let ((split (boymoo::split-slash run acc)))
-     (implies (not (equal (cdr split) :none))
-              (equal (append (car split) (cons #\/ (cdr split)))
-                     (revappend acc run))))
-   :hints (("Goal" :induct (boymoo::split-slash run acc)))))
+ (defthm rt-empty-string-has-no-characters
+   (implies (stringp name)
+            (equal (not (consp (coerce name 'list))) (equal name "")))
+   :hints (("Goal" :use ((:instance coerce-inverse-2 (x name)))
+            :in-theory (disable coerce-inverse-2)))))
 
-(defthm rt-number-value-needs-number-like-run
-  (implies (and (true-listp run) (boymoo::number-value run))
-           (boymoo::number-like-p run))
+(defthm rt-read-printed-bare-symbol
+  (let* ((name (symbol-name symbol))
+         (chars (coerce name 'list))
+         (printed (rt-part-text chars))
+         (stop (+ start (len printed))))
+    (implies (and (symbolp symbol) (stringp text) (natp start) (integerp end)
+                  (bm-bare-name-p chars) (rt-bare-symbol-readable-p symbol current)
+                  (equal (rt-suffix text start) (append printed rest))
+                  (rt-atom-boundary-p rest) (<= stop end))
+             (equal (boymoo-checker::read-input-atom text start end packages current)
+                    (cons (rt-symbol-form symbol) stop))))
+  :rule-classes nil
   :hints (("Goal"
-           :use ((:instance rt-integer-prefix-makes-run-number-like
-                            (cs run) (rest nil))
-                 (:instance rt-integer-prefix-makes-run-number-like
-                            (cs (car (boymoo::split-slash run nil)))
-                            (rest (cons #\/ (cdr (boymoo::split-slash run nil)))))
-                 (:instance rt-split-slash-recovers-run (acc nil)))
-           :in-theory (e/d (boymoo::number-value)
-                           (boymoo::number-like-p boymoo::digits-value
-                            boymoo::positive-value boymoo::integer-value
-                            boymoo::split-slash rt-split-slash-recovers-run
-                            rt-integer-prefix-makes-run-number-like))
-           :do-not-induct t)))
-
-(local
- (defthm rt-first-of-quoted-part
-   (implies (not (and (consp name) (rt-all-plain-p name)))
-            (equal (car (rt-part-text name)) #\|))
-   :hints (("Goal" :in-theory (enable rt-part-text)))))
-
-(local
- (defthm rt-plain-part-is-name
-   (implies (and (consp name) (rt-all-plain-p name))
-            (equal (rt-part-text name) name))
-   :hints (("Goal" :in-theory (enable rt-part-text)))))
-
-(local
- (defthm rt-plain-character-is-unquoted
-   (implies (rt-plain-char-p c)
-            (and (not (equal c #\|)) (not (equal c #\#))
-                 (not (equal c #\"))))
-   :hints (("Goal" :in-theory (enable rt-plain-char-p)))))
-
-(local
- (defthm rt-lex-part-of-empty-name
-   (equal (boymoo::lex-part (list* #\| #\| rest))
-          (list* nil '(#\| #\|) rest))
-   :hints (("Goal" :in-theory (enable boymoo::lex-part boymoo::lex-quoted)))))
-
-(defthm rt-lex-atom-of-bare-part
-  (implies (and (character-listp name)
-                (bm-bare-name-p name)
-                (not (rt-plain-char-p (car rest)))
-                (not (equal (car rest) #\:)))
-           (equal (boymoo::lex-atom
-                   (append (rt-part-text name) rest) pkgs cur)
-                  (boymoo::lex-bare (list* name (rt-part-text name) rest) pkgs cur)))
-  :hints (("Goal" :cases ((and (consp name) (rt-all-plain-p name)))
-           :in-theory (e/d (boymoo::lex-atom)
-                           (bm-bare-name-p boymoo::lex-bare
-                            boymoo::lex-symbol-rest boymoo::number-like-p
-                            rt-all-plain-p rt-plain-char-p))
+           :use ((:instance rt-empty-string-has-no-characters (name (symbol-name symbol)))
+                 (:instance rt-read-printed-symbol-part
+                            (chars (coerce (symbol-name symbol) 'list)))
+                 (:instance rt-suffix-after-prefix
+                            (prefix (rt-part-text (coerce (symbol-name symbol) 'list))))
+                 (:instance rt-car-of-known-suffix
+                            (suffix (append (rt-part-text
+                                             (coerce (symbol-name symbol) 'list)) rest)))
+                 (:instance rt-atom-boundary-is-not-colon
+                            (start (+ start (len (rt-part-text (coerce (symbol-name symbol) 'list))))))
+                 (:instance rt-qualification-of-plain-name
+                            (chars (coerce (symbol-name symbol) 'list)))
+                 (:instance rt-bare-plain-has-no-rational-value
+                            (chars (coerce (symbol-name symbol) 'list)))
+                 (:instance rt-bare-atom-path (name (symbol-name symbol))
+                            (stop (+ start (len (rt-part-text (coerce (symbol-name symbol) 'list))))))
+                 (:instance rt-read-bare-symbol
+                            (stop (+ start (len (rt-part-text (coerce (symbol-name symbol) 'list)))))))
+           :in-theory (e/d (rt-part-text)
+                           (boymoo-checker::read-rational-span
+                            boymoo-checker::part-requires-qualification-p
+                            boymoo-checker::symbol-separator-p
+                            bm-bare-name-p rt-all-plain-p rt-escaped-text
+                            rt-empty-string-has-no-characters rt-read-bare-symbol))
            :do-not-induct t)))

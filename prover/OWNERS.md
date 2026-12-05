@@ -11,8 +11,8 @@ Every set of tactics stands on these (`prover/CONVENTIONS.md`).
 | `basics` | Text, sequences and tables, and the recognizer of failures. |
 | `siphash` | The hash that gives a helper of a proof its name. |
 | `reader` | Reading the forms of statements and proofs into data, and writing data as text. |
-| `proof` | The Proof and the Step, the eight rules that make Steps, and the text of a proof. |
-| `proof2` | The rules made of those eight: equalities, conditionals, cases, simplification and a small prover. |
+| `proof` | The Proof and the Step, the prover's own rules that make Steps, and the text of a proof as deductions. |
+| `proof2` | The rules made of those: equalities, conditionals, cases, simplification and a small prover. |
 | `library` | The Library: adding and citing lemmas, integer types, sums, and the first lemmas. |
 | `library2` | The lemmas of order, length and size, and the build of the Library. |
 | `termination` | The recursive calls of a definition and its obligations of termination. |

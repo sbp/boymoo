@@ -206,5 +206,5 @@ line `Certified compiler/proofs/assembly/BOOK.lisp.` for each book.
 On 2026-11-28 it printed a `Certified` line for
 each of the 48 books, ending with
 `Certified compiler/proofs/assembly/instruction-footprints.lisp.`, and took 164.55 seconds
-(`/usr/bin/time -l`). The logs and certificates are in
+(`command -p time -l`). The logs and certificates are in
 `build/compiler/proofs/sets/assembly/`.

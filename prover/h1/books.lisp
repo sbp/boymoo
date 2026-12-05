@@ -1370,9 +1370,8 @@
       (h1-books-make-certificate entries (table-items dependencies) ""))))
 
 (defun h1-books-skip (name)
-  (proof-with-checked-results ((source (proof-form "skip" (list name))))
-    (h1-books-make-certificate
-     (list (list "skip" name nil source)) nil *h1-books-skip-reason*)))
+  (h1-books-make-certificate
+   (list (list "skip" name nil *proof-skip-text*)) nil *h1-books-skip-reason*))
 
 (defun h1-books-unproved (result)
   (and (failure-p result) (equal (cadr result) "unproved")))

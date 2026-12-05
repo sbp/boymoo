@@ -1,2 +1,1 @@
-(theorem ACL2::HOST)
-(fact BM::A)
+(by BM::A)

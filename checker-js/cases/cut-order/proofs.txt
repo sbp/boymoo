@@ -1,5 +1,1 @@
-(theorem ACL2::C-GOAL)
-(fact ACL2::C-A)
-(fact ACL2::C-B)
-(cut 2 1)
-(qed)
+(by (ACL2::C-A ACL2::C-B (4 1 2)))

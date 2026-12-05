@@ -1,28 +1,14 @@
 """The walk and obligations of spec/logic.md, section 6."""
 
 from collections import namedtuple
-from itertools import product
 
-from proof import IF, NIL, ORDINALP, ORDINAL_LESS, QUOTE, cl, compound, neg, quote, subst, sym, unique
+from proof import IF, ORDINALP, ORDINAL_LESS, QUOTE, compound, neg, quote, subst, sym, unique
 
 ALL, LAMBDAS = (sym(name, "KEYWORD") for name in ("ALL", "LAMBDAS"))
 RETURN_LAST = sym("RETURN-LAST")
 MBE = quote(sym("MBE1-RAW"))
-SELECTORS = {cl("CAR"), cl("CDR")}
 
 Call = namedtuple("Call", "caller callee actuals tests")
-
-
-def logical_body(term):
-    """Keep the logical half of each mbe, including those in lambda bodies."""
-    if not compound(term) or term[0] == QUOTE:
-        return term
-    head, args = term[0], term[1:]
-    if head == RETURN_LAST and args[0] == MBE:
-        return logical_body(args[2])
-    if compound(head):
-        head = head[:2] + (logical_body(head[2]),)
-    return (head,) + tuple(logical_body(arg) for arg in args)
 
 
 def recursive_calls(rulers, definitions):
@@ -72,25 +58,3 @@ def obligation_cases(definitions, measures, calls):
 
 def obligations(definitions, measures, calls):
     return unique(clause for clause, _ in obligation_cases(definitions, measures, calls))
-
-
-def selector_plan(definitions, calls):
-    """Find a choice of one formal per function whose paths are all selectors."""
-    formals = {name: () if args == NIL else args for name, args, _ in definitions}
-
-    def selector_path(term, variable):
-        if not compound(term) or term[0] not in SELECTORS:
-            return False
-        while compound(term) and term[0] in SELECTORS:
-            term = term[1]
-        return term == variable
-
-    names = tuple(name for name, _, _ in definitions)
-    actuals = [tuple(map(logical_body, call.actuals)) for call in calls]
-    for indices in product(*(range(len(formals[name])) for name in names)):
-        selected = dict(zip(names, indices))
-        if all(selector_path(args[selected[call.callee]],
-                             formals[call.caller][selected[call.caller]])
-               for call, args in zip(calls, actuals)):
-            return {name: formals[name][index] for name, index in selected.items()}
-    return {}

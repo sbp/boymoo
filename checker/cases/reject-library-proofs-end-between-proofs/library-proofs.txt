@@ -1,4 +1,1 @@
-(measure COMMON-LISP::NTH (ACL2::ACL2-COUNT ACL2::N))
-(fact "built-in-clause-1")
-(instantiate 1 ((ACL2::X ACL2::N)))
-(qed)
+(by (ACL2::ACL2-COUNT ACL2::N) (2 "built-in-clause-1" ACL2::X ACL2::N))

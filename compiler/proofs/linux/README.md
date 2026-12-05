@@ -187,5 +187,5 @@ prints one line `Certified compiler/proofs/linux/BOOK.lisp.` for each
 book. On 2026-11-28 it printed a `Certified` line for
 each of the 5 books, ending with
 `Certified compiler/proofs/linux/wrappers.lisp.`, and took 3.81 seconds
-(`/usr/bin/time -l`). The logs and certificates are in
+(`command -p time -l`). The logs and certificates are in
 `build/compiler/proofs/sets/linux/`.

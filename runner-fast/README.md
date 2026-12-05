@@ -64,13 +64,23 @@ The sources of this directory are `eval.c`, `sys.c`, `num.c` and `data.c` (point
 sh runner-fast/test.sh
 ```
 
-builds the fast runner, and the reference runner if it is not up to date, and compares the two on the inputs below; it needs no ACL2, but reads files that `sh runner/test.sh` and `sh checker/build.sh` write, which must have been run first. Its cache of compiled code is `build/runner-fast/test/cache`. It prints one line for each set and ends with `all fast runner tests passed` or `some fast runner tests failed`.
+builds both runners as needed and compares them on the inputs below.
+Run `sh runner/test.sh` first to prepare the runner cases and library
+exports. The checker cases read the Core sources listed by
+`sh checker/build.sh --sources`. The compiled code cache is
+`build/runner-fast/test/cache`. The command prints one line per set
+followed by its overall verdict.
+
+On 2026-12-05 from 13:09:52 to 13:14:57 at UTC+02:00,
+`RUNNER_MEGABYTES=2048 sh runner-fast/test.sh` passed all the sets below.
+The runner fixtures were prepared with `sh runner/test.sh -o text`
+and `sh runner/test.sh -o values`.
 
 `runner-fast/test/gen.awk`, a program for the `awk` of POSIX, writes the calls of four sets, which it names `arith`, `library`, `large` and `loop`. Each set has a fixed seed, and the numbers are drawn by a generator written in the file, not by `rand`, in whole numbers that every awk computes exactly, so that the calls are the same on every run and under every awk. On 2026-11-23, the awk of macOS 14.4.1 (version 20200816) and GNU Awk 5.3.2, as `gawk` and as `gawk --posix`, wrote the same files for the sets `arith` and `large`: for each, `awk -v set=SET -f runner-fast/test/gen.awk | cksum` printed the same under each. The sets `library` and `loop` were checked on 2026-11-28 under the awk of macOS alone.
 
 The definitions do not finish on most calls of the set `large`, so neither runner is given them; its calls of `ash` and `binary-logxor`, which the prelude computes under `-j`, are among the reference runner's cases, which both runners are given. `runner-fast/test/expected/large.txt` holds ACL2's value of each call of the set, one a line, which `sh runner/test.sh` compares with the reference runner's. `sh runner-fast/test/record.sh`, which needs ACL2 and stops under any version but that of `checks/version.lsp`, records it again: ACL2 reads the calls that `gen.awk` writes, writes each back in the text of `spec/formats.md`, which must give the same bytes, and evaluates each as its top level does, with guard checking `:none`. `cksum.txt`, beside it, holds what `cksum` prints for the calls that were recorded.
 
-On 2026-12-03, the comparison of `sh runner-fast/test.sh` gave `all fast runner tests passed` with independently built runners and their generated test inputs. It compares standard output and exit status in the cases below.
+The comparison checks standard output and exit status on these inputs.
 
 | Set | Result |
 |---|---|
@@ -80,8 +90,8 @@ On 2026-12-03, the comparison of `sh runner-fast/test.sh` gave `all fast runner 
 | 20,000 calls of `binary-+`, `binary-*`, `<`, `unary--` and `unary-/` on integers and fractions near 2<sup>29</sup>, 10<sup>9</sup>, 2<sup>32</sup>, 10<sup>18</sup> and 2<sup>63</sup>, every fraction in lowest terms | the same, with status 0 |
 | 10,000 calls of `length`, `char`, `subseq`, `string-append`, `string<`, `nonnegative-integer-quotient`, the four bitwise functions and `ash`, and of `string>`, `string<=`, `string>=`, `floor`, `mod`, `truncate`, `rem`, `lognand`, `logorc1`, `logandc1` and `lognor` through them, on which the definitions finish quickly, about a quarter of them on arguments outside the functions' guards | the same, with status 0 |
 | 12 calls of `explode-nonnegative-integer` on integers of six digits, of `logcount` on integers of 20 bits and of `string-append-lst` on 200 strings, which call the quotient and `string-append` again and again while they hold data of their own, with memory collected many times | the same, with status 0 |
-| The checker, `BOYMOO::CHECK-FOUR`, on the 850 cases of `checker/cases/` and `checker-js/cases/` | the same |
-| The checker's reader of the forms of its inputs, `BOYMOO::TEXT-FORMS`, on five texts: empty, one form with no final line feed, forms with blank lines, a comment, a form over two lines and a return, two line feeds, and every byte | the same, with status 0 |
+| `BOYMOO-CHECKER::MAIN` on the 874 framed inputs in `checker/cases/` and `checker-js/cases/` | both runners give the recorded verdict |
+| `BOYMOO-CHECKER::READ-NEXT-FORM` on empty input, a form with no final line feed, mixed layout, two line feeds, and a text of all byte values | both runners give the recorded result, including the byte offsets after the two definitions |
 | A recursion ten million calls deep, which goes below the floor of point 3 and is finished in the interpreter | `10000000` from both |
 
 ## Speed

@@ -6,7 +6,7 @@
 #   sh bootstrap/test/light-run.sh ROOT COMPONENT
 #
 # ROOT is the directory that holds the components' sources and builds (. from
-# the root of the repository); COMPONENT is checker, compiler or prover. It
+# the root of the repository); COMPONENT is compiler or prover. It
 # writes WORK/COMPONENT.light (bootstrap/test/light-text.sh),
 # runs WORK/light-to-core.native on it into
 # WORK/COMPONENT.core, printing the real time it took (time -p,
@@ -27,7 +27,7 @@ set -eu
 
 if [ $# -ne 2 ]
 then
-  echo "usage: sh bootstrap/test/light-run.sh ROOT checker|compiler|prover" >&2
+  echo "usage: sh bootstrap/test/light-run.sh ROOT compiler|prover" >&2
   exit 2
 fi
 root=$1

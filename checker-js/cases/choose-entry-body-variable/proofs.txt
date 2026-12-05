@@ -1,4 +1,2 @@
 (choose ACL2::C-CHOICE (ACL2::X) (ACL2::Y) ACL2::Z COMMON-LISP::NIL)
-(theorem ACL2::C-GOAL)
-(compute (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0)))
-(qed)
+(by (7 (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0))))

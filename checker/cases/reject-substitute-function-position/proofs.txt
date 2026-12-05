@@ -1,4 +1,1 @@
-(lemma ACL2::L (COMMON-LISP::EQUAL ACL2::X ACL2::X))
-(fact "equal-same")
-(fact "if-nil")
-(substitute 1 2 1 0)
+(lemma ACL2::L ("equal-same" "if-nil" (5 2 1 (1 0))) (COMMON-LISP::EQUAL ACL2::X ACL2::X))

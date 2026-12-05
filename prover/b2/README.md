@@ -37,23 +37,19 @@ Run these commands from the repository root.
 ```sh
 sh prover/b2/build.sh
 sh compiler/build-prover.sh
-sh compiler/build-checker.sh
 sh prover/b2/test.sh
 ```
 
 The build admits the books in order and exports `open`. The shared
 `descent` certificate and the exported library supply its dependencies.
 
-The test needs the compiled driver and checker:
-`sh compiler/build-prover.sh` builds the driver, once every set is built,
-and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
-It runs `sh prover/driver/test.sh --sets B2 prover/b2/expected.tsv`: for
-each input of `prover/b2/expected.tsv` the compiled driver, with B2's
-tactics alone, writes a proof file, and the compiled checker in ACL2 Core
-and the JavaScript checker judge it. The two must give the same verdict,
-and the verdict and the number of obligations proved must be the table's.
-The table was recorded on 2026-11-24 with
-`sh prover/driver/test.sh --sets B2 --record`.
+`sh prover/b2/test.sh` runs the B2 table after the driver and
+checkers are built. It checks the verdict and obligation counts for
+each input on the compiled checker, reference runner and JavaScript
+checker.
+The table was verified on 2026-12-04 with
+`sh prover/driver/test.sh --record --sets B2 prover/b2/expected.tsv`.
+See `prover/README.md`, “Testing”.
 
 To evaluate terms from standard input, in the format of `spec/formats.md`,
 in ACL2 with the certified books, run the following command. It prints

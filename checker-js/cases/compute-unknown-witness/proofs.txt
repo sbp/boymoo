@@ -1,3 +1,1 @@
-(theorem ACL2::C-GOAL)
-(compute (ACL2::PKG-WITNESS (COMMON-LISP::QUOTE "")))
-(qed)
+(by (7 (ACL2::PKG-WITNESS (COMMON-LISP::QUOTE ""))))

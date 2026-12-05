@@ -1,217 +1,161 @@
-#!/bin/sh
-# The checkers on exported books, from the root of the repository:
-#
-#   sh checker/test-books.sh BOOK...
-#   sh checker/test-books.sh -r BOOK...
-#
-# Each BOOK is a name of export/books.txt, whose statements export/run.sh
-# wrote to build/export/books/BOOK.statements. The checker starts with
-# spec/ground.txt and build/export/library.statements. For each BOOK:
-#
-#   - three tools that write a skip for each obligation, checker/skips.py,
-#     checker-js/skips.js and the forms tool (sh forms/forms.sh skips),
-#     must write texts with the same canonical text
-#     (canonicaliser/canonicalise.sh), each of which the canonicaliser
-#     reads;
-#   - the JavaScript checker under node (checker-js/check.sh), given the
-#     skips of checker/skips.py, and the compiled checker,
-#     build/compiler/checker, given those of the forms tool, must give the
-#     same verdict, and the compiled checker that one line alone.
-#
-# With -r, for each BOOK, the checker of checker/ on the reference runner
-# (checker/quote.sh), the JavaScript checker and the compiled checker, each
-# given the skips of checker/skips.py, must give the same verdict, and the
-# compiled checker that one line alone.  checker/runner-books.txt names the
-# books that the tests give it.
-#
-# checker/skips.py runs once for all the books, so that it reads the library
-# once.  It prints a line for each BOOK that fails and a last line that says
-# whether all passed, and exits with status 1 if any failed.  It writes what
-# each tool and checker gave to BOYMOO_SCRATCH, or to
-# build/checker/test-books/.  It first builds what it uses: the compiled
-# checker, with compiler/build-checker.sh, which builds the checker; and
-# with -r, the runner, or uses the one that RUNNER names.  Under the commit
-# suite (suite/README.md), which sets BOYMOO_SUITE, the suite has built
-# them.  It needs node and python3.
+# Check skip certificates for exported books from the repository root.
+# Run sh checker/test-books.sh BOOK... after building the checker and forms
+# tool and exporting the startup library and the named books.
+# Use -r to run the checker source on the reference runner as well.
+set -eu
+export LC_ALL=C BOYMOO_GROUND=spec/ground.txt
 
-export LC_ALL=C
-
-runner=0
-if [ "${1-}" = -r ]
-then
-  runner=1
-  shift
+with_runner=false
+if [ "${1-}" = -r ]; then
+    with_runner=true
+    shift
 fi
-if [ $# -eq 0 ]
-then
-  echo 'usage: sh checker/test-books.sh [-r] BOOK...' >&2
-  exit 2
+if [ "$#" -eq 0 ] || [ ! -f checker/src/entry.core ]; then
+    printf '%s\n' 'Usage from the repository root: sh checker/test-books.sh [-r] BOOK...' >&2
+    exit 2
 fi
+. checker/verdict.sh
 
 work=${BOYMOO_SCRATCH:-build/checker/test-books}
-work=${work%/}
-mkdir -p "$work/q" "$work/books" || exit 2
-: > "$work/empty"
-
-if [ -z "${BOYMOO_SUITE-}" ]
-then
-  if [ $runner -eq 1 ] && [ -z "${RUNNER-}" ]
-  then
-    make -s -f runner/Makefile > /dev/null || exit 2
-  fi
-  if ! sh compiler/build-checker.sh > "$work/build-checker.log" 2>&1
-  then
-    cat "$work/build-checker.log" >&2
-    exit 2
-  fi
-fi
-RUNNER=${RUNNER:-build/runner/boymoo-run}
-
+checker=${CHECKER:-build/compiler/checker}
+runner=${RUNNER:-build/runner/boymoo-run}
+engine=${BOYMOO_ENGINE:-node}
+case ${engine##*/} in
+    node|node[0-9]*) writer_node=$engine ;;
+    *) writer_node=node ;;
+esac
 library=build/export/library.statements
-if [ ! -s "$library" ]
-then
-  echo "checker/test-books.sh: no $library; run sh export/run.sh" >&2
-  exit 2
+if [ ! -r "$library" ] || [ ! -x "$checker" ]; then
+    printf 'The book test needs %s and %s.\n' "$library" "$checker" >&2
+    exit 2
 fi
+if "$with_runner" && [ ! -x "$runner" ]; then
+    printf 'The book test needs %s.\n' "$runner" >&2
+    exit 2
+fi
+export RUNNER="$runner"
+mkdir -p "$work/books"
+empty=$work/empty
+: > "$empty"
+printf '%s\n' "$@" > "$work/books.list"
+
+# Read the startup library once when writing the Python certificates.
+index=0
+failed=0
+set --
+while IFS= read -r book; do
+    index=$((index + 1))
+    statements=build/export/books/$book.statements
+    if [ -f "$statements" ]; then
+        set -- "$@" "$statements" "$work/books/$index.py"
+    else
+        printf '%s has no exported statements.\n' "$book" >&2
+        failed=1
+    fi
+done < "$work/books.list"
+if [ "$#" -eq 0 ]; then
+    exit 1
+fi
+python3 -B checker/skips.py "$library" "$@"
+
+# Derive the four verdict counts from the distinct statements and the
+# obligations of spec/formats.md. The audit library's proofs are empty.
+python3 -B - "$library" "$work" <<'PY'
+from pathlib import Path
+import sys
+
+sys.path.insert(0, "checker")
+from skips import distinct_statements, has_obligations, read, reader, upgrades_of
+
+ground = read("spec/ground.txt")
+packages = reader.packages_of(ground)
+upgrades = upgrades_of(ground, packages)
+library = read(sys.argv[1])
+library_events = tuple(distinct_statements((), packages, library))
+given_definitions = sum(has_obligations(word, data, upgrades)
+                        for word, data in library_events if word != b"theorem")
+given_facts = sum(word in (b"theorem", b"axiom") for word, _ in library_events)
+seen = {reader.canonical([form]) for form in reader.forms(library, packages)}
+
+work = Path(sys.argv[2])
+for index, book in enumerate((work / "books.list").read_text().splitlines(), 1):
+    statements = Path("build/export/books") / (book + ".statements")
+    if not statements.is_file():
+        continue
+    scope = {name: [hidden, imports] for name, (hidden, imports) in packages.items()}
+    events = tuple(distinct_statements(seen, scope, statements.read_bytes()))
+    skipped = sum(has_obligations(word, data, upgrades) for word, data in events)
+    assumed = sum(word == b"axiom" for word, _ in events)
+    if skipped or assumed or given_definitions or given_facts:
+        verdict = ("provisional skipped {} assumed {} given-definitions {} given-facts {}"
+                   .format(skipped, assumed, given_definitions, given_facts))
+    else:
+        verdict = "accepted"
+    (work / "books" / (str(index) + ".expected")).write_text(verdict + "\n")
+PY
 
 . compiler/frame.sh
-startup=$work/startup
-{ cat spec/ground.txt && printf '\n' && cat "$library"; } > "$startup" || exit 2
-frame_field "$startup" > "$work/ground.frame"
-frame_field "$work/empty" > "$work/library.frame"
-if [ $runner -eq 1 ]
-then
-  . checker/quote.sh
-  quote "$startup" > "$work/q/ground"
-  quote "$work/empty" > "$work/q/library"
-  quote "$work/empty" > "$work/q/library-proofs"
-fi
+{
+    frame_startup_audit
+    frame_field spec/ground.txt
+    frame_field "$library"
+} > "$work/startup.frame"
+printf 'book\tchecker\texpected\tactual\n' > "$work/verdicts.tsv"
 
-# Each book's files are named by its number among the arguments.
-printf '%s\n' "$@" > "$work/books.list"
-n=0
-bad=0
-set --
-while read -r book
-do
-  n=$((n + 1))
-  statements=build/export/books/$book.statements
-  if [ -f "$statements" ]
-  then
-    set -- "$@" "$statements" "$work/books/$n.py"
-  fi
-done < "$work/books.list"
-if [ $# -gt 0 ] && ! python3 checker/skips.py "$library" "$@" 2> "$work/skips.err"
-then
-  echo "  checker/skips.py failed:"
-  sed 's/^/    /' "$work/skips.err"
-  bad=1
-fi
-
-if [ $runner -eq 1 ]
-then
-  printf 'book\treference runner\tchecker-js\tcompiled\n' > "$work/verdicts"
-else
-  printf 'book\tchecker-js\tcompiled\n' > "$work/verdicts"
-fi
-
-# The loop reads the list from descriptor 3, so that no command in it can
-# read the list from its standard input.
-n=0
-while read -r book <&3
-do
-  n=$((n + 1))
-  statements=build/export/books/$book.statements
-  if [ ! -f "$statements" ]
-  then
-    echo "  $book: not exported"
-    bad=$((bad + 1))
-    continue
-  fi
-  b=$work/books/$n
-  failure=
-  proofs=$b.py
-
-  if [ $runner -eq 0 ]
-  then
-    # The three texts of skips.
-    node checker-js/skips.js "$library" "$statements" > "$b.js" 2> "$b.js.err" \
-      || failure="checker-js/skips.js failed"
-    sh forms/forms.sh skips -k "$library" "$statements" > "$b.forms" 2> "$b.forms.err" \
-      || failure="${failure:+$failure; }the forms tool failed"
-    # Equal bytes have equal canonical text: the canonicaliser reads each
-    # text that differs from the first.
-    for t in py js forms
-    do
-      if [ "$t" = py ] || ! cmp -s "$b.py" "$b.$t"
-      then
-        sh canonicaliser/canonicalise.sh -p "$library" -p "$statements" "$b.$t" \
-          > "$b.$t.canonical" 2> "$b.$t.canonical.err" \
-          || failure="${failure:+$failure; }the canonicaliser does not read the skips of $t"
-      else
-        cp "$b.py.canonical" "$b.$t.canonical"
-      fi
-    done
-    if ! cmp -s "$b.py.canonical" "$b.js.canonical" || ! cmp -s "$b.py.canonical" "$b.forms.canonical"
-    then
-      failure="${failure:+$failure; }the three tools write skips with different canonical texts"
+check_verdict() {
+    kind=$1
+    shift
+    if "$@" > "$result.$kind" 2> "$result.$kind.err"; then
+        if verdict_matches "$result.expected" "$result.$kind"; then
+            actual=$expected
+        else
+            IFS= read -r actual < "$result.$kind" || actual='missing verdict line'
+            if [ "$actual" = "$expected" ]; then
+                actual='malformed verdict line'
+            fi
+        fi
+    else
+        actual="execution failed with status $?"
+        cat "$result.$kind.err" >&2
     fi
-    proofs=$b.forms
-  fi
-
-  # The verdicts.
-  if [ $runner -eq 1 ]
-  then
-    quote "$statements" > "$work/q/statements"
-    quote "$b.py" > "$work/q/proofs"
-    one=$(run_check "$work/q/ground" "$work/q/library" "$work/q/statements" "$work/q/proofs" \
-      "$work/q/library-proofs" | sed -n 1p)
-  fi
-  two=
-  if BOYMOO_GROUND="$startup" sh checker-js/check.sh "$work/empty" "$statements" "$b.py" "$work/empty" node \
-    > "$b.checker-js" 2> "$b.checker-js.err"
-  then
-    two=$(sed -n 1p "$b.checker-js")
-  fi
-  {
-    cat "$work/ground.frame" "$work/library.frame"
-    frame_field "$statements"
-    frame_field "$proofs"
-    frame_field "$work/empty"
-  } | build/compiler/checker > "$b.compiled" 2> "$b.compiled.err"
-  compiled_status=$?
-  three=$(sed -n 1p "$b.compiled")
-  printf '%s\n' "$two" > "$b.expected"
-  if [ $runner -eq 1 ]
-  then
-    printf '%s\t%s\t%s\t%s\n' "$book" "$one" "$two" "$three" >> "$work/verdicts"
-    if [ -z "$one" ] || [ "$one" != "$two" ] || [ $compiled_status -ne 0 ] ||
-       ! cmp -s "$b.compiled" "$b.expected"
-    then
-      failure="${failure:+$failure; }the reference runner gives \"$one\", checker-js \"$two\", the compiled checker \"$three\" (status $compiled_status)"
+    printf '%s\t%s\t%s\t%s\n' "$book" "$kind" "$expected" "$actual" >> "$work/verdicts.tsv"
+    if [ "$actual" != "$expected" ]; then
+        printf '%s (%s) expected [%s], got [%s]\n' "$book" "$kind" "$expected" "$actual" >&2
+        failed=1
     fi
-  else
-    printf '%s\t%s\t%s\n' "$book" "$two" "$three" >> "$work/verdicts"
-    if [ -z "$two" ] || [ $compiled_status -ne 0 ] || ! cmp -s "$b.compiled" "$b.expected"
-    then
-      failure="${failure:+$failure; }checker-js gives \"$two\", the compiled checker \"$three\" (status $compiled_status)"
-    fi
-  fi
+}
 
-  if [ -n "$failure" ]
-  then
-    echo "  $book: $failure"
-    bad=$((bad + 1))
-  fi
+index=0
+while IFS= read -r book <&3; do
+    index=$((index + 1))
+    statements=build/export/books/$book.statements
+    [ -f "$statements" ] || continue
+    result=$work/books/$index
+    expected=$(cat "$result.expected")
+
+    if ! "$writer_node" --max-old-space-size=2048 checker-js/skips.js "$library" "$statements" > "$result.js" ||
+       ! BOYMOO_SCRATCH="$work/forms" sh forms/forms.sh skips -k "$library" "$statements" > "$result.forms" ||
+       ! cmp -s "$result.py" "$result.js" || ! cmp -s "$result.py" "$result.forms"; then
+        printf '%s: the three skip writers disagree.\n' "$book" >&2
+        failed=1
+    fi
+
+    {
+        cat "$work/startup.frame"
+        frame_field "$statements"
+        frame_field "$result.py"
+        frame_size 0
+    } > "$work/book.frame"
+    check_verdict compiled "$checker" < "$work/book.frame"
+    if "$with_runner"; then
+        check_verdict reference sh checker/reference.sh "$work/book.frame"
+    fi
+    check_verdict javascript sh checker-js/check.sh --startup-audit \
+        "$library" "$statements" "$result.py" "$empty" "$engine"
 done 3< "$work/books.list"
 
-if [ $bad -eq 0 ] && [ $runner -eq 1 ]
-then
-  echo "the reference runner, checker-js and the compiled checker give the same verdict on all $n books"
-elif [ $bad -eq 0 ]
-then
-  echo "the three tools write the same skips, and checker-js and the compiled checker give the same verdict, on all $n books"
-else
-  echo "FAILED on $bad of $n books"
-  exit 1
+if [ "$failed" -ne 0 ]; then
+    printf 'Book tests failed. See %s/verdicts.tsv.\n' "$work" >&2
+    exit 1
 fi
+printf 'The skip writers agree and every checker gave the expected verdict on all %s books.\n' "$index"

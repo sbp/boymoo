@@ -1,1 +1,1 @@
-(witness ACL2::C-FN ACL2::C-FN)
+(by ACL2::C-FN)

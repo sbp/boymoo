@@ -1,7 +1,7 @@
 #!/bin/sh
-# Every test of light-to-core, in order: those of light-test.sh, then the
-# prover against its oracle, then the bootstrap's runs and their end-to-end
-# check. From the root of the repository:
+# Run the Light tests, the prover's comparison with its ACL2 export,
+# the native bootstrap and its end-to-end check, in that order. From
+# the root of the repository:
 #
 #   sh bootstrap/test/light-test-all.sh ROOT
 #
@@ -9,12 +9,10 @@
 # the builds (. from the root of the repository). After light-test.sh, it
 # runs light-run.sh for the prover; then bootstrap/run.sh for this
 # machine's target, with COMPILER_SOURCES set to ROOT/compiler, which makes
-# the bootstrap's runs into build/bootstrap/; then light-bootstrap.sh with
-# ROOT/build/compiler/compiler-2 as the reference. It took 461 s on
-# 2026-11-29 (time -p), most of it the two runs of run.sh that core.native
-# interprets, the second of which takes up to 2 GiB. It stops at the first
-# that fails, with status 1, and prints "light-test-all.sh: all passed"
-# when every one passes.
+# the bootstrap's runs into build/bootstrap/; then light-bootstrap.sh
+# with ROOT/build/compiler/compiler-2 as the reference. It stops at the
+# first failed check and prints "light-test-all.sh: all passed" when
+# every check passes.
 
 set -eu
 

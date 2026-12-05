@@ -1,1 +1,1 @@
-(measure ACL2::C-FN (COMMON-LISP::CDR))
+(by (COMMON-LISP::CDR))

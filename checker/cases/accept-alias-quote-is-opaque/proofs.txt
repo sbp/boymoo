@@ -1,0 +1,1 @@
+(by (11 (COMMON-LISP::QUOTE ACL2::X) (1 (-1 (-2 3)))))

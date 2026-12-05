@@ -1,12 +1,12 @@
 # The class that each definition of review/termination/cases.lisp must
 # have in the comparison: the text of its first function, and its class
 # as build/termination/books/build/termination/cases.txt gives it (the
-# fifth word of the definition's line there, or "uncovered" and its reason).  None of
-# them is "differ".
+# fifth word of the definition's line there). A relation case also
+# gives its call comparison, and an uncovered case gives its reason.
 ACL2::BM-REPEAT agree-repeats
 ACL2::BM-IMPLIED agree-tidy
 ACL2::BM-EVEN agree-tidy
-ACL2::BM-W relation
+ACL2::BM-W relation calls-agree
 ACL2::BM-L1 uncovered loop$
 ACL2::BM-INSIDE refused
 ACL2::BM-OUTSIDE agree

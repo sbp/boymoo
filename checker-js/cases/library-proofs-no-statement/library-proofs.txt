@@ -1,6 +1,2 @@
-(theorem ACL2::C-FIRST)
-(compute (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0)))
-(qed)
-(theorem ACL2::C-NOWHERE)
-(compute (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0)))
-(qed)
+(by (7 (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0))))
+(by (7 (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0))))

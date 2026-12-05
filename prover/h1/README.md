@@ -13,16 +13,13 @@ Run these commands from the repository root.
   format of `spec/formats.md`, and prints one value per term, evaluated in
   ACL2 with the certified books, or `no value` for a term that has none.
   It reports the evaluation CPU seconds on standard error.
-- `sh prover/h1/test.sh`, once `sh compiler/build-prover.sh` has built the
-  driver, after every set, and compiled it, and
-  `sh compiler/build-checker.sh` has compiled the checker, runs
-  `sh prover/driver/test.sh --sets H1 prover/h1/expected.tsv`: for each
-  input of the table the compiled driver, with H1's tactics alone, writes
-  a proof file, and the compiled checker in ACL2 Core and the JavaScript
-  checker judge it. The two must give the same verdict, and the verdict
-  and the number of obligations proved must be the table's. The table was
-  recorded on 2026-11-24 with
-  `sh prover/driver/test.sh --sets H1 --record`.
+- `sh prover/h1/test.sh` runs the H1 table after the driver and
+  checkers are built. It checks the verdict and obligation counts for
+  each input on the compiled checker, reference runner and JavaScript
+  checker.
+  The table was verified on 2026-12-04 with
+  `sh prover/driver/test.sh --record --sets H1 prover/h1/expected.tsv`.
+  See `prover/README.md`, “Testing”.
 
 The proof entry points and session forms are specified in
 `prover/h1/sig/api.md` and `prover/h1/sig/open.md`. The signatures of the

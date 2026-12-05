@@ -2,9 +2,9 @@
 
 This document specifies ACL2 Core events and Boymoo's proof format. The checker reads the **library**, the **statements** of a book, the **proofs**, and the **library's proofs**. A statements document together with its proofs constitutes the book as checked by Boymoo. The inputs share the data syntax of sections 1 and 2. Sections 4 to 6 specify statements, program text and proof entries. The files `language.md`, `logic.md`, `formats.md` and `ground.txt` are in `spec/`. Other paths are from the root of the repository.
 
-ACL2 Core and ACL2 Light documents must pass the ACL2 event admission test of [`language.md`](language.md). The command is `sh checks/run.sh admission`. The data syntax is tested by `sh checks/texts.sh`, which compares the canonicaliser of section 2 with `checks/reader.py`. The two readers must produce the same canonical text or reject the same form.
+ACL2 Core and ACL2 Light documents must pass the ACL2 event admission test of `spec/language.md`. The command is `sh checks/run.sh admission`. The data syntax is tested by `sh checks/texts.sh`, which compares the canonicaliser of section 2 with `checks/reader.py`. The two readers must produce the same canonical text or reject the same form.
 
-The terms used here are defined in [`language.md`](language.md) (data, symbols, terms, statements) and [`logic.md`](logic.md) (clauses, facts, rules, obligations).
+The terms used here are defined in `spec/language.md` (data, symbols, terms, statements) and [`logic.md`](logic.md) (clauses, facts, rules, obligations).
 
 ## 1. Texts and forms
 
@@ -48,7 +48,7 @@ In an ACL2 event form the head names the ACL2 event. It is written with lower-ca
 
 **Bare symbols.** A symbol may also be written as the text of its name alone, with no package name and no `::`: a **bare symbol**. Its name is written as the name of any symbol is, so `CAR`, `BINARY-+`, `|car|`, `|a b|` and `||` are bare symbols. `|CAR|` is not the text of any datum, because `CAR` can be written as itself; nor is `car`, so the symbol named `CAR` is written `CAR`, and a reader rejects `car`.
 
-**What a bare symbol means.** A bare symbol is read in the **current package**. With current package `P`, a bare name `N` resolves to the symbol named `N` that `P` imports if it imports one, or to `P::N`. The initial world and the earlier package declarations supply the imports. The resolved package must be accessible. A qualified literal in a hidden package fails reading in an event document or proof certificate. See [symbols and packages](language.md#2-symbols-and-packages).
+**What a bare symbol means.** A bare symbol is read in the **current package**. With current package `P`, a bare name `N` resolves to the symbol named `N` that `P` imports if it imports one, or to `P::N`. The initial world and the earlier package declarations supply the imports. The resolved package must be accessible. The checker rejects a literal in a hidden package in an event document or proof certificate, including in a local symbol table even if the proof never uses that symbol. See `spec/language.md`, section 2.
 
 **The event `in-package`.** The form `(in-package NAME)` sets the current package for the following forms in the same text. `NAME` is the string name of an existing open package. In an event document, qualify the head as `ACL2::in-package` where its bare spelling resolves to a different symbol. A proof certificate and a runner's term input use the unqualified `in-package` control form. The data reader begins each input with no current package for bare data symbols. Event heads use the default of section 1.
 
@@ -74,7 +74,7 @@ So `CAR`, `+`, `-`, `X1` and `A.B` are bare symbols, while `007`, `-0`, `+5`, `2
 sh canonicaliser/canonicalise.sh [-w WORD]... [-p FILE]... FILE...
 ```
 
-runs the compiled canonicaliser and writes the canonical text of each `FILE` in order. The compiler's build uses the reference runner for the same command before a compiled executable exists. The `-w` option selects form kinds. `-w define` selects definitions. `-w package` and `-w hidden-package` select the respective package declarations. The output preserves each selected event. The package declarations of the initial world and those from the files in order provide context. Each `-p FILE` supplies additional context and is checked. Only the subject files contribute output. If a file violates the data syntax or the symbol rules, the canonicaliser names the file and form and exits with status 1. See `canonicaliser/README.md` for command details.
+runs the compiled canonicaliser and writes the canonical text of each `FILE` in order. The compiler's build uses the reference runner for the same command before a compiled executable exists. The `-w` option selects form kinds. `-w define` selects definitions. `-w package` and `-w hidden-package` select the respective package declarations. The output preserves each selected event. The package declarations of the initial world and those from the files in order provide context. Each `-p FILE` supplies additional context and is checked. Only the subject files contribute output. The canonicaliser reports a data error with the file and form and exits with status 1. The canonicaliser is a layout tool and preserves hidden-package literals in proof and aid data. The checker enforces the accessibility rule above. See `canonicaliser/README.md` for command details.
 
 **Comparing texts.** Every comparison of texts, whether by `cmp`, by `diff`, by a checksum, or by sorting or counting their forms, compares their canonical texts, as the canonicaliser writes them. No writer of a text is required to write canonical text, and no reader and no tool may assume that one did. A reader does not ask for canonical text, and rejects every text that breaks the rules of section 1 or of this section.
 
@@ -86,8 +86,7 @@ runs the compiled canonicaliser and writes the canonical text of each `FILE` in 
 | The library and the statements | `defpkg`, `defun`, `mutual-recursion`, `verify-termination`, `defstobj`, `encapsulate`, `defchoose`, `defthm`, `defaxiom`, `defmacro`, `set-ignore-ok`, `set-irrelevant-formals-ok` and `set-bogus-mutual-recursion-ok` |
 | Program text | `defpkg`, `defun`, `defund`, `mutual-recursion`, `verify-termination`, `defstobj`, `encapsulate`, `defchoose`, `defattach`, `defthm`, `defaxiom`, `defmacro`, `set-ignore-ok`, `set-irrelevant-formals-ok`, `set-bogus-mutual-recursion-ok`, `local`, `in-theory` and the settings of section 5 |
 | The prover's aids, beside a book | `local`, `hints`, `instructions`, `measure` |
-| The proofs and the library's proofs: entries | `define`, `lemma`, `choose`, `theorem`, `measure`, `witness`, `skip` |
-| The proofs and the library's proofs: steps | `fact`, `instantiate`, `subsume`, `cut`, `substitute`, `beta`, `compute`, `induct`, `qed` |
+| The proofs and the library's proofs | `by`, `c`, `define`, `lemma`, `choose`, `skip`, `end`, `fail` |
 
 Each form must have a head allowed at its position. An `in-package` event sets the reading context as specified in section 2.
 
@@ -148,13 +147,13 @@ An exported formula can contain `ACL2::SYNP` data for a syntactic hypothesis. If
 
 The identity application gives ACL2 the same original quoted data. The checker and readback use `ORIGINAL-QUOTE` as the third argument for logical comparison. Program proof support retains the native syntactic hypotheses and rule classes that ACL2 uses in proofs.
 
-**The initial world.** [`ground.txt`](ground.txt) is startup source. It declares packages and definitions with `defpkg` and `defun` and states ACL2's axioms with `defaxiom` under their own names. `defconst` gives `ACL2::*BOYMOO-PRIMITIVE-ARITIES*` as a quoted list of `(F N)` pairs, `ACL2::*COMMON-LISP-SPECIALS-AND-CONSTANTS*` as a quoted list of special symbols and `ACL2::*BOYMOO-INITIAL-NAMES*` as a quoted list of names occupied at startup. Ground theorems use `defthm` with names in the `ACL2::BM-CLAUSE-` family. A single literal is written as itself. A clause with several literals is written as a `COMMON-LISP::OR` of its literals in order. The proof format names each checked clause by the lower-case string after `BM-CLAUSE-`. `sh checks/run.sh ground` compares the startup source with ACL2's own world. See [the ground theory](logic.md#3-the-ground-theory).
+**The initial world.** `spec/ground.txt` is startup source. It declares packages and definitions with `defpkg` and `defun` and states ACL2's axioms with `defaxiom` under their own names. `defconst` gives `ACL2::*BOYMOO-PRIMITIVE-ARITIES*` as a quoted list of `(F N)` pairs, `ACL2::*COMMON-LISP-SPECIALS-AND-CONSTANTS*` as a quoted list of special symbols and `ACL2::*BOYMOO-INITIAL-NAMES*` as a quoted list of names occupied at startup. Ground theorems use `defthm` with names in the `ACL2::BM-CLAUSE-` family. A single literal is written as itself. A clause with several literals is written as a `COMMON-LISP::OR` of its literals in order. The proof format names each checked clause by the lower-case string after `BM-CLAUSE-`. `sh checks/run.sh ground` compares the startup source with ACL2's own world. See [the ground theory](logic.md#3-the-ground-theory).
 
 The generator uses ACL2's `new-namep` to obtain the occupied names from the stock ACL2 world. The checker reserves those names when admitting ordinary events. The startup definitions and formulas supply the functions and facts that a proof can use.
 
 ## 5. The four inputs
 
-A checker is a function of four sequences of bytes, given to it apart:
+With the ground theory supplied as specified in section 6, the checker reads four separate sequences of bytes.
 
 1. **the library**: statements that are taken as given, except those that the fourth input proves;
 2. **the statements**: the statements of the book, and of the books it includes, each once and in order;
@@ -223,54 +222,100 @@ The build commands supply entry, target and heap-size settings as ACL2 `table` e
 
 ## 6. The proofs
 
-The third input is a sequence of **entries**, and so is the fourth. An entry is a **head**, which is one form, and then the proofs that the head calls for. A **proof** is one or more **steps**, each one form, and then the form `(qed)`.
+The proofs and the library's proofs are sequences of forms. Each form other than a package switch supplies one or more **entries**. An entry can satisfy a pending statement's obligations or introduce a definition, lemma or choice function that is available to subsequent entries. The checker pairs entries with statements in statement order. Each proofs field starts with its current package unset.
 
-Boymoo checks these proof certificates against the obligations of the native statements. The proof files use the entry and step syntax below. Use `sh checker/check.sh` to check a book with its proofs.
+In the checker's executable input frame the first document field is the ground theory, followed by the four documents in the order of section 5. The default ground field is `spec/ground.txt`, including for the startup audit. A field consists of its length as four unsigned big-endian bytes, followed by that many bytes. A field with length zero supplies an empty document. A startup audit frame prefixes the five document fields with a header field containing the bytes `initial-library-audit`. `compiler/frame.sh` writes these fields.
 
-| Head | What it is for | Proofs that follow |
-|---|---|---|
-| `(theorem NAME)` | The `defthm` statement named `NAME`. | One, of the clause whose one literal is the theorem's formula. |
-| `(measure F M1 ... Mk)` | The definition statement, or the `define` entry just before it, whose first function is `F` and which has `k` functions. `Mi` is the measure of the `i`-th function, a term. | One for each obligation of termination, in order (`logic.md`, section 6). |
-| `(witness F G1 ... Gk)` | The constraint statement whose first function is `F`. `Gi` is the witness for its `i`-th function. | One for each formula of the statement, in order. |
-| `(skip NAME)` | A theorem, definition or constraint statement, or the `define` entry just before it. `NAME` is the theorem's name or the first function's name. | None. It is admitted without proof, and the verdict counts it. |
-| `(define RULERS D1 ... Dk)` | A definition of the proof's own. Each `Di` is `(F FORMALS BODY)`, and `RULERS` is `KEYWORD::ALL` or a list of symbols. | None. If some body calls a function of the entry, the next entry is its `measure` or its `skip`. |
-| `(lemma NAME L1 ... Ln)` | A fact of the proof's own: the clause of the literals `L1` to `Ln`, one or more terms. `NAME` is a symbol. | One, of that clause. |
-| `(choose F BOUND FREE BODY FREE2)` | A function of the proof's own that is introduced by choice. The entry supplies the variables in `FREE2` explicitly for a strengthened choice. `COMMON-LISP::NIL` selects the basic axiom. | None. |
+A statement **has obligations** if it is a theorem, a definition in which some body calls a function of the same statement, or a constraint with at least one formula. The recursion test omits the contents of a quoted constant and the executable half of an `mbe` (`logic.md`, section 6). Statements without obligations consume no entry. A recursive `define` takes its own entry before checking resumes on the pending statement of the fixed input.
 
-A statement **has obligations** if it is a theorem, a definition in which some body calls a function of the same statement, or a constraint with at least one formula. A call in the executable half of an `mbe`, `a` in `(return-last 'mbe1-raw a b)`, and a list inside a constant are excluded from the recursion test (`logic.md`, section 6). Every statement of the second input that has obligations has exactly one entry in the third, and the entries stand in the order of the statements. A statement with no obligations has no entry. Before each required proof entry, the proofs may hold `define`, `lemma` and `choose` entries. The checker admits them in order, allowing them to supply local definitions and facts.
+### Entries
 
-**The library's proofs** are read against the library exactly as the proofs are read against the statements, with two differences. A statement of the library whose entry is a `skip` is given: the verdict counts it among the given, not among the skipped. And the library's proofs may end early: a statement of the library that the checker reaches when no form of them remains needs no entry and is given, so an empty fourth input gives every statement of the library that has obligations, and one that stops after the entry of some statement gives all such statements that follow it.
+| Form | Pending statement or local admission |
+|---|---|
+| `(by PROOF)` | A theorem. `PROOF` proves the clause whose sole literal is its formula. |
+| `(by M1 ... Mk PROOF1 ... PROOFn)` | A recursive definition of `k` functions. Give one measure per function, then one proof of each termination obligation, in order. |
+| `(by W1 ... Wk PROOF1 ... PROOFn)` | A constraint on `k` functions. Give one witness function name per constrained function, then one proof of each witness obligation, in order. |
+| `(c G1 ... Gs F1 ... Fk ...)` | One or more groups of count certificates, described below. |
+| `(skip)` | Admit the pending statement or recursive local definition with its obligations unproved. Section 9 specifies the count. |
+| `(define RULERS D1 ... Dk)` | Introduce `k` functions, with `k` at least one. Each `Di` is `(F FORMALS BODY)`. `RULERS` is `KEYWORD::ALL` or a list of symbols. A recursive group requires a `by`, `c` or `skip` entry next. |
+| `(lemma NAME PROOF L1 ... Ln)` | Admit a fact named by the symbol `NAME`. Its clause and the goal of `PROOF` are the `n` written literals, with `n` at least one. |
+| `(choose F BOUND FREE BODY FREE2)` | Introduce a choice function. Supply `FREE2` explicitly for a strengthened choice. `COMMON-LISP::NIL` selects the basic axiom. |
+| `(end)` | Reject at the pending statement of the library or book. With no pending statement at the end of the fixed input, reject as an extra form in the proofs field. |
+| `(fail)` | Reject at this form in the proofs field. |
 
-**Steps.** A step names a rule and gives what the rule takes. The steps of a proof are numbered from 1 in the order they stand, and a premise is the number of an earlier step of the same proof. `logic.md`, section 5, defines the rules.
+Each integer measure in a `by` entry must be a positive one-based index `j` in the formal parameter list of its function. It denotes `(ACL2::ACL2-COUNT V)` for formal `V` at position `j`. A bare `0`, a negative integer or an index with no corresponding formal rejects that `by` form. The term `(COMMON-LISP::QUOTE 0)` supplies a constant measure of zero with the usual termination obligations. Other noninteger measure operands must be terms in the syntax of `spec/language.md`, section 5. Measure and witness operands, and the literal and declaration data of local entries, use ordinary data syntax with no proof-local references or aliases.
 
-| Step | Premises | Other data |
-|---|---|---|
-| `(fact NAME)` | None. | The name of a fact: a symbol or a string. |
-| `(instantiate P S)` | `P` | `S` is a substitution: a list of lists `(V TERM)`, a variable and a term. |
-| `(subsume P L1 ... Ln)` | `P` | Zero or more terms, the literals of the conclusion. |
-| `(cut P Q)` | `P`, `Q` | None. |
-| `(substitute P Q I J1 ... Jk)` | `P`, `Q` | `I` is the number of a literal, from 1. Each `J` is the number of an argument, from 1. |
-| `(beta TERM)` | None. | A lambda application. |
-| `(compute TERM)` | None. | A call of a primitive function on constants. |
-| `(induct P Q PHI M SS)` | `P`, `Q` | `PHI` and `M` are terms. `SS` is a list of substitutions. |
+The pending statement determines the shape and number of operands in `by`. A missing or surplus operand makes the form fail. `logic.md`, section 6, specifies the admission checks, obligations and their order. Section 7 specifies exhaustion and the location of a rejection.
 
-The conclusion of a step is not written: the checker computes it. A proof proves a clause when the conclusion of its last step is exactly that clause: the same literals in the same order. **A proof with no step proves nothing**: a `(qed)` with no step before it fails.
+### Count sequences
 
-**An example.** [`example/statements.txt`](example/statements.txt) gives one `defthm` asserting that every object equals itself. [`example/proofs.txt`](example/proofs.txt) proves it in seven steps from the ground theory. `logic.md`, section 8, goes through the proof. On 2026-12-03, `python3 -B checks/admission.py spec/example/statements.txt` admitted the theorem in ACL2 8.7 with proofs enabled.
+After its head, a `c` form has one or more groups. Each group starts with a nonempty run of negative integers and continues with one or more selectors. Each selector is a positive integer `F` or a proper list `(F N)` of two positive integers. The list uses selector `F` for exactly `N` consecutive entries. After the selectors of a group, the next negative integer starts a new group and replaces the preceding group's list of certificates. The checker checks the shape of the entire form when it reads it.
+
+Each selector supplies the entry of one pending recursive definition of a single function. This includes a recursive local definition and a single-function reclassification by `verify-termination`. It selects formal `F`, counting from 1, and uses its `ACL2::ACL2-COUNT` as the measure. Compute the same termination obligations and use the same order as for `by`. For each obligation take the next negative integer from the current group and cite its ground clause as described below. Reuse the last citation for each remaining obligation. Each written citation position must be used at least once for each selected definition. Look up a group's citations at the time the group serves an entry. In each cited clause substitute the selected formal for the variable `ACL2::X` simultaneously. The resulting clause must be included in the obligation by the literal inclusion test below. Unavailable citations, selectors with no corresponding formal and failed inclusion reject the `c` form.
+
+After a selector is consumed, the remaining selectors supply entries in order before the checker reads another proof form. In particular, a selector immediately after one that discharges a local definition goes to the pending main statement. Any selectors left at the end of the fixed input reject the form. All checks of a `c` form's entries use the form number assigned when the form was read.
+
+### Proofs and deductions
+
+A `PROOF` has one of the following shapes. A **deduction** is an atom that cites a clause or a proper list with a numeric rule tag.
+
+- An atom is one deduction with an empty reference context.
+- A proper list whose first element is `11` is a symbol-table proof, described below.
+- A proper list whose first element is another nonnegative integer is one tagged deduction with an empty reference context.
+- Any other nonempty proper list is a sequence of deductions in written order. Its first deduction starts with an empty reference context.
+
+The deductions in the proof's own sequence, or its single deduction, are its **outer deductions**. A tagged deduction can give nested deductions in its premise positions, denoted `P` and `Q` in the rule table. Check the premises from left to right and give each conclusion directly to the enclosing rule. Only the outer deductions enter the reference context. All nested premises of an outer deduction share that deduction's context and goal.
+
+In a deduction or premise position, a symbol or string cites an available fact by name (`logic.md`, section 4). A negative integer `-k` cites the clause of the `k`-th `defthm` or `defaxiom` in `spec/ground.txt`, counting the two event kinds together from 1. A formula headed by `COMMON-LISP::OR` with a proper list of operands supplies those operands as the literals. Other formulas supply one literal. The names of ground facts and definitions can also be cited. A positive integer refers to an earlier outer deduction of the current proof, counting back from 1 for the immediately preceding outer deduction. Zero alone, other atoms, unavailable fact names and out-of-range indices fail.
+
+A proof succeeds when the conclusion of its last outer deduction is **included** in its goal. For clauses `C` and `D`, `C` is included in `D` when every literal of `C` other than `(COMMON-LISP::QUOTE COMMON-LISP::NIL)` is structurally equal to some literal of `D`. The same occurrence in `D` can serve multiple literals of `C`. The test is independent of order. Rule 3 and the premise checks of rule 8 use this test too.
+
+| Deduction | Operands and conclusion |
+|---|---|
+| `(0 P I1 ... In)` | Match and close. Give exactly one goal literal index for each literal of `P` other than `(COMMON-LISP::QUOTE COMMON-LISP::NIL)`, in premise order. This is a syntactic test. An application that evaluates to `NIL` still requires an index. Match each such literal of `P` to the indicated literal of the goal using one shared substitution. Conclude the goal. |
+| `(1 TERM)` | Reflexivity. Conclude the one literal `(COMMON-LISP::EQUAL TERM TERM)`. |
+| `(2 P V1 T1 ... Vn Tn)` | Instantiate `P` simultaneously. The `Vi` are distinct variables and the `Ti` are terms. Zero pairs are permitted. |
+| `(3 P L1 ... Ln)` | Weaken to the written clause. The `Li` are terms and the clause of `P` must be included in the written clause. Zero literals are permitted. |
+| `(4 P Q)` or `(4 P Q I J)` | Cut. The selected literal of `Q` is `(COMMON-LISP::NOT B)`. Match the selected literal of `P` to `B`. Remove the selected occurrences and append the remainder of `Q` to the instantiated remainder of `P`. |
+| `(5 P Q PATH)`, `(5 P Q PATH I)` or `(5 P Q L J1 ... Jn)` | Rewrite left to right. Select an equality of `P` and match its left side to the subterm of `Q` at the path. Replace the selected subterm by the instantiated right side. Append the instantiated remainder of `P` to the changed `Q`. |
+| `(6 TERM)` | Reduce a lambda application by substituting its actuals for its formals in the body. Conclude the equality of the application and the resulting term. |
+| `(7 TERM)` | Compute a primitive application to constants. Conclude the equality of the application and the quoted value. |
+| `(8 P Q PHI M SS)` | Induction. `PHI` is the formula, `M` the measure and `SS` the proper list of substitutions. The clauses of `P` and `Q` must be included in the corresponding prerequisites of `logic.md`, section 5. Conclude the one literal `PHI`. |
+| `(9 P Q PATH)`, `(9 P Q PATH I)` or `(9 P Q L J1 ... Jn)` | Rewrite right to left as in rule 5, with the equality's two sides exchanged. |
+| `(10 P Q)` or `(10 P Q I J)` | Cut. The selected literal of `P` is `(COMMON-LISP::NOT A)`. Match `A` to the selected literal of `Q`. Remove the selected occurrences and append the remainder of `Q` to the instantiated remainder of `P`. |
+| `(12 P T1 ... Tn)` | Instantiate `P` by variable position. Visit literals in order and arguments within each term from left to right. Give each variable a position at its first occurrence. Skip quoted data and whole function positions, including lambda bodies. Use `Ti` for variable `i` unless it is the written datum `0`. A written `0` or omitted trailing replacement leaves the variable unchanged. Require `n` no greater than the number of variables. |
+
+Each tagged deduction must have one of the listed shapes. Literal, argument and variable positions are positive integers counted from 1. The positions `I` and `J` in rules 4 and 10 both default to 1 when omitted. In rules 5 and 9 the optional `I` selects the equality literal of `P` and defaults to 1. If the first operand after `Q` is an integer, the entire sequence of operands after `Q` is the path and the equality position is 1. With `PATH` written as a list, an equality position can follow it.
+
+A **path** is a nonempty proper list `(L J1 ... Jn)` with positive integer positions. Pick literal `L`, then the indicated arguments of successive calls or actuals of lambda applications. A quoted term can be selected in its entirety. A position that does not exist or that would enter quoted data, a function position or a lambda body fails. In a rewrite, the path is applied to `Q` and selects exactly one occurrence.
+
+Matching binds the variables in the pattern in one simultaneous substitution. A repeated pattern variable must match the identical term each time. A quoted pattern matches only a structurally equal quoted term. Applications match when their function positions and argument counts agree and their corresponding arguments match. In rules 4, 5, 9 and 10, the pattern comes from `P` and the substitution changes only terms from `P`. Rule 2 can bind a variable absent from the selected pattern before a cut or rewrite.
+
+Rules 2, 4, 5, 9, 10 and 12 contract their conclusions by keeping only the first occurrence of each literal, in first-occurrence order. The other rules preserve the stated conclusion as written or constructed. Rule 3 can place a literal at a different position or repeat it for a later deduction.
+
+Each substitution in rule 8 is a proper list of pairs `(VARIABLE TERM)`. The variables must be distinct within each substitution. The list of substitutions and any individual substitution can be empty, written as `COMMON-LISP::NIL`. The order of the list determines the order of the case literals in the second prerequisite. `logic.md`, section 5, defines the rule and all of its checks.
+
+### Term references
+
+In a deduction's term operand a proper list `(P L J1 ... Jn)` with a nonnegative integer head is a **term reference**. `P = 0` selects the current goal. A positive `P` selects an earlier outer deduction with the same relative numbering as a premise. The rest of the list is a path. A successful reference supplies the selected subterm in its already resolved syntax. A bad reference fails the deduction, including in a replacement operand of rule 12.
+
+Resolve references before checking the resulting terms and substitutions. References can occur in arguments, lambda actuals and the right sides of substitutions in rules 2 and 8. The contents of a quotation and a lambda expression in function position are opaque to resolution. A substitution key must be a variable or an alias for a variable as described below. Check terms against `spec/language.md`, section 5, after expansion.
+
+### Local symbol tables
+
+The form `(11 (S1 ... Sk) D1 ... Dm)` supplies a nonempty proper list of symbols and a nonempty sequence of deductions. In this proof, the negative integer `-i` at a term position or at a substitution variable position denotes symbol `Si`, counted from 1. A negative integer at the head of a term denotes a function symbol or `COMMON-LISP::QUOTE`. When the head denotes `COMMON-LISP::QUOTE`, its datum has the usual quoted meaning.
+
+Aliases are expanded once and checked in their resulting positions. An index outside the table fails. Quoted data, lambda expressions in function position and entry data are opaque to aliasing. Negative integers in deduction or premise positions still cite ground clauses. The table applies only within its proof, including its nested premises, and contributes no deductions. `logic.md`, section 8, gives examples.
 
 ## 7. The order of checking
 
 A checker does exactly this, and stops at the first form that fails.
 
 1. It starts with the ground theory: its packages, functions and facts.
-2. It takes the forms of the library in order. Each must be a form of the format, every symbol in it must exist (`language.md`, section 2), and it must be a statement that meets every condition of its kind except the obligations (`logic.md`, sections 6 and 7). If the statement has obligations and no form of the library's proofs remains, the statement is **given**. If it has obligations and a form remains, the checker reads the library's proofs from where it stopped (a form remains whenever what is left of them is more than whitespace and `in-package` statements with nothing wrong in them, and one that is not a whole form fails when it is read: sections 1 and 2):
-   - while the next head is a `define`, a `lemma` or a `choose`, it admits or checks that entry;
-   - the next head must then be the entry of this statement: `theorem`, `measure`, `witness` or `skip`, with this statement's name. With a `skip` the statement is **given**. With one of the others the checker checks the proofs of that entry, and the statement is **proved**.
-3. When the library is done, its proofs must be done too. Nothing is read from the proofs until then.
-4. It takes the forms of the statements in order. Each must pass the same tests as a form of the library. In either ordinary document, new function names must satisfy ACL2's restriction on defining functions in `COMMON-LISP` (`language.md`, section 6). If a statement has obligations, the checker then reads its proofs from where it stopped.
-   - while the next head is a `define`, a `lemma` or a `choose`, it admits or checks that entry;
-   - the next head must then be the entry of this statement: `theorem`, `measure`, `witness` or `skip`, with this statement's name. It checks the proofs of that entry.
-5. When the statements are done, the proofs must be done too.
+2. It takes the forms of the library in order. Each must be a form of the format, every symbol in it must exist (`language.md`, section 2), and it must be a statement that meets every condition of its kind except the obligations (`logic.md`, sections 6 and 7). For a statement with obligations, the checker resumes at the next entry of the library's proofs. If the field is exhausted before any entry for that statement or its local admissions, the statement is **given**. Otherwise it follows the procedure below. A `(skip)` for the statement makes it **given**. A successful `by` or count certificate makes it **proved**.
+3. At the end of the library, check that its proofs are exhausted. A remaining selector or form is a failure in the library's proofs.
+4. It takes the forms of the statements in order. Each passes the same admission tests as in the library. In either ordinary document, new function names must satisfy ACL2's restriction on defining functions in `COMMON-LISP` (`language.md`, section 6). For each statement with obligations, it resumes at the next entry of the proofs and follows the procedure below, requiring an entry for the statement itself.
+5. At the end of the statements, check that the proofs are exhausted. A remaining selector or form is a failure in the proofs.
 
 An `in-package` statement is taken in its place, and sets the current package for the forms after it (section 2). It is not counted, and when it is wrong, the form after it fails.
 
@@ -278,26 +323,32 @@ The checker validates the name and flag of each native `set-ignore-ok` or `set-i
 
 A statement repeats an earlier statement of the library or book when the complete events have the same canonical text. Layout and equivalent symbol spellings can differ. A change to the text of a declaration, such as a different guard term, can give a different canonical event even if the defined function's body is the same. The checker admits a repeated statement without adding a fact or taking a proof entry. See sections 2 and 4.
 
-A form **fails** when it is not a form of the format (sections 1 and 2), when a symbol in it does not exist, when its word may not stand there, when it does not have the data of its kind, when a condition of `logic.md` on it does not hold, or when a budget of section 8 is passed. A `(qed)` fails when the proof it ends has no step or does not prove its clause. When the proofs end before a statement of the second input with obligations has everything it calls for, the statement fails. That is so wherever they end: before the head of the statement's entry; after `define`, `lemma` or `choose` entries that stand before it; inside a proof, after its head or after some of its steps; between the proofs of one entry; or after a `define` entry that still waits for its `measure` or `skip`. No form of the proofs fails because the proofs end. When the statements are done and a form of the proofs remains, that form fails.
+**Taking entries.** While a main statement is pending, the checker can admit `define`, `lemma` and `choose` entries in order. A recursive `define` makes that definition pending until a `by`, `c` or `skip` entry satisfies it. A `by`, `c` or `skip` addresses the pending local definition if there is one, otherwise the pending main statement. Each remaining count selector supplies an entry before the next form is read. A package switch in the proofs affects the forms read after it and has no form number of its own.
 
-All of this holds of the library's proofs and the statements of the library, with one difference: a statement of the library that the checker reaches when no form of the library's proofs remains is given, and no form fails. If a form remains then, and the library's proofs end before the statement has everything it calls for, the statement fails, wherever they end: after `define`, `lemma` or `choose` entries that stand before its entry, inside a proof, between the proofs of one entry, or after a `define` entry that still waits for its `measure` or `skip`. When the library is done and a form of its proofs remains, that form fails.
+**Failure locations.** A malformed form, an unavailable symbol, an entry at the wrong position, a failed proof or an exceeded budget rejects the form involved. Missing proofs or operands within a read entry reject that entry's form. Unreadable trailing bytes also reject the next form of that field. The exact `(end)` form rejects at the pending main statement, even while a local definition is pending. An actually exhausted proofs field also rejects at the pending main statement, except at a fresh library statement as in step 2. Exhaustion is reached after consuming only valid remaining whitespace and package switches and once no selector remains. At the end of a fixed input any remaining selectors fail at their `c` form, or the first remaining form of the proofs field fails at its own number.
 
 Each test of a form uses only the forms that the order above puts before it, so the first form that fails is the same for every checker, whether it reads each input whole before it starts or one form at a time.
 
 ## 8. Budgets
 
-Every check is bounded, so that no input makes a checker run without end. The bounds are stated in sizes, not in time, so that two checkers reject the same forms.
+The **tree size** of a datum is 1 for an atom and 1 plus the sizes of its `car` and `cdr` for a cons. The size of a clause is the sum of its literal sizes. Count each occurrence of a term by its tree size, including each occurrence supplied by a reference and each repeated occurrence before contraction. Each of the following bounds is 2<sup>26</sup> (67,108,864). A size equal to its bound fits.
 
-The **size** of a datum is 1 for an atom, and for a cons 1 more than the sizes of its `car` and its `cdr` together. The size of a clause is the sum of the sizes of its literals.
-
-| Budget | Bound | The form that fails |
+| Budget | What counts | Form that fails |
 |---|---|---|
-| The conclusions of the steps of one proof | Their sizes sum to at most 2<sup>26</sup> (67,108,864). | The step whose conclusion passes the bound. |
-| The obligations of termination of one definition statement or entry | The sizes of distinct clauses sum to at most 2<sup>26</sup> (`logic.md`, section 6). | Its `measure` head. A `skip` asks for no obligation. |
+| Conclusions of one proof | The sum for named and indexed fact citations and for computed conclusions, including nested premises. | The enclosing `by` or `lemma` form if a charge exceeds the room remaining. |
+| Resolved operands of one deduction | The sum of the sizes of that rule's resolved term and substitution operands, as specified below. | The enclosing `by` or `lemma` form on overflow. |
+| Temporary instances of one deduction | Each of the clause or term sizes specified below, before construction. | The enclosing `by` or `lemma` form on overflow. |
+| Termination obligations of one definition statement or local `define` | The sum of the sizes of distinct generated clauses for the entire group of functions (`logic.md`, section 6). | The `by` or `c` form that supplies the measure. `(skip)` and giving a statement at library exhaustion generate no obligations. |
 
-**Why these two are enough.** Reading a form takes time bounded by a polynomial in its length, with the whitespace before it: in proportion to that length, except for its numbers, whose values a reader computes from their digits and, for a fraction, confirms to be in lowest terms, and its bare symbols, for each of which a reader looks up the imports of the current package. The conclusion of a `fact` step is a clause that an earlier form stated or an earlier proof concluded. The conclusions of `subsume`, `cut`, `substitute` and `induct` are no larger than their premises and the data of their own steps together. `compute` takes its arguments from its own step, and the value of a primitive is found in time bounded by a polynomial in the length of that step, or is the list of imports that an earlier statement gave. The conclusions of `instantiate` and `beta` are no larger than the product of two such sizes. Without a bound, a chain of `instantiate` steps could square a size at every step; the first budget stops that, and bounds the work of every comparison, since each compares conclusions or data of a form. The obligations of a definition are built by substitution through nested lambdas, which can double a size at every level; the second budget stops that. A checker must find the size of what it is about to build without building it, which the sizes of the parts allow. To leave out a clause of termination that is the same as an earlier one, a checker compares it with the clauses it keeps; only a clause whose size is that of a clause kept can be the same, and that size is within the budget.
+**Conclusions.** Start with the full allowance for the deductions of each `lemma` proof and of each individual `by` proof. The two kinds of fact citation are charged at every use. A relative premise or deduction reference to an earlier outer conclusion uses no additional room. Deduct the size of the final clause of each computed deduction when it succeeds, after contraction for a contracting rule. Rule 0 charges the goal as its conclusion. Rules 6 and 7 check the full output equality against the remaining room before constructing it. For beta, determine the size of the substituted body before building it. For computation, allow for the input application and the equality and quote structure, and require the computed datum to fit the rest.
 
-Within the budgets a check can still be slow: a `subsume` step compares each literal of its premise with each literal that the step writes. The bounds make every check end; they do not make it fast.
+**Termination.** The termination-obligation budget applies to obligations generated for both `by` and `c`. A `c` entry establishes them by direct inclusion of the selected ground clauses after substituting the selected formal for `ACL2::X`. This inclusion check spends no proof room.
+
+**Resolved operands.** Count the resolved term of rules 1, 6 and 7, each resolved literal of rule 3, and each resolved variable and replacement term of rule 2. For rule 8 sum the sizes of `PHI`, `M` and the entire resolved `SS` datum, including all its list and pair structure. For rule 12 count each resolved replacement term and one unit for every written `0`. The sum covers those operand data alone, excluding premise references, literal indices, paths and the surrounding deduction list.
+
+**Temporary instances.** For rules 2 and 12 require the entire instantiated clause to fit before contraction. For rules 4 and 10 require the instantiated remainder of the first premise to fit. For rules 5 and 9 check the instantiated replacement term and the instantiated remainder of the first premise separately. For rule 8 require the sum of the sizes of all constructed case literals to fit before building them. The proof-room charge for rule 8 is the single literal `PHI`.
+
+These bounds govern the size of expanded proof data. Checking a match or the inclusion of one clause in another may require multiple structural comparisons, and arithmetic on an atom depends on its value and representation. A count selector with a repetition serves only as many entries as the pending definitions consume. See [the argument for the verdict](logic.md#9-the-argument-for-the-verdict).
 
 ## 9. The verdict
 
@@ -311,12 +362,12 @@ rejected INPUT N
 
 - **`accepted`**: every form was admitted, every obligation was proved, and all four counts below are 0.
 - **`provisional ...`**: every form was admitted and every proof given was checked, and at least one count is not 0. Each count is written in decimal with no leading zero.
-  - `S`, **skipped**: the entries `(skip NAME)` in the proofs, and those in the library's proofs that follow a `define` entry and are for it.
+  - `S`, **skipped**: the entries `(skip)` in the proofs, and those in the library's proofs that discharge a pending recursive local definition.
   - `A`, **assumed** counts the `defaxiom` statements among the statements.
   - `D`, **given definitions** counts the library's given definition and constraint statements.
   - `F`, **given facts** counts the library's given theorem statements and its axioms.
-- **`rejected INPUT N`**: `INPUT` is `library`, `statements`, `proofs` or `library-proofs`, and `N` is the number, counted from 1 and written in decimal, of the first form of that input that fails, in the order of section 7, with the forms counted as section 1 counts them. The place is the name of what failed: a form is one statement, one head or one step.
+- **`rejected INPUT N`**: `INPUT` is `library`, `statements`, `proofs` or `library-proofs`, and `N` is the number, counted from 1 and written in decimal, of the first form of that input that fails, in the order of section 7. Each proof form has a single number, including a `by` with several obligation proofs or a `c` that supplies several entries.
 
-Nothing is accepted by default. A statement of the second input with obligations and no entry is a rejection; a proof with no step is a rejection; a skipped proof, an assumed axiom and a given statement each add to a count, and any count that is not 0 makes the verdict provisional.
+Acceptance requires a proof for each obligation of the book and library. A skip, an assumed axiom or a given statement adds to a count, making the verdict provisional.
 
 A checker may write more lines after the first, to say what it found. They are not specified, and nothing may be concluded from them.

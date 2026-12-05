@@ -38,14 +38,21 @@ compiler_world_text() {
   cat spec/ground.txt bootstrap/startup-library.lisp
 }
 
+# Writes the bytes of $1 as a quoted ACL2 Core string. sed escapes the
+# quotation mark and backslash and preserves all other bytes.
+quote() {
+  printf '(COMMON-LISP::QUOTE "'
+  LC_ALL=C sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$1" || return
+  printf '")'
+}
+
 # Installs the startup source in $1 at the compiler's standard input entry.
-compiler_entry_statement() (
-  . checker/quote.sh
+compiler_entry_statement() {
   printf '\n(ACL2::defun BOYMOO-COMPILER::COMPILE-INPUT (ACL2::INPUT) (BOYMOO-COMPILER::COMPILE-TEXT-IN-WORLD '
   quote "$1"
   printf ' ACL2::INPUT))\n'
   entry_statement BOYMOO-COMPILER::COMPILE-INPUT
-)
+}
 
 # Writes the target setting for the target named $1 between line feeds.
 # The compiler defaults to macos, for which the function writes nothing.

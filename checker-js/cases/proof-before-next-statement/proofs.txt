@@ -1,2 +1,1 @@
-(theorem ACL2::C-GOAL)
-(instantiate 0)
+(by (2 0))

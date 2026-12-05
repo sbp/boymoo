@@ -1,2 +1,2 @@
-(lemma ACL2::L (COMMON-LISP::EQUAL ACL2::Y ACL2::Y))
-(skip ACL2::L)
+(lemma ACL2::L (skip) (COMMON-LISP::EQUAL ACL2::Y ACL2::Y))
+(by (1 ACL2::X))

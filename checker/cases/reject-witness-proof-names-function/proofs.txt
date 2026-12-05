@@ -1,3 +1,1 @@
-(witness ACL2::BM-K ACL2::FIX)
-(fact "non-nil-true")
-(instantiate 1 ((ACL2::X (ACL2::BM-K ACL2::X))))
+(by ACL2::FIX ((1 (ACL2::BM-K ACL2::X)) (1 (0 1 1))))

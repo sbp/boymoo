@@ -922,25 +922,29 @@
           (acons name hints rest)
         rest))))
 
-; The checker reader's measure proofs use local lemmas. Use one theorem
-; name to identify each source book that supplies their proof context.
-
-(defun bx-program-support-marker (fn)
-  (and (equal (symbol-package-name fn) "BOYMOO")
-       (cond ((equal (symbol-name fn) "PARSE-LOOP") "SKIP-SPACE-SHORTER-STRICT")
-             ((equal (symbol-name fn) "LOAD-GROUND") "NEXT-CORE-FORM-SHORTER")
-             (t nil))))
-
-(defun bx-program-support-book (marker locals)
+; Place each checker termination lemma immediately before the function
+; whose admission uses it. The export can contain these functions together
+; in a book, so select the lemmas by their names.
+(defun bx-checker-support-events (names locals)
   (if (endp locals)
       nil
-    (let ((event (cadr (cadar locals))))
+    (let ((event (cadr (cadar locals)))
+          (rest (bx-checker-support-events names (cdr locals))))
       (if (and (consp event) (eq (car event) 'defthm)
                (symbolp (cadr event))
-               (equal (symbol-package-name (cadr event)) "BOYMOO")
-               (equal (symbol-name (cadr event)) marker))
-          (car (cadar locals))
-        (bx-program-support-book marker (cdr locals))))))
+               (equal (symbol-package-name (cadr event)) "BOYMOO-CHECKER")
+               (member-equal (symbol-name (cadr event)) names))
+          (cons (list "local" (list event)) rest)
+        rest))))
+
+(defun bx-checker-program-support (fn locals)
+  (let ((names (cdr (assoc-equal
+                     (symbol-name fn)
+                     '(("SKIP-LAYOUT"
+                        "END-OF-COMMENT-INTEGER" "END-OF-COMMENT-LOWER-BOUND")
+                       ("READ-COUNT-GROUPS"
+                        "COUNT-CERTIFICATE-REST-BOUND" "COUNT-SELECTOR-REST-BOUND"))))))
+    (and names (bx-checker-support-events names locals))))
 
 (defun bx-program-support-events (book locals)
   (if (endp locals)
@@ -1006,22 +1010,21 @@
          (bx-local-source-theorems "arithmetic-5/lib/basic-ops/common" names locals))))
 
 (defun bx-program-support (name locals wrld)
-  (let* ((marker (bx-program-support-marker name))
-         (book (and marker (bx-program-support-book marker locals))))
-    (cond (book (bx-program-support-events book locals))
-          ((eq name 'condense-factors) (bx-condense-factors-support locals wrld))
-          ((and (equal (symbol-package-name name) "DM")
-                (equal (symbol-name name) "PIGEONHOLE-INDUCTION"))
-           (bx-program-local-theorem (intern-in-package-of-symbol "LEN-REMOVE1" name)
-                                     :rewrite nil wrld))
-          ((equal (symbol-package-name name) "SET")
-           (cond ((equal (symbol-name name) "INSERT") (bx-set-insert-support name wrld))
-                 ((equal (symbol-name name) "FAST-UNION") (bx-set-union-support name wrld))
-                 (t nil)))
-          ((and (equal (symbol-package-name name) "STR")
-                (equal (symbol-name name) "SPLIT-LIST*"))
-           (bx-split-list-support name wrld))
-          (t nil))))
+  (cond ((equal (symbol-package-name name) "BOYMOO-CHECKER")
+         (bx-checker-program-support name locals))
+        ((eq name 'condense-factors) (bx-condense-factors-support locals wrld))
+        ((and (equal (symbol-package-name name) "DM")
+              (equal (symbol-name name) "PIGEONHOLE-INDUCTION"))
+         (bx-program-local-theorem (intern-in-package-of-symbol "LEN-REMOVE1" name)
+                                   :rewrite nil wrld))
+        ((equal (symbol-package-name name) "SET")
+         (cond ((equal (symbol-name name) "INSERT") (bx-set-insert-support name wrld))
+               ((equal (symbol-name name) "FAST-UNION") (bx-set-union-support name wrld))
+               (t nil)))
+        ((and (equal (symbol-package-name name) "STR")
+              (equal (symbol-name name) "SPLIT-LIST*"))
+         (bx-split-list-support name wrld))
+        (t nil)))
 
 (defun bx-program-supports (definitions locals wrld)
   (if (endp definitions)

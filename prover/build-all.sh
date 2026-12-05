@@ -31,15 +31,23 @@ mkdir -p build/prover "$logs"
 # directory's lock (export/lock.sh), under which the builds it runs go on.
 . export/lock.sh
 lock_directory build/prover
+trap 'unlock_directory build/prover' 0
+trap 'exit 1' HUP INT TERM
 
 sh prover/build.sh || exit 1
-printf '%s\n' h2 t3 t2 b1 b2 h4 h3 t4 h1 l1 \
-  | xargs -P "$jobs" -n 1 sh -c '
-      if ! sh "prover/$1/build.sh" > "$0/build-$1.log" 2>&1
-      then
+sets='h2 t3 t2 b1 b2 h4 h3 t4 h1 l1'
+build_set='
+    if ! sh "prover/$1/build.sh" > "$0/build-$1.log" 2>&1
+    then
         echo "prover/build-all.sh: sh prover/$1/build.sh failed; see $0/build-$1.log" >&2
         exit 255
-      fi' "$logs" || exit 1
+    fi'
+if [ "$jobs" -eq 1 ]; then
+    for set in $sets; do
+        sh -c "$build_set" "$logs" "$set" || exit 1
+    done
+else
+    printf '%s\n' $sets | xargs -P "$jobs" -n 1 sh -c "$build_set" "$logs" || exit 1
+fi
 sh prover/driver/build.sh || exit 1
 echo 'All prover books are built.'
-unlock_directory build/prover

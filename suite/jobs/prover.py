@@ -1,4 +1,4 @@
-# The jobs of the prover and of the review of PLAN.md, step 5:
+# The jobs of the prover and of the reviews:
 #
 # - the shared builds prover.build (sh prover/build-all.sh), prover.compiled
 #   (sh compiler/build-prover.sh) and termination.measures
@@ -8,11 +8,8 @@
 # - sh review/termination/run.sh, as one job for the ground theory, the
 #   library and the book of cases (--library) and one job for each slice of
 #   the books of export/books.txt (--books);
-# - sh review/self/run.sh, and sh review/steps/run.sh, which reads the
-#   proofs that review.self wrote in its scratch directory.  review.self is
-#   a build whose outputs are those proofs, so the suite skips it only while
-#   they keep the hashes of its last passing run, and their hashes enter the
-#   key of review.steps.
+# - sh review/self/run.sh, and sh review/steps/run.sh, which replays the
+#   statement and certificate fields that review.self writes.
 
 import os
 import re
@@ -24,11 +21,8 @@ SETS = ['t2', 't3', 't4', 'b1', 'b2', 'h1', 'h2', 'h3', 'h4', 'l1']
 OWN_DIRECTORY = ['t2', 't3', 't4', 'b1', 'h1', 'h2', 'h4', 'l1']
 TERMINATION_SLICES = 8
 
-# Seconds of each table of the prover's tests in a run of
-# sh prover/test-all.sh on 2026-11-28, from the times of its logs; the
-# suite uses them until it has timed a run.
-# H2's table, the longest, runs a job for each of its rows, which
-# prover/driver/test.sh tests independently (--row); the seconds of each.
+# Scheduling estimates in seconds for each table. Each H2 row has
+# its own job, using the driver's --row selection.
 ROW_SECONDS = {'h2': [1, 15, 65]}
 TABLE_SECONDS = {'driver': 19, 't1': 58, 't2': 39, 't3': 18, 't4': 44,
                  'b1': 24, 'b2': 39, 'h1': 21, 'h2': 78, 'h3': 15,
@@ -41,16 +35,15 @@ EXPORTER = [
     'export/ground.lsp', 'export/export.lsp', 'export/readback.lsp',
     'export/lock.sh', 'checks/acl2-read.lsp', 'checks/version.lsp',
 ]
-CHECKER_JS = ['checker-js/check.sh', 'checker-js/check-node.js',
-              'checker-js/check.js']
+CHECKER_SOURCES = ['checker/build.sh', 'checker/src/*.core']
+CHECKER_RUN = CHECKER_SOURCES + ['checker/reference.sh', 'checker-js/check.sh',
+                               'checker-js/check-node.js', 'checker-js/check.js',
+                               'compiler/frame.sh', 'spec/ground.txt']
 # The files of the prover that its builds read: the books, the packages
 # and the ACL2 input files, the scripts and the orders.  Its documents and
 # tables are not read.
 PROVER_SOURCES = ['prover/**/*.lisp', 'prover/**/*.lsp', 'prover/**/*.sh',
                   'prover/**/ORDER']
-# The checker's books, which the driver certifies a copy of, and which
-# review/steps certifies its own copy of.
-CHECKER_BOOKS = ['checker/package.lsp', 'checker/*.lisp']
 
 
 def read_lines(root, path):
@@ -89,13 +82,13 @@ def driver_arguments(root, script):
 def table_job(Job, name, run, inputs, rows, est):
     """A job of the prover's tests over the inputs ROWS of a table."""
     inputs = list(inputs)
-    deps = ['prover.compiled', 'checker.compiled']
+    deps = ['prover.compiled', 'checker.build', 'runner.build']
     tools = ['node']
     if 'spec/example' in rows:
         inputs.append('spec/example/statements.txt')
     if any(r.startswith('library form ') for r in rows):
-        inputs.extend(['checks/reader.py', 'forms/forms.sh'])
-        deps.extend(['termination.measures', 'tools.compiled'])
+        inputs.append('checks/reader.py')
+        deps.append('termination.measures')
         tools.append('python3')
     if any(r != 'spec/example' for r in rows):
         deps.append('export.library')
@@ -111,10 +104,7 @@ def jobs(ctx):
     root = ctx.root
     out = []
 
-    # sh prover/build-all.sh runs four ACL2 processes at a time, each with a
-    # dynamic space of 1,500 MB (prover/tools/acl2.sh); certifying every
-    # book again, their sum peaked at 2,775 MB, sampled each second, on
-    # 2026-11-29.
+    # Certify and export each tactic set in one ACL2 process at a time.
     driver_books = [b for b in read_lines(root, 'prover/driver/ORDER') if b]
     outputs = (['build/prover/acl2',
                 'build/export/books/build/prover',
@@ -134,23 +124,24 @@ def jobs(ctx):
                   for f in ('certified', 'exported')])
     out.append(Job(
         'prover.build', ['sh', 'prover/build-all.sh'], 'build',
-        inputs=PROVER_SOURCES + CHECKER_BOOKS + EXPORTER,
+        inputs=PROVER_SOURCES + CHECKER_SOURCES + EXPORTER,
         deps=['export.certify', 'export.library'],
         # The scripts compare each book with its copy and recertify it and
         # every book after it; any other change, the exporter's included,
         # builds from nothing.
-        incremental=['prover/**/*.lisp', 'checker/*.lisp'],
+        incremental=['prover/**/*.lisp', 'checker/src/*.core'],
         outputs=outputs, tools=['acl2'],
-        env={'PROVER_BUILD_JOBS': '4'},
-        cpu=4, mem=4000, est=240, timeout=1800))
+        env={'PROVER_BUILD_JOBS': '1'},
+        cpu=1, mem=1800, est=540, timeout=1800))
 
     out.append(Job(
         'prover.compiled', ['sh', 'compiler/build-prover.sh'], 'build',
         inputs=['compiler/build-prover.sh', 'compiler/prover-entry.lisp',
+                'compiler/build.sh',
                 'compiler/readback.sh', 'prover/tools/acl2.sh',
                 'canonicaliser/canonicalise.sh', 'canonicaliser/build.sh',
                 'forms/forms.sh', 'compiler/frame.sh', 'compiler/target.sh',
-                'spec/ground.txt', 'export/export.lsp', 'export/readback.lsp',
+                'spec/ground.txt', 'export/core.lisp', 'export/export.lsp', 'export/readback.lsp',
                 'export/lock.sh', 'checks/version.lsp'],
         deps=['prover.build', 'compiler.bootstrap', 'tools.compiled',
               'export.library', 'export.certify'],
@@ -181,31 +172,29 @@ def jobs(ctx):
         tools=['acl2', 'python3'],
         cpu=1, mem=2000, est=240, timeout=1800))
 
+    termination = ['review/termination/one.sh', 'review/termination/obligations.lisp',
+                   'review/termination/compare.lsp', 'prover/tools/acl2.sh',
+                   'checks/version.lsp', 'export/lock.sh', 'spec/ground.txt'] + CHECKER_SOURCES
     out.append(Job(
         'termination.measures',
         ['sh', '-c', 'sh review/termination/one.sh :library'
          ' && test -s build/termination/library.measures'
          ' && grep -q "^functions " build/termination/library.txt'],
         'build',
-        inputs=['review/termination/one.sh',
-                'review/termination/obligations.lisp',
-                'review/termination/compare.lsp', 'checks/version.lsp',
-                'export/lock.sh'],
-        deps=['checker.build', 'export.certify', 'export.library'],
+        inputs=termination,
+        deps=['export.certify', 'export.library'],
         outputs=['build/termination/library.measures',
                  'build/termination/library.txt',
                  'build/termination/library.log'],
         tools=['acl2'], cpu=1, mem=1500, est=5, timeout=600))
 
     # The tables of sh prover/test-all.sh.  Each input is spec/example, an
-    # exported book, or "library form N", which reads the library with
+    # exported book, or "library form NAME", which reads the library with
     # checks/reader.py and takes as aids the measures of
     # termination.measures.  A test runs one program at a time: the compiled
-    # prover, which holds at most its heap of 1 GiB, the compiled checker,
-    # or Node, which it limits to 704 MB of heap.
+    # prover, the compiled checker, the reference runner, or Node.
     test_files = ['prover/driver/test.sh', 'prover/driver/prove.sh',
-                  'compiler/check.sh', 'compiler/frame.sh',
-                  'spec/ground.txt'] + CHECKER_JS
+                  'prover/tools/certificates.py'] + CHECKER_RUN
     tables = [('driver', 'prover/driver/expected.tsv',
                ['sh', 'prover/driver/test.sh']),
               ('t1', 'prover/expected.tsv', ['sh', 'prover/test.sh'])]
@@ -228,6 +217,13 @@ def jobs(ctx):
                                  test_files + [table, run[1]], rows,
                                  TABLE_SECONDS[name]))
 
+    out.append(Job(
+        'prover.test.deductions', ['python3', '-B', 'prover/test/deductions/run.py'],
+        'check', inputs=['prover/test/deductions', 'prover/tools/acl2.sh',
+                         'checks/version.lsp'] + CHECKER_RUN,
+        deps=['prover.build', 'checker.build', 'runner.build'],
+        tools=['acl2', 'node', 'python3'], cpu=1, mem=1800, est=4, timeout=300))
+
     # sh review/termination/run.sh: the ground theory, the library and the
     # book of cases; then the books, a slice to a job, one ACL2 session at
     # a time.  Each job prints and judges the lines of its own targets, so
@@ -236,17 +232,14 @@ def jobs(ctx):
     # fresh session of ACL2, whose world is the one in which export.books
     # exported it; a slice computes the checker's world after the library
     # once (sh review/termination/one.sh :world) for all its books.
-    termination = ['review/termination/run.sh', 'review/termination/one.sh',
-                   'review/termination/obligations.lisp',
-                   'review/termination/compare.lsp',
-                   'review/termination/forms.py', 'checks/reader.py',
-                   'export/lock.sh', 'spec/ground.txt']
+    termination += ['review/termination/run.sh', 'review/termination/forms.py',
+                    'checks/reader.py']
     out.append(Job(
         'review.termination.library',
         ['sh', 'review/termination/run.sh', '--library'], 'check',
         inputs=termination + ['review/termination/cases.lisp',
                               'review/termination/cases.txt'] + EXPORTER,
-        deps=['termination.measures', 'checker.build', 'export.certify',
+        deps=['termination.measures', 'export.certify',
               'export.library'],
         tools=['acl2', 'python3'], cpu=1, mem=1500, est=10, timeout=900))
     slices = ctx.shard(books_of(root), TERMINATION_SLICES)
@@ -255,23 +248,21 @@ def jobs(ctx):
             'review.termination.books.%d' % i,
             ['sh', 'review/termination/run.sh', '--books'] + names, 'check',
             inputs=termination + ['export/books.txt', 'checks/version.lsp'],
-            deps=['export.books', 'export.library', 'checker.build',
-                  'export.certify'],
+            deps=['export.books', 'export.library', 'export.certify'],
             tools=['acl2', 'python3'], env={'TERMINATION_JOBS': '1'},
             cpu=1, mem=1800, est=30, timeout=1800))
 
-    # sh review/self/run.sh writes the proofs of termination of the
-    # checker's definitions into its scratch directory and has the checker
-    # on the reference runner and checker-js judge them.
+    # The self review proves recursive checker definitions and their startup
+    # dependencies, then checks the certificate on all three execution paths.
     self_dir = 'build/suite/scratch/review.self'
     out.append(Job(
         'review.self', ['sh', 'review/self/run.sh'], 'build',
-        outputs=[self_dir + '/checker.proofs'],
-        inputs=['review/self/run.sh', 'review/self/*.py', 'checker/skips.py', 'checker/check.sh',
-                'checker/quote.sh', 'checker/build.sh', 'checks/reader.py',
-                'spec/ground.txt'] + CHECKER_JS,
-        deps=['checker.build', 'runner.build'],
-        tools=['python3', 'node'], cpu=1, mem=800, est=10, timeout=600))
+        outputs=[self_dir + '/' + name for name in
+                 ('library.statements', 'checker.statements', 'checker.proofs', 'library.proofs')],
+        inputs=['review/self/run.sh', 'review/self/*.py', 'review/verify.py',
+                'checks/reader.py', 'prover/driver/prove.sh'] + CHECKER_RUN,
+        deps=['prover.compiled', 'checker.build', 'runner.build', 'export.library'],
+        tools=['python3', 'node'], cpu=1, mem=2600, est=70, timeout=600))
 
     # sh review/steps/run.sh certifies in ACL2 each step of the proofs of
     # the cases and of the checker's own source, with the proofs that
@@ -279,13 +270,12 @@ def jobs(ctx):
     out.append(Job(
         'review.steps', ['sh', 'review/steps/run.sh'], 'check',
         inputs=['review/steps/run.sh', 'review/steps/*.py',
-                'review/steps/trace.lsp', 'checker/acl2-run.lsp', 'checks/canon.lisp',
-                'checks/version.lsp', 'checks/reader.py', 'spec/ground.txt',
-                'spec/example', 'checker/cases', 'checker-js/cases']
-               + CHECKER_BOOKS + CHECKER_JS,
-        deps=['review.self', 'checker.build'],
+                'review/steps/trace.lsp', 'review/verify.py', 'checks/canon.lisp',
+                'checks/version.lsp', 'checks/reader.py', 'spec/example',
+                'checker/cases', 'checker-js/cases'] + CHECKER_RUN,
+        deps=['review.self', 'checker.build', 'runner.build'],
         env={'REVIEW_SELF': self_dir},
-        tools=['python3', 'acl2', 'node'], cpu=1, mem=2000, est=70,
+        tools=['python3', 'acl2', 'node'], cpu=1, mem=2000, est=300,
         timeout=1200))
 
     return out

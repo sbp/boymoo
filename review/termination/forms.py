@@ -66,12 +66,20 @@ def same(given, world):
 
 def define_lines(report_path, forms, out):
     forms = [form for form in forms if form[0] not in (b"set-ignore-ok", b"set-irrelevant-formals-ok")]
+    lines = []
     with open(report_path) as report:
         for line in report:
             words = line.split()
-            if len(words) >= 3 and words[0] == "define" and words[1] == "book":
-                digest = hashlib.sha256(reader.canonical([forms[int(words[2]) - 1]])).hexdigest()
-                out.write(" ".join(words[4:9]) + "\t" + digest + "\n")
+            if words[:2] == ["define", "book"]:
+                number = int(words[2])
+                if not 1 <= number <= len(forms):
+                    raise ValueError(f"{report_path}: definition form {number} is outside the input")
+                form = forms[number - 1]
+                if form[0] not in (b"defun", b"mutual-recursion", b"verify-termination"):
+                    raise ValueError(f"{report_path}: form {number} is not a definition")
+                digest = hashlib.sha256(reader.canonical([form])).hexdigest()
+                lines.append(" ".join(words[4:9]) + "\t" + digest + "\n")
+    out.writelines(lines)
 
 
 def aids(aids_path, measures_path, statements_path):
@@ -100,17 +108,13 @@ def books(directory, list_path, aids_path, defines_path):
             try:
                 packages = copy(library)
                 forms = reader.forms(text(statements), packages)
+                define_lines(report, forms, defines_out)
             except Exception:
                 print(f"review/termination/forms.py: {name}", file=sys.stderr)
                 traceback.print_exc()
                 if compare:
                     aids_out.write(f"{name} unreadable\n")
                 continue
-            try:
-                define_lines(report, forms, defines_out)
-            except Exception:
-                print(f"review/termination/forms.py: {name}", file=sys.stderr)
-                traceback.print_exc()
             if compare:
                 try:
                     verdict = same(reader.forms(text(f"build/export/books/{name}.aids"), copy(packages)),

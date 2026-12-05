@@ -7,7 +7,7 @@
 #
 # ROOT is the directory that holds spec/, canonicaliser/, forms/ and the
 # builds of the components (. from the root of the repository); COMPONENT is
-# checker, compiler or prover; OUTPUT is the program text that light-to-core
+# compiler or prover; OUTPUT is the program text that light-to-core
 # wrote. The compiled canonicaliser and forms tool of ROOT do the reading,
 # run under BOYMOO_SUITE so that they never build anything in ROOT; they
 # keep their temporary files in WORK/scratch/.
@@ -34,7 +34,7 @@ set -eu
 
 if [ $# -ne 3 ]
 then
-  echo "usage: sh bootstrap/test/light-compare.sh ROOT checker|compiler|prover OUTPUT" >&2
+  echo "usage: sh bootstrap/test/light-compare.sh ROOT compiler|prover OUTPUT" >&2
   exit 2
 fi
 root=$1

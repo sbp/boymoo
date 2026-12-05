@@ -9,8 +9,9 @@
 ; LAST, two integers, which only the operation "range" uses; and INPUTS, a
 ; list of pairs (ROLE . TEXT), each TEXT a string. The texts are read in
 ; order, the package statements of each in force in those after it, and
-; each begins with no current package. The roles are the symbols PACKAGES,
-; a text read for its package statements only; ROOTS, a text of one form
+; each begins with no current package. The roles are the symbols GROUND,
+; the ground theory, read for its packages and reclassification records;
+; PACKAGES, a text read for its package statements only; ROOTS, a text of one form
 ; whose data are the symbols that are roots for "reach"; CALLERS, a text
 ; whose define forms call the roots for "reach"; KNOWN, a text of known
 ; forms; and SUBJECT, a text that the operation works on. The operations,
@@ -28,8 +29,7 @@
 ;   "obligations": a list of the numbers of the forms of the SUBJECT texts
 ;     that are statements with obligations and repeat no form of a KNOWN
 ;     text or an earlier form (OBLIGATIONS, below).
-;   "skips": the canonical text of the entry (skip NAME) of each of those
-;     statements.
+;   "skips": one (skip) for each of those statements.
 ;
 ; If a text breaks the rules of the format, the value is instead the list
 ; (I N MESSAGE): form N of the input numbered I, from 1, fails.
@@ -42,16 +42,15 @@
 ; == Records ==
 
 ; Each form that the operations look at is held as a record
-; (N TEXT WORD NAMES DEPENDS SKIP . ENTRY): N is its number, TEXT its
+; (N TEXT WORD NAMES DEPENDS OBLIGATIONP . PACKAGES): N is its number, TEXT its
 ; canonical text with the line feed after it, a string, and WORD its record
 ; kind, a string. NAMES are the functions that it defines: those of a definition,
 ; F of (attach F G) and of (primitive F N). DEPENDS are what it needs in
 ; their place: the functions that the bodies of a define form call, with
 ; repeats, and G of an attach form; and the data of any other form that are
-; symbols. SKIP is the name of the entry (skip NAME) of a statement with
-; obligations, or NIL. ENTRY is the function that a define, measure or skip
-; head of a proof is for: the first function of a define, the first datum
-; of the others. Symbols are values of the canonicaliser's reader:
+; symbols. OBLIGATIONP says whether the form takes a proof entry. PACKAGES
+; is the package context for a lemma form, whose declaration can be compared
+; separately from its proof. Symbols are values of the canonicaliser's reader:
 ; (SYM PACKAGE . NAME), two part texts.
 
 (ACL2::defun RECORD-N (R)
@@ -74,11 +73,11 @@
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (CAR (CDR (CDR (CDR (CDR R))))))
 
-(ACL2::defun RECORD-SKIP (R)
+(ACL2::defun RECORD-OBLIGATIONP (R)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (CAR (CDR (CDR (CDR (CDR (CDR R)))))))
 
-(ACL2::defun RECORD-ENTRY (R)
+(ACL2::defun RECORD-PACKAGES (R)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (CDR (CDR (CDR (CDR (CDR (CDR R)))))))
 
@@ -250,29 +249,14 @@
           (CONSTRAINT-FORMULASP (CDR EVENTS)))
       (QUOTE NIL)))
 
-; The first function of a constraint that has formulas to prove.
-(ACL2::defun CONSTRAINT-SKIP-NAME (WORD VALUES)
-    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
-    ((LAMBDA (FIRST WORD VALUES)
-       (IF (EQUAL WORD (QUOTE "encapsulate"))
-           (IF (CONSTRAINT-FORMULASP (CDR VALUES))
-               (CAR (LIST-VALUES (CAR (LIST-VALUES FIRST))))
-             (QUOTE NIL))
-         (IF (CONSP (LIST-VALUES (CAR (CDR VALUES))))
-             (CAR (LIST-VALUES FIRST))
-           (QUOTE NIL))))
-     (CAR (LIST-VALUES (CAR VALUES))) WORD VALUES))
-
 ; The names, calls and obligation of the definitions DEFS.
 (ACL2::defun DEFINITION-INFO (DEFS K)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     ((LAMBDA (NAMES DEFS K)
        (CONS NAMES
              (CONS (BODY-CALLS DEFS K (QUOTE T) (QUOTE NIL))
-                   (CONS (IF (INTERSECTP (BODY-CALLS DEFS K (QUOTE NIL) (QUOTE NIL)) NAMES)
-                             (CAR NAMES)
-                           (QUOTE NIL))
-                         (CAR NAMES)))))
+                   (CONS (INTERSECTP (BODY-CALLS DEFS K (QUOTE NIL) (QUOTE NIL)) NAMES)
+                         (QUOTE NIL)))))
      (DEFINED-NAMES DEFS) DEFS K))
 
 ; The names of the primitive functions in the arity declaration.
@@ -298,28 +282,19 @@
                             (PREPEND (CDR (CDR NAME)) (REV-CHARS (QUOTE "CREATE-")))))
                 (QUOTE NIL))))
 
-(ACL2::defun UPGRADE-NAMES (NAME)
+; The definitions for the reclassification with the given event arguments.
+(ACL2::defun UPGRADE-DEFINITIONS (VALUES UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
-    (CONS NAME (IF (EQUAL NAME (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "CANCEL-DOT-DOTS")))
-                   (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "GET-PARENT-DIRECTORY"))
-                         (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "MERGE-USING-DOT-DOT")) (QUOTE NIL)))
-                 (QUOTE NIL))))
+    (IF (CONSP UPGRADES)
+        ((LAMBDA (RECORD VALUES REST)
+           (IF (EQUAL (LIST-VALUES (CAR RECORD)) VALUES)
+               (CDR (CDR RECORD))
+             (UPGRADE-DEFINITIONS VALUES REST)))
+         (LIST-VALUES (CAR UPGRADES)) VALUES (CDR UPGRADES))
+      (QUOTE NIL)))
 
-(ACL2::defun UPGRADE-INFO (NAME)
-    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
-    (CONS (UPGRADE-NAMES NAME)
-          (CONS (QUOTE NIL)
-                (CONS (IF (MEMBER-OF NAME
-                                     (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "CANCEL-DOT-DOTS"))
-                                           (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "SIGNATURE-FNS"))
-                                                 (CONS (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "COMPUTE-STOBJ-FLAGS"))
-                                                       (QUOTE NIL)))))
-                          NAME
-                        (QUOTE NIL))
-                      NAME))))
-
-; The NAMES, DEPENDS, SKIP and ENTRY of an event or proof form.
-(ACL2::defun FORM-INFO (WORD KIND VALUES K)
+; The names, calls and obligation of an event or proof form.
+(ACL2::defun FORM-INFO (WORD KIND VALUES K UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (EQUAL KIND (QUOTE "define"))
         (DEFINITION-INFO (DEFINITION-VALUES WORD VALUES) K)
@@ -327,10 +302,10 @@
           ((LAMBDA (PAIR)
              (CONS (CONS (CAR PAIR) (QUOTE NIL))
                    (CONS (CONS (CAR (CDR PAIR)) (QUOTE NIL))
-                         (CONS (QUOTE NIL) (QUOTE NIL)))))
+                         (QUOTE (NIL)))))
            (ATTACH-VALUES VALUES))
         (IF (EQUAL KIND (QUOTE "verify-termination"))
-            (UPGRADE-INFO (CAR VALUES))
+            (DEFINITION-INFO (UPGRADE-DEFINITIONS VALUES UPGRADES) K)
           (IF (EQUAL KIND (QUOTE "defstobj"))
               (CONS (FIELDLESS-STOBJ-NAMES (CAR VALUES)) (QUOTE (NIL NIL)))
             (IF (EQUAL KIND (QUOTE "primitive"))
@@ -339,54 +314,75 @@
               (CONS (QUOTE NIL)
                     (CONS (SYMBOLS-AMONG VALUES)
                           (CONS (IF (EQUAL KIND (QUOTE "theorem"))
-                                    (CAR VALUES)
+                                    (QUOTE T)
                                   (IF (EQUAL KIND (QUOTE "constrain"))
-                                      (CONSTRAINT-SKIP-NAME WORD VALUES)
+                                      (CONSTRAINT-FORMULASP (CDR VALUES))
                                     (QUOTE NIL)))
-                                (CAR VALUES))))))))))
+                                (QUOTE NIL))))))))))
 
 ; The record of form N, which R, from NEXT-FORM, gives.
-(ACL2::defun MAKE-RECORD (N R K)
+(ACL2::defun MAKE-RECORD (N R K UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
-    ((LAMBDA (KIND N R K)
+    ((LAMBDA (KIND N R K UPGRADES)
        (CONS N
              (CONS (COERCE (REV (NEXT-OUT R) (QUOTE NIL)) (QUOTE STRING))
-                   (CONS KIND (FORM-INFO (NEXT-WORD R) KIND (NEXT-VALUES R) K)))))
-     (SEMANTIC-WORD (NEXT-WORD R) (NEXT-VALUES R)) N R K))
+                   (CONS KIND
+                         (PREPEND (FORM-INFO (NEXT-WORD R) KIND (NEXT-VALUES R) K UPGRADES)
+                                  (IF (EQUAL (NEXT-WORD R) (QUOTE "lemma"))
+                                      (NEXT-PKGS R)
+                                    (QUOTE NIL)))))))
+     (SEMANTIC-WORD (NEXT-WORD R) (NEXT-VALUES R)) N R K UPGRADES))
 
 
 ; == Reading the inputs ==
 
+; Whether ROLE reads a text without keeping its records.
+(ACL2::defun CONTEXT-ROLEP (ROLE)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (MEMBER-OF ROLE (QUOTE (GROUND PACKAGES))))
+
+; The matching records of ACL2's program functions that can be reclassified.
+(ACL2::defun GROUND-UPGRADES (R ROLE UPGRADES)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (IF (EQUAL ROLE (QUOTE GROUND))
+            (IF (EQUAL (NEXT-WORD R) (QUOTE "defconst"))
+                (EQUAL (CAR (NEXT-VALUES R))
+                       (SYMBOL-VALUE (QUOTE "ACL2") (QUOTE "*BOYMOO-INITIAL-UPGRADES*")))
+              (QUOTE NIL))
+          (QUOTE NIL))
+        (LIST-VALUES (QUOTED-VALUE (CAR (CDR (NEXT-VALUES R)))))
+      UPGRADES))
+
 ; The records of the forms of a text, from CS, of which the next is form N,
-; after the records ACC, reversed; none if ROLE is PACKAGES. Gives
-; (PKGS . RECORDS), or (N . MESSAGE) for the form N that fails.
+; after the records ACC, reversed. Gives (PKGS UPGRADES . RECORDS), or
+; (N . MESSAGE) for the form N that fails.
 (ACL2::mutual-recursion
-  (COMMON-LISP::DEFUN READ-RECORDS (CS N PKGS CUR K ACC ROLE)
+  (COMMON-LISP::DEFUN READ-RECORDS (CS N PKGS CUR K ACC ROLE UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (READ-RECORDS-NEXT (NEXT-FORM CS N PKGS CUR (QUOTE NIL)
-                                  (IF (EQUAL ROLE (QUOTE PACKAGES)) (QUOTE NIL) (QUOTE T)))
-                       N K ACC ROLE))
+                                  (IF (CONTEXT-ROLEP ROLE) (QUOTE NIL) (QUOTE T)))
+                       N K ACC ROLE UPGRADES))
 
-  (COMMON-LISP::DEFUN READ-RECORDS-NEXT (R N K ACC ROLE)
+  (COMMON-LISP::DEFUN READ-RECORDS-NEXT (R N K ACC ROLE UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (STRINGP (CDR R))
         R
       (IF (NEXT-WORD R)
           (READ-RECORDS (NEXT-CS R) (NEXT-N R) (NEXT-PKGS R) (NEXT-CUR R) K
-                        (IF (EQUAL ROLE (QUOTE PACKAGES)) ACC (CONS (MAKE-RECORD N R K) ACC))
-                        ROLE)
-        (CONS (NEXT-PKGS R) (REV ACC (QUOTE NIL)))))))
+                        (IF (CONTEXT-ROLEP ROLE) ACC (CONS (MAKE-RECORD N R K UPGRADES) ACC))
+                        ROLE (GROUND-UPGRADES R ROLE UPGRADES))
+        (CONS (NEXT-PKGS R) (CONS UPGRADES (REV ACC (QUOTE NIL))))))))
 
 ; The inputs INPUTS, of which the first is input I, read with the table
 ; PKGS, after ACC, the pairs (ROLE . RECORDS) of the inputs before,
 ; reversed. Gives the list of the pairs of all the inputs, or (I N MESSAGE).
 (ACL2::mutual-recursion
-  (COMMON-LISP::DEFUN READ-INPUTS (INPUTS I PKGS K ACC)
+  (COMMON-LISP::DEFUN READ-INPUTS (INPUTS I PKGS K ACC UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP INPUTS)
         (READ-INPUTS-NEXT (READ-RECORDS (COERCE (CDR (CAR INPUTS)) (QUOTE LIST))
                                         (QUOTE 1) PKGS (QUOTE NIL) K (QUOTE NIL)
-                                        (CAR (CAR INPUTS)))
+                                        (CAR (CAR INPUTS)) UPGRADES)
                           INPUTS I K ACC)
       (REV ACC (QUOTE NIL))))
 
@@ -395,7 +391,8 @@
     (IF (STRINGP (CDR R))
         (CONS I (CONS (CAR R) (CONS (CDR R) (QUOTE NIL))))
       (READ-INPUTS (CDR INPUTS) (BINARY-+ I (QUOTE 1)) (CAR R) K
-                   (CONS (CONS (CAR (CAR INPUTS)) (CDR R)) ACC)))))
+                   (CONS (CONS (CAR (CAR INPUTS)) (CDR (CDR R))) ACC)
+                   (CAR (CDR R))))))
 
 ; The records of the inputs PAIRS whose role is ROLE, one list after
 ; another, in order.
@@ -592,55 +589,118 @@
 
 ; -- repeats --
 
-; Whether WORD is the word of a head of an entry of proofs.
-(ACL2::defun HEADP (WORD)
-    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
-    (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose" "theorem" "measure" "witness" "skip"))))
-
 (ACL2::defun HELPERP (WORD)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (MEMBER-OF WORD (QUOTE ("define" "lemma" "choose"))))
 
-; The heads of helper entries among RECORDS, put in TREE.
+; The canonical characters of a lemma's name and literals are its key.
+; Reading its first two data finds the proof's bounds even inside quoted
+; strings, lists or symbol parts. Keep the complete text if data are missing.
+(ACL2::defun LEMMA-KEY (TEXT PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (NAME TEXT PKGS)
+       (IF (IF (CONSP NAME) (EQUAL (PEEK (CAR NAME)) (QUOTE 32)) (QUOTE NIL))
+           ((LAMBDA (PROOF NAME TEXT)
+              (IF (IF (CONSP PROOF) (EQUAL (PEEK (CAR PROOF)) (QUOTE 32)) (QUOTE NIL))
+                  (REV (CDR (CDR NAME)) (CAR PROOF))
+                TEXT))
+            (READ-DATUM (CDR (CAR NAME)) PKGS (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)) NAME TEXT)
+         TEXT))
+     (READ-DATUM (CDR (SKIP-WORD (CDR TEXT))) PKGS (QUOTE NIL) (QUOTE NIL)
+                 (REV-CHARS (QUOTE "(lemma ")))
+     TEXT PKGS))
+
+(ACL2::defun HELPER-KEY (R)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (EQUAL (RECORD-WORD R) (QUOTE "lemma"))
+        (LEMMA-KEY (TEXT-KEY R) (PROOF-DATA-PACKAGES (RECORD-PACKAGES R)))
+      (TEXT-KEY R)))
+
+; The declarations of helper entries among RECORDS, put in TREE.
 (ACL2::defun PUT-HELPERS (RECORDS TREE)
-    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP RECORDS)
         (PUT-HELPERS (CDR RECORDS)
                      (IF (HELPERP (RECORD-WORD (CAR RECORDS)))
-                         (TREE-PUT (TEXT-KEY (CAR RECORDS)) (QUOTE T) TREE (QUOTE TEXT))
+                         (TREE-PUT (HELPER-KEY (CAR RECORDS)) (QUOTE T) TREE (QUOTE TEXT))
                        TREE))
       TREE))
 
-; The RECORDS of a text of proofs, onto OUT, without each helper entry, a
-; define, lemma or choose entry, whose head is in SEEN, with the steps of
-; its proofs and, for a define, the measure or skip entry that follows it
-; for its first function, with that entry's steps. DROPPING says whether
-; the record before was left out with an entry, and WAITING is the first
-; function of a define entry left out, or NIL.
-(ACL2::defun REPEATS (RECORDS SEEN DROPPING WAITING OUT)
+; The number one less than RP, in reversed decimal characters. RP gives
+; a positive integer. An empty result denotes zero.
+(ACL2::defun PREDECESSOR-DIGITS (RP)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP RP)
+        (IF (EQUAL (PEEK RP) (QUOTE 48))
+            (CONS (CODE-CHAR (QUOTE 57)) (PREDECESSOR-DIGITS (CDR RP)))
+          (IF (IF (EQUAL (PEEK RP) (QUOTE 49)) (CONSP (CDR RP)) (QUOTE T))
+              (CONS (CODE-CHAR (BINARY-+ (PEEK RP) (QUOTE -1))) (CDR RP))
+            (QUOTE NIL)))
+      (QUOTE NIL)))
+
+; Keep a group's citations only when a selector from that group remains.
+; CS begins at the separator after the removed selector or at the end.
+(ACL2::defun COUNT-TAIL (CS CITATIONS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (EQUAL (PEEK CS) (QUOTE 32))
+        (PREPEND (COERCE (QUOTE "(c") (QUOTE LIST))
+                 (IF (EQUAL (PEEK (CDR CS)) (QUOTE 45)) CS (REV CITATIONS CS)))
+      (QUOTE NIL)))
+
+; Remove one use from a selector (F N). FORMAL and TIMES are reversed
+; digit lists and CS begins after the selector's closing parenthesis.
+(ACL2::defun TRIM-COUNT-REPETITION (FORMAL TIMES CS CITATIONS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    ((LAMBDA (REMAINING FORMAL CS CITATIONS)
+       (IF (CONSP REMAINING)
+           (PREPEND (COERCE (QUOTE "(c") (QUOTE LIST))
+                    (REV CITATIONS
+                         (PREPEND (COERCE (QUOTE " (") (QUOTE LIST))
+                                  (REV FORMAL
+                                       (CONS (CODE-CHAR (QUOTE 32))
+                                             (REV REMAINING
+                                                  (CONS (CODE-CHAR (QUOTE 41)) CS)))))))
+         (COUNT-TAIL CS CITATIONS)))
+     (PREDECESSOR-DIGITS TIMES) FORMAL CS CITATIONS))
+
+; Remove the first use of a canonical c form. CS begins at the next
+; citation or first selector, and CITATIONS are reversed characters.
+(ACL2::defun TRIM-COUNT (CS CITATIONS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (EQUAL (PEEK CS) (QUOTE 45))
+        (TRIM-COUNT (CDR (SKIP-RUN CS))
+                    (PREPEND (RUN-CHARS CS (QUOTE NIL))
+                             (CONS (CODE-CHAR (QUOTE 32)) CITATIONS)))
+      (IF (EQUAL (PEEK CS) (QUOTE 40))
+          ((LAMBDA (TIMES FORMAL CITATIONS)
+             (TRIM-COUNT-REPETITION FORMAL (RUN-CHARS TIMES (QUOTE NIL))
+                                    (CDR (SKIP-RUN TIMES)) CITATIONS))
+           (CDR (SKIP-RUN (CDR CS))) (RUN-CHARS (CDR CS) (QUOTE NIL)) CITATIONS)
+        (COUNT-TAIL (SKIP-RUN CS) CITATIONS))))
+
+; Omit each helper whose declaration is already in SEEN. WAITING says
+; that the preceding record was a removed recursive definition and the
+; next entry must satisfy its obligations.
+(ACL2::defun REPEATS (RECORDS SEEN WAITING OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (CONSP RECORDS)
-        ((LAMBDA (R RECORDS SEEN DROPPING WAITING OUT)
-           (IF (HEADP (RECORD-WORD R))
-               (IF (HELPERP (RECORD-WORD R))
-                   (IF (CONSP (TREE-GET (TEXT-KEY R) SEEN (QUOTE TEXT)))
-                       (REPEATS RECORDS SEEN (QUOTE T)
-                                (IF (EQUAL (RECORD-WORD R) (QUOTE "define"))
-                                    (RECORD-ENTRY R)
-                                  (QUOTE NIL))
-                                OUT)
-                     (REPEATS RECORDS (TREE-PUT (TEXT-KEY R) (QUOTE T) SEEN (QUOTE TEXT))
-                              (QUOTE NIL) (QUOTE NIL) (WRITE-RECORD R OUT)))
-                 (IF (IF WAITING
-                         (IF (MEMBER-OF (RECORD-WORD R) (QUOTE ("measure" "skip")))
-                             (EQUAL (RECORD-ENTRY R) WAITING)
-                           (QUOTE NIL))
-                       (QUOTE NIL))
-                     (REPEATS RECORDS SEEN (QUOTE T) (QUOTE NIL) OUT)
-                   (REPEATS RECORDS SEEN (QUOTE NIL) (QUOTE NIL) (WRITE-RECORD R OUT))))
-             (REPEATS RECORDS SEEN DROPPING WAITING
-                      (IF DROPPING OUT (WRITE-RECORD R OUT)))))
-         (CAR RECORDS) (CDR RECORDS) SEEN DROPPING WAITING OUT)
+        ((LAMBDA (R WORD REST SEEN WAITING OUT)
+           (IF (IF WAITING (MEMBER-OF WORD (QUOTE ("by" "skip" "c"))) (QUOTE NIL))
+               (REPEATS REST SEEN (QUOTE NIL)
+                        (IF (EQUAL WORD (QUOTE "c"))
+                            (REV (TRIM-COUNT (CDR (SKIP-WORD (CDR (TEXT-KEY R)))) (QUOTE NIL)) OUT)
+                          OUT))
+             (IF (HELPERP WORD)
+                 ((LAMBDA (KEY R WORD REST SEEN OUT)
+                    (IF (CONSP (TREE-GET KEY SEEN (QUOTE TEXT)))
+                        (REPEATS REST SEEN
+                                 (IF (EQUAL WORD (QUOTE "define")) (RECORD-OBLIGATIONP R) (QUOTE NIL))
+                                 OUT)
+                      (REPEATS REST (TREE-PUT KEY (QUOTE T) SEEN (QUOTE TEXT))
+                               (QUOTE NIL) (WRITE-RECORD R OUT))))
+                  (HELPER-KEY R) R WORD REST SEEN OUT)
+               (REPEATS REST SEEN (QUOTE NIL) (WRITE-RECORD R OUT)))))
+         (CAR RECORDS) (RECORD-WORD (CAR RECORDS)) (CDR RECORDS) SEEN WAITING OUT)
       OUT))
 
 ; -- obligations --
@@ -653,7 +713,7 @@
         (IF (CONSP (TREE-GET (TEXT-KEY (CAR RECORDS)) SEEN (QUOTE TEXT)))
             (OBLIGATIONS (CDR RECORDS) SEEN)
           ((LAMBDA (R RECORDS SEEN)
-             (IF (RECORD-SKIP R)
+             (IF (RECORD-OBLIGATIONP R)
                  (CONS R (OBLIGATIONS RECORDS SEEN))
                (OBLIGATIONS RECORDS SEEN)))
            (CAR RECORDS) (CDR RECORDS)
@@ -666,15 +726,13 @@
         (CONS (RECORD-N (CAR RECORDS)) (NUMBERS (CDR RECORDS)))
       (QUOTE NIL)))
 
-; The entries (skip NAME) of the RECORDS, onto OUT.
+; One (skip) per record, onto OUT.
 (ACL2::defun WRITE-SKIPS (RECORDS OUT)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
     (IF (CONSP RECORDS)
         (WRITE-SKIPS (CDR RECORDS)
                      (CONS (CODE-CHAR (QUOTE 10))
-                           (CONS (CODE-CHAR (QUOTE 41))
-                                 (WRITE-SYMBOL (RECORD-SKIP (CAR RECORDS))
-                                               (REV (COERCE (QUOTE "(skip ") (QUOTE LIST)) OUT)))))
+                           (PREPEND (REV-CHARS (QUOTE "(skip)")) OUT)))
       OUT))
 
 ; The value of OPERATION on the inputs, read as PAIRS.
@@ -692,7 +750,7 @@
             (IF (EQUAL OPERATION (QUOTE "repeats"))
                 (OUT-STRING (REPEATS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
                                      (PUT-HELPERS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))
-                                     (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))
+                                     (QUOTE NIL) (QUOTE NIL)))
               (IF (EQUAL OPERATION (QUOTE "obligations"))
                   (NUMBERS (OBLIGATIONS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
                                         (PUT-TEXTS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))))
@@ -711,5 +769,5 @@
        (IF (CONSP (CAR PAIRS))
            (FORMS-OPERATION OPERATION FIRST LAST PAIRS)
          PAIRS))
-     (READ-INPUTS INPUTS (QUOTE 1) (INITIAL-PACKAGES) (TERM-SYMBOLS) (QUOTE NIL))
+     (READ-INPUTS INPUTS (QUOTE 1) (INITIAL-PACKAGES) (TERM-SYMBOLS) (QUOTE NIL) (QUOTE NIL))
      OPERATION FIRST LAST))

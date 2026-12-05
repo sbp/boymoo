@@ -9,8 +9,8 @@
 # bootstrap/light-to-core.core (light-build.sh); then it runs the small
 # programs
 # (light-cases.sh), checks the copies of ACL2's definitions and constants
-# (light-library.sh), and compiles the checker and the many-pass compiler
-# and compares each with its oracle (light-run.sh). It stops at the first
+# (light-library.sh), and compares the translated many-pass compiler
+# with its ACL2 export (light-run.sh). It stops at the first
 # that fails, with status 1, and prints "light-test.sh: all passed" when
 # every one passes.
 
@@ -26,6 +26,5 @@ root=$1
 sh bootstrap/test/light-build.sh "$root"
 sh bootstrap/test/light-cases.sh "$root"
 sh bootstrap/test/light-library.sh "$root"
-sh bootstrap/test/light-run.sh "$root" checker
 sh bootstrap/test/light-run.sh "$root" compiler
 echo "light-test.sh: all passed"

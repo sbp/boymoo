@@ -1,1 +1,1 @@
-(theorem ACL2::C-GOAL)
+(by)

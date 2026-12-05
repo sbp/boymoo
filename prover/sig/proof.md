@@ -1,6 +1,6 @@
 # Proofs and proof steps
 
-`prover/proof.lisp` holds the theory that a proof is made in, the steps of a proof with the eight rules that make them, and the text of a finished proof. The rules made of these are in `prover/proof2.lisp` (`prover/sig/proof2.md`). A function that cannot give its value gives a failure in its place (`prover/FAILURES.md`); the tables name the kinds.
+`prover/proof.lisp` holds the theory that a proof is made in, the steps of a proof with the prover's own rules that make them, and the text of a finished proof. A step names the rule that made it with one of eight words, and the text of a proof turns each step into a deduction of `spec/formats.md`, section 6. The rules made of these are in `prover/proof2.lisp` (`prover/sig/proof2.md`). A function that cannot give its value gives a failure in its place (`prover/FAILURES.md`); the tables name the kinds.
 
 ## Terms and data
 
@@ -75,7 +75,7 @@ Bindings that a rule takes are a list of two-member lists `(variable term)`. A s
 
 ## The rules
 
-Each rule returns a Step. Its word and data are those of the steps of `spec/formats.md`, section 6. `proof` is a Proof, `step` and the other premises are Steps, and bindings are as above, with `nil` for none.
+Each rule returns a Step. Its word is one of the prover's eight: `fact`, `instantiate`, `subsume`, `cut`, `substitute`, `beta`, `compute` and `induct`. `proof-proof-tidy` and `proof-proof-front` make `subsume` Steps, and the three rewriting rules make `substitute` Steps. In a certificate, the driver (`prover/driver/prove.lisp`) writes a `fact` as a citation and the other seven as the deductions of rules 2 to 8 of `spec/formats.md`, section 6, in the order given. `proof` is a Proof, `step` and the other premises are Steps, and bindings are as above, with `nil` for none.
 
 | Call | Value | Failure |
 |---|---|---|
@@ -107,9 +107,8 @@ Two functions use the rules on a fact and its premises:
 | `(proof-write datum)` | The text of the datum (`prover/sig/reader.md`), after `proof-thaw`. | `"index"`, from `proof-thaw`. |
 | `(proof-write-list data)` | The list of the texts of the data. | The same. |
 | `(proof-form word data)` | The form `(word datum ...)` of the string `word` and the list `data`, with its line feed. | The same. |
-| `(proof-serialize last)` | The list of the steps, each a form in canonical text followed by a line feed, of the proof that ends in the Step `last`. A premise is written as the number of its step, steps are numbered from 1 in the order in which they are first needed, and a step whose form is equal to an earlier one is not written again. | `"attribute"` when `last` is not a Step, and those of `proof-form`. |
-| `(proof-proof-entry kind name fields proofs)` | The list `(kind name counts text)` of an entry of a proof file: `text` is the head form `(kind field ...)` and then, for each Step of the list `proofs`, its steps and the form `(qed)`, each form followed by a line feed; `counts` is the list of the numbers of steps. | Those of `proof-serialize`. |
-| `(proof-emitted-forms emitted forms)` | The keys of the table `emitted`, last first, before the list `forms`. `proof-serialize` keeps the forms of its steps in such a table, the newest first. | None. |
+| `(proof-serialize-deductions last)` | The deductions for the Step `last` in dependency order. A reference counts back to its premise, beginning with one for the immediately preceding deduction. The tactic block uses rule names while it resolves local names. | A malformed Step or a failure to write an operand. |
+| `(proof-proof-entry kind name fields proofs)` | A tactic block `(kind name counts text)`. The first form carries the kind and fields. Each proof contributes its deductions followed by a separator `(end-deduction)`. `counts` gives the number of deductions of each proof. The driver assembles the block into a certificate entry. | Those of the serializer and `proof-form`. |
 
 ## Failures of form
 

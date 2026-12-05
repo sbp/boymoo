@@ -1,6 +1,5 @@
-# A shell function for compiler/build.sh, compiler/build-checker.sh,
-# compiler/build-prover.sh, compiler/model/a64-test.sh and
-# checker/build.sh, which read this file with the command ".".
+# A shell function for compiler/build.sh, compiler/build-prover.sh and
+# compiler/model/a64-test.sh, which source this file.
 
 # Succeeds when the readback file $1, which export/readback.lsp writes,
 # has at least one form, and each of its forms ends with two counts that

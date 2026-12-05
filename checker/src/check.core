@@ -1,0 +1,376 @@
+; The checker reads ground theory, library and book statements in order.
+; It asks proofs.core to check each pending statement and its local entries
+; before advancing, and reports the field and number of the first failure.
+;
+; A text cursor is (FIELD POSITION NUMBER . CURRENT). NUMBER is the
+; one-based number of the next counted form. A proof cursor is
+; (TEXT-CURSOR . COUNT-GROUPS). Remaining count groups came from the
+; preceding form and retain that form's number.
+;
+; A pending main statement is (FORM NUMBER . ORIGIN), where ORIGIN
+; is KEYWORD::LIBRARY or KEYWORD::STATEMENTS. A rejected check returns
+; the verdict string. A successful fixed-field check returns the world.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == Text and verdict positions ==
+
+; Return a cursor at the start of FIELD with no current package and
+; the next form numbered one (spec/formats.md, sections 1 and 2).
+(ACL2::defun START-CURSOR (FIELD)
+  (CONS FIELD (CONS (FIELD-START FIELD) (QUOTE (1)))))
+
+; Return the number of the next counted form at CURSOR
+; (spec/formats.md, section 1).
+(ACL2::defun CURSOR-FORM-NUMBER (CURSOR)
+  (CAR (CDR (CDR CURSOR))))
+
+; Return the number of the last counted form read at CURSOR
+; (spec/formats.md, section 1).
+(ACL2::defun CURSOR-PREVIOUS-NUMBER (CURSOR)
+  (BINARY-+ (CURSOR-FORM-NUMBER CURSOR) (QUOTE -1)))
+
+; Read one form at CURSOR using WORLD's packages. Return
+; (FORM POSITION . CURRENT), T at exhaustion, or NIL on failure
+; (spec/formats.md, sections 1, 2 and 7).
+(ACL2::defun READ-CURSOR-FORM (CURSOR WORLD MODE)
+  (READ-NEXT-FORM (CAR CURSOR) (CAR (CDR CURSOR)) (CDR (CDR (CDR CURSOR)))
+                  (WORLD-PACKAGES WORLD) MODE))
+
+; The cursor can advance only to a later byte in the same field.
+(ACL2::defun CURSOR-RESULT-ADVANCES-P (CURSOR PARSED)
+  (ADVANCED-TEXT-POSITION-P (CAR (CDR CURSOR)) (CAR (CDR PARSED))
+                            (FIELD-END (CAR CURSOR))))
+
+(ACL2::defun CURSOR-ROOM (CURSOR)
+  (TEXT-SPAN-LENGTH (CAR (CDR CURSOR)) (FIELD-END (CAR CURSOR))))
+
+; Return CURSOR advanced after PARSED. The form number advances once
+; even when that form contains several count groups
+; (spec/formats.md, sections 1 and 6).
+(ACL2::defun ADVANCE-CURSOR (CURSOR PARSED)
+  (CONS (CAR CURSOR)
+        (CONS (CAR (CDR PARSED))
+              (CONS (BINARY-+ (CURSOR-FORM-NUMBER CURSOR) (QUOTE 1))
+                    (CDR (CDR PARSED))))))
+
+; Return CURSOR at the end of its text after reader-confirmed
+; exhaustion. There is no new counted form (spec/formats.md, section 7).
+(ACL2::defun EXHAUSTED-CURSOR (CURSOR)
+  (CONS (CAR CURSOR)
+        (CONS (FIELD-END (CAR CURSOR))
+              (CONS (CURSOR-FORM-NUMBER CURSOR) (QUOTE NIL)))))
+
+; Return the verdict string for form NUMBER of INPUT. entry.core adds
+; the final line feed (spec/formats.md, section 9).
+(ACL2::defun REJECT-FORM (INPUT NUMBER)
+  (JOIN-TEXT (QUOTE "rejected ")
+             (JOIN-TEXT INPUT
+                        (JOIN-TEXT (QUOTE " ") (DECIMAL-TEXT NUMBER)))))
+
+; Return the fixed-input rejection at NUMBER for ORIGIN
+; (spec/formats.md, section 9).
+(ACL2::defun REJECT-STATEMENT (ORIGIN NUMBER)
+  (REJECT-FORM (IF (LIBRARY-ORIGIN-P ORIGIN)
+                   (QUOTE "library")
+                 (QUOTE "statements"))
+               NUMBER))
+
+; Return the proofs rejection at NUMBER for ORIGIN
+; (spec/formats.md, section 9).
+(ACL2::defun REJECT-PROOF-ENTRY (ORIGIN NUMBER)
+  (REJECT-FORM (IF (LIBRARY-ORIGIN-P ORIGIN)
+                   (QUOTE "library-proofs")
+                 (QUOTE "proofs"))
+               NUMBER))
+
+; == Ground theory ==
+
+; Return the world after loading each ground form from CURSOR, or NIL on
+; failure. Each iteration advances the text (spec/formats.md, section 7).
+(ACL2::defun CHECK-GROUND-THEORY (CURSOR WORLD)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (CURSOR-ROOM CURSOR)
+                KEYWORD::HINTS
+                (("Goal" KEYWORD::IN-THEORY
+                  (ACL2::DISABLE READ-CURSOR-FORM LOAD-GROUND-FORM
+                                 FINALIZE-GROUND FIELD-END)))))
+  ((LAMBDA (PARSED CURSOR WORLD)
+     (IF (CONSP PARSED)
+         (IF (CURSOR-RESULT-ADVANCES-P CURSOR PARSED)
+             ((LAMBDA (NEXT CURSOR PARSED)
+                (IF NEXT
+                    (CHECK-GROUND-THEORY (ADVANCE-CURSOR CURSOR PARSED) NEXT)
+                  (QUOTE NIL)))
+              (LOAD-GROUND-FORM (CAR PARSED) WORLD) CURSOR PARSED)
+           (QUOTE NIL))
+       (IF PARSED (FINALIZE-GROUND WORLD) (QUOTE NIL))))
+   (READ-CURSOR-FORM CURSOR WORLD (QUOTE KEYWORD::GROUND)) CURSOR WORLD))
+
+; == Pending entries ==
+
+; Return the origin of the MAIN pending statement
+; (spec/formats.md, section 7).
+(ACL2::defun PENDING-ORIGIN (MAIN)
+  (CDR (CDR MAIN)))
+
+; Reject MAIN at its own statement number when its proof ends early
+; (spec/formats.md, sections 6 and 7).
+(ACL2::defun REJECT-PENDING-STATEMENT (MAIN)
+  (REJECT-STATEMENT (PENDING-ORIGIN MAIN) (CAR (CDR MAIN))))
+
+; Return the pending form that the next proof entry must address.
+; A recursive LOCAL definition takes precedence over MAIN
+; (spec/formats.md, section 6).
+(ACL2::defun PENDING-ENTRY-FORM (MAIN LOCAL)
+  (IF LOCAL LOCAL (CAR MAIN)))
+
+; Return the new world and any new local obligation after reading a
+; local FORM. Lemmas discharge their proof within the form
+; (spec/formats.md, section 6 and spec/logic.md, section 6).
+(ACL2::defun ADMIT-LOCAL-ENTRY (FORM WORLD)
+  (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::LEMMA))
+      ((LAMBDA (LEMMA-WORLD)
+         (IF LEMMA-WORLD (CONS LEMMA-WORLD (QUOTE NIL)) (QUOTE NIL)))
+       (CHECK-LEMMA-ENTRY (CDR FORM) WORLD))
+    (PREPARE-STATEMENT FORM (QUOTE KEYWORD::LOCAL) WORLD)))
+
+; Return the world after a matching by or skip entry for MAIN or LOCAL,
+; or NIL on failure. Skipping a library statement counts as giving it
+; (spec/formats.md, sections 6 and 9).
+(ACL2::defun CHECK-DIRECT-ENTRY (FORM MAIN LOCAL WORLD)
+  (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::BY))
+      (CHECK-BY-ENTRY (CDR FORM) (PENDING-ENTRY-FORM MAIN LOCAL) WORLD)
+    (IF (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::SKIP))
+            (EQUAL (CDR FORM) (QUOTE NIL))
+          (QUOTE NIL))
+        (SKIP-STATEMENT (PENDING-ENTRY-FORM MAIN LOCAL)
+                        (IF LOCAL
+                            (QUOTE NIL)
+                          (LIBRARY-ORIGIN-P (PENDING-ORIGIN MAIN)))
+                        WORLD)
+      (QUOTE NIL))))
+
+; Return (WORLD . PROOF-CURSOR) when the library allows the fresh MAIN
+; statement to be given at exhaustion. Once any local entry was read,
+; exhaustion rejects at the fixed-input statement
+; (spec/formats.md, sections 6 and 7).
+(ACL2::defun FINISH-AT-PROOF-END (MAIN STARTED CURSOR WORLD)
+  (IF (IF STARTED
+          (QUOTE NIL)
+        (LIBRARY-ORIGIN-P (PENDING-ORIGIN MAIN)))
+      (CONS (SKIP-STATEMENT (CAR MAIN) (QUOTE T) WORLD)
+            (CONS (EXHAUSTED-CURSOR CURSOR) (QUOTE NIL)))
+    (REJECT-PENDING-STATEMENT MAIN)))
+
+; A cycle advances the proof cursor or discharges a pending local
+; definition from a count group. The ordinal's leading coefficient
+; measures the remaining proof bytes. Its finite part measures the
+; local obligation and the phase within one entry.
+(ACL2::defun PROOF-CHECK-MEASURE (CURSOR LOCAL PHASE)
+  (CONS (CONS (QUOTE 1) (BINARY-+ (QUOTE 1) (CURSOR-ROOM CURSOR)))
+        (BINARY-+ (IF LOCAL (QUOTE 5) (QUOTE 0)) PHASE)))
+
+(ACL2::mutual-recursion
+  ; Return (WORLD . PROOF-CURSOR) after checking MAIN and its local
+  ; entries, or a verdict string. STARTED records consumption of a
+  ; local entry while MAIN is pending (spec/formats.md, section 7).
+  (COMMON-LISP::DEFUN CHECK-PROOF-ENTRIES (MAIN LOCAL PROOF-CURSOR WORLD STARTED)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE
+                  (PROOF-CHECK-MEASURE (CAR PROOF-CURSOR) LOCAL (QUOTE 2))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL
+                  KEYWORD::HINTS
+                  (("Goal" KEYWORD::IN-THEORY
+                    (ACL2::DISABLE READ-CURSOR-FORM CHECK-COUNT-ENTRY
+                                   ADVANCE-COUNT-GROUPS FINISH-AT-PROOF-END
+                                   ADMIT-LOCAL-ENTRY READ-COUNT-GROUPS CHECK-DIRECT-ENTRY
+                                   FIELD-END)))))
+    (IF (CDR PROOF-CURSOR)
+        (CHECK-COUNT-CONTINUATION MAIN LOCAL PROOF-CURSOR WORLD)
+      (CHECK-READ-PROOF-ENTRY
+       (READ-CURSOR-FORM (CAR PROOF-CURSOR) WORLD (QUOTE KEYWORD::PROOF))
+       MAIN LOCAL (CAR PROOF-CURSOR) WORLD STARTED)))
+
+  ; Return the check result after one entry supplied by a count group.
+  ; Failure uses the number where the group text was originally read
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN CHECK-COUNT-CONTINUATION (MAIN LOCAL PROOF-CURSOR WORLD)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE
+                  (PROOF-CHECK-MEASURE (CAR PROOF-CURSOR) LOCAL (QUOTE 1))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (RESUME-AFTER-PENDING-ENTRY
+     (CHECK-COUNT-ENTRY (CAR (CDR PROOF-CURSOR))
+                        (PENDING-ENTRY-FORM MAIN LOCAL) WORLD)
+     MAIN LOCAL
+     (CONS (CAR PROOF-CURSOR) (ADVANCE-COUNT-GROUPS (CDR PROOF-CURSOR)))))
+
+  ; Return the check result after a successful by, skip or count, or
+  ; a rejection at the entry just read. A local entry returns to MAIN
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN RESUME-AFTER-PENDING-ENTRY (WORLD MAIN LOCAL PROOF-CURSOR)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE
+                  (PROOF-CHECK-MEASURE (CAR PROOF-CURSOR) LOCAL (QUOTE 0))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF WORLD
+        (IF LOCAL
+            (CHECK-PROOF-ENTRIES MAIN (QUOTE NIL) PROOF-CURSOR WORLD (QUOTE T))
+          (CONS WORLD PROOF-CURSOR))
+      (REJECT-PROOF-ENTRY (PENDING-ORIGIN MAIN)
+                          (CURSOR-PREVIOUS-NUMBER (CAR PROOF-CURSOR)))))
+
+  ; Return the check result after PARSED, including actual exhaustion
+  ; or an unreadable next form (spec/formats.md, sections 1 and 7).
+  (COMMON-LISP::DEFUN CHECK-READ-PROOF-ENTRY (PARSED MAIN LOCAL CURSOR WORLD STARTED)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (PROOF-CHECK-MEASURE CURSOR LOCAL (QUOTE 1))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF (CONSP PARSED)
+        (IF (CURSOR-RESULT-ADVANCES-P CURSOR PARSED)
+            (HANDLE-PROOF-ENTRY (CAR PARSED) MAIN LOCAL
+                                (ADVANCE-CURSOR CURSOR PARSED) WORLD)
+          (REJECT-PROOF-ENTRY (PENDING-ORIGIN MAIN) (CURSOR-FORM-NUMBER CURSOR)))
+      (IF PARSED
+          (FINISH-AT-PROOF-END MAIN STARTED CURSOR WORLD)
+        (REJECT-PROOF-ENTRY (PENDING-ORIGIN MAIN)
+                            (CURSOR-FORM-NUMBER CURSOR)))))
+
+  ; Return the check result after a read proof FORM. CURSOR has already
+  ; advanced. A complete end form rejects at MAIN
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN HANDLE-PROOF-ENTRY (FORM MAIN LOCAL CURSOR WORLD)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (PROOF-CHECK-MEASURE CURSOR LOCAL (QUOTE 9))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF (EQUAL FORM (QUOTE (KEYWORD::END)))
+        (REJECT-PENDING-STATEMENT MAIN)
+      (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::COUNT))
+          (HANDLE-COUNT-FORM (READ-COUNT-GROUPS (CDR FORM) (QUOTE NIL))
+                             MAIN LOCAL CURSOR WORLD)
+        (IF (IF LOCAL
+                (QUOTE NIL)
+              (LIST-CONTAINS-P (CAR FORM)
+                               (QUOTE (KEYWORD::DEFINE KEYWORD::CHOOSE
+                                       KEYWORD::LEMMA))))
+            (RESUME-AFTER-LOCAL-ENTRY
+             (ADMIT-LOCAL-ENTRY FORM WORLD) MAIN CURSOR)
+          (RESUME-AFTER-PENDING-ENTRY
+           (CHECK-DIRECT-ENTRY FORM MAIN LOCAL WORLD)
+           MAIN LOCAL (CONS CURSOR (QUOTE NIL)))))))
+
+  ; Return the check result after processing the first selector, or
+  ; reject the entire count form if its group syntax failed
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN HANDLE-COUNT-FORM (GROUPS MAIN LOCAL CURSOR WORLD)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (PROOF-CHECK-MEASURE CURSOR LOCAL (QUOTE 8))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF GROUPS
+        (CHECK-COUNT-CONTINUATION MAIN LOCAL (CONS CURSOR GROUPS) WORLD)
+      (REJECT-PROOF-ENTRY (PENDING-ORIGIN MAIN)
+                          (CURSOR-PREVIOUS-NUMBER CURSOR))))
+
+  ; Return the check result after a local entry. PREPARED adds its facts
+  ; immediately or makes its recursive definition the next pending form
+  ; (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN RESUME-AFTER-LOCAL-ENTRY (PREPARED MAIN CURSOR)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (PROOF-CHECK-MEASURE CURSOR (QUOTE T) (QUOTE 3))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF PREPARED
+        (CHECK-PROOF-ENTRIES
+         MAIN (CDR PREPARED) (CONS CURSOR (QUOTE NIL)) (CAR PREPARED) (QUOTE T))
+      (REJECT-PROOF-ENTRY (PENDING-ORIGIN MAIN)
+                          (CURSOR-PREVIOUS-NUMBER CURSOR)))))
+
+; == Fixed inputs ==
+
+; Return (WORLD . PROOF-CURSOR) after validating PREPARED, with its
+; obligation checked if present. Invalid fixed statements reject at
+; NUMBER before their proofs are read (spec/formats.md, section 7).
+(ACL2::defun CHECK-PREPARED-STATEMENT (PREPARED NUMBER ORIGIN PROOF-CURSOR)
+  (IF PREPARED
+      (IF (CDR PREPARED)
+          (CHECK-PROOF-ENTRIES (CONS (CDR PREPARED) (CONS NUMBER ORIGIN))
+                               (QUOTE NIL) PROOF-CURSOR (CAR PREPARED)
+                               (QUOTE NIL))
+        (CONS (CAR PREPARED) PROOF-CURSOR))
+    (REJECT-STATEMENT ORIGIN NUMBER)))
+
+; Return WORLD at the end of a fixed input if no proof entries remain.
+; Leftover count selectors reject at the count form's own number
+; (spec/formats.md, sections 6 and 7).
+(ACL2::defun FINISH-FIXED-INPUT (PROOF-CURSOR ORIGIN WORLD)
+  (IF (CDR PROOF-CURSOR)
+      (REJECT-PROOF-ENTRY ORIGIN
+                          (CURSOR-PREVIOUS-NUMBER (CAR PROOF-CURSOR)))
+    (IF (EQUAL (READ-CURSOR-FORM (CAR PROOF-CURSOR) WORLD (QUOTE KEYWORD::PROOF))
+               (QUOTE T))
+        WORLD
+      (REJECT-PROOF-ENTRY ORIGIN (CURSOR-FORM-NUMBER (CAR PROOF-CURSOR))))))
+
+; Return the world after the fixed input and its proofs, or the first
+; rejection. Each recursive call advances the fixed-input text. The
+; proof stream consumes entries only for pending statements
+; (spec/formats.md, sections 6 and 7).
+(ACL2::defun CHECK-FIXED-INPUT (CURSOR PROOF-CURSOR ORIGIN WORLD)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (CURSOR-ROOM CURSOR)
+                KEYWORD::HINTS
+                (("Goal" KEYWORD::IN-THEORY
+                  (ACL2::DISABLE READ-CURSOR-FORM CHECK-PREPARED-STATEMENT
+                                 PREPARE-STATEMENT FINISH-FIXED-INPUT FIELD-END)))))
+  ((LAMBDA (PARSED CURSOR PROOF-CURSOR ORIGIN WORLD)
+     (IF (CONSP PARSED)
+         (IF (CURSOR-RESULT-ADVANCES-P CURSOR PARSED)
+             ((LAMBDA (CHECKED CURSOR PARSED ORIGIN)
+                (IF (CONSP CHECKED)
+                    (CHECK-FIXED-INPUT (ADVANCE-CURSOR CURSOR PARSED)
+                                       (CDR CHECKED) ORIGIN (CAR CHECKED))
+                  CHECKED))
+              (CHECK-PREPARED-STATEMENT
+               (PREPARE-STATEMENT (CAR PARSED) ORIGIN WORLD)
+               (CURSOR-FORM-NUMBER CURSOR) ORIGIN PROOF-CURSOR)
+              CURSOR PARSED ORIGIN)
+           (REJECT-STATEMENT ORIGIN (CURSOR-FORM-NUMBER CURSOR)))
+       (IF PARSED
+           (FINISH-FIXED-INPUT PROOF-CURSOR ORIGIN WORLD)
+         (REJECT-STATEMENT ORIGIN (CURSOR-FORM-NUMBER CURSOR)))))
+   (READ-CURSOR-FORM CURSOR WORLD (QUOTE KEYWORD::EVENT))
+   CURSOR PROOF-CURSOR ORIGIN WORLD))
+
+; Return the world or rejection for a fixed FIELD and its PROOFS.
+; Each text starts with its own fresh cursor (spec/formats.md, section 7).
+(ACL2::defun CHECK-INPUT-PAIR (FIELD PROOFS ORIGIN WORLD)
+  (CHECK-FIXED-INPUT (START-CURSOR FIELD)
+                     (CONS (START-CURSOR PROOFS) (QUOTE NIL)) ORIGIN WORLD))
+
+; Return the result of checking the book in LIBRARY-WORLD with the
+; given STATEMENTS and PROOFS fields, or propagate a library rejection
+; (spec/formats.md, section 7).
+(ACL2::defun CHECK-BOOK (LIBRARY-WORLD STATEMENTS PROOFS)
+  (IF (CONSP LIBRARY-WORLD)
+      (CHECK-INPUT-PAIR STATEMENTS PROOFS (QUOTE KEYWORD::STATEMENTS)
+                        LIBRARY-WORLD)
+    LIBRARY-WORLD))
+
+; Return the result of checking the library and book from GROUND-WORLD,
+; or the diagnostic for an unreadable ground theory
+; (spec/formats.md, section 7).
+(ACL2::defun CHECK-WITH-GROUND
+ (GROUND-WORLD LIBRARY STATEMENTS PROOFS LIBRARY-PROOFS LIBRARY-ORIGIN)
+  (IF GROUND-WORLD
+      (CHECK-BOOK
+       (CHECK-INPUT-PAIR LIBRARY LIBRARY-PROOFS LIBRARY-ORIGIN GROUND-WORLD)
+       STATEMENTS PROOFS)
+    (QUOTE "the ground theory could not be read")))
+
+; Return the checked world or a rejection for the five framed fields,
+; beginning with GROUND (spec/formats.md, section 7).
+(ACL2::defun CHECK-FIVE-FIELDS
+ (GROUND LIBRARY STATEMENTS PROOFS LIBRARY-PROOFS LIBRARY-ORIGIN)
+  (CHECK-WITH-GROUND
+   (CHECK-GROUND-THEORY (START-CURSOR GROUND) (INITIAL-WORLD))
+   LIBRARY STATEMENTS PROOFS LIBRARY-PROOFS LIBRARY-ORIGIN))

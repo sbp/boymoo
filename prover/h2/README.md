@@ -24,7 +24,6 @@ Run these commands from the repository root.
 ```sh
 sh prover/h2/build.sh
 sh compiler/build-prover.sh
-sh compiler/build-checker.sh
 sh prover/h2/test.sh
 ```
 
@@ -33,11 +32,12 @@ The build certifies the books and exports `open`.
 of `spec/formats.md`, and writes the value of each in canonical text,
 evaluated in ACL2 with the certified books, or `no value` for a call that
 has none. With `-v` it reports the evaluation CPU time on standard error.
-`sh compiler/build-prover.sh` builds the driver, once every set is built,
-and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
-The test is `sh prover/driver/test.sh --sets H2 prover/h2/expected.tsv`:
-for each input of `prover/h2/expected.tsv` the compiled driver, with H2's
-tactics alone, writes a proof file, and the compiled checker in ACL2 Core
-and the JavaScript checker judge it. The two must give the same verdict,
-and the verdict and the number of obligations proved must be the table's.
+`sh prover/h2/test.sh` runs the H2 table after the driver and
+checkers are built. It checks the verdict and obligation counts for
+each input on the compiled checker, reference runner and JavaScript
+checker.
+The table was verified on 2026-12-04 with
+`sh prover/driver/test.sh --record --sets H2 prover/h2/expected.tsv`.
+See `prover/README.md`, “Testing”.
+
 [DETAILS.md](DETAILS.md) lists the tools and inputs.

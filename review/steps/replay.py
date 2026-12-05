@@ -1,13 +1,8 @@
-"""Generate and certify the books of steps from the repository root.
+"""Certify each deduction of a Boymoo certificate in ACL2."""
 
-The books and logs go to build/steps/, or to BOYMOO_SCRATCH when that is set.
-The proofs of the checker's own source are read from build/self/, or from
-the directory that REVIEW_SELF names, where sh review/self/run.sh wrote them;
-with REVIEW_SELF set, missing proofs are an error, and review/self/run.sh is
-never run from here."""
-
-import os
+import argparse
 from collections import Counter
+import os
 from pathlib import Path
 import re
 import shutil
@@ -15,21 +10,19 @@ import subprocess
 import sys
 from time import perf_counter
 
-from book import Book, RULES, clear_caches, lisp_string, native_symbol, read_trace, write_lisp
+sys.path.insert(0, "review")
+from verify import GROUND, INPUTS, agree, checker_sources, verdicts
 
-sys.path.insert(0, "checks")
-import reader
-
+from book import Book, clear_caches, elements, lisp_string, native_symbol, read_trace, write_lisp
+from book import reader
 
 BUILD = Path(os.environ.get("BOYMOO_SCRATCH") or "build/steps")
 SELF = Path(os.environ.get("REVIEW_SELF") or "build/self")
-TOOLS = BUILD / "tools"
 EMPTY = BUILD / "empty"
-GROUND = Path("spec/ground.txt")
 VERSION = '(ld "checks/version.lsp")'
-QUIET = "(set-inhibit-output-lst '(warning warning! observation prove proof-tree event))"
+QUIET = "(set-inhibit-output-lst '(warning warning! observation prove proof-tree event summary history))"
 STRICT = ":uncertified-okp nil :defaxioms-okp nil :skip-proofs-okp nil :ttags nil"
-PROOF_INPUTS = ("proofs", "library-proofs")
+TIMED_OUT = b"\nSTEPS TIMED OUT\n"
 
 
 def acl2(forms, log, timeout=120):
@@ -40,12 +33,16 @@ def acl2(forms, log, timeout=120):
             result = subprocess.run(["acl2"], input=source, stdout=stream,
                                     stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
-            print(f"ACL2 timed out. See {log}.", file=sys.stderr)
-            return False
+            result = None
+    if result is None:
+        with log.open("ab") as stream:
+            stream.write(TIMED_OUT)
+        print(f"ACL2 timed out. See {log}.", file=sys.stderr)
+        return False
     return result.returncode == 0
 
 
-def certify(stem, portcullis, *, axioms=False):
+def certify(stem, portcullis, *, axioms=False, limit=120):
     stem.with_suffix(".cert").unlink(missing_ok=True)
     lsp = stem.with_suffix(".lsp")
     write_lisp(lsp, [*portcullis, '(value-triple (cw "~%STEPS PORTCULLIS OK~%"))'])
@@ -63,7 +60,7 @@ def certify(stem, portcullis, *, axioms=False):
                          (value (cw "~%STEPS CERTIFICATE OK~%"))
                        (er soft 'steps "The certificate annotations were unexpected.")))"""]
     log = stem.with_suffix(".log")
-    ran = acl2(commands, log)
+    ran = acl2(commands, log, timeout=limit)
     output = log.read_bytes()
     confirmed = (ran and stem.with_suffix(".cert").is_file()
                  and b"\nSTEPS PORTCULLIS OK\n" in output
@@ -73,105 +70,81 @@ def certify(stem, portcullis, *, axioms=False):
     return confirmed
 
 
-def build_tools():
-    TOOLS.mkdir(parents=True, exist_ok=True)
-    EMPTY.write_bytes(b"")
-    names = "base read terms rules admit check".split()
-    shutil.copyfile("checker/package.lsp", TOOLS / "package.lsp")
-    for name in names + ["canon"]:
-        source = Path("checks" if name == "canon" else "checker") / (name + ".lisp")
-        shutil.copyfile(source, TOOLS / source.name)
-        # The package declaration is the checker's only portcullis command.
-        portcullis = [] if name == "canon" else ['(ld "package.lsp" :ld-error-action :error)']
-        if not certify(TOOLS / name, portcullis):
-            raise RuntimeError(f"ACL2 could not certify {source}. See {TOOLS / (name + '.log')}.")
-
-
 class Case:
-    def __init__(self, name, inputs, expected=None, ground=GROUND):
+    def __init__(self, name, inputs, expected=None, audit=False):
         self.name = name
         self.inputs = inputs
         self.expected = expected
-        self.ground = ground
+        self.audit = audit
         self.out = BUILD / name
         self.trace = self.out / "trace.txt"
 
     @classmethod
     def specimen(cls, directory, expected):
-        paths = [directory / (name + ".txt") for name in ("library", "statements", *PROOF_INPUTS)]
+        paths = [directory / (name + ".txt") for name in INPUTS]
         return cls(str(directory), [p if p.is_file() else EMPTY for p in paths], expected)
 
 
-def proof_words(case, path):
-    """The words of the forms of PATH, a proofs input of CASE, read with the
-    packages of the ground theory, of the case's library and, for its proofs,
-    of its statements in force, as a checker reads them."""
-    library, statements = case.inputs[:2]
-    texts = [case.ground.read_bytes(), library.read_bytes()]
-    if path == case.inputs[2]:
-        texts.append(statements.read_bytes())
-    packages = reader.packages_of(*texts)
-    return [word.decode("ascii") for word, _ in reader.forms(path.read_bytes(), packages)]
+def positive(verdict):
+    return verdict == "accepted" or verdict.startswith("provisional ")
 
 
 def specimens():
     yield Case.specimen(Path("spec/example"), "accepted")
     for root in (Path("checker/cases"), Path("checker-js/cases")):
-        for verdict in sorted(root.glob("*/verdict.txt")):
-            expected = verdict.read_bytes().splitlines()[0].decode("ascii")
-            if expected == "accepted" or expected.startswith("provisional "):
-                case = Case.specimen(verdict.parent, expected)
-                if any(word in RULES for path in case.inputs[2:]
-                       for word in proof_words(case, path)):
+        for path in sorted(root.glob("*/verdict.txt")):
+            expected = path.read_text(encoding="ascii").splitlines()[0]
+            if positive(expected):
+                case = Case.specimen(path.parent, expected)
+                if any(part.stat().st_size for part in case.inputs[2:]):
                     yield case
 
 
 def self_input():
-    library = Path("build/checker/library.statements")
-    statements = Path("build/checker/checker.statements")
-    proofs = SELF / "checker.proofs"
-    if not all(path.is_file() and path.stat().st_size
-               for path in (library, statements, proofs)):
-        if os.environ.get("REVIEW_SELF"):
-            raise RuntimeError(f"The proofs of the checker's source are missing from {SELF}.")
-        log = BUILD / "self-build.log"
-        # review/self/run.sh writes to build/self/ when BOYMOO_SCRATCH is unset.
-        environment = {k: v for k, v in os.environ.items() if k != "BOYMOO_SCRATCH"}
+    inputs = [SELF / name for name in ("library.statements", "checker.statements",
+                                       "checker.proofs", "library.proofs")]
+    if not all(path.is_file() for path in inputs) and "REVIEW_SELF" not in os.environ:
+        environment = {key: value for key, value in os.environ.items() if key != "BOYMOO_SCRATCH"}
+        log = BUILD / "self-run.log"
         with log.open("wb") as stream:
-            result = subprocess.run(["sh", "review/self/run.sh"], stdout=stream,
-                                    stderr=subprocess.STDOUT, env=environment)
+            result = subprocess.run(["sh", "review/self/run.sh"], env=environment,
+                                    stdout=stream, stderr=subprocess.STDOUT, timeout=1200)
         if result.returncode:
-            raise RuntimeError(f"Could not build the checker's source proof. See {log}.")
-    startup = BUILD / "self.startup"
-    startup.write_bytes(GROUND.read_bytes() + b"\n" + library.read_bytes())
-    return Case("self", [EMPTY, statements, proofs, EMPTY], "accepted", startup)
+            raise RuntimeError(f"The checker certificate could not be generated. See {log}.")
+    if not all(path.is_file() for path in inputs):
+        raise RuntimeError(f"The self certificate is required in {SELF}. Run sh review/self/run.sh.")
+    return Case("self", inputs, "accepted", audit=True)
 
 
-def collect(cases, log):
-    commands = [
-        VERSION, QUIET,
-        f'(include-book "{TOOLS / "check"}" {STRICT})',
-        f'(include-book "{TOOLS / "canon"}" {STRICT})',
-        '(ld "checker/acl2-run.lsp" :ld-error-action :error)',
-        '(ld "review/steps/trace.lsp" :ld-error-action :error)',
-    ]
+def collect(cases):
+    commands = [VERSION, "(set-ld-error-action '(:exit 1) state)", QUIET,
+                "(set-guard-checking :none)",
+                '(ld "checks/canon.lisp" :ld-error-action :error)']
+    commands.extend(f'(ld {lisp_string(str(path))} :ld-error-action :error)'
+                    for path in checker_sources())
+    commands.append('(ld "review/steps/trace.lsp" :ld-error-action :error)')
+    log = BUILD / ("trace-" + cases[0].name.replace("/", "-") + ".log")
     for case in cases:
-        case.out.mkdir(parents=True, exist_ok=True)
         case.trace.unlink(missing_ok=True)
-        args = [lisp_string(str(path)) for path in [case.ground, *case.inputs, case.trace]]
+        args = [lisp_string(str(path)) for path in [GROUND, *case.inputs]]
+        args.append("t" if case.audit else "nil")
+        args.append(lisp_string(str(case.trace)))
         commands.append(f"(steps-trace {' '.join(args)} state)")
     if not acl2(commands, log, timeout=300):
         raise RuntimeError(f"ACL2 could not collect the traces. See {log}.")
+    for case in cases:
+        if not case.trace.is_file():
+            raise RuntimeError(f"ACL2 produced no trace for {case.name}. See {log}.")
 
 
-def js_verdict(case):
-    result = subprocess.run(["sh", "checker-js/check.sh", *(str(p) for p in case.inputs), "node"],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
-                            env=dict(os.environ, BOYMOO_GROUND=str(case.ground)))
-    lines = result.stdout.splitlines()
-    if result.returncode or not lines:
-        raise RuntimeError("The JavaScript checker failed to produce a verdict.")
-    return lines[0].decode("ascii")
+def ground_fact_names():
+    facts = []
+    for form in reader.forms(GROUND.read_bytes()):
+        word, args = form
+        if word in (b"defthm", b"defaxiom"):
+            kind, data = next(reader.ground_records([form]))
+            facts.append(data[0] if kind == b"clause" else args[0])
+    return facts
 
 
 def certify_case(case, book, packages):
@@ -181,7 +154,8 @@ def certify_case(case, book, packages):
         if not certify(case.out / "hidden", ()):
             return "hidden packages", case.out / "hidden.log"
         packages = [f'(include-book "hidden" {STRICT})'] + packages
-    if not certify(case.out / "book", packages, axioms=book.axioms):
+    limit = 600 if case.name == "self" else 120
+    if not certify(case.out / "book", packages, axioms=book.axioms, limit=limit):
         return "ACL2 refused the book", case.out / "book.log"
     return None
 
@@ -200,12 +174,17 @@ def statement_refusal(book, message):
         return None
     source = markers[-1][1].decode("ascii")
     message = message[markers[-1].end():]
-    if b"******** FAILED ********" not in message:
+    timed_out = message.endswith(TIMED_OUT)
+    if not timed_out and not re.search(rb"ACL2 Error \[|\*{8} FAILED \*{8}", message):
         return None
     name, assumption = book.admissions.get(source, (None, None))
     if not name:
         return None
-    if b"Symbols in the main\nLisp package" in message and b"may not be defined or constrained" in message:
+    if timed_out:
+        if not assumption:
+            return None
+        reason = f"ACL2 did not admit the event within the time limit, and {assumption}"
+    elif b"Symbols in the main\nLisp package" in message and b"may not be defined or constrained" in message:
         reason = "ACL2 cannot introduce a function in COMMON-LISP"
     elif b"has a function definition in raw Common Lisp" in message:
         reason = "the host Lisp already defines the name"
@@ -218,36 +197,29 @@ def statement_refusal(book, message):
 
 def proof_lines(book, failure=None, unavailable=None):
     counts = Counter()
-    for proof_input, kind, name, first, qed, steps in book.proofs:
-        missing = [book.uncertified[proof_input, n] for n in range(first, qed)
-                   if (proof_input, n) in book.uncertified]
-        reasons = list(dict.fromkeys(missing))
-        omitted = len(missing)
-        if unavailable:
-            reasons = [unavailable]
-            omitted = steps
+    for proof_input, number, kind, name, reasons, goal_reason in book.proofs:
+        causes = list(dict.fromkeys(reason for reason in (*reasons, goal_reason) if reason))
+        steps = len(reasons)
+        count = steps - sum(bool(reason) for reason in reasons)
         counts["proofs"] += 1
         counts["steps"] += steps
         if failure:
-            status = "FAIL"
-            certified = 0
+            status, count = "FAIL", 0
             counts["failed"] += 1
-        elif omitted:
+        elif unavailable or causes:
             status = "unavailable"
-            certified = steps - omitted
             counts["unavailable"] += 1
+            if unavailable:
+                causes, count = [unavailable], 0
         else:
             status = "ok"
-            certified = steps
             counts["certified"] += 1
-        counts["certified_steps"] += certified
-        count = f"{certified}/{steps}" if certified != steps else str(steps)
-        explanation = " - " + ". ".join(reasons) if reasons else ""
+        counts["certified_steps"] += count
+        explanation = " - " + ". ".join(causes) if causes else ""
         print(f"{status} {book.directory.relative_to(BUILD)} {kind} {native_symbol(name)} "
-              f"{proof_input}:{first}-{qed} ({count} steps certified){explanation}", flush=True)
-    for source, reason in book.omitted.items():
-        if not any(r == reason for r in book.uncertified.values()):
-            print(f"unadmitted {book.directory.relative_to(BUILD)} {reason}", flush=True)
+              f"{proof_input}:{number} ({count}/{steps} deductions certified){explanation}", flush=True)
+    for reason in dict.fromkeys(book.omitted.values()):
+        print(f"unadmitted {book.directory.relative_to(BUILD)} {reason}", flush=True)
     if failure:
         print(f"  {failure[0]}. See {failure[1]}.", flush=True)
         if not book.proofs:
@@ -255,23 +227,35 @@ def proof_lines(book, failure=None, unavailable=None):
     return counts
 
 
-def certify_input(case, records, nodes):
-    expected = {}
-    for proof_input, path in zip(PROOF_INPUTS, case.inputs[2:]):
-        words = proof_words(case, path)
-        expected[proof_input] = words.count("qed"), sum(word in RULES for word in words)
+def trace_sizes(records):
+    proofs = []
+    for record in records:
+        _, _, line, detail = elements(record)
+        word = line.car[2]
+        if word == b"LEMMA":
+            proofs.append(detail)
+        elif word in (b"BY", b"C"):
+            proofs.extend(elements(detail.cdr.car))
+    return len(proofs), sum(sum(1 for _ in elements(proof.cdr.car)) for proof in proofs)
+
+
+def certify_input(case, records, nodes, ground_facts):
+    expected = trace_sizes(records)
+    if not expected[0]:
+        return Counter()
     refused = {}
     while True:
-        book = Book(case.out, records, nodes, refused)
+        book = Book(case.out, records, nodes, refused, ground_facts)
         book.render()
-        for proof_input, counts in expected.items():
-            step_counts = [steps for source, *_, steps in book.proofs if source == proof_input]
-            if (len(step_counts), sum(step_counts)) != counts:
-                raise RuntimeError(f"The generated book did not account for every proof and step in {proof_input}.")
+        counted = len(book.proofs), sum(len(record[4]) for record in book.proofs)
+        if counted != expected:
+            raise RuntimeError("The generated book did not account for every deduction in the trace.")
         packages = book.write()
         failure = certify_case(case, book, packages)
         if not failure:
             return proof_lines(book)
+        if case.expected == "accepted":
+            return proof_lines(book, failure=failure)
         message = failure[1].read_bytes()
         package = package_refusal(message)
         if package:
@@ -286,21 +270,32 @@ def certify_input(case, records, nodes):
         refused[source] = reason + f" (see {attempt.with_suffix('.log')})"
 
 
-def replay(cases, log):
-    collect(cases, log)
-    totals = Counter()
+def replay(cases, ground_facts):
+    totals, positive_cases = Counter(), []
     for case in cases:
         try:
-            packages = reader.packages_of(case.ground.read_bytes(),
-                                          *(path.read_bytes() for path in case.inputs[:2]))
-            verdict, records, nodes = read_trace(case.trace, packages)
-            other = js_verdict(case)
-            if verdict != other or (case.expected is not None and verdict != case.expected):
-                raise RuntimeError(f"Unexpected verdicts {verdict!r} and {other!r}.")
-            if verdict != "accepted" and not verdict.startswith("provisional "):
-                raise RuntimeError(f"The checkers give {verdict}.")
-            totals.update(certify_input(case, records, nodes))
-        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            verdict = agree(verdicts(case.out, case.inputs, audit=case.audit), case.expected)
+            if not positive(verdict):
+                raise RuntimeError(f"The checkers gave {verdict}.")
+            if case.expected is None:
+                case.expected = verdict
+            positive_cases.append(case)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"FAIL {case.name} {error}", flush=True)
+            totals["failed"] += 1
+    if not positive_cases:
+        return totals
+    collect(positive_cases)
+    for case in positive_cases:
+        try:
+            verdict, records, nodes = read_trace(case.trace)
+            if verdict != case.expected:
+                raise RuntimeError(f"The trace recorded {verdict}, expected {case.expected}.")
+            counts = certify_input(case, records, nodes, ground_facts)
+            if verdict == "accepted" and counts["unavailable"]:
+                counts["failed"] += counts["unavailable"]
+            totals.update(counts)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             print(f"FAIL {case.name} {error}", flush=True)
             totals["failed"] += 1
         finally:
@@ -308,34 +303,42 @@ def replay(cases, log):
     return totals
 
 
-def report(label, totals, elapsed):
-    headline = "some proofs failed" if totals["failed"] else "all replayable proofs passed"
-    print(f"{label}{headline} ({totals['certified']}/{totals['proofs']} proofs and "
-          f"{totals['certified_steps']}/{totals['steps']} steps certified, "
+def report(totals, elapsed):
+    print(f"Certified {totals['certified']}/{totals['proofs']} proofs and "
+          f"{totals['certified_steps']}/{totals['steps']} deductions. "
           f"{totals['unavailable']} proofs unavailable, {totals['failed']} failed, "
-          f"{elapsed:.2f} seconds)", flush=True)
+          f"{elapsed:.2f} seconds.", flush=True)
 
 
 def main(arguments):
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cases", action="store_true", help="Review the example and checker cases.")
+    modes.add_argument("--self", action="store_true", help="Review the checker's own certificate.")
+    modes.add_argument("--startup-audit", action="store_true", help="Allow an initial-world library.")
+    parser.add_argument("inputs", nargs="*", metavar="DOCUMENT")
+    options = parser.parse_args(arguments)
+    if options.inputs and (options.cases or options.self or len(options.inputs) not in (3, 4)):
+        parser.error("Give a library, statements, proofs and optional library proofs.")
+    if options.startup_audit and not options.inputs:
+        parser.error("An audit requires explicit input documents.")
     start = perf_counter()
-    if len(arguments) not in (0, 3, 4):
-        sys.exit("Usage: sh review/steps/run.sh [LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]]")
-    build_tools()
-    if arguments:
-        inputs = [Path(p) for p in arguments]
-        if len(inputs) == 3:
-            inputs.append(EMPTY)
-        totals = replay([Case("input", inputs)], BUILD / "trace.log")
+    BUILD.mkdir(parents=True, exist_ok=True)
+    EMPTY.write_bytes(b"")
+    ground_facts = ground_fact_names()
+    if options.inputs:
+        paths = list(map(Path, options.inputs))
+        if len(paths) == 3:
+            paths.append(EMPTY)
+        cases = [Case("input", paths, audit=options.startup_audit)]
     else:
-        group_start = perf_counter()
-        totals = replay(list(specimens()), BUILD / "trace.log")
-        report("Cases. ", totals, perf_counter() - group_start)
-        group_start = perf_counter()
-        source = self_input()
-        counts = replay([source], BUILD / "self-trace.log")
-        report("Checker source. ", counts, perf_counter() - group_start)
-        totals.update(counts)
-    report("", totals, perf_counter() - start)
+        cases = [] if options.self else list(specimens())
+        if not options.cases:
+            cases.append(self_input())
+    totals = Counter()
+    for offset in range(0, len(cases), 24):
+        totals.update(replay(cases[offset:offset + 24], ground_facts))
+    report(totals, perf_counter() - start)
     return bool(totals["failed"])
 
 
@@ -345,5 +348,5 @@ if __name__ == "__main__":
         sys.set_int_max_str_digits(0)
     try:
         sys.exit(main(sys.argv[1:]))
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

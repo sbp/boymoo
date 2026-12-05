@@ -1,29 +1,25 @@
-; Proofs for the tests of repeats and find.
+; The helper lemma is identified by its name and literals.
 (in-package "ACL2")
-(lemma L1 (EQUAL X X))
-(fact EQUAL-REFLEXIVE)
-(qed)
-(theorem A)
-(fact L1)
-(qed)
-; L1 again, with its proof: left out.
-(lemma L1
-       (EQUAL X X))
-(fact EQUAL-REFLEXIVE)
-(qed)
+(lemma L1 (1 X) (EQUAL X X))
+(by (0 L1 1))
+(lemma L1 (1 (0 1 1))
+          (EQUAL X X))
+; A recursive helper's proof is removed with the repeat.
 (define NIL (H (X) (IF (CONSP X) (H (CDR X)) (QUOTE NIL))))
-(measure H (ACL2-COUNT X))
-(fact ACL2-COUNT-OF-CDR)
-(qed)
-; H again, with the measure entry for it: left out.
+(by 1 -42 -44)
+(by (0 L1 1))
 (define NIL (H (X) (IF (CONSP X) (H (CDR X)) (QUOTE NIL))))
-(measure H (ACL2-COUNT X))
-(fact ACL2-COUNT-OF-CDR)
-(qed)
-(theorem B)
-(fact L1)
-(qed)
-; K, defined already by the library's proofs, with its skip entry: left out.
-(define NIL (K (X) (K (CDR X))))
-(skip K)
-(skip B)
+(by 1 -42 -44)
+(by (0 L1 1))
+; K also appears in the library's proofs.
+(define NIL (K (X) (IF (CONSP X) (K (CDR X)) (QUOTE NIL))))
+(skip)
+(skip)
+(define NIL (K (X) (IF (CONSP X) (K (CDR X)) (QUOTE NIL))))
+(c -42 -44 1 1)
+; Removing a nonrecursive helper leaves the next proof entry intact.
+(define NIL (HELPER-ID (X) X))
+(define NIL (HELPER-ID (X) X))
+(choose HELPER-CHOOSE (W) (X) (EQUAL W X) NIL)
+(choose HELPER-CHOOSE (W) (X) (EQUAL W X) NIL)
+(by (0 L1 1))

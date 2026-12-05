@@ -35,7 +35,6 @@ Run these commands from the repository root.
 ```sh
 sh prover/b1/build.sh
 sh compiler/build-prover.sh
-sh compiler/build-checker.sh
 sh prover/b1/test.sh
 ```
 
@@ -46,13 +45,10 @@ of `spec/formats.md`, and writes the value of each, evaluated in ACL2 with
 the certified books, or `no value` for a term that has none. The `-v`
 option reports the evaluation CPU time on standard error.
 
-The test needs the compiled driver and checker:
-`sh compiler/build-prover.sh` builds the driver, once every set is built,
-and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
-It runs `sh prover/driver/test.sh --sets B1 prover/b1/expected.tsv`: for
-each input of `prover/b1/expected.tsv` the compiled driver, with B1's
-tactics alone, writes a proof file, and the compiled checker in ACL2 Core
-and the JavaScript checker judge it. The two must give the same verdict,
-and the verdict and the number of obligations proved must be the table's.
-The table was recorded on 2026-11-24 with
-`sh prover/driver/test.sh --sets B1 --record`.
+`sh prover/b1/test.sh` runs the B1 table after the driver and
+checkers are built. It checks the verdict and obligation counts for
+each input on the compiled checker, reference runner and JavaScript
+checker.
+The table was verified on 2026-12-04 with
+`sh prover/driver/test.sh --record --sets B1 prover/b1/expected.tsv`.
+See `prover/README.md`, “Testing”.

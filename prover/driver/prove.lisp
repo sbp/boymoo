@@ -59,14 +59,12 @@
 (defun prove-options-tactic-seconds (options) (fourth options))
 
 ; A block that a set gives is the canonical text of its forms, each followed by
-; a line feed, and holds no skip entry. A string or a character in it may hold
-; any byte, a line feed among them, so a line feed followed by "(skip " is
-; refused even inside a string; the checkers judge the rest.
+; a line feed, and holds no skip entry. Check the certificate after assembly.
 (defun prove-block-content-p (block)
   (and (stringp block)
        (text-ends-with block *prove-newline*)
-       (not (text-starts-with block "(skip "))
-       (< (text-find block (string-append *prove-newline* "(skip ")) 0)))
+       (not (text-starts-with block *proof-skip-text*))
+       (< (text-find block (string-append *prove-newline* *proof-skip-text*)) 0)))
 
 (defun prove-support-blocks-p (support)
   (or (endp support)
@@ -232,19 +230,100 @@
 (defun prove-count-forms (block count)
   (forms-count (coerce block 'list) :code 0 count))
 
+(defconst *prove-deduction-heads*
+  '(("(subsume " . "(3 ") ("(cut " . "(4 ") ("(substitute " . "(5 ")
+    ("(beta " . "(6 ") ("(compute " . "(7 ") ("(induct " . "(8 ")))
+
+(defun prove-deduction-retag (form heads)
+  (cond ((endp heads) '(:failure "deduction" "unknown deduction form"))
+        ((text-starts-with form (caar heads))
+         (string-append (cdar heads) (subseq form (length (caar heads)) nil)))
+        (t (prove-deduction-retag form (cdr heads)))))
+
+(defun prove-deduction-fields (form)
+  (let ((parsed (reader-reader-form (reader-reader-init form))))
+    (if (failure-p parsed) parsed (cadar parsed))))
+
+(defun prove-deduction-flatten-pairs (pairs)
+  (if (or (endp pairs) (equal pairs *proof-nil*))
+      nil
+    (list* (caar pairs) (cadar pairs) (prove-deduction-flatten-pairs (cdr pairs)))))
+
+; Scoped names are resolved while the entries still name their rules. The
+; operands, relative references, and literal positions are already fixed.
+(defun prove-deduction-spell (form)
+  (cond ((text-starts-with form "(fact ") (subseq form 6 (1- (length form))))
+        ((text-starts-with form "(instantiate ")
+         (let ((fields (prove-deduction-fields form)))
+           (if (failure-p fields)
+               fields
+             (let ((args (proof-write-list
+                          (cons (car fields) (prove-deduction-flatten-pairs (cadr fields))))))
+               (if (failure-p args) args (text-join "" (list "(2 " (text-join " " args) ")")))))))
+        (t (prove-deduction-retag form *prove-deduction-heads*))))
+
+(defun prove-deduction-spell-entry (header proofs)
+  (if (not header)
+      ""
+    (let* ((lemma (text-starts-with header "(lemma "))
+           (theorem (text-starts-with header "(theorem "))
+           (fields (prove-deduction-fields header))
+           (arguments (and (not (failure-p fields)) (not theorem) (proof-write-list fields))))
+      (cond ((failure-p fields) fields)
+            ((failure-p arguments) arguments)
+            ((endp proofs) '(:failure "deduction" "entry has no proof"))
+            (t (text-join "" (list "("
+                                   (text-join " " (if lemma
+                                                      (list* "lemma" (car arguments) (car proofs) (cdr arguments))
+                                                    (cons "by" (append (cdr arguments) proofs))))
+                                   ")" *prove-newline*)))))))
+
+(defun prove-deduction-entry-head-p (form)
+  (text-starts-with form '("(define " "(choose " "(lemma " "(theorem " "(measure " "(witness ")))
+
+(defun prove-deduction-pack-forms (forms header proofs deductions reversed)
+  (let ((form (car forms)))
+    (cond
+     ((or (endp forms) (prove-deduction-entry-head-p form))
+      (if (consp deductions)
+          '(:failure "deduction" "proof has no end")
+        (let ((entry (prove-deduction-spell-entry header (reverse proofs))))
+          (cond ((failure-p entry) entry)
+                ((endp forms) (text-join "" (reverse (cons entry reversed))))
+                ((text-starts-with form '("(define " "(choose "))
+                 (prove-deduction-pack-forms (cdr forms) nil nil nil
+                                             (list* (string-append form *prove-newline*) entry reversed)))
+                (t (prove-deduction-pack-forms (cdr forms) form nil nil (cons entry reversed)))))))
+     ((not header) '(:failure "deduction" "proof has no entry"))
+     ((equal form *proof-end-deduction*)
+      (if (endp deductions)
+          '(:failure "deduction" "proof has no deduction")
+        (let ((proof (if (endp (cdr deductions))
+                         (car deductions)
+                       (text-join "" (list "(" (text-join " " (reverse deductions)) ")")))))
+          (prove-deduction-pack-forms (cdr forms) header (cons proof proofs) nil reversed))))
+     (t (let ((deduction (prove-deduction-spell form)))
+          (if (failure-p deduction)
+              deduction
+            (prove-deduction-pack-forms (cdr forms) header proofs
+                                        (cons deduction deductions) reversed)))))))
+
+(defun prove-output-block (block)
+  (prove-deduction-pack-forms (text-split-forms block nil) nil nil nil nil))
+
 (defun prove-assemble-blocks (blocks seen count reversed-text)
   (let ((block (car blocks)))
     (cond
      ((endp blocks) (list seen count reversed-text))
-     ((endp (cdr blocks))
-      (list seen (prove-count-forms block count) (cons block reversed-text)))
-     ((member-equal block seen) (prove-assemble-blocks (cdr blocks) seen count reversed-text))
-     (t (prove-assemble-blocks (cdr blocks) (cons block seen)
-                               (prove-count-forms block count)
-                               (cons block reversed-text))))))
-
-(defun prove-skip-form (name)
-  (text-join "" (list "(skip " name ")" *prove-newline*)))
+     ((and (consp (cdr blocks)) (member-equal block seen))
+      (prove-assemble-blocks (cdr blocks) seen count reversed-text))
+     (t (let ((output (prove-output-block block)))
+          (cond ((failure-p output) output)
+                ((endp (cdr blocks))
+                 (list seen (prove-count-forms output count) (cons output reversed-text)))
+                (t (prove-assemble-blocks (cdr blocks) (cons block seen)
+                                          (prove-count-forms output count)
+                                          (cons output reversed-text)))))))))
 
 (defun prove-assemble-entries (entries all-skips seen count reversed-text reversed-ends)
   (if (endp entries)
@@ -254,12 +333,14 @@
       (if (or all-skips (null blocks))
           (let ((next (1+ count)))
             (prove-assemble-entries (cdr entries) all-skips seen next
-                                    (cons (prove-skip-form (prove-entry-name entry)) reversed-text)
+                                    (cons *proof-skip-text* reversed-text)
                                     (cons next reversed-ends)))
-        (let* ((written (prove-assemble-blocks blocks seen count reversed-text))
-               (next (second written)))
-          (prove-assemble-entries (cdr entries) all-skips (first written) next (third written)
-                                  (cons next reversed-ends)))))))
+        (let ((written (prove-assemble-blocks blocks seen count reversed-text)))
+          (if (failure-p written)
+              written
+            (let ((next (second written)))
+              (prove-assemble-entries (cdr entries) all-skips (first written) next (third written)
+                                      (cons next reversed-ends)))))))))
 
 (defun prove-prover-assemble (entries all-skips)
   (prove-assemble-entries entries all-skips nil 0 nil nil))

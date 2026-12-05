@@ -1,4 +1,1 @@
-(theorem ACL2::C-GOAL)
-(fact "non-nil-true")
-(substitute 1 1)
-(qed)
+(by ("non-nil-true" (5 1 1)))

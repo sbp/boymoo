@@ -1,1 +1,1 @@
-rejected library-proofs 4
+rejected library-proofs 2

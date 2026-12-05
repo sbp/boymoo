@@ -37,8 +37,7 @@ The compiler of `PLAN.md`, step 7, is a program in ACL2 Light. The header of `bo
 | `bootstrap.sh` | Builds the compiler, has the reference runner compile it, has the result compile it again, and compares the two. |
 | `compile.sh` | Compiles an input with the compiler on the reference runner. |
 | `bench/` | Benchmarks of the executables that the compiler writes (`compiler/bench/README.md`). |
-| `checker-entry.lisp` | The entry by which the compiled checker reads its five inputs from one string ("The compiled checker", below). |
-| `build-checker.sh`, `check.sh`, `frame.sh` | `build-checker.sh` builds the compiled checker; `check.sh` runs it on four files, as `checker/check.sh` runs the checker on the reference runner; `frame.sh` holds the shell function that writes a file as one field of its input. |
+| `build-checker.sh`, `check.sh`, `frame.sh` | The Core checker's build wrapper, its command for taking four files and the functions for framing its input. The entry is in `checker/src/entry.core`. |
 | `prover-entry.lisp`, `build-prover.sh` | The framed entry and build command for the executable described in `prover/README.md` ("The compiled prover", below). |
 | `decode.sh` | The shell function that turns the string that the reference runner prints, which may hold any byte and span lines, into its bytes, for `compiler/compile.sh`, the tests and `compiler/model/a64-test.sh`. |
 | `target.sh` | Identifies the target, writes native table events for the entry and target, and chooses the compiled compiler. |
@@ -70,7 +69,12 @@ build/compiler/compiler-2 < INPUT > EXECUTABLE
 
 compiles an input; `chmod +x EXECUTABLE` makes the result executable.
 
-**The list of books.** The books of the compiler are written out by hand in four scripts, which must all name the same books: the default list of `compiler/build.sh` and the list of `compiler/bootstrap.sh`, in an order in which each book comes after the books it includes; and the lists of `bootstrap/run.sh` and `bootstrap/test/light-text.sh`, in the order in which ACL2 takes the books when it includes `compile.lisp`, each book's `include-book` forms depth first, which is the order of the events that the exporter writes. A book added to the compiler goes into all four, or the bootstrap's compiler is not made from the same program text as the compiler that `compiler/bootstrap.sh` makes. `compiler/proofs/certify.sh` lists, in its variable `compiler_books`, only the books that the proofs include. The suite reads the lists of `compiler/build.sh` and `bootstrap/run.sh` for the inputs of its jobs (`suite/jobs/compiler.py`, `suite/jobs/bootstrap.py`).
+**The list of books.** `sh compiler/build.sh --books` lists the books
+in the order of the `include-book` traversal from `compile.lisp`. The build
+certifies them in that order. The bootstrap assembles its ACL2 Light
+program in the same order. The compiler and bootstrap suite jobs read
+the list when declaring their inputs. `compiler/proofs/certify.sh` lists
+the books directly needed by the compiler proofs.
 
 ## The input and the executable
 
@@ -419,30 +423,17 @@ On 2026-12-03, `sh compiler/test-front.sh COMPILER` passed all 53 cases with the
 
 ## The compiled checker
 
-`checker-entry.lisp` defines the executable entry for the checker. Its standard input holds five strings in order. The first is the native startup source, followed by the library, the statements, the proofs and the library's proofs. Each string begins with its byte length as four bytes, most significant first. The entry passes the strings to `BOYMOO::CHECK-FOUR` and writes the verdict followed by a line feed. A malformed frame produces `invalid checker input frame`.
+`sh compiler/build-checker.sh` calls `sh checker/build.sh` to compile the Core checker to `build/compiler/checker`. Set `COMPILER` to select a compiler explicitly. The build uses `build/compiler/compiler-2` or the seed-built compiler for this machine when available. Use `sh checker/build.sh --sources` for the ordered source list and `sh checker/build.sh --program` for the complete compiler input.
 
-```
+```sh
 sh compiler/build-checker.sh
 COMPILER=EXECUTABLE sh compiler/build-checker.sh
 sh compiler/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
 ```
 
-`build-checker.sh` builds the checker, certifies and exports its entry, and compiles `build/compiler/checker-test/checker.input` to `build/compiler/checker`. `COMPILER` can name a compiled compiler. The default is `build/compiler/compiler-2`, obtained by bootstrapping when needed. `check.sh` takes the same four file inputs as `checker/check.sh`. `BOYMOO_GROUND` selects the first field and defaults to `spec/ground.txt`. The compiled checker writes the verdict line.
+The entry `BOYMOO-CHECKER::MAIN` in `checker/src/entry.core` reads a frame on standard input. Each field starts with four bytes giving its length, most significant first. The ordinary frame holds the ground theory, the library, the statements, the proofs and the library's proofs. An omitted library certificate supplies an empty field. `BOYMOO_GROUND` selects the ground theory, with `spec/ground.txt` as the default. A startup audit prefixes the five fields with `initial-library-audit`. The same frame can be checked with `sh checker/reference.sh FRAME`. See [the frame specification](../spec/formats.md#6-the-proofs).
 
-On 2026-12-03, `python3 -B checks/admission.py build/compiler/checker-test/checker.input` admitted the actual input in fresh ACL2 8.7 with proofs enabled.
-
-`--startup-audit` sends the selector `initial-library-audit` as an additional field before the five strings. The entry calls `BOYMOO::CHECK-STARTUP-AUDIT` for that frame. To check the exported initial library with both the compiled and JavaScript checkers, run
-
-```
-sh prover/library.sh --check build/prover/library.proofs
-```
-
-The audit gives each obligation the startup prefix available before its declaration. See `prover/README.md`, "Auditing the library".
-
-`sh compiler/test-checker.sh [N]` builds the compiled checker and compares it with the reference runner and the recorded verdicts on the example and cases. It also checks each book of `export/books.txt` whose export exists, with the native initial library installed and a skip per book obligation from the forms tool. It includes the reference runner for the first `N` books, 20 by default. The command writes verdicts to `build/compiler/checker-test/results.tsv` and missing exports to `build/compiler/checker-test/missing-books.txt`. Missing exports, a compiled checker stop or disagreement on a paired run fail the command. Each check has a 60-second limit. The script runs on macOS and uses `acl2`, `timeout` and `zsh` for timing.
-
-The commit suite (`suite/README.md`) compares all three checkers on each case, and the compiled and JavaScript checkers on all 460 books. It includes the reference runner for the books selected in `checker/runner-books.txt`. The `checker.compiled` job uses the checker and compiler built by its dependencies. It writes `checker.input` under `BOYMOO_SCRATCH` and uses `checks/admission.py` to load that exact file in fresh ACL2 with proofs enabled.
-
+`sh compiler/test-checker.sh [BOOK-REFERENCES | all]` builds the checker and tests verdicts on the case directories and exported books. The optional argument selects how many exported books also run on the reference runner, in manifest order. The default is 20. The suite checks checker sources with fresh ACL2 in `checker.admission`. See [the checker guide](../checker/README.md) and [the suite guide](../suite/README.md).
 
 ## The compiled prover
 
@@ -453,9 +444,7 @@ sh compiler/build-prover.sh
 COMPILER=EXECUTABLE sh compiler/build-prover.sh
 ```
 
-Run `sh prover/build-all.sh` before building this executable. ACL2 certifies the entry beside the driver's books, and the exporter writes its program text. The build assembles the definitions reached by that entry in `build/compiler/prover-build/prover.input`, with the heap limit in MiB from `PROVER_HEAP_LIMIT`, 1024 by default. `COMPILER` selects the compiler and defaults to `build/compiler/compiler-2`, which the script bootstraps when needed. `sh prover/driver/prove.sh` uses the resulting `build/compiler/prover`.
-
-On 2026-12-03, `python3 -B checks/admission.py --timeout 720 PROVER-INPUT` admitted the 62,782,181-byte assembled input used for the compiled `std/strings/strsplit` check in fresh ACL2 8.7 with proofs enabled. The input retains the driver's source `in-theory` event disabling the definition of `H2-SEARCH-RUN` for the downstream termination proofs.
+Run `sh prover/build-all.sh` to certify and export the Light prover books and the driver's Core checker dependency. The build assembles the driver's native input, with the heap limit in MiB from `PROVER_HEAP_LIMIT`. `COMPILER` selects the compiler. `sh prover/driver/prove.sh` uses the resulting `build/compiler/prover`. See [the executable driver](../prover/README.md#executable-driver).
 
 ## Results
 
@@ -463,26 +452,12 @@ The measurements below use elapsed seconds and peak resident bytes on Apple sili
 
 **Bootstrap.** On 2026-12-03, `sh compiler/bootstrap.sh` produced identical 2,972,288-byte macOS executables in both stages. `cmp LIGHT-COMPILER build/compiler/compiler-2` also matched the output of two separate stages using the compiler program emitted from Light by the seed bootstrap. See [the bootstrap tests](../bootstrap/README.md#the-tests).
 
-**Tests.** On 2026-11-28, `sh compiler/test-a64.sh` printed `A64 assembler agrees with the system assembler on 304 bytes.`, `sh compiler/test-numbers.sh` printed `Numeric primitives and jets agree on 16281 bytes of results.`, `sh compiler/test-symbols.sh`, with `build/compiler/compiler-2` and on the reference runner, passed its 5 cases, and `sh compiler/test-targets.sh`, which checked both files' headers and the signature and ran the macOS executable and, in Colima, the Linux one, passed. On 2026-11-28, `sh compiler/test-checker.sh` printed `Inputs run: 1311. Compiled checker matched 871 expected verdicts and agreed with the reference runner on 871. Compiled checker stops: 0.` and `Reference runner matched 871 expected verdicts on 871 inputs in 120.89 s elapsed, 538902528 bytes peak RSS.` On 2026-11-28, `sh compiler/model/core-test.sh` and `sh compiler/model/a64-test.sh` passed. On 2026-11-27, `COMPILER=build/compiler/compiler-2 sh compiler/test-checker.sh 460` printed `Reference runner matched 1233 expected verdicts on 1233 inputs in 1059.69 s elapsed, 565641216 bytes peak RSS.` and `Compiled checker, same 1233 inputs: 103.17 s elapsed.`
-
-**The compiled prover** was measured on 2026-11-27 with `sh compiler/bench/prover.sh PROVER-INPUT EXPORT misc/dft-ex build/choice misc/hidden-defpkg-checks/top arithmetic/equalities std/basic/arith-equivs`. See `compiler/bench/README.md` for the build inputs and measurement commands.
-
-| Program and input | Time and peak bytes resident |
-|---|---:|
-| the compiled prover on `misc/dft-ex` | 137.07 s, 1,129,086,976 |
-| the compiled prover on `std/basic/arith-equivs` | 206.00 s, 794,116,096 |
-| the compiled prover on `arithmetic/equalities` | 43.92 s, 628,129,792 |
-| the compiled prover on `build/choice` | 13.02 s, 641,007,616 |
-| the compiled prover on `misc/hidden-defpkg-checks/top` | 14.86 s, 581,615,616 |
-
-On 2026-12-03, `BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh REFERENCE CANDIDATE` matched the seed-built and reference-runner-built outputs on all six workloads. Both compiled checkers accepted the startup certificate. See [the benchmark results](bench/README.md#measurements).
-
-**The compiler itself.** On 2026-11-28, `sh compiler/build-prover.sh`, with `RUNNER` naming the reference runner run with `-m 7000`, compiled the prover in 91.81 s, and the prover that the compiler writes is 36,144,896 bytes. The forms tool, which picks the prover's program out of 118 MB of program text, needs more than the runner's default of 4,096 megabytes: on its own it ran for 168.5 s with at most 3,127,410,688 bytes resident (`/usr/bin/time -l`). Measured in ACL2 on `build/compiler/compiler.input`, the passes that allocate most are P5 (703 MB), P8 (341 MB), P6 (214 MB) and P4 (118 MB).
+**Tests.** On 2026-11-28, `sh compiler/test-a64.sh` matched the system assembler on 304 bytes and `sh compiler/test-numbers.sh` matched the numeric primitives and prelude on 16,281 bytes. `sh compiler/test-symbols.sh`, `sh compiler/test-targets.sh`, `sh compiler/model/core-test.sh` and `sh compiler/model/a64-test.sh` passed that day. The current checker case and prover benchmark commands are in [the checker guide](../checker/README.md) and [the benchmarks](bench/README.md).
 
 **x86-64.** On 2026-11-29, `sh compiler/test-x64.sh` printed `x64 assembler agrees with the system assembler on 1693 bytes.` The same day, executables for x86-64 that the compiler wrote were run under QEMU 7.0's user emulation of x86-64 Linux, in `linux/amd64` containers of Colima, and gave what the executables for macOS give; times are elapsed seconds under the emulation. Each is compiled with the x86-64 target event in its input, and its output compared with `cmp`. The commands below make the executables on macOS, and run them on an x86-64 Linux machine from the root of a copy of the repository that holds the files of the build on macOS that they name:
 
 ```
-# On macOS, after sh compiler/bootstrap.sh, sh bootstrap/run.sh and sh compiler/build-checker.sh:
+# On macOS, after running compiler/bootstrap.sh and bootstrap/run.sh:
 . compiler/target.sh
 { cat build/compiler/compiler.input; target_statement x64; } | build/compiler/compiler-2 > compiler.x64
 { cat build/bootstrap/core-to-native.core; entry_statement BOYMOO-COMPILER::COMPILE-TEXT; } > compiler.core
@@ -490,7 +465,7 @@ On 2026-12-03, `BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh REFERENCE 
 build/compiler/compiler-2 < compiler.core > compiler-core.macos
 build/compiler/compiler-2 < compiler-x64.core > compiler-core.x64
 { cat bootstrap/light-to-core.core; target_statement x64; } | build/compiler/compiler-2 > light-to-core.x64
-{ cat build/compiler/checker-test/checker.input; target_statement x64; } | build/compiler/compiler-2 > checker.x64
+{ sh checker/build.sh --program; target_statement x64; } | build/compiler/compiler-2 > checker.x64
 
 # On x86-64 Linux:
 chmod +x compiler.x64 compiler-core.x64 light-to-core.x64 checker.x64
@@ -521,9 +496,8 @@ The x86-64 assembler in `x64.lisp` scans the instructions again in each round th
 
 ## What is missing
 
-- **The compiler's own speed and memory on huge inputs.** On the prover's input the compiler takes 62.52 s, and the whole build holds at most 1,357,037,568 bytes ("Results", "The compiler itself"). The time goes mostly to collection, driven by the allocation of P5, P8 and P6; the peak follows the size of the code being assembled, because the assembler holds every item of the program at once. A streaming assembler, and fewer rebuilt maps in P5 and P8, are the next steps.
-- **Large proofs.** `std/basic/arith-equivs` takes 206 s with the prover that the compiler writes, well beyond the other books measured.
-- **Code size.** Inline expansions of primitives and inlining make executables large: the prover is 36 MB.
+- **The compiler's memory use on large inputs.** The assembler keeps the complete instruction sequence in memory. The optimizer and register allocator can retain large tables. A streaming assembler and fewer rebuilt maps would reduce allocation.
+- **Code size.** Inline expansions of primitives and small definitions can increase executable size. The benchmark commands record executable sizes and running times. [Benchmarks](bench/README.md)
 - **Proofs about the x86-64 back end.** The validator of `proofs/rega-check.lisp` checks every assignment of P8 for x86-64, through its renaming of registers; but no proof is about `x64-emit.lisp`, `x64.lisp`, the runtime for x86-64 or the writer of its ELF file, and no model of x86-64 is in `compiler/model/`.
 - **The saved conditions.** P7 writes the comparisons of A64, whose flags survive arithmetic, so P9 for x86-64 saves a condition in memory and compares it again wherever arithmetic comes between a comparison and its reader ("P9 for x86-64", above). An instruction selection for x86-64 would put the comparison next to its reader, or use the flags that the arithmetic sets.
 - **Code for x86-64.** P8 has nine registers to assign on x86-64, two of them kept by the routines, against 21 and five on aarch64, so more values live in slots of the machine stack; and P7's immediates are A64's, below 4,096, and P9 adds moves to write three operands as two.

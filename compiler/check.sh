@@ -1,23 +1,16 @@
-#!/bin/sh
-# The checker of spec/logic.md, compiled by the compiler of
-# compiler/README.md and run as an executable.  From the root of the
-# repository:
+# Run the compiled checker from the repository root.
 #
 #     sh compiler/check.sh [--startup-audit] LIBRARY STATEMENTS PROOFS [LIBRARY-PROOFS]
 #
-# The arguments are those of checker/check.sh: each is a file, which may be
-# empty, and the fourth input defaults to empty. The output is the verdict
-# line of spec/formats.md, section 9, alone, with no line explaining a
-# rejection. The exit status is 0 when the checker gave a verdict, and
-# otherwise that of the step that failed. A file of 2^32 bytes or more
-# cannot be given to the checker: it then writes `invalid checker input
-# frame`.
+# Each input is a file, which may be empty. The fourth input defaults to
+# empty. The executable writes the verdict line of spec/formats.md, section
+# 9. An invalid frame produces `invalid checker input frame`.
 #
-# It needs the compiled checker, build/compiler/checker, which
-# sh compiler/build-checker.sh writes. BOYMOO_GROUND selects the startup
-# source, with spec/ground.txt as the default. The script writes the
-# startup source and the four inputs as fields of the checker's standard
-# input (compiler/frame.sh). A startup audit begins with a mode field.
+# Use sh compiler/build-checker.sh to build the executable. BOYMOO_GROUND
+# selects the ground theory and defaults to spec/ground.txt. The script
+# writes the ground theory and four inputs as the fields of the checker
+# frame (compiler/frame.sh). A startup audit begins with a mode field.
+set -eu
 
 audit=
 if [ "${1-}" = --startup-audit ]; then

@@ -15,7 +15,8 @@
 # ACL2's export of its books (build/compiler/compiler-2 of
 # compiler/bootstrap.sh). The executables are written into
 # WORK/bootstrap/. It prints one line saying whether the check
-# passed and exits with status 0 if it did and 1 if not.
+# passed, and runs the checker built by the bootstrap on the specification
+# example. It exits with status 0 if both checks pass.
 #
 # WORK is the directory of the working files of these tests, which
 # bootstrap/test/light-work.sh gives: build/light-to-core/ when the script
@@ -48,10 +49,28 @@ chmod +x "$dir/compiler-1"
 "$dir/compiler-1" < "$dir/compiler.input" > "$dir/compiler-2"
 chmod +x "$dir/compiler-2"
 
-if cmp -s "$dir/compiler-2" "$reference"
+if ! cmp -s "$dir/compiler-2" "$reference"
 then
-  echo "light-bootstrap.sh: compiler-2 is byte for byte $reference"
-  exit 0
+  echo "light-bootstrap.sh: compiler-2 differs from $reference" >&2
+  exit 1
 fi
-echo "light-bootstrap.sh: compiler-2 differs from $reference"
-exit 1
+echo "light-bootstrap.sh: compiler-2 is byte for byte $reference"
+
+. compiler/frame.sh
+. checker/verdict.sh
+{
+  frame_field spec/ground.txt
+  printf '\000\000\000\000'
+  frame_field spec/example/statements.txt
+  frame_field spec/example/proofs.txt
+  printf '\000\000\000\000'
+} > "$dir/checker.input"
+"$in/checker.$machine" < "$dir/checker.input" > "$dir/verdict.txt"
+printf 'accepted\n' > "$dir/expected.txt"
+if ! verdict_matches "$dir/expected.txt" "$dir/verdict.txt"
+then
+  echo "light-bootstrap.sh: checker verdict differs from accepted" >&2
+  cat "$dir/verdict.txt" >&2
+  exit 1
+fi
+echo "light-bootstrap.sh: the checker accepts the specification example"

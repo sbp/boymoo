@@ -1,4 +1,1 @@
-(lemma ACL2::L (COMMON-LISP::EQUAL ACL2::X ACL2::X))
-(fact "non-nil-true")
-(fact "if-non-nil")
-(cut 1 2)
+(lemma ACL2::L ("non-nil-true" "if-non-nil" (4 2 1)) (COMMON-LISP::EQUAL ACL2::X ACL2::X))

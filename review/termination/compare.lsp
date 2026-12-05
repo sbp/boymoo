@@ -2,9 +2,8 @@
 ; computes with ACL2's measure conjectures, for every definition of ACL2's
 ; world that has a justification (review/termination/README.md).
 ; review/termination/one.sh loads it, from the root of the repository,
-; after the book build/checker/acl2/check, the book of the printer
-; checks/canon.lisp as export/certify.sh certifies it, and the tool
-; review/termination/obligations.lisp.
+; after the checker sources, the certified printer and the checker's
+; side of this comparison in obligations.lisp.
 
 (in-package "ACL2")
 
@@ -131,51 +130,27 @@
      (access justification just :rel)
      wrld)))
 
-(defun tt-measures (names wrld)
-  (cond ((endp names) nil)
-        (t (cons (access justification
-                         (getpropc (car names) 'justification nil wrld)
-                         :measure)
-                 (tt-measures (cdr names) wrld)))))
-
-; The characters of the form STRING, a line that BM-FORM writes, without its
-; line feed, as the checker's PARSE-FORM reads them.
-(defun tt-chars (string)
-  (coerce string 'list))
-
 (defun tt-text (x)
   (coerce (reverse (bm-obj x nil)) 'string))
 
-(defun tt-clause-forms (clauses)
-  (cond ((endp clauses) nil)
-        (t (cons (tt-chars (bm-form "clause" (car clauses)))
-                 (tt-clause-forms (cdr clauses))))))
+; Represent each ACL2 symbol by its home package and name, preserving
+; the identity of symbols from packages declared in the input.
+(defun tt-to-input (x)
+  (cond ((consp x) (cons (tt-to-input (car x)) (tt-to-input (cdr x))))
+        ((symbolp x)
+         (boymoo-checker::make-input-symbol (symbol-package-name x) (symbol-name x)))
+        (t x)))
 
-; The trie that obligations.lisp reads (GIVEN there): for each function
-; of FNS, the text of its name to the form (measure F1 M1 ... Mk) for the
-; functions F1, ..., Fk of its definition, in the order of their
-; RECURSIVEP property, with the measures of their justifications, and the
-; forms of ACL2's measure conjectures.  DONE associates the first function
-; of each definition already done with its forms.
-(defun tt-given (fns done trie wrld)
-  (cond
-   ((endp fns) trie)
-   (t (let* ((names (getpropc (car fns) 'recursivep nil wrld))
-             (prev (assoc-eq (car names) done))
-             (forms
-              (or (cdr prev)
-                  (let ((clauses (tt-acl2-clauses names wrld)))
-                    (cons (tt-chars (bm-form "measure"
-                                             (cons (car names)
-                                                   (tt-measures names wrld))))
-                          (if (eq clauses :failed)
-                              nil
-                            (tt-clause-forms clauses)))))))
-        (tt-given (cdr fns)
-                  (if prev done (acons (car names) forms done))
-                  (boymoo::trie-put (coerce (tt-text (car fns)) 'list)
-                                    forms trie)
-                  wrld)))))
+(defun tt-given (fns given wrld)
+  (if (endp fns)
+      given
+    (let* ((fn (car fns))
+           (just (getpropc fn 'justification nil wrld)))
+      (tt-given (cdr fns)
+                (hons-acons (tt-to-input fn)
+                            (tt-to-input (access justification just :measure))
+                            given)
+                wrld))))
 
 ;;; 4. The normal form
 
@@ -328,31 +303,15 @@
 
 ;;; 5. The checker's clauses as ACL2 terms
 
-; MAP associates the text of each symbol of ACL2's data for a definition
-; with the symbol.  A symbol of the checker's clauses that is not among
-; them is :MISSING.
-
-(defun tt-syms (x map)
-  (cond ((consp x) (tt-syms (cdr x) (tt-syms (car x) map)))
-        ((and (symbolp x) x (not (eq x t)))
-         (let ((s (tt-text x)))
-           (if (hons-get s map) map (hons-acons s x map))))
-        (t map)))
-
-(defun tt-from-reader (x map)
-  (cond ((consp x) (cons (tt-from-reader (car x) map)
-                         (tt-from-reader (cdr x) map)))
-        ((or (eq x nil) (eq x t)) x)
-        ((symbolp x) (let ((p (hons-get (symbol-name x) map)))
-                       (if p (cdr p) :missing)))
+(defun tt-from-input (x)
+  (cond ((consp x) (cons (tt-from-input (car x)) (tt-from-input (cdr x))))
+        ((and (symbolp x) (equal (symbol-package-name x) "BOYMOO-CHECKER"))
+         (let ((package (boymoo-checker::input-symbol-package x)))
+           (intern-in-package-of-symbol (boymoo-checker::input-symbol-name x)
+                                        (pkg-witness package))))
         (t x)))
 
 ;;; 6. The comparison
-
-(defun tt-fn-map (fns map)
-  (cond ((endp fns) map)
-        (t (tt-fn-map (cdr fns)
-                      (hons-acons (tt-text (car fns)) (car fns) map)))))
 
 (defun tt-acl2-texts (clauses)
   (cond ((endp clauses) nil)
@@ -380,36 +339,24 @@
         ((tt-o-p-clause-p (car clauses)) (tt-call-clauses (cdr clauses)))
         (t (cons (car clauses) (tt-call-clauses (cdr clauses))))))
 
-; The comparison of the record REC (N F RESULT CLAUSES) of a define statement:
+; The comparison of the goals RESULT for function FN in a define statement:
 ; (mv CLASS NOTE MINE THEIRS), CLASS a string, NOTE a string or NIL, and
 ; the two sides in normal form when they do not agree.
-(defun tt-compare (rec fnmap wrld)
-  (let* ((result (caddr rec))
-         (clauses (cadddr rec))
-         (fn (cdr (hons-get (cadr rec) fnmap)))
-         (names (and fn (getpropc fn 'recursivep nil wrld)))
+(defun tt-compare (fn result wrld)
+  (let* ((names (getpropc fn 'recursivep nil wrld))
          (just (and fn (getpropc fn 'justification nil wrld)))
          (rel (and just (access justification just :rel)))
          (mp (and just (access justification just :mp))))
     (cond
-     ((null fn) (mv "no-justification" nil nil nil))
+     ((or (null names) (null just)) (mv "no-justification" nil nil nil))
      ((eq (car (measure-alist? names wrld)) :failed)
       (mv "measure-unknown" nil nil nil))
      ((getpropc fn 'loop$-recursion nil wrld) (mv "loop$" nil nil nil))
      ((stringp result) (mv "refused" result nil nil))
-     ((eq clauses :unreadable) (mv "unreadable" nil nil nil))
-     ((and (eq rel 'o<) (equal result clauses)) (mv "agree" nil nil nil))
      (t
       (let* ((theirs (tt-acl2-clauses names wrld))
-             (map (tt-syms (list theirs
-                                 (get-unnormalized-bodies names wrld)
-                                 (tt-measures names wrld)
-                                 '(not o< o-p))
-                           nil))
-             (mine (tt-from-reader result map)))
-        (prog2$
-         (fast-alist-free map)
-         (cond
+             (mine (tt-from-input result)))
+        (cond
           ((not (eq rel 'o<))
            (mv "relation"
                (if (equal (tt-call-clauses (tt-norm mine))
@@ -417,6 +364,7 @@
                    "calls-agree"
                  "calls-differ")
                (tt-norm mine) (tt-norm theirs)))
+          ((equal mine theirs) (mv "agree" nil nil nil))
           ((equal (tt-norm mine) (tt-norm theirs))
            (mv "agree-tidy" (tt-steps-note mine theirs) nil nil))
           ((equal (tt-norm mine) (tt-norm (tt-acl2-raw names wrld)))
@@ -425,7 +373,7 @@
           ((let ((m (tt-norm mine)) (th (tt-norm theirs)))
              (and (subsetp-equal m th) (subsetp-equal th m)))
            (mv "agree-order" nil (tt-norm mine) (tt-norm theirs)))
-          (t (mv "differ" nil (tt-norm mine) (tt-norm theirs))))))))))
+          (t (mv "differ" nil (tt-norm mine) (tt-norm theirs)))))))))
 
 (defun tt-concat (strings)
   (if (endp strings)
@@ -438,7 +386,7 @@
 
 ; Writes a line for each record of RECS, from the input SET, and returns
 ; the functions of the definitions compared, consed onto DONE.
-(defun tt-report (set recs fnmap done wrld chan state)
+(defun tt-report (set recs done wrld chan state)
   (cond
    ((endp recs) (mv done state))
    (t
@@ -449,24 +397,24 @@
                           (tt-text (car rec))
                           (if (caddr rec) (concatenate 'string " " (caddr rec)) ""))
                     chan state)
-           (tt-report set (cdr recs) fnmap done wrld chan state))
-        (mv-let (class note mine theirs) (tt-compare rec fnmap wrld)
-          (let* ((fn (cdr (hons-get (cadr rec) fnmap)))
-                 (names (and fn (getpropc fn 'recursivep nil wrld))))
-            (pprogn
-             (tt-line (list "define " set " " (tt-text (car rec)) " " (cadr rec)
-                            " " class " " (tt-text (len names)) " "
-                            (tt-text (if (consp (caddr rec)) (len (caddr rec)) 0))
-                            (if note (concatenate 'string " " note) ""))
-                      chan state)
-             (if (or mine theirs)
-                 (pprogn (tt-line (list "  the checker, in normal form:") chan state)
-                         (tt-write-lines (tt-acl2-texts mine) chan state)
-                         (tt-line (list "  ACL2, in normal form:") chan state)
-                         (tt-write-lines (tt-acl2-texts theirs) chan state))
-               state)
-             (tt-report set (cdr recs) fnmap (append names done) wrld chan
-                        state)))))))))
+           (tt-report set (cdr recs) done wrld chan state))
+        (let ((fn (tt-from-input (cdadr rec))))
+          (mv-let (class note mine theirs) (tt-compare fn (caddr rec) wrld)
+            (let ((names (getpropc fn 'recursivep nil wrld)))
+              (pprogn
+               (tt-line (list "define " set " " (tt-text (car rec)) " " (tt-text fn)
+                              " " class " " (tt-text (len names)) " "
+                              (tt-text (if (consp (caddr rec)) (len (caddr rec)) 0))
+                              (if note (concatenate 'string " " note) ""))
+                        chan state)
+               (if (or mine theirs)
+                   (pprogn (tt-line (list "  the checker, in normal form:") chan state)
+                           (tt-write-lines (tt-acl2-texts mine) chan state)
+                           (tt-line (list "  ACL2, in normal form:") chan state)
+                           (tt-write-lines (tt-acl2-texts theirs) chan state))
+                 state)
+               (tt-report set (cdr recs) (append names done) wrld chan
+                          state))))))))))
 
 ; A line for each function of FNS that is not among DONE, the functions of
 ; the definitions compared: a function with a justification whose
@@ -504,28 +452,29 @@
                    (tt-measure-forms (cdr fns) wrld))))))
 
 ; Writes to the file PATH the checker's world after the ground theory and
-; build/export/library.statements (BOYMOO::LIBRARY-WORLD), with ACL2's
+; build/export/library.statements (TT-LIBRARY-WORLD), with ACL2's
 ; serialize-write, for TT-RUN to read for each book.
 (defun tt-write-world (path state)
   (mv-let (ground state) (tt-file-string "spec/ground.txt" state)
     (mv-let (library state)
       (tt-file-string "build/export/library.statements" state)
-      (pprogn (serialize-write path (boymoo::library-world ground library)
-                               :verbosep nil)
-              (value t)))))
+      (let ((world (and ground library (tt-library-world ground library))))
+        (if (consp world)
+            (pprogn (serialize-write path world :verbosep nil)
+                    (value t))
+          (er soft 'tt-write-world "Could not prepare the checker world: ~x0" world))))))
 
 ; The comparison for the functions with a justification in the part of
-; the world (w state) between HI and its tail OLD: for the library, those
+; the captured world HI above its tail OLD. For the library these are those
 ; of the ground theory and of build/export/library.statements, when BOOK is
 ; NIL; for a book, those of the statements BOOK.  For a book, WORLD is NIL,
 ; or a file that TT-WRITE-WORLD wrote, whose world it reads in place of
 ; admitting the library again.  It writes OUT.txt, a line for each
 ; definition, and OUT.measures.
 (defun tt-run (hi old book world out state)
-  (let* ((wrld (w state))
+  (let* ((wrld hi)
          (fns (tt-justified hi old nil))
-         (given (tt-given fns nil nil wrld))
-         (fnmap (tt-fn-map fns nil)))
+         (given (tt-given fns nil wrld)))
     (mv-let (ground state) (tt-file-string "spec/ground.txt" state)
       (mv-let (library state)
         (if (and book world)
@@ -537,9 +486,10 @@
             (if (and book world)
                 (serialize-read world :verbosep nil)
               (mv nil state))
-            (let ((recs (if (and book world)
-                            (boymoo::book-records kept stmts given)
-                          (boymoo::all-records ground library stmts given))))
+            (let ((recs (cond ((and book (not stmts)) "the book statements could not be read")
+                              ((and book world) (tt-book-records kept stmts given))
+                              ((and ground library) (tt-all-records ground library stmts given))
+                              (t "the ground or library file could not be read"))))
               (mv-let (chan state)
                 (open-output-channel (concatenate 'string out ".txt")
                                      :character state)
@@ -548,11 +498,11 @@
                             (close-output-channel chan state)
                             (value nil))
                   (mv-let (done state)
-                    (tt-report "ground" (car recs) fnmap nil wrld chan state)
+                    (tt-report "ground" (car recs) nil wrld chan state)
                     (mv-let (done state)
-                      (tt-report "library" (cadr recs) fnmap done wrld chan state)
+                      (tt-report "library" (cadr recs) done wrld chan state)
                       (mv-let (done state)
-                        (tt-report "book" (caddr recs) fnmap done wrld chan state)
+                        (tt-report "book" (caddr recs) done wrld chan state)
                         (pprogn
                          (tt-uncovered fns done chan state wrld)
                          (tt-line (list "functions " (tt-text (len fns))) chan state)

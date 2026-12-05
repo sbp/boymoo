@@ -1,6 +1,6 @@
 # The language
 
-Boymoo is an independent implementation of ACL2. **ACL2 Core** is the subset of ACL2 it checks and runs. Definitions and formulas use translated ACL2 terms. **ACL2 Light** is the subset of ACL2 in which the checker, prover and compiler are written. The header of `bootstrap/light-to-core.core` defines its source forms.
+Boymoo is an independent implementation of ACL2. **ACL2 Core** is the subset of ACL2 it checks and runs. Definitions and formulas use translated ACL2 terms. The checker is written in ACL2 Core. The prover and compiler are written in **ACL2 Light**, whose source forms are defined in the header of `bootstrap/light-to-core.core`. On 2026-12-05, `sh checker/build.sh --sources` listed the checker's nine Core files in dependency order.
 
 **Admission by ACL2.** A fresh ACL2 8.7 session must admit every form of every ACL2 Core or ACL2 Light document, exactly as written and in document order. Load the document with ACL2's `ld` or admit it as a book with `certify-book` or `include-book`. ACL2 may obtain a book's dependencies from its **portcullis**, the events ACL2 records at certification and executes before admitting the book. These dependencies use native events, including ACL2's `defpkg` for packages. The session starts with ACL2 alone. ACL2 processes the file directly, with no project loader, translation or renaming.
 

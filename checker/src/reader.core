@@ -1,0 +1,844 @@
+; The form reader supplies check.core with data and a position after each
+; form. The reader and admission share the package and name tables below.
+; Each field has its own current package. text.core reads the tokens
+; that contain no symbol names.
+;
+; A field is (TEXT START . END). START and END delimit its bytes in the
+; original frame. A current package is (NAME . PACKAGE-RECORD), or NIL.
+; An atom read returns (DATUM . POSITION), or NIL on a lexical failure.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == World and name table ==
+;
+; The world holds (PACKAGES NAMES COUNTS SPECIALS GROUND-CLAUSES STRING-FACTS
+; BOGUS-MUTUAL-RECURSION). The last field allows a member of a mutual
+; recursion to call no member of the group.
+; A name entry holds (ARITY PRIMITIVE-P FACT FORM). A fact is (CLAUSE),
+; with a wrapper to distinguish the empty clause from absence. FORM is
+; the fixed-input statement that introduced the name, when applicable.
+
+; The package table in WORLD, for the reader (spec/formats.md, section 2).
+(ACL2::defun WORLD-PACKAGES (WORLD)
+  (CAR WORLD))
+
+; The name table in WORLD (spec/logic.md, sections 4 and 6).
+(ACL2::defun WORLD-NAMES (WORLD)
+  (CAR (CDR WORLD)))
+
+; The skipped, assumed, given definition and given fact counts in WORLD
+; (spec/formats.md, section 9).
+(ACL2::defun WORLD-COUNTS (WORLD)
+  (CAR (CDR (CDR WORLD))))
+
+; The remaining fields of WORLD after the three used during admission
+; (spec/logic.md, section 3).
+(ACL2::defun WORLD-GROUND-DATA (WORLD)
+  (CDR (CDR (CDR WORLD))))
+
+; WORLD with PACKAGES as its package table (spec/logic.md, section 6).
+(ACL2::defun WITH-WORLD-PACKAGES (PACKAGES WORLD)
+  (CONS PACKAGES (CDR WORLD)))
+
+; WORLD with NAMES as its name table (spec/logic.md, section 6).
+(ACL2::defun WITH-WORLD-NAMES (NAMES WORLD)
+  (CONS (WORLD-PACKAGES WORLD) (CONS NAMES (CDR (CDR WORLD)))))
+
+; WORLD with new verdict COUNTS (spec/formats.md, section 9).
+(ACL2::defun WITH-WORLD-COUNTS (COUNTS WORLD)
+  (CONS (WORLD-PACKAGES WORLD)
+        (CONS (WORLD-NAMES WORLD)
+              (CONS COUNTS (WORLD-GROUND-DATA WORLD)))))
+
+; Replace the first binding for KEY by VALUE, or add it at the end
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun SET-BINDING (KEY VALUE BINDINGS)
+  (IF (CONSP BINDINGS)
+      (IF (EQUAL KEY (CAR (CAR BINDINGS)))
+          (CONS (CONS KEY VALUE) (CDR BINDINGS))
+        (CONS (CAR BINDINGS) (SET-BINDING KEY VALUE (CDR BINDINGS))))
+    (CONS (CONS KEY VALUE) (QUOTE NIL))))
+
+; The split widths for a ten-bit bucket index, from root to leaf
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun NAME-BUCKET-WIDTHS NIL
+  (QUOTE (512 256 128 64 32 16 8 4 2 1)))
+
+; Reduce a nonnegative name hash to one of the 1,024 name buckets
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun NAME-BUCKET (HASH)
+  (BINARY-+ HASH
+            (UNARY-- (BINARY-* (QUOTE 1024)
+                               (COMMON-LISP::ASH HASH (QUOTE -10))))))
+
+; Mix the spelling length and the final two byte codes into a bucket
+; index. The lookup also compares the entire symbol (spec/logic.md,
+; sections 4 and 6).
+(ACL2::defun SPELLING-BUCKET (SPELLING SIZE)
+  (NAME-BUCKET
+   (BINARY-+
+    (BINARY-* (QUOTE 53) SIZE)
+    (BINARY-+
+     (CHAR-CODE (CHAR SPELLING (BINARY-+ SIZE (QUOTE -1))))
+     (BINARY-* (QUOTE 71)
+               (CHAR-CODE (CHAR SPELLING (BINARY-+ SIZE (QUOTE -2)))))))))
+
+; The bucket index for SYMBOL, using its runtime spelling
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun SYMBOL-BUCKET (SYMBOL)
+  ((LAMBDA (SPELLING) (SPELLING-BUCKET SPELLING (LENGTH SPELLING)))
+   (SYMBOL-NAME SYMBOL)))
+
+; Lookup of SYMBOL at INDEX in the name table, descending one split
+; width at a time and checking the complete key at the leaf
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun NAME-TABLE-LOOKUP (SYMBOL INDEX WIDTHS TABLE)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT WIDTHS)))
+  (IF TABLE
+      (IF (CONSP WIDTHS)
+          (IF (< INDEX (CAR WIDTHS))
+              (NAME-TABLE-LOOKUP SYMBOL INDEX (CDR WIDTHS) (CAR TABLE))
+            (NAME-TABLE-LOOKUP
+             SYMBOL (BINARY-+ INDEX (UNARY-- (CAR WIDTHS)))
+             (CDR WIDTHS) (CDR TABLE)))
+        (CDR (FIND-BINDING SYMBOL TABLE)))
+    (QUOTE NIL)))
+
+; Set the entry for SYMBOL in the name table, rebuilding only its path.
+; The split widths decrease by one cons at each call (spec/logic.md,
+; sections 4 and 6).
+(ACL2::defun NAME-TABLE-SET (SYMBOL ENTRY INDEX WIDTHS TABLE)
+  (IF (CONSP WIDTHS)
+      (IF (< INDEX (CAR WIDTHS))
+          (CONS (NAME-TABLE-SET SYMBOL ENTRY INDEX (CDR WIDTHS) (CAR TABLE))
+                (CDR TABLE))
+        (CONS (CAR TABLE)
+              (NAME-TABLE-SET SYMBOL ENTRY
+                              (BINARY-+ INDEX (UNARY-- (CAR WIDTHS)))
+                              (CDR WIDTHS) (CDR TABLE))))
+    (SET-BINDING SYMBOL ENTRY TABLE)))
+
+; The entry for a symbol in WORLD, or NIL if its name is free
+; (spec/logic.md, section 6).
+(ACL2::defun WORLD-NAME-ENTRY (SYMBOL WORLD)
+  (IF (SYMBOLP SYMBOL)
+      (NAME-TABLE-LOOKUP SYMBOL (SYMBOL-BUCKET SYMBOL)
+                         (NAME-BUCKET-WIDTHS) (WORLD-NAMES WORLD))
+    (QUOTE NIL)))
+
+; Register the arity, primitive flag, available fact and originating
+; statement of SYMBOL in WORLD (spec/logic.md, sections 3, 4 and 6).
+(ACL2::defun REGISTER-NAME (SYMBOL ARITY PRIMITIVE-P FACT FORM WORLD)
+  (WITH-WORLD-NAMES
+   (NAME-TABLE-SET SYMBOL
+                   (CONS ARITY
+                         (CONS PRIMITIVE-P
+                               (CONS FACT (CONS FORM (QUOTE NIL)))))
+                   (SYMBOL-BUCKET SYMBOL) (NAME-BUCKET-WIDTHS)
+                   (WORLD-NAMES WORLD))
+   WORLD))
+
+; The arity of FUNCTION-NAME when available, including zero
+; (spec/language.md, section 5 and spec/logic.md, section 6).
+(ACL2::defun WORLD-FUNCTION-ARITY (FUNCTION-NAME WORLD)
+  (CAR (WORLD-NAME-ENTRY FUNCTION-NAME WORLD)))
+
+; Whether FUNCTION-NAME is a primitive registered in the ground theory
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 3).
+(ACL2::defun WORLD-PRIMITIVE-P (FUNCTION-NAME WORLD)
+  (CAR (CDR (WORLD-NAME-ENTRY FUNCTION-NAME WORLD))))
+
+; The fixed-input statement that first registered NAME, if any
+; (spec/logic.md, section 6).
+(ACL2::defun NAME-ORIGIN-FORM (NAME WORLD)
+  (CAR (CDR (CDR (CDR (WORLD-NAME-ENTRY NAME WORLD))))))
+
+; == Input symbols ==
+
+; Return a native symbol in PACKAGE-NAME for each package of the ground
+; theory, or NIL. Ground admission verifies these packages' imports
+; against their declarations (spec/logic.md, section 3).
+(ACL2::defun NATIVE-INPUT-PACKAGE-ANCHOR (PACKAGE-NAME)
+  (IF (EQUAL PACKAGE-NAME (QUOTE "ACL2"))
+      (QUOTE ACL2::X)
+    (IF (EQUAL PACKAGE-NAME (QUOTE "COMMON-LISP"))
+        (QUOTE T)
+      (IF (EQUAL PACKAGE-NAME (QUOTE "KEYWORD"))
+          (QUOTE KEYWORD::ALL)
+        (IF (EQUAL PACKAGE-NAME (QUOTE "ACL2-INPUT-CHANNEL"))
+            (QUOTE ACL2-INPUT-CHANNEL::ACL2-PKG-WITNESS)
+          (IF (EQUAL PACKAGE-NAME (QUOTE "ACL2-OUTPUT-CHANNEL"))
+              (QUOTE ACL2-OUTPUT-CHANNEL::ACL2-PKG-WITNESS)
+            (QUOTE NIL)))))))
+
+; Return the symbol with home PACKAGE-NAME and NAME for an input package
+; declared at run time. Its interned name contains the byte length of the
+; package, the package bytes and the name bytes. This keeps symbols atoms
+; and preserves each pair's identity (spec/formats.md, section 2).
+(ACL2::defun INTERN-DYNAMIC-INPUT-SYMBOL (PACKAGE-NAME NAME)
+  (INTERN-IN-PACKAGE-OF-SYMBOL
+   (COERCE (WRITE-LENGTH-PREFIX
+            (LENGTH PACKAGE-NAME)
+            (REVERSE-ONTO (REVERSE-ONTO
+                           (COERCE PACKAGE-NAME (QUOTE LIST))
+                           (QUOTE NIL))
+                          (COERCE NAME (QUOTE LIST))))
+           (QUOTE STRING))
+   (QUOTE INPUT-SYMBOL)))
+
+; Return the existing home symbol with PACKAGE-NAME and NAME. The caller
+; checks the declaration and resolves imports (spec/formats.md, section 2).
+(ACL2::defun MAKE-INPUT-SYMBOL (PACKAGE-NAME NAME)
+  ((LAMBDA (ANCHOR PACKAGE-NAME NAME)
+     (IF ANCHOR
+         (INTERN-IN-PACKAGE-OF-SYMBOL NAME ANCHOR)
+       (INTERN-DYNAMIC-INPUT-SYMBOL PACKAGE-NAME NAME)))
+   (NATIVE-INPUT-PACKAGE-ANCHOR PACKAGE-NAME) PACKAGE-NAME NAME))
+
+; Return the position of the logical symbol name in an interned ENCODING
+; (spec/formats.md, section 2).
+(ACL2::defun DYNAMIC-SYMBOL-NAME-START (ENCODING)
+  (BINARY-+ (LENGTH-PREFIX-SIZE) (READ-LENGTH-PREFIX ENCODING (QUOTE 0))))
+
+; Return the package name of an input SYMBOL, decoding the package for
+; a symbol of an input package declared at run time
+; (spec/formats.md, section 2).
+(ACL2::defun INPUT-SYMBOL-PACKAGE (SYMBOL)
+  ((LAMBDA (PACKAGE-NAME SYMBOL)
+     (IF (EQUAL PACKAGE-NAME (QUOTE "BOYMOO-CHECKER"))
+         ((LAMBDA (ENCODING)
+            (SUBSEQ ENCODING (LENGTH-PREFIX-SIZE)
+                    (DYNAMIC-SYMBOL-NAME-START ENCODING)))
+          (SYMBOL-NAME SYMBOL))
+       PACKAGE-NAME))
+   (SYMBOL-PACKAGE-NAME SYMBOL) SYMBOL))
+
+; Return the name of an input SYMBOL, decoding the part after the
+; package for a symbol of an input package declared at run time
+; (spec/formats.md, section 2).
+(ACL2::defun INPUT-SYMBOL-NAME (SYMBOL)
+  ((LAMBDA (NAME SYMBOL)
+     (IF (EQUAL (SYMBOL-PACKAGE-NAME SYMBOL) (QUOTE "BOYMOO-CHECKER"))
+         (SUBSEQ NAME (DYNAMIC-SYMBOL-NAME-START NAME) (LENGTH NAME))
+       NAME))
+   (SYMBOL-NAME SYMBOL) SYMBOL))
+
+; == Packages ==
+;
+; A package record holds (HIDDEN IMPORTS WITNESS INDEX . STATEMENTS).
+; WITNESS is the native package witness when the runtime imports agree.
+; INDEX is a binary search tree for the imports of other packages.
+; An index node holds (NAME SYMBOL LEFT . RIGHT).
+
+; The record in PACKAGES for NAME, or NIL when undeclared
+; (spec/language.md, section 2 and spec/logic.md, section 6).
+(ACL2::defun FIND-PACKAGE (NAME PACKAGES)
+  (CDR (FIND-BINDING NAME PACKAGES)))
+
+; Whether RECORD belongs to a hidden package (spec/logic.md, section 6).
+(ACL2::defun PACKAGE-HIDDEN-P (RECORD)
+  (CAR RECORD))
+
+; The imports of RECORD in the order of the declaration
+; (spec/language.md, section 3 and spec/logic.md, section 6).
+(ACL2::defun PACKAGE-IMPORTS (RECORD)
+  (CAR (CDR RECORD)))
+
+; The reserved local symbol name found in every package
+; (spec/language.md, section 3 and spec/logic.md, section 6).
+(ACL2::defun PACKAGE-WITNESS-NAME NIL
+  (QUOTE "ACL2-PKG-WITNESS"))
+
+; The runtime witness of a native package, or NIL for a package represented
+; only in the input world
+; (spec/language.md, section 2 and spec/logic.md, section 6).
+(ACL2::defun PACKAGE-NATIVE-WITNESS (RECORD)
+  (CAR (CDR (CDR RECORD))))
+
+; The fixed-input declarations of RECORD, for repeated statements
+; (spec/logic.md, section 6).
+(ACL2::defun PACKAGE-ORIGIN-FORMS (RECORD)
+  (CDR (CDR (CDR (CDR RECORD)))))
+
+; Whether the suffix of LEFT from INDEX is lexically before the
+; corresponding suffix of RIGHT. The unexamined length of the shorter
+; string decreases (spec/logic.md, section 6).
+(ACL2::defun PACKAGE-NAME-LESS-FROM-P (LEFT RIGHT INDEX)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE
+                (ACL2::NFIX (BINARY-+ (LENGTH RIGHT) (UNARY-- INDEX)))))
+  (IF (INTEGERP INDEX)
+      (IF (< INDEX (LENGTH RIGHT))
+          (IF (< INDEX (LENGTH LEFT))
+              ((LAMBDA (LEFT-CODE RIGHT-CODE LEFT RIGHT INDEX)
+                 (IF (EQUAL LEFT-CODE RIGHT-CODE)
+                     (PACKAGE-NAME-LESS-FROM-P
+                      LEFT RIGHT (BINARY-+ INDEX (QUOTE 1)))
+                   (< LEFT-CODE RIGHT-CODE)))
+               (CHAR-CODE (CHAR LEFT INDEX)) (CHAR-CODE (CHAR RIGHT INDEX))
+               LEFT RIGHT INDEX)
+            (QUOTE T))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Build a balanced index for the first COUNT sorted imports and return
+; (INDEX . REMAINING-IMPORTS). Each recursive index receives a smaller
+; count (spec/logic.md, section 6).
+(ACL2::defun BUILD-IMPORT-INDEX (COUNT IMPORTS)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX COUNT)
+                KEYWORD::HINTS (("Goal" KEYWORD::IN-THEORY
+                               (ACL2::DISABLE COMMON-LISP::ASH)))))
+  (IF (POSITIVE-INTEGER-P COUNT)
+      ((LAMBDA (LEFT-COUNT COUNT IMPORTS)
+         (IF (IF (INTEGERP LEFT-COUNT)
+                 (IF (< LEFT-COUNT (QUOTE 0)) (QUOTE NIL) (< LEFT-COUNT COUNT))
+               (QUOTE NIL))
+             ((LAMBDA (LEFT-RESULT RIGHT-COUNT)
+                ((LAMBDA (RIGHT-RESULT LEFT-INDEX SYMBOL)
+                   (CONS (CONS (INPUT-SYMBOL-NAME SYMBOL)
+                               (CONS SYMBOL
+                                     (CONS LEFT-INDEX (CAR RIGHT-RESULT))))
+                         (CDR RIGHT-RESULT)))
+                 (BUILD-IMPORT-INDEX RIGHT-COUNT (CDR (CDR LEFT-RESULT)))
+                 (CAR LEFT-RESULT) (CAR (CDR LEFT-RESULT))))
+              (BUILD-IMPORT-INDEX LEFT-COUNT IMPORTS)
+              (BINARY-+ (BINARY-+ COUNT (QUOTE -1)) (UNARY-- LEFT-COUNT)))
+           (CONS (QUOTE NIL) IMPORTS)))
+       (COMMON-LISP::ASH COUNT (QUOTE -1)) COUNT IMPORTS)
+    (CONS (QUOTE NIL) IMPORTS)))
+
+; Return the indexed import of NAME in a singleton, or NIL if absent
+; (spec/language.md, section 2 and spec/logic.md, section 6).
+(ACL2::defun FIND-INDEXED-IMPORT (NAME INDEX)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT INDEX)))
+  (IF (CONSP INDEX)
+      (IF (EQUAL NAME (CAR INDEX))
+          (CONS (CAR (CDR INDEX)) (QUOTE NIL))
+        (IF (PACKAGE-NAME-LESS-FROM-P NAME (CAR INDEX) (QUOTE 0))
+            (FIND-INDEXED-IMPORT NAME (CAR (CDR (CDR INDEX))))
+          (FIND-INDEXED-IMPORT NAME (CDR (CDR (CDR INDEX))))))
+    (QUOTE NIL)))
+
+; Startup packages retain ACL2's import order in their declarations.
+(ACL2::defun FIND-STARTUP-IMPORT (NAME IMPORTS)
+  (IF (CONSP IMPORTS)
+      (IF (EQUAL NAME (INPUT-SYMBOL-NAME (CAR IMPORTS)))
+          (CONS (CAR IMPORTS) (QUOTE NIL))
+        (FIND-STARTUP-IMPORT NAME (CDR IMPORTS)))
+    (QUOTE NIL)))
+
+; Return the native symbol in a singleton if its home is different from
+; WITNESS's home, meaning it is imported
+; (spec/language.md, section 2 and spec/logic.md, section 6).
+(ACL2::defun NATIVE-IMPORT (SYMBOL WITNESS)
+  (IF (EQUAL (ACL2::SYMBOL-PACKAGE-NAME SYMBOL)
+             (ACL2::SYMBOL-PACKAGE-NAME WITNESS))
+      (QUOTE NIL)
+    (CONS SYMBOL (QUOTE NIL))))
+
+; The import of NAME in RECORD in a singleton, or NIL if absent
+; (spec/language.md, section 2 and spec/logic.md, section 6).
+(ACL2::defun PACKAGE-IMPORT (NAME RECORD)
+  ((LAMBDA (WITNESS INDEX NAME RECORD)
+     (IF WITNESS
+         (NATIVE-IMPORT (ACL2::INTERN-IN-PACKAGE-OF-SYMBOL NAME WITNESS)
+                        WITNESS)
+       (IF (EQUAL INDEX (QUOTE KEYWORD::STARTUP-IMPORTS))
+           (FIND-STARTUP-IMPORT NAME (PACKAGE-IMPORTS RECORD))
+         (FIND-INDEXED-IMPORT NAME INDEX))))
+   (PACKAGE-NATIVE-WITNESS RECORD) (CAR (CDR (CDR (CDR RECORD))))
+   NAME RECORD))
+
+; Declare or replace a startup package, preserving its import order.
+(ACL2::defun INSTALL-STARTUP-PACKAGE (NAME IMPORTS HIDDEN WITNESS WORLD)
+  (WITH-WORLD-PACKAGES
+   (SET-BINDING NAME
+                (CONS HIDDEN
+                      (CONS IMPORTS
+                            (CONS WITNESS (QUOTE (KEYWORD::STARTUP-IMPORTS)))))
+                (WORLD-PACKAGES WORLD))
+   WORLD))
+
+; Intern NAME using the input declaration of PACKAGE-NAME
+; (spec/language.md, sections 2 and 3 and spec/logic.md, section 5).
+(ACL2::defun INTERN-INPUT-SYMBOL (NAME PACKAGE-NAME WORLD)
+  ((LAMBDA (IMPORTED NAME PACKAGE-NAME)
+     (IF IMPORTED (CAR IMPORTED) (MAKE-INPUT-SYMBOL PACKAGE-NAME NAME)))
+   (PACKAGE-IMPORT NAME (FIND-PACKAGE PACKAGE-NAME (WORLD-PACKAGES WORLD)))
+   NAME PACKAGE-NAME))
+
+; Declare NAME with its checked IMPORTS and visibility in WORLD
+; (spec/logic.md, section 6).
+(ACL2::defun INSTALL-PACKAGE (NAME IMPORTS HIDDEN WITNESS STATEMENTS WORLD)
+  (WITH-WORLD-PACKAGES
+   (SET-BINDING
+    NAME
+    (CONS HIDDEN
+          (CONS IMPORTS
+                (CONS WITNESS
+                      (CONS (IF WITNESS
+                                (QUOTE NIL)
+                              (CAR (BUILD-IMPORT-INDEX (LENGTH IMPORTS)
+                                                       IMPORTS)))
+                            STATEMENTS))))
+    (WORLD-PACKAGES WORLD))
+   WORLD))
+
+; Whether a name in COMMON-LISP is imported by ACL2 and is outside the
+; specials list (spec/language.md, section 5 and spec/logic.md, section 6).
+(ACL2::defun WORLD-COMMON-LISP-VARIABLE-P (SYMBOL NAME WORLD)
+  (IF (EQUAL (ACL2::INTERN-IN-PACKAGE-OF-SYMBOL NAME (QUOTE ACL2::X))
+             SYMBOL)
+      (IF (LIST-CONTAINS-P SYMBOL (CAR (WORLD-GROUND-DATA WORLD)))
+          (QUOTE NIL)
+        (QUOTE T))
+    (QUOTE NIL)))
+
+; Return (SYMBOL . STOP) for the already interned NATIVE symbol.
+; A qualified name must refer to a symbol of PACKAGE-NAME itself
+; (spec/formats.md, section 2 and spec/language.md, section 2).
+(ACL2::defun READ-NATIVE-SYMBOL (NATIVE STOP PACKAGE-NAME QUALIFIED)
+  (IF (IF QUALIFIED
+          (EQUAL (SYMBOL-PACKAGE-NAME NATIVE) PACKAGE-NAME)
+        (QUOTE T))
+      (CONS NATIVE STOP)
+    (QUOTE NIL)))
+
+; Return (SYMBOL . STOP) when NAME resolves in PACKAGE-RECORD to an
+; admissible symbol. For a qualified symbol an import is an error
+; (spec/formats.md, section 2 and spec/language.md, section 2).
+(ACL2::defun READ-SYMBOL-IN-PACKAGE (NAME STOP PACKAGE-NAME PACKAGE-RECORD QUALIFIED)
+  ((LAMBDA (ANCHOR NAME STOP PACKAGE-NAME PACKAGE-RECORD QUALIFIED)
+     (IF ANCHOR
+         (READ-NATIVE-SYMBOL (INTERN-IN-PACKAGE-OF-SYMBOL NAME ANCHOR)
+                             STOP PACKAGE-NAME QUALIFIED)
+       ((LAMBDA (IMPORT NAME STOP PACKAGE-NAME QUALIFIED)
+          (IF IMPORT
+              (IF QUALIFIED (QUOTE NIL) (CONS (CAR IMPORT) STOP))
+            (CONS (INTERN-DYNAMIC-INPUT-SYMBOL PACKAGE-NAME NAME) STOP)))
+        (PACKAGE-IMPORT NAME PACKAGE-RECORD)
+        NAME STOP PACKAGE-NAME QUALIFIED)))
+   (PACKAGE-NATIVE-WITNESS PACKAGE-RECORD)
+   NAME STOP PACKAGE-NAME PACKAGE-RECORD QUALIFIED))
+
+; Return (SYMBOL . STOP) for a bare NAME in CURRENT, or NIL if there is
+; no current package (spec/formats.md, section 2).
+(ACL2::defun READ-BARE-SYMBOL (NAME STOP CURRENT)
+  (IF CURRENT
+      (READ-SYMBOL-IN-PACKAGE NAME STOP (CAR CURRENT) (CDR CURRENT)
+                              (QUOTE NIL))
+    (QUOTE NIL)))
+
+; == Atoms ==
+
+; Return a parsed barred part, or NIL if it could have been written
+; plainly or has a bad escape (spec/formats.md, section 2).
+(ACL2::defun CHECK-BARRED-PART (PART)
+  (IF PART
+      (IF (PLAIN-PART-P (CAR PART)) (QUOTE NIL) PART)
+    (QUOTE NIL)))
+
+; Return (PART . STOP) for the plain or barred part at START, or NIL.
+; This reads the components of a symbol before resolving their meaning
+; (spec/formats.md, section 2).
+(ACL2::defun READ-SYMBOL-PART (TEXT START END)
+  (IF (EQUAL (TEXT-BYTE TEXT START END) (SYMBOL-DELIMITER-BYTE))
+      (CHECK-BARRED-PART
+       (READ-DELIMITED-TEXT TEXT (BINARY-+ START (QUOTE 1))
+                            END (SYMBOL-DELIMITER-BYTE)))
+    ((LAMBDA (STOP TEXT START)
+       (IF (< START STOP)
+           (CONS (SUBSEQ TEXT START STOP) STOP)
+         (QUOTE NIL)))
+     (END-OF-PLAIN-PART TEXT START END) TEXT START)))
+
+; Return whether the two bytes at POSITION are the symbol separator ::
+; (spec/formats.md, section 2).
+(ACL2::defun SYMBOL-SEPARATOR-P (TEXT POSITION END)
+  (IF (EQUAL (TEXT-BYTE TEXT POSITION END) (COLON-BYTE))
+      (EQUAL (TEXT-BYTE TEXT (BINARY-+ POSITION (QUOTE 1)) END) (COLON-BYTE))
+    (QUOTE NIL)))
+
+; Return (SYMBOL . STOP) for the two parsed parts of a qualified symbol.
+; PACKAGE-NAME must be declared in PACKAGES (spec/formats.md, section 2).
+(ACL2::defun READ-QUALIFIED-SYMBOL (PACKAGE-NAME NAME-PART PACKAGES)
+  (IF NAME-PART
+      ((LAMBDA (RECORD PACKAGE-NAME NAME-PART)
+         (IF (IF RECORD (NOT (PACKAGE-HIDDEN-P RECORD)) (QUOTE NIL))
+             (READ-SYMBOL-IN-PACKAGE (CAR NAME-PART) (CDR NAME-PART)
+                                     PACKAGE-NAME RECORD (QUOTE T))
+           (QUOTE NIL)))
+       (FIND-PACKAGE PACKAGE-NAME PACKAGES) PACKAGE-NAME NAME-PART)
+    (QUOTE NIL)))
+
+; Return the atom read from a barred PART, with its ending position.
+; A following separator makes PART the package name
+; (spec/formats.md, section 2).
+(ACL2::defun READ-BARRED-ATOM (PART TEXT END PACKAGES CURRENT)
+  (IF PART
+      (IF (SYMBOL-SEPARATOR-P TEXT (CDR PART) END)
+          (READ-QUALIFIED-SYMBOL
+           (CAR PART)
+           (READ-SYMBOL-PART TEXT (BINARY-+ (CDR PART) (QUOTE 2)) END)
+           PACKAGES)
+        (READ-BARE-SYMBOL (CAR PART) (CDR PART) CURRENT))
+    (QUOTE NIL)))
+
+; Return (DATUM . STOP) for the plain part TEXT[START, STOP) if it
+; is a number or a permitted bare symbol (spec/formats.md, section 2).
+(ACL2::defun READ-UNQUALIFIED-PLAIN (TEXT START STOP CURRENT)
+  ((LAMBDA (NUMBER TEXT START STOP CURRENT)
+     (IF NUMBER
+         (CONS (CAR NUMBER) STOP)
+       (IF (PART-REQUIRES-QUALIFICATION-P TEXT START STOP)
+           (QUOTE NIL)
+         (READ-BARE-SYMBOL (SUBSEQ TEXT START STOP) STOP CURRENT))))
+   (READ-RATIONAL-SPAN TEXT START STOP) TEXT START STOP CURRENT))
+
+; Return the atom and ending position for the plain part TEXT[START, STOP).
+; A following separator makes it a package name (spec/formats.md, section 2).
+(ACL2::defun READ-PLAIN-ATOM (TEXT START STOP END PACKAGES CURRENT)
+  (IF (SYMBOL-SEPARATOR-P TEXT STOP END)
+      (READ-QUALIFIED-SYMBOL
+       (SUBSEQ TEXT START STOP)
+       (READ-SYMBOL-PART TEXT (BINARY-+ STOP (QUOTE 2)) END) PACKAGES)
+    (READ-UNQUALIFIED-PLAIN TEXT START STOP CURRENT)))
+
+; Return (DATUM . STOP) for the atom at START in the current package
+; context, or NIL. The initial byte decides its grammar
+; (spec/formats.md, section 2).
+(ACL2::defun READ-INPUT-ATOM (TEXT START END PACKAGES CURRENT)
+  ((LAMBDA (FIRST TEXT START END PACKAGES CURRENT)
+     (IF (EQUAL FIRST (STRING-DELIMITER-BYTE))
+         (READ-DELIMITED-TEXT TEXT (BINARY-+ START (QUOTE 1))
+                              END (STRING-DELIMITER-BYTE))
+       (IF (EQUAL FIRST (CHAR-CODE (QUOTE #\#)))
+           (READ-HASH-ATOM TEXT START END)
+         (IF (EQUAL FIRST (SYMBOL-DELIMITER-BYTE))
+             (READ-BARRED-ATOM
+              (READ-SYMBOL-PART TEXT START END) TEXT END PACKAGES CURRENT)
+           (IF (PLAIN-SYMBOL-BYTE-P FIRST)
+               (READ-PLAIN-ATOM
+                TEXT START (END-OF-PLAIN-PART
+                            TEXT (BINARY-+ START (QUOTE 1)) END)
+                END PACKAGES CURRENT)
+             (QUOTE NIL))))))
+   (TEXT-BYTE TEXT START END) TEXT START END PACKAGES CURRENT))
+
+; == Form data ==
+
+; Return whether POSITION introduces a dotted tail of a nested list.
+; A dot followed by :: belongs to a qualified symbol instead
+; (spec/formats.md, section 2).
+(ACL2::defun DOTTED-TAIL-P (TEXT POSITION END PARENTS)
+  (IF (CONSP PARENTS)
+      (IF (EQUAL (TEXT-BYTE TEXT POSITION END) (DOT-BYTE))
+          (LAYOUT-BYTE-P
+           (TEXT-BYTE TEXT (BINARY-+ POSITION (QUOTE 1)) END))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Return (TAIL . STOP) for the non-NIL atom immediately before the close
+; of a dotted list. STOP points to that close (spec/formats.md, section 2).
+(ACL2::defun READ-DOTTED-TAIL (TEXT POSITION END PACKAGES CURRENT)
+  ((LAMBDA (TAIL TEXT END)
+     (IF (IF TAIL (CAR TAIL) (QUOTE NIL))
+         (IF (EQUAL (TEXT-BYTE TEXT (CDR TAIL) END) (CLOSE-PARENTHESIS-BYTE))
+             TAIL
+           (QUOTE NIL))
+       (QUOTE NIL)))
+   (READ-INPUT-ATOM TEXT POSITION END PACKAGES CURRENT) TEXT END))
+
+; These functions read a form with an explicit stack of containing lists.
+; REVERSED holds the elements of the current list so far, most recent
+; first. PARENTS holds the same for each containing list. One byte pays
+; for up to four reader calls, including calls that pass a position to
+; another phase without consuming a byte.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN READ-LIST-ITEM
+    (TEXT POSITION END PACKAGES CURRENT REVERSED PARENTS FUEL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX FUEL)))
+    (IF (POSITIVE-INTEGER-P FUEL)
+        (IF (EQUAL (TEXT-BYTE TEXT POSITION END) (OPEN-PARENTHESIS-BYTE))
+            (READ-LIST-ITEM TEXT (BINARY-+ POSITION (QUOTE 1))
+                            END PACKAGES CURRENT (QUOTE NIL)
+                            (CONS REVERSED PARENTS) (BINARY-+ FUEL (QUOTE -1)))
+          ((LAMBDA (ITEM TEXT END PACKAGES CURRENT REVERSED PARENTS FUEL)
+             (IF ITEM
+                 (READ-LIST-SEPARATOR TEXT (CDR ITEM) END PACKAGES CURRENT
+                                      (CONS (CAR ITEM) REVERSED) PARENTS
+                                      (BINARY-+ FUEL (QUOTE -1)))
+               (QUOTE NIL)))
+           (READ-INPUT-ATOM TEXT POSITION END PACKAGES CURRENT)
+           TEXT END PACKAGES CURRENT REVERSED PARENTS FUEL))
+      (QUOTE NIL)))
+
+  (COMMON-LISP::DEFUN CLOSE-INPUT-LIST
+    (VALUE TEXT POSITION END PACKAGES CURRENT PARENTS FUEL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX FUEL)))
+    (IF (CONSP PARENTS)
+        (IF (POSITIVE-INTEGER-P FUEL)
+            (READ-LIST-SEPARATOR TEXT POSITION END PACKAGES CURRENT
+                                 (CONS VALUE (CAR PARENTS)) (CDR PARENTS)
+                                 (BINARY-+ FUEL (QUOTE -1)))
+          (QUOTE NIL))
+      (CONS VALUE POSITION)))
+
+  (COMMON-LISP::DEFUN READ-LIST-SEPARATOR
+    (TEXT POSITION END PACKAGES CURRENT REVERSED PARENTS FUEL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX FUEL)))
+    (IF (POSITIVE-INTEGER-P FUEL)
+        ((LAMBDA (BYTE TEXT POSITION END PACKAGES CURRENT REVERSED PARENTS FUEL)
+           (IF (EQUAL BYTE (CLOSE-PARENTHESIS-BYTE))
+               (CLOSE-INPUT-LIST (REVERSE-ONTO REVERSED (QUOTE NIL))
+                                 TEXT (BINARY-+ POSITION (QUOTE 1))
+                                 END PACKAGES CURRENT PARENTS FUEL)
+             (IF (LAYOUT-BYTE-P BYTE)
+                 (READ-LIST-AFTER-LAYOUT (SKIP-LAYOUT TEXT POSITION END)
+                                         TEXT END PACKAGES CURRENT
+                                         REVERSED PARENTS FUEL)
+               (QUOTE NIL))))
+         (TEXT-BYTE TEXT POSITION END)
+         TEXT POSITION END PACKAGES CURRENT REVERSED PARENTS
+         (BINARY-+ FUEL (QUOTE -1)))
+      (QUOTE NIL)))
+
+  (COMMON-LISP::DEFUN READ-LIST-AFTER-LAYOUT
+    (POSITION TEXT END PACKAGES CURRENT REVERSED PARENTS FUEL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX FUEL)))
+    (IF (IF POSITION (POSITIVE-INTEGER-P FUEL) (QUOTE NIL))
+        (IF (DOTTED-TAIL-P TEXT POSITION END PARENTS)
+            (READ-LIST-AFTER-DOT (SKIP-LAYOUT
+                                  TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+                                 TEXT END PACKAGES CURRENT REVERSED PARENTS
+                                 (BINARY-+ FUEL (QUOTE -1)))
+          (READ-LIST-ITEM TEXT POSITION END PACKAGES CURRENT REVERSED PARENTS
+                          (BINARY-+ FUEL (QUOTE -1))))
+      (QUOTE NIL)))
+
+  (COMMON-LISP::DEFUN READ-LIST-AFTER-DOT
+    (POSITION TEXT END PACKAGES CURRENT REVERSED PARENTS FUEL)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX FUEL)))
+    (IF (IF POSITION (POSITIVE-INTEGER-P FUEL) (QUOTE NIL))
+        ((LAMBDA (TAIL TEXT END PACKAGES CURRENT REVERSED PARENTS FUEL)
+           (IF TAIL
+               (CLOSE-INPUT-LIST (REVERSE-ONTO REVERSED (CAR TAIL))
+                                 TEXT (BINARY-+ (CDR TAIL) (QUOTE 1))
+                                 END PACKAGES CURRENT PARENTS
+                                 (BINARY-+ FUEL (QUOTE -1)))
+             (QUOTE NIL)))
+         (READ-DOTTED-TAIL TEXT POSITION END PACKAGES CURRENT)
+         TEXT END PACKAGES CURRENT REVERSED PARENTS FUEL)
+      (QUOTE NIL))))
+
+; == Form heads and current packages ==
+
+; Return the value paired with WORD, or NIL when it is absent.
+(ACL2::defun FIND-FORM-WORD (WORD WORDS)
+  (IF (CONSP WORDS)
+      (IF (EQUAL WORD (CAR (CAR WORDS)))
+          (CDR (CAR WORDS))
+        (FIND-FORM-WORD WORD (CDR WORDS)))
+    (QUOTE NIL)))
+
+; Return the keyword for an entry or control word.
+(ACL2::defun PROOF-WORD-TAG (WORD)
+  (FIND-FORM-WORD
+   WORD
+   (QUOTE (("define" . KEYWORD::DEFINE)
+           ("by" . KEYWORD::BY)
+           ("c" . KEYWORD::COUNT)
+           ("choose" . KEYWORD::CHOOSE)
+           ("in-package" . KEYWORD::IN-PACKAGE)
+           ("skip" . KEYWORD::SKIP)
+           ("lemma" . KEYWORD::LEMMA)
+           ("end" . KEYWORD::END)
+           ("fail" . KEYWORD::FAIL)))))
+
+; Return (TAG . SYMBOL) for a native event head. DEFCONST reads
+; startup declarations and is allowed only in the ground theory.
+(ACL2::defun EVENT-WORD (WORD)
+  (FIND-FORM-WORD
+   WORD
+   (QUOTE (("defpkg" KEYWORD::DEFPKG . ACL2::DEFPKG)
+           ("defun" KEYWORD::DEFUN . COMMON-LISP::DEFUN)
+           ("mutual-recursion" KEYWORD::MUTUAL-RECURSION . ACL2::MUTUAL-RECURSION)
+           ("encapsulate" KEYWORD::ENCAPSULATE . ACL2::ENCAPSULATE)
+           ("defchoose" KEYWORD::DEFCHOOSE . ACL2::DEFCHOOSE)
+           ("defthm" KEYWORD::DEFTHM . ACL2::DEFTHM)
+           ("defaxiom" KEYWORD::DEFAXIOM . ACL2::DEFAXIOM)
+           ("defmacro" KEYWORD::DEFMACRO . COMMON-LISP::DEFMACRO)
+           ("defconst" KEYWORD::DEFCONST . ACL2::DEFCONST)
+           ("verify-termination" KEYWORD::VERIFY-TERMINATION . ACL2::VERIFY-TERMINATION)
+           ("defstobj" KEYWORD::DEFSTOBJ . ACL2::DEFSTOBJ)
+           ("set-bogus-mutual-recursion-ok" KEYWORD::BOGUS-MUTUAL-RECURSION
+                                            . ACL2::SET-BOGUS-MUTUAL-RECURSION-OK)
+           ("set-ignore-ok" KEYWORD::SETTING . ACL2::SET-IGNORE-OK)
+           ("set-irrelevant-formals-ok" KEYWORD::SETTING . ACL2::SET-IRRELEVANT-FORMALS-OK)
+           ("in-package" KEYWORD::IN-PACKAGE . COMMON-LISP::IN-PACKAGE)))))
+
+; A bare event head with a current package must resolve to the ACL2 event.
+; The default without a package switch and the explicit ACL2 qualifier
+; both name the ACL2 event directly (spec/formats.md, section 1).
+(ACL2::defun EVENT-HEAD-TAG (EVENT CURRENT QUALIFIED MODE)
+  (IF EVENT
+      (IF (IF (EQUAL (CAR EVENT) (QUOTE KEYWORD::DEFCONST))
+              (EQUAL MODE (QUOTE KEYWORD::GROUND))
+            (QUOTE T))
+          (IF (IF QUALIFIED
+                  (QUOTE T)
+                (IF CURRENT
+                    (EQUAL (CAR (READ-BARE-SYMBOL (SYMBOL-NAME (CDR EVENT))
+                                                  (QUOTE 0) CURRENT))
+                           (CDR EVENT))
+                  (QUOTE T)))
+              (CAR EVENT)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Return the tag and position after the event or proof head at START.
+(ACL2::defun READ-HEAD-WORD (TEXT START END CURRENT QUALIFIED MODE)
+  ((LAMBDA (STOP TEXT START CURRENT QUALIFIED MODE)
+     ((LAMBDA (WORD STOP CURRENT QUALIFIED MODE)
+        ((LAMBDA (TAG STOP)
+           (IF TAG (CONS TAG STOP) (QUOTE NIL)))
+         (IF (EQUAL MODE (QUOTE KEYWORD::PROOF))
+             (PROOF-WORD-TAG WORD)
+           (EVENT-HEAD-TAG (EVENT-WORD WORD) CURRENT QUALIFIED MODE))
+         STOP))
+      (SUBSEQ TEXT START STOP) STOP CURRENT QUALIFIED MODE))
+   (END-OF-FORM-WORD TEXT START END) TEXT START CURRENT QUALIFIED MODE))
+
+; Return the position after ACL2::, or NIL without the qualifier.
+(ACL2::defun EVENT-HEAD-START (TEXT START END MODE)
+  (IF (EQUAL MODE (QUOTE KEYWORD::PROOF))
+      (QUOTE NIL)
+    ((LAMBDA (STOP TEXT START END)
+       (IF (< STOP END)
+           (IF (EQUAL (SUBSEQ TEXT START STOP) (QUOTE "ACL2::"))
+               STOP
+             (QUOTE NIL))
+         (QUOTE NIL)))
+     (BINARY-+ START (QUOTE 6)) TEXT START END)))
+
+; Return (FORM . STOP) after reading a head and its data. FORM is
+; (TAG . DATA). The mode selects the set of allowed heads.
+(ACL2::defun READ-FORM-AFTER-OPEN (TEXT START END PACKAGES CURRENT MODE)
+  ((LAMBDA (QUALIFIER TEXT START END PACKAGES CURRENT MODE)
+     ((LAMBDA (HEAD TEXT END PACKAGES CURRENT)
+        (IF HEAD
+            (READ-LIST-SEPARATOR TEXT (CDR HEAD) END PACKAGES CURRENT
+                                 (CONS (CAR HEAD) (QUOTE NIL)) (QUOTE NIL)
+                                 (BINARY-* (QUOTE 4)
+                                           (BINARY-+ (QUOTE 1)
+                                                      (BINARY-+ END (UNARY-- (CDR HEAD))))))
+          (QUOTE NIL)))
+      (READ-HEAD-WORD TEXT (IF QUALIFIER QUALIFIER START)
+                      END CURRENT QUALIFIER MODE)
+      TEXT END PACKAGES CURRENT))
+   (EVENT-HEAD-START TEXT START END MODE) TEXT START END PACKAGES CURRENT MODE))
+
+; Return (NAME . RECORD) for a visible PACKAGE-NAME in PACKAGES, or NIL.
+(ACL2::defun VISIBLE-CURRENT-PACKAGE (PACKAGE-NAME PACKAGES)
+  ((LAMBDA (RECORD PACKAGE-NAME)
+     (IF RECORD
+         (IF (PACKAGE-HIDDEN-P RECORD) (QUOTE NIL) (CONS PACKAGE-NAME RECORD))
+       (QUOTE NIL)))
+   (FIND-PACKAGE PACKAGE-NAME PACKAGES) PACKAGE-NAME))
+
+; Return the new current package for the single string operand of
+; in-package, or NIL on failure.
+(ACL2::defun READ-CURRENT-PACKAGE (DATA PACKAGES)
+  (IF (IF (CONSP DATA)
+          (IF (STRINGP (CAR DATA)) (EQUAL (CDR DATA) (QUOTE NIL)) (QUOTE NIL))
+        (QUOTE NIL))
+      (VISIBLE-CURRENT-PACKAGE (CAR DATA) PACKAGES)
+    (QUOTE NIL)))
+
+; Whether DATA is the single allowed operand of a declaration setting.
+(ACL2::defun DECLARATION-SETTING-P (DATA)
+  (LIST-CONTAINS-P DATA (QUOTE ((NIL) (T) (KEYWORD::WARN)))))
+
+; Return (T . CURRENT) after a valid layout control or NIL on failure.
+(ACL2::defun READ-READER-CONTROL (FORM CURRENT PACKAGES)
+  (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::IN-PACKAGE))
+      ((LAMBDA (NEXT) (IF NEXT (CONS (QUOTE T) NEXT) (QUOTE NIL)))
+       (READ-CURRENT-PACKAGE (CDR FORM) PACKAGES))
+    (IF (DECLARATION-SETTING-P (CDR FORM))
+        (CONS (QUOTE T) CURRENT)
+      (QUOTE NIL))))
+
+; == Positions of forms ==
+
+(ACL2::defun FIELD-START (FIELD)
+  (CAR (CDR FIELD)))
+
+(ACL2::defun FIELD-END (FIELD)
+  (CDR (CDR FIELD)))
+
+; A reader step has consumed bytes and is still inside the field.
+(ACL2::defun ADVANCED-TEXT-POSITION-P (PREVIOUS NEXT END)
+  (IF (INTEGERP PREVIOUS)
+      (IF (INTEGERP NEXT)
+          (IF (INTEGERP END)
+              (IF (< NEXT (BINARY-+ PREVIOUS (QUOTE 1)))
+                  (QUOTE NIL)
+                (NOT (< END NEXT)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Read the first form at or after POSITION, without processing controls.
+; Return (FORM . STOP), T at exhaustion, or NIL on failure.
+(ACL2::defun READ-RAW-FORM (FIELD POSITION CURRENT PACKAGES MODE)
+  (IF (< POSITION (FIELD-END FIELD))
+      (IF (IF (EQUAL POSITION (FIELD-START FIELD))
+              (QUOTE T)
+            (LAYOUT-BYTE-P (TEXT-BYTE (CAR FIELD) POSITION (FIELD-END FIELD))))
+          ((LAMBDA (START FIELD CURRENT PACKAGES MODE)
+             (IF START
+                 (IF (< START (FIELD-END FIELD))
+                     (IF (EQUAL (TEXT-BYTE (CAR FIELD) START (FIELD-END FIELD))
+                                (OPEN-PARENTHESIS-BYTE))
+                         (READ-FORM-AFTER-OPEN
+                          (CAR FIELD) (BINARY-+ START (QUOTE 1))
+                          (FIELD-END FIELD) PACKAGES CURRENT MODE)
+                       (QUOTE NIL))
+                   (QUOTE T))
+               (QUOTE NIL)))
+           (SKIP-LAYOUT (CAR FIELD) POSITION (FIELD-END FIELD))
+           FIELD CURRENT PACKAGES MODE)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Return (FORM POSITION . CURRENT) for the next counted form, T at
+; exhaustion, or NIL on failure. Package switches and the two
+; declaration settings belong to the next counted form.
+(ACL2::defun READ-NEXT-FORM (FIELD POSITION CURRENT PACKAGES MODE)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE
+                (TEXT-SPAN-LENGTH POSITION (FIELD-END FIELD))
+                KEYWORD::HINTS
+                (("Goal" KEYWORD::IN-THEORY
+                  (ACL2::DISABLE READ-RAW-FORM READ-READER-CONTROL
+                                 LIST-CONTAINS-P FIELD-END)))))
+  ((LAMBDA (PARSED FIELD POSITION CURRENT PACKAGES MODE)
+     (IF (CONSP PARSED)
+         (IF (ADVANCED-TEXT-POSITION-P POSITION (CDR PARSED) (FIELD-END FIELD))
+             (IF (LIST-CONTAINS-P (CAR (CAR PARSED))
+                                  (QUOTE (KEYWORD::IN-PACKAGE KEYWORD::SETTING)))
+                 ((LAMBDA (CONTROL FIELD PARSED PACKAGES MODE)
+                    (IF CONTROL
+                        (READ-NEXT-FORM FIELD (CDR PARSED) (CDR CONTROL) PACKAGES MODE)
+                      (QUOTE NIL)))
+                  (READ-READER-CONTROL (CAR PARSED) CURRENT PACKAGES)
+                  FIELD PARSED PACKAGES MODE)
+               (CONS (CAR PARSED) (CONS (CDR PARSED) CURRENT)))
+           (QUOTE NIL))
+       PARSED))
+   (READ-RAW-FORM FIELD POSITION CURRENT PACKAGES MODE)
+   FIELD POSITION CURRENT PACKAGES MODE))

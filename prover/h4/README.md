@@ -26,7 +26,6 @@ export support and library available.
 ```sh
 sh prover/h4/build.sh
 sh compiler/build-prover.sh
-sh compiler/build-checker.sh
 sh prover/h4/test.sh
 ```
 
@@ -40,13 +39,10 @@ of `spec/formats.md`, and writes the value of each in canonical text,
 evaluated in ACL2 with the certified books, or `no value` for a term that
 has none. With `-v` it reports the evaluation CPU time on standard error.
 
-The test needs the compiled driver and checker:
-`sh compiler/build-prover.sh` builds the driver, once every set is built,
-and compiles it, and `sh compiler/build-checker.sh` compiles the checker.
-It runs `sh prover/driver/test.sh --sets H4 prover/h4/expected.tsv`: for
-each input of `prover/h4/expected.tsv` the compiled driver, with H4's
-tactics alone, writes a proof file, and the compiled checker in ACL2 Core
-and the JavaScript checker judge it. The two must give the same verdict,
-and the verdict and the number of obligations proved must be the table's.
-The table was recorded on 2026-11-24 with
-`sh prover/driver/test.sh --sets H4 --record`.
+`sh prover/h4/test.sh` runs the H4 table after the driver and
+checkers are built. It checks the verdict and obligation counts for
+each input on the compiled checker, reference runner and JavaScript
+checker.
+The table was verified on 2026-12-04 with
+`sh prover/driver/test.sh --record --sets H4 prover/h4/expected.tsv`.
+See `prover/README.md`, “Testing”.

@@ -4,9 +4,9 @@
 
 ## The Library
 
-A Library is `(:library proof entries)`. `proof` is a Proof. `entries` is the list, in the order of adding, of what the Library has added to the ground theory, as it is written in a proof file. An entry is `(kind name counts text)`:
+A Library is `(:library proof entries)`. `proof` is a Proof. `entries` is the list, in the order of adding, of what the Library has added to the ground theory, as tactic blocks. An entry is `(kind name counts text)`:
 
-- for a lemma, `("lemma" name (count) text)`: `text` is the head form `(lemma name claim condition ...)`, the steps of the proof and the form `(qed)`, each followed by a line feed, and `count` is the number of steps;
+- for a lemma, `("lemma" name (count) text)`: `text` is the head form `(lemma name claim condition ...)`, the steps of the proof and the separator `(end-deduction)`, each followed by a line feed, and `count` is the number of steps;
 - for a definition, `("define" name nil text)`: `text` is the form `(define COMMON-LISP::NIL (name formals body))` followed by a line feed.
 
 `name` is a symbol. A lemma that is given the name `N`, a string, is the fact of the symbol `ACL2::SELF-N`, and it is cited by `N`.

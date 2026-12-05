@@ -1,8 +1,6 @@
 (in-package "BOYMOO-PROVER")
 (set-verify-guards-eagerness 0)
 
-(defconst *t3-open-ground* (t3-api-ground))
-
 ; A persistent AVL tree maps normalized forms to their parses.
 (defun t3-open-seen-height (tree)
   (nfix (cadddr tree)))
@@ -81,7 +79,7 @@
 (defun t3-open-base-scope (library)
   (proof-with-checked-results
       ((forms (t3-api-forms library))
-       (ground *t3-open-ground*))
+       (ground (t3-api-ground)))
     (t3-open-admit-library forms ground nil)))
 
 (defun t3-open-make-session (base scope earlier measures recent)

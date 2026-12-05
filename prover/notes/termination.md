@@ -14,7 +14,11 @@ The actuals and the tests of a Call are written in the caller's formals. Inside 
 
 ## Cases and clauses
 
-`termination-obligation-cases` keeps each clause with the Call it came from, so a tactic can choose a recipe by the shape of the call. `termination-obligations` gives the same clauses, each once, in the order of the cases. That is the list for a proof file, where the entry `(measure F M1 ... Mk)` is followed by one proof for each obligation in order (`spec/formats.md`, section 6).
+`termination-obligation-cases` keeps each clause with the Call it came
+from so a tactic can choose a recipe by the shape of the call.
+`termination-obligations` gives each clause once in case order. A
+termination certificate places the measures and then one proof per
+obligation inside its `by` entry (`spec/formats.md`, section 6).
 
 ## The selector plan
 

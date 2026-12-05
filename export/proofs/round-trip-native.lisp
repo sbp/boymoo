@@ -1,77 +1,211 @@
-; Recover native ACL2 data from an accepted form, and read back the
-; printer's text of those data as the same form.
+; Decode the two name parts of the checker's represented symbols.
 
 (in-package "ACL2")
 
-(include-book "round-trip-converse")
-(include-book "round-trip-packages")
+(include-book "round-trip-bare-form")
 
-; A native name is available when interning with the package witness
-; gives a symbol whose home package is the requested package.
+(local (include-book "centaur/bitops/ihsext-basics" :dir :system))
+(local (include-book "centaur/bitops/equal-by-logbitp" :dir :system))
+
+(local
+ (defthm rt-low-byte-is-loghead
+   (equal (boymoo-checker::low-byte n) (loghead 8 n))
+   :hints (("Goal" :in-theory (e/d (boymoo-checker::low-byte)
+                                    (ash loghead acl2::binary-logxor))
+            :do-not-induct t)
+           (bitops::equal-by-logbitp-hammer))))
+
+(local
+ (defthm rt-prefix-four-byte-value
+   (implies (unsigned-byte-p 32 n)
+            (equal (logapp 8 (loghead 8 n)
+                     (logapp 8 (loghead 8 (ash n -8))
+                       (logapp 8 (loghead 8 (ash n -16))
+                                 (loghead 8 (ash n -24)))))
+                   n))
+   :hints (("Goal" :in-theory (disable ash loghead logapp unsigned-byte-p)
+            :do-not-induct t)
+           (bitops::equal-by-logbitp-hammer))))
+
+(local
+ (defthm rt-prefix-append-byte
+   (implies (and (unsigned-byte-p 8 byte) (integerp upper))
+            (equal (+ (ash upper 8) byte) (logapp 8 byte upper)))
+   :hints (("Goal" :in-theory (e/d (logapp bitops::ash-is-expt-*-x)
+                                  (unsigned-byte-p))))))
+
+(local
+ (defthm rt-prefix-reader-as-logapps
+   (equal (boymoo-checker::read-length-prefix text 0)
+          (logapp 8 (char-code (char text 3))
+            (logapp 8 (char-code (char text 2))
+              (logapp 8 (char-code (char text 1))
+                        (char-code (char text 0))))))
+   :hints (("Goal"
+            :expand ((:free (value) (boymoo-checker::read-big-endian text 0 4 value))
+                     (:free (value) (boymoo-checker::read-big-endian text 1 3 value))
+                     (:free (value) (boymoo-checker::read-big-endian text 2 2 value))
+                     (:free (value) (boymoo-checker::read-big-endian text 3 1 value))
+                     (:free (value) (boymoo-checker::read-big-endian text 4 0 value)))
+            :in-theory (disable ash logapp char rt-char-at
+                                boymoo-checker::read-big-endian)))))
+
+(local
+ (defthm rt-prefix-characters
+   (implies (equal (rt-suffix text 0) (list* a b c d rest))
+            (and (equal (char text 0) a)
+                 (equal (char text 1) b)
+                 (equal (char text 2) c)
+                 (equal (char text 3) d)))
+   :rule-classes nil
+   :hints (("Goal" :use ((:instance rt-suffix-at-next-position (start 0))
+                          (:instance rt-suffix-at-two-positions (start 0))
+                          (:instance rt-suffix-at-three-positions (start 0)))
+            :in-theory (disable rt-suffix rt-suffix-at-next-position
+                                rt-suffix-at-two-positions rt-suffix-at-three-positions)
+            :do-not-induct t))))
+
+(local
+ (defthm rt-char-code-of-prefix-byte
+   (implies (unsigned-byte-p 8 n)
+            (equal (char-code (code-char n)) n))
+   :hints (("Goal" :in-theory (enable unsigned-byte-p)))))
+
+(local
+ (defthm rt-prefix-reader-of-printed-bytes
+   (implies (and (unsigned-byte-p 32 n)
+                 (equal (rt-suffix text 0) (boymoo-checker::write-length-prefix n rest)))
+            (equal (boymoo-checker::read-length-prefix text 0) n))
+   :hints (("Goal"
+            :use (rt-prefix-four-byte-value rt-prefix-reader-as-logapps
+                  (:instance rt-prefix-characters
+                             (a (code-char (boymoo-checker::low-byte (ash n -24))))
+                             (b (code-char (boymoo-checker::low-byte (ash n -16))))
+                             (c (code-char (boymoo-checker::low-byte (ash n -8))))
+                             (d (code-char (boymoo-checker::low-byte n)))))
+            :in-theory (disable ash loghead logapp loghead-identity unsigned-byte-p
+                                bitops::logapp-of-loghead boymoo-checker::read-length-prefix
+                                boymoo-checker::write-length-prefix
+                                boymoo-checker::write-big-endian rt-prefix-reader-as-logapps)
+            :do-not-induct t))))
+
+(local
+ (defthm rt-dynamic-symbol-length-prefix
+   (implies (and (stringp package) (stringp name)
+                 (< (length package) 4294967296))
+            (equal (boymoo-checker::read-length-prefix
+                    (symbol-name (boymoo-checker::intern-dynamic-input-symbol package name)) 0)
+                   (length package)))
+   :hints (("Goal"
+            :use (rt-dynamic-symbol-characters-p
+                  (:instance rt-prefix-reader-of-printed-bytes
+                             (n (length package))
+                             (text (coerce (rt-dynamic-symbol-characters package name) 'string))
+                             (rest (append (coerce package 'list) (coerce name 'list)))))
+            :in-theory (e/d (rt-dynamic-symbol-characters length unsigned-byte-p)
+                            (ash loghead logapp boymoo-checker::intern-dynamic-input-symbol
+                             boymoo-checker::read-length-prefix
+                             boymoo-checker::write-length-prefix rt-prefix-reader-as-logapps
+                             rt-dynamic-symbol-characters-p rt-write-length-prefix-bytes))))))
+
+; The checker package imports ACL2 primitive symbols. An encoded name
+; starts with a zero byte or has length greater than any imported name.
+(local
+ (defun rt-import-name-bounds-p (imports)
+   (if (consp imports)
+       (let ((name (symbol-name (car imports))))
+         (and (not (equal (char name 0) (code-char 0)))
+              (< (length name) 64)
+              (rt-import-name-bounds-p (cdr imports))))
+     t)))
+
+(local
+ (defthm rt-checker-import-name-bounds
+   (rt-import-name-bounds-p (pkg-imports "BOYMOO-CHECKER"))))
+
+(local
+ (defthm rt-import-cannot-have-encoded-name
+   (implies (and (rt-import-name-bounds-p imports)
+                 (or (equal (char spelling 0) (code-char 0))
+                     (<= 64 (length spelling))))
+            (not (member-symbol-name spelling imports)))
+   :hints (("Goal" :in-theory (e/d (member-symbol-name) (rt-char-at char))))))
+
+(local
+ (defthm rt-encoded-dynamic-name-has-prefix-or-length
+   (implies (and (stringp package) (stringp name))
+            (let ((encoded (coerce (rt-dynamic-symbol-characters package name) 'string)))
+              (or (equal (char encoded 0) (code-char 0)) (<= 64 (length encoded)))))
+   :rule-classes nil
+   :hints (("Goal" :use ((:instance rt-dynamic-symbol-characters-length))
+            :cases ((< (length package) 16777216))
+            :in-theory (e/d (rt-dynamic-symbol-characters length ash floor unsigned-byte-p)
+                            (rt-dynamic-symbol-characters-length loghead))
+            :do-not-induct t))))
+
+(local
+ (defthm rt-dynamic-symbol-is-owned
+   (implies (and (stringp package) (stringp name))
+            (equal (symbol-package-name
+                    (boymoo-checker::intern-dynamic-input-symbol package name))
+                   "BOYMOO-CHECKER"))
+   :hints (("Goal"
+            :use (rt-encoded-dynamic-name-has-prefix-or-length
+                  (:instance rt-import-cannot-have-encoded-name
+                             (imports (pkg-imports "BOYMOO-CHECKER"))
+                             (spelling (coerce (rt-dynamic-symbol-characters package name) 'string)))
+                  (:instance symbol-package-name-intern-in-package-of-symbol
+                             (x (coerce (rt-dynamic-symbol-characters package name) 'string))
+                             (y 'boymoo-checker::input-symbol)))
+            :in-theory (e/d (rt-dynamic-symbol-characters)
+                            (rt-import-cannot-have-encoded-name rt-char-at
+                             boymoo-checker::write-length-prefix rt-write-length-prefix-bytes
+                             rt-dynamic-symbol-characters-length
+                             symbol-package-name-intern-in-package-of-symbol))))))
+
+(defthm rt-dynamic-symbol-parts
+  (implies (and (stringp package) (stringp name) (< (length package) 4294967296))
+           (let ((symbol (boymoo-checker::intern-dynamic-input-symbol package name)))
+             (and (equal (boymoo-checker::input-symbol-package symbol) package)
+                  (equal (boymoo-checker::input-symbol-name symbol) name))))
+  :rule-classes nil
+  :hints (("Goal"
+           :use (rt-dynamic-symbol-length-prefix
+                 (:instance rt-subseq-of-prefix (start 4) (prefix (coerce package 'list))
+                            (text (coerce (rt-dynamic-symbol-characters package name) 'string))
+                            (rest (coerce name 'list)))
+                 (:instance rt-subseq-of-prefix
+                            (start (+ 4 (length package))) (prefix (coerce name 'list))
+                            (text (coerce (rt-dynamic-symbol-characters package name) 'string))
+                            (rest nil)))
+           :in-theory (e/d (rt-dynamic-symbol-characters rt-suffix length)
+                           (subseq ash boymoo-checker::low-byte
+                            boymoo-checker::intern-dynamic-input-symbol
+                            boymoo-checker::read-length-prefix rt-prefix-reader-as-logapps
+                            rt-dynamic-symbol-length-prefix))
+           :do-not-induct t)))
+
 (defund rt-native-symbol (package name)
   (intern-in-package-of-symbol name (pkg-witness package)))
-
-(defund rt-native-name-p (package name)
-  (and (stringp package) (not (equal package "")) (stringp name)
-       (equal (symbol-package-name (rt-native-symbol package name)) package)))
-
-(defun rt-native-names-p (x)
-  (cond ((consp x)
-         (and (rt-native-names-p (car x)) (rt-native-names-p (cdr x))))
-        ((and (symbolp x) x (not (equal x t)))
-         (let ((parts (rt-reader-symbol-parts x)))
-           (rt-native-name-p (car parts) (cadr parts))))
-        (t t)))
 
 (defun rt-native-datum (x)
   (cond ((consp x)
          (cons (rt-native-datum (car x)) (rt-native-datum (cdr x))))
-        ((and (symbolp x) x (not (equal x t)))
-         (let ((parts (rt-reader-symbol-parts x)))
-           (rt-native-symbol (car parts) (cadr parts))))
+        ((symbolp x)
+         (rt-native-symbol (boymoo-checker::input-symbol-package x)
+                           (boymoo-checker::input-symbol-name x)))
         (t x)))
 
-; Interning gives a symbol with the given name. Knowing its home
-; package determines both the native datum and its reader form.
-(local
- (defthm rt-resolved-name-is-symbol
-   (symbolp (rt-native-symbol package name))
-   :rule-classes :type-prescription
-   :hints (("Goal" :in-theory (enable rt-native-symbol)))))
+(defun rt-encodable-datum-p (x)
+  (cond ((consp x)
+         (and (rt-encodable-datum-p (car x)) (rt-encodable-datum-p (cdr x))))
+        ((symbolp x)
+         (let ((home (symbol-package-name x)))
+           (and (not (equal home "")) (< (length home) 4294967296))))
+        (t (rt-format-datum-p x))))
 
 (local
- (defthm rt-resolved-symbol-has-name
-   (implies (stringp name)
-            (equal (symbol-name (rt-native-symbol package name)) name))
-   :hints (("Goal" :in-theory (enable rt-native-symbol)))))
-
-(local
- (defthm rt-native-symbol-for-available-name
-   (implies (and (rt-native-name-p package name)
-                 (rt-symbol-passes-index-p package name pkgs))
-            (let ((symbol (rt-native-symbol package name)))
-              (and (rt-format-datum-p symbol)
-                   (equal (rt-datum-form symbol) (rt-reader-symbol package name))
-                   (rt-written-symbols-pass-index-p symbol pkgs))))
-   :hints (("Goal" :in-theory (enable rt-native-name-p)
-            :expand ((rt-datum-form (rt-native-symbol package name))
-                     (rt-format-datum-p (rt-native-symbol package name))
-                     (rt-written-symbols-pass-index-p
-                      (rt-native-symbol package name) pkgs))))))
-
-(defthm rt-native-datum-has-its-reader-form
-  (implies (and (rt-reader-datum-in-table-p x pkgs) (rt-native-names-p x))
-           (and (rt-format-datum-p (rt-native-datum x))
-                (equal (rt-datum-form (rt-native-datum x)) x)
-                (rt-written-symbols-pass-index-p (rt-native-datum x) pkgs)))
-  :rule-classes nil
-  :hints (("Goal" :induct (rt-native-datum x)
-           :in-theory (enable rt-reader-atom-in-table-p rt-native-name-p))))
-
-; Every native datum has available names in its reader form, and
-; recovering those names inverts the encoding.
-(local
- (defthm rt-resolution-of-native-symbol
+ (defthm rt-resolve-native-name
    (implies (and (symbolp x) (not (equal (symbol-package-name x) "")))
             (equal (rt-native-symbol (symbol-package-name x) (symbol-name x)) x))
    :hints (("Goal"
@@ -80,275 +214,39 @@
             :in-theory (e/d (rt-native-symbol)
                              (intern-in-package-of-symbol-symbol-name))))))
 
-(local
- (defthm rt-native-name-p-of-a-native-symbol
-   (implies (and (symbolp x) (not (equal (symbol-package-name x) "")))
-            (rt-native-name-p (symbol-package-name x) (symbol-name x)))
-   :hints (("Goal" :in-theory (enable rt-native-name-p)))))
+(defthm rt-native-anchor-is-outside-checker-package
+  (implies (boymoo-checker::native-input-package-anchor package)
+           (not (equal package "BOYMOO-CHECKER"))))
 
 (local
- (defthm rt-native-atom-of-datum-form
-   (implies (and (rt-format-datum-p x) (not (consp x)))
-            (and (rt-native-names-p (rt-datum-form x))
-                 (equal (rt-native-datum (rt-datum-form x)) x)))
+ (defthm rt-native-reader-symbol-inverse
+   (implies (and (symbolp x) (rt-encodable-datum-p x))
+            (equal (rt-native-datum (rt-symbol-form x)) x))
    :hints (("Goal"
-            :use ((:instance rt-datum-form-injective (y nil))
-                  (:instance rt-datum-form-injective (y t)))
-            :in-theory (disable rt-datum-form-injective)
-            :expand ((rt-datum-form x))
+            :use (rt-resolve-native-name
+                  (:instance rt-dynamic-symbol-parts
+                             (package (symbol-package-name x)) (name (symbol-name x))))
+            :in-theory (e/d (rt-symbol-form)
+                            (boymoo-checker::native-input-package-anchor
+                             boymoo-checker::intern-dynamic-input-symbol
+                             boymoo-checker::read-length-prefix
+                             rt-prefix-reader-as-logapps rt-resolve-native-name
+                             subseq rt-dynamic-symbol-is-owned rt-dynamic-input-symbol-name))
             :do-not-induct t))))
 
 (defthm rt-native-datum-inverts-datum-form
-  (implies (rt-format-datum-p x)
-           (and (rt-native-names-p (rt-datum-form x))
-                (equal (rt-native-datum (rt-datum-form x)) x)))
+  (implies (rt-encodable-datum-p x)
+           (equal (rt-native-datum (rt-datum-form x)) x))
   :rule-classes nil
   :hints (("Goal" :induct (rt-datum-form x)
-           :in-theory (disable (:definition rt-datum-form)))))
+           :in-theory (disable rt-symbol-form rt-native-symbol)
+           :expand ((rt-native-datum (rt-datum-form x))))))
 
-(local
- (defthm rt-native-datum-of-true-list
-   (implies (true-listp xs)
-            (true-listp (rt-native-datum xs)))))
-
-; The word of an accepted form is in the word table.
-(local
- (defthm rt-accepted-form-word-is-admitted
-   (implies (boymoo::parse-form cs words pkgs cur)
-            (rt-word-admitted-p (rt-form-word cs) words))
-   :hints (("Goal" :use ((:instance rt-word-scan-keeps-text (cs (cdr cs)) (acc nil)))
-            :in-theory (disable boymoo::lex-word boymoo::parse-loop
-                                rt-word-scan-keeps-text)))))
-
-; Every accepted argument has a native datum if its names are
-; available, and the printer's text of the form with those data reads
-; back as the same word and data, whatever the layout of the form that
-; was read.
-(defthm rt-accepted-form-with-native-names-reads-back
-  (let* ((read (boymoo::parse-form cs words pkgs nil))
-         (args (rt-native-datum (cdr read)))
-         (word (rt-form-word cs)))
-    (implies (and read (rt-word-p word)
-                  (rt-native-names-p (cdr read)))
-             (and (true-listp args)
-                  (rt-format-datum-p args)
-                  (equal (rt-datum-form args) (cdr read))
-                  (equal (boymoo::parse-form (coerce (bm-form word args) 'list)
-                                             words pkgs cur)
-                         (cons (cdr (boymoo::pair-of (coerce word 'list) words))
-                               (cdr read))))))
+(defthm rt-datum-form-injective
+  (implies (and (rt-encodable-datum-p x) (rt-encodable-datum-p y))
+           (equal (equal (rt-datum-form x) (rt-datum-form y)) (equal x y)))
   :rule-classes nil
-  :hints (("Goal"
-           :use (rt-accepted-arguments-are-in-table
-                 (:instance rt-accepted-form-word-is-admitted (cur nil))
-                 (:instance rt-native-datum-has-its-reader-form
-                            (x (cdr (boymoo::parse-form cs words pkgs nil))))
-                 (:instance rt-parse-printed-form-with-package-index
-                            (word (rt-form-word cs))
-                            (args (rt-native-datum
-                                   (cdr (boymoo::parse-form cs words pkgs nil))))))
-           :in-theory (disable boymoo::parse-form boymoo::pair-of rt-word-p
-                               rt-word-admitted-p
-                               bm-form rt-form-word rt-native-datum
-                               rt-native-names-p rt-datum-form rt-format-datum-p
-                               rt-accepted-form-word-is-admitted))))
-
-; A compatible declaration indexes its own imports and excludes every
-; name that ACL2 imports into the package. Extra declared imports do
-; not affect recovery of the names the reader accepts.
-(defun rt-covers-native-import-names-p (native-imports index)
-  (if (consp native-imports)
-      (and (boymoo::trie-get (coerce (symbol-name (car native-imports)) 'list) index)
-           (rt-covers-native-import-names-p (cdr native-imports) index))
-    t))
-
-(defun rt-compatible-package-record-p (package record)
-  (and (not (equal package ""))
-       (equal (boymoo::prec-trie record)
-              (rt-declared-import-index (boymoo::prec-imports record) nil))
-       (rt-covers-native-import-names-p (pkg-imports package)
-                                       (boymoo::prec-trie record))))
-
-; Traverse the package trie, accumulating the reversed key to each
-; record. Each record supplies the conditions needed at that package.
-(mutual-recursion
- (defun rt-compatible-package-node-p (node reversed-key)
-   (if (consp node)
-       (and (or (null (car node))
-                (rt-compatible-package-record-p
-                 (coerce (revappend reversed-key nil) 'string) (car node)))
-            (rt-compatible-package-children-p (cdr node) reversed-key))
-     t))
- (defun rt-compatible-package-children-p (children reversed-key)
-   (if (consp children)
-       (and (or (not (consp (car children)))
-                (rt-compatible-package-node-p (cdar children)
-                                              (cons (caar children) reversed-key)))
-            (rt-compatible-package-children-p (cdr children) reversed-key))
-     t)))
-
-(defun rt-compatible-package-table-p (pkgs)
-  (rt-compatible-package-node-p pkgs nil))
-
-(local
- (defthm rt-compatible-package-child
-   (implies (rt-compatible-package-children-p children reversed-key)
-            (rt-compatible-package-node-p (boymoo::trie-child c children)
-                                          (cons c reversed-key)))
-   :hints (("Goal" :induct (boymoo::trie-child c children)
-            :in-theory (disable rt-compatible-package-record-p)))))
-
-(local
- (defun rt-package-lookup-induction (key node reversed-key)
-   (if (and (consp key) (consp node))
-       (rt-package-lookup-induction (cdr key)
-                                    (boymoo::trie-child (car key) (cdr node))
-                                    (cons (car key) reversed-key))
-     reversed-key)))
-
-(local
- (defthm rt-found-package-record-is-compatible
-   (implies (and (true-listp key)
-                 (rt-compatible-package-node-p node reversed-key)
-                 (boymoo::trie-get key node))
-            (rt-compatible-package-record-p
-             (coerce (revappend reversed-key key) 'string)
-             (boymoo::trie-get key node)))
-   :hints (("Goal" :induct (rt-package-lookup-induction key node reversed-key)
-            :in-theory (disable rt-compatible-package-record-p
-                                rt-compatible-package-children-p)
-            :expand ((rt-compatible-package-node-p node reversed-key))))))
-
-(local
- (defthm rt-lookup-in-compatible-package-table
-   (implies (and (stringp package) (rt-compatible-package-table-p pkgs)
-                 (boymoo::trie-get (coerce package 'list) pkgs))
-            (rt-compatible-package-record-p
-             package (boymoo::trie-get (coerce package 'list) pkgs)))
-   :hints (("Goal" :use ((:instance rt-found-package-record-is-compatible
-                                   (key (coerce package 'list))
-                                   (node pkgs) (reversed-key nil)))
-            :in-theory (disable boymoo::trie-get rt-compatible-package-node-p
-                                rt-compatible-package-record-p
-                                rt-found-package-record-is-compatible)))))
-
-; An owned name in a compatible record is absent from ACL2's imports.
-(local
- (defthm rt-covered-import-has-index-entry
-   (implies (and (rt-covers-native-import-names-p native-imports index)
-                 (member-symbol-name name native-imports))
-            (boymoo::trie-get (coerce name 'list) index))
-   :hints (("Goal" :induct (rt-covers-native-import-names-p native-imports index)
-            :in-theory (e/d (member-symbol-name) (boymoo::trie-get))))))
-
-(local
- (defthm rt-compatible-record-permits-native-name
-   (implies (and (stringp package) (stringp name)
-                 (rt-compatible-package-record-p package record)
-                 (not (boymoo::trie-get (coerce name 'list) (boymoo::prec-trie record))))
-            (rt-native-name-p package name))
-   :hints (("Goal"
-            :use ((:instance rt-covered-import-has-index-entry
-                             (native-imports (pkg-imports package))
-                             (index (boymoo::prec-trie record)))
-                  (:instance symbol-package-name-intern-in-package-of-symbol
-                             (x name) (y (pkg-witness package))))
-            :in-theory (e/d (rt-native-name-p rt-native-symbol)
-                             (boymoo::trie-get rt-covered-import-has-index-entry
-                              symbol-package-name-intern-in-package-of-symbol))))))
-
-(local
- (defthm rt-declared-symbol-in-compatible-table
-   (implies (and (stringp package) (rt-compatible-package-table-p pkgs)
-                 (rt-symbol-passes-index-p package name pkgs))
-            (and (rt-declared-symbol-p package name pkgs)
-                 (rt-package-index-of-its-imports-p package pkgs)))
-   :hints (("Goal" :use (rt-package-index-agrees-with-declarations
-                         rt-lookup-in-compatible-package-table)
-            :in-theory (e/d (rt-symbol-passes-index-p)
-                             (boymoo::trie-get rt-compatible-package-table-p
-                              rt-compatible-package-node-p
-                              rt-lookup-in-compatible-package-table))))))
-
-(local
- (defthm rt-native-name-in-compatible-table
-   (implies (and (stringp package) (stringp name) (rt-compatible-package-table-p pkgs)
-                 (rt-symbol-passes-index-p package name pkgs))
-            (rt-native-name-p package name))
-   :hints (("Goal"
-            :use (rt-lookup-in-compatible-package-table
-                  (:instance rt-compatible-record-permits-native-name
-                             (record (boymoo::trie-get (coerce package 'list) pkgs))))
-            :in-theory (e/d (rt-symbol-passes-index-p)
-                             (boymoo::trie-get rt-compatible-package-table-p
-                              rt-compatible-package-record-p
-                              rt-lookup-in-compatible-package-table
-                              rt-compatible-record-permits-native-name))))))
-
-(local
- (defthm rt-compatible-table-supplies-native-names
-   (implies (and (rt-compatible-package-table-p pkgs)
-                 (rt-reader-datum-in-table-p x pkgs))
-            (rt-native-names-p x))
-   :hints (("Goal" :induct (rt-reader-datum-in-table-p x pkgs)
-            :in-theory (e/d (rt-reader-atom-in-table-p)
-                             (rt-compatible-package-table-p))))))
-
-(local
- (defthm rt-compatible-table-declares-native-data
-   (implies (and (rt-compatible-package-table-p pkgs)
-                 (rt-written-symbols-pass-index-p x pkgs))
-            (rt-declarations-cover-written-symbols-p x pkgs))
-   :hints (("Goal" :induct (rt-written-symbols-pass-index-p x pkgs)
-            :in-theory (disable rt-compatible-package-table-p
-                                rt-declared-symbol-p rt-package-index-of-its-imports-p)))))
-
-(defthm rt-accepted-form-with-compatible-packages-reads-back
-  (let* ((read (boymoo::parse-form cs words pkgs nil))
-         (args (rt-native-datum (cdr read)))
-         (word (rt-form-word cs)))
-    (implies (and read (not (boymoo::pair-of nil words))
-                  (rt-compatible-package-table-p pkgs))
-             (and (rt-word-p word)
-                  (true-listp args)
-                  (rt-format-datum-p args)
-                  (or (null args) (rt-declarations-cover-written-symbols-p args pkgs))
-                  (equal (rt-datum-form args) (cdr read))
-                  (equal (boymoo::parse-form (coerce (bm-form word args) 'list)
-                                             words pkgs cur)
-                         (cons (cdr (boymoo::pair-of (coerce word 'list) words))
-                               (cdr read))))))
-  :rule-classes nil
-  :hints (("Goal"
-           :use ((:instance rt-accepted-form-has-format-word (cur nil))
-                 rt-accepted-arguments-are-in-table
-                 rt-accepted-form-with-native-names-reads-back
-                 (:instance rt-compatible-table-supplies-native-names
-                            (x (cdr (boymoo::parse-form cs words pkgs nil))))
-                 (:instance rt-native-datum-has-its-reader-form
-                            (x (cdr (boymoo::parse-form cs words pkgs nil)))))
-           :in-theory (disable boymoo::parse-form boymoo::pair-of rt-word-p
-                               bm-form rt-form-word rt-native-datum rt-native-names-p
-                               rt-datum-form rt-format-datum-p
-                               rt-declarations-cover-written-symbols-p
-                               rt-compatible-package-table-p
-                               rt-compatible-table-supplies-native-names))))
-
-; A package index can agree with its declaration while that package's
-; native ACL2 imports disallow a name that the declaration allows.
-(defthm rt-conflicting-native-import-is-read
-  (let* ((pkgs (boymoo::trie-put (coerce "BOYMOO" 'list) (list nil nil nil nil) nil))
-         (words (list (cons (coerce "reserve" 'list) :reserve)))
-         (form (coerce "(reserve BOYMOO::CAR)" 'list)))
-    (and (rt-package-index-of-its-imports-p "BOYMOO" pkgs)
-         (rt-declared-symbol-p "BOYMOO" "CAR" pkgs)
-         (equal (boymoo::parse-form form words pkgs nil) '(:reserve boymoo::|BOYMOO::CAR|))
-         (not (rt-native-names-p '(boymoo::|BOYMOO::CAR|)))))
-  :rule-classes nil)
-
-(defthm rt-conflicting-native-import-has-no-preimage
-  (implies (rt-format-datum-p x)
-           (not (equal (rt-datum-form x) '(boymoo::|BOYMOO::CAR|))))
-  :rule-classes nil
-  :hints (("Goal" :use rt-native-datum-inverts-datum-form
-           :in-theory (disable rt-native-datum rt-native-names-p rt-datum-form))))
+  :hints (("Goal" :use (rt-native-datum-inverts-datum-form
+                        (:instance rt-native-datum-inverts-datum-form (x y)))
+           :in-theory (disable rt-datum-form rt-native-datum rt-encodable-datum-p)
+           :do-not-induct t)))

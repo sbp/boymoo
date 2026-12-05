@@ -617,14 +617,20 @@
       (l1-primitive-badge-table-with-certificates table (cdr added)))))
 
 ; A computation and substitution replace each side literal by quoted NIL.
-(defun l1-primitive-badge-table-discharge-keys (tests position previous reversed)
+(defun l1-primitive-badge-table-discharge-step (tests position proof step)
   (if (endp tests)
-      (cons previous (reverse reversed))
+      step
     (proof-with-checked-results
-        ((different (proof-form "compute" (list (car tests))))
-         (rewrite-step (proof-form "substitute" (list (1+ previous) previous position))))
-      (l1-primitive-badge-table-discharge-keys
-       (cdr tests) (1+ position) (+ previous 2) (list* rewrite-step different reversed)))))
+        ((different (proof-proof-compute proof (car tests) *proof-nil*))
+         (rewritten (proof-proof-rewrite proof step different (list position))))
+      (l1-primitive-badge-table-discharge-step (cdr tests) (1+ position) proof rewritten))))
+
+(defun l1-primitive-badge-table-exclusion-lemma (certificates proof name instance claim)
+  (proof-with-checked-results
+      ((discharged (l1-primitive-badge-table-discharge-step
+                    (cdr (proof-step-clause instance)) 2 proof instance))
+       (step (proof-proof-subsume proof discharged (list claim))))
+    (l1-primitive-certificates-add certificates name step)))
 
 (defun l1-primitive-badge-table-use-exclusion (table function name)
   (let ((proof (l1-primitive-badge-table-proof table))
@@ -635,15 +641,7 @@
       (proof-with-checked-results
           ((instance (proof-proof-fact proof *l1-primitive-badge-exclusion* binding))
            (claim (proof-step-first instance))
-           (head (proof-form "lemma" (list name claim)))
-           (fact (proof-form "fact" (list *l1-primitive-badge-exclusion*)))
-           (specialize (proof-form "instantiate" (list 1 binding)))
-           (body (l1-primitive-badge-table-discharge-keys
-                  (cdr (proof-step-clause instance)) 2 2 (list specialize fact)))
-           (finish (proof-form "subsume" (list (car body) claim)))
-           (source (text-join "" (cons head (append (cdr body) (list finish (proof-form "qed" nil))))))
-           (added (l1-primitive-certificates-record-lemma
-                   certificates name (list claim) (1+ (car body)) source)))
+           (added (l1-primitive-badge-table-exclusion-lemma certificates proof name instance claim)))
         (cons (list (car added) nil) (l1-primitive-badge-table-with-certificates table (cdr added)))))))
 
 (defun l1-primitive-badge-table-absence (table function name)

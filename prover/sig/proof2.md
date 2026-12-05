@@ -1,6 +1,6 @@
 # Derived proof rules
 
-`prover/proof2.lisp` makes, from the eight rules of `prover/proof.lisp`, the rules that the tactics work with: equalities, conditionals, cases, simplification and a small prover. Terms, the Proof and the Step have the forms of `prover/sig/proof.md`.
+`prover/proof2.lisp` makes, from the step rules of `prover/proof.lisp`, the rules that the tactics work with: equalities, conditionals, cases, simplification and a small prover. Terms, the Proof and the Step have the forms of `prover/sig/proof.md`.
 
 In every call `proof` is a Proof. `step`, `equality`, `evidence`, `first`, `yes`, `no` and `test-proof` are Steps; an equality is a Step whose first literal is `(EQUAL left right)`. Where a list of evidence or of definitions is asked for, `nil` is the empty list. A rule works on the first literal of a Step and carries its side literals, and those of its premises, into the Step it returns. No function changes its arguments. Every function can return a failure in place of its value (`prover/FAILURES.md`), its own or one from the rules it uses; the tables name the kinds that a function adds.
 

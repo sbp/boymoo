@@ -73,7 +73,7 @@ With `-j` the runner starts with five functions defined: `COMMON-LISP::ASH` and 
 
 `floor` itself is not in the prelude: the runner runs it by its definition, so a call of `floor` or of `mod` takes time and memory in proportion to its quotient ("Where it and ACL2 part", below).
 
-**What it asks a reader to trust.** Without `-j` the runner computes nothing itself but the 32 primitives. With `-j` it is also trusted that the five functions of `num.c` and `prelude.c` compute what ACL2's definitions define, as ACL2 trusts the code of the Lisp under it for these functions; the tests below compare them with ACL2. The checker calls `length` and `char`, and `checker/check.sh` gives `-j`.
+**What it asks a reader to trust.** Without `-j` the runner computes nothing itself but the 32 primitives. With `-j` it is also trusted that the five functions of `num.c` and `prelude.c` compute what ACL2's definitions define, as ACL2 trusts the code of the Lisp under it for these functions; the tests below compare them with ACL2. The checker reads byte strings through functions including `length` and `char`. Its reference command, `sh checker/reference.sh FRAME`, gives the runner `-j`.
 
 ## The stops
 

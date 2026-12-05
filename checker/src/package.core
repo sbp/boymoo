@@ -1,0 +1,22 @@
+; The package shared by the checker's text, logic and entry files.
+; The imported names come from the ground theory in spec/ground.txt.
+
+(defpkg "BOYMOO-CHECKER"
+  (COMMON-LISP::QUOTE (COMMON-LISP::< ACL2::ACL2-NUMBERP COMMON-LISP::ASH
+                       ACL2::BINARY-* ACL2::BINARY-+ ACL2::BINARY-LOGXOR
+                       COMMON-LISP::CAR COMMON-LISP::CDR COMMON-LISP::CHAR
+                       COMMON-LISP::CHAR-CODE COMMON-LISP::CHARACTERP
+                       COMMON-LISP::CODE-CHAR COMMON-LISP::COERCE
+                       COMMON-LISP::COMPLEX ACL2::COMPLEX-RATIONALP
+                       COMMON-LISP::CONS COMMON-LISP::CONSP
+                       COMMON-LISP::DENOMINATOR COMMON-LISP::EQUAL
+                       COMMON-LISP::IF COMMON-LISP::IMAGPART
+                       COMMON-LISP::INTEGERP ACL2::INTERN-IN-PACKAGE-OF-SYMBOL
+                       COMMON-LISP::LAMBDA COMMON-LISP::LENGTH
+                       COMMON-LISP::LIST COMMON-LISP::NIL COMMON-LISP::NOT
+                       COMMON-LISP::NUMERATOR COMMON-LISP::QUOTE
+                       COMMON-LISP::RATIONALP COMMON-LISP::REALPART
+                       COMMON-LISP::STRING COMMON-LISP::STRINGP
+                       COMMON-LISP::SUBSEQ COMMON-LISP::SYMBOL-NAME
+                       ACL2::SYMBOL-PACKAGE-NAME COMMON-LISP::SYMBOLP
+                       COMMON-LISP::T ACL2::UNARY-- ACL2::UNARY-/)))

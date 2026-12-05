@@ -1,1 +1,1 @@
-(fact "equal-same")
+(1 ACL2::X)

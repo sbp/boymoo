@@ -1,6 +1,1 @@
-(lemma ACL2::L (COMMON-LISP::EQUAL ACL2::X ACL2::X))
-(fact "if-nil")
-(instantiate 1 ((ACL2::Y (COMMON-LISP::QUOTE COMMON-LISP::NIL))))
-(fact "equal-same")
-(instantiate 3 ((ACL2::X (COMMON-LISP::QUOTE COMMON-LISP::NIL))))
-(substitute 4 2 1 1 1 1)
+(lemma ACL2::L ("if-nil" (2 1 ACL2::Y (COMMON-LISP::QUOTE COMMON-LISP::NIL)) "equal-same" (2 1 ACL2::X (COMMON-LISP::QUOTE COMMON-LISP::NIL)) (5 1 3 (1 1 1 1))) (COMMON-LISP::EQUAL ACL2::X ACL2::X))

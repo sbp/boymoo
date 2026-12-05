@@ -1,0 +1,2668 @@
+; The world of admitted packages, names, functions and facts.
+; Admission reserves names before their proofs and publishes facts after
+; them. The reader uses the package table, and proof checking uses the
+; facts and obligations supplied here.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == Ground theory and facts ==
+
+; The fact named by NAME in a singleton, or NIL if unavailable
+; (spec/logic.md, section 4 and spec/formats.md, section 6).
+(ACL2::defun LOOKUP-FACT (NAME WORLD)
+  (IF (STRINGP NAME)
+      (CDR (FIND-BINDING
+            NAME (CAR (CDR (CDR (WORLD-GROUND-DATA WORLD))))))
+    (CAR (CDR (CDR (WORLD-NAME-ENTRY NAME WORLD))))))
+
+; The ground clause at INDEX in a singleton, or NIL if absent
+; (spec/formats.md, section 6).
+(ACL2::defun LOOKUP-GROUND-CLAUSE (INDEX WORLD)
+  (IF (POSITIVE-INTEGER-P INDEX)
+      (ELEMENT-AT-POSITION INDEX (CAR (CDR (WORLD-GROUND-DATA WORLD))))
+    (QUOTE NIL)))
+
+; The name of a package axiom in the ACL2 package
+; (spec/language.md, section 6 and spec/logic.md, section 6).
+(ACL2::defun PACKAGE-RULE-NAME (PACKAGE-NAME WORLD)
+  (INTERN-INPUT-SYMBOL
+   (COERCE (JOIN-LISTS (COERCE PACKAGE-NAME (QUOTE LIST))
+                       (QUOTE (#\- #\P #\A #\C #\K #\A #\G #\E)))
+           (QUOTE STRING))
+   (QUOTE "ACL2") WORLD))
+
+; The wrapped clause of the package axiom (spec/logic.md, section 4).
+(ACL2::defun PACKAGE-AXIOM-FACT (PACKAGE-NAME IMPORTS)
+  (UNIT-CLAUSE-RESULT
+   (BINARY-CALL (QUOTE EQUAL)
+                (UNARY-CALL (QUOTE ACL2::PKG-IMPORTS)
+                            (QUOTE-DATUM PACKAGE-NAME))
+                (QUOTE-DATUM IMPORTS))))
+
+; == Ground theory ==
+
+; The ground declarations begin with their three bootstrap packages.
+(ACL2::defun INITIAL-WORLD NIL
+  (REGISTER-NAME
+   (QUOTE T) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)
+   (REGISTER-NAME
+    (QUOTE NIL) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)
+    (INSTALL-STARTUP-PACKAGE
+     (QUOTE "COMMON-LISP") (QUOTE NIL) (QUOTE NIL) (QUOTE T)
+     (INSTALL-STARTUP-PACKAGE
+      (QUOTE "ACL2") (QUOTE NIL) (QUOTE NIL) (QUOTE ACL2::X)
+      (INSTALL-STARTUP-PACKAGE
+       (QUOTE "KEYWORD") (QUOTE NIL) (QUOTE NIL) (QUOTE KEYWORD::ALL)
+       (QUOTE (NIL NIL (0 0 0 0) NIL NIL NIL NIL))))))))
+
+; The setting for mutual recursions with members that call no member.
+(ACL2::defun WORLD-BOGUS-MUTUAL-RECURSION-P (WORLD)
+  (CAR (CDR (CDR (CDR (WORLD-GROUND-DATA WORLD))))))
+
+(ACL2::defun WITH-WORLD-BOGUS-MUTUAL-RECURSION (VALUE WORLD)
+  (CONS (WORLD-PACKAGES WORLD)
+        (CONS (WORLD-NAMES WORLD)
+              (CONS (WORLD-COUNTS WORLD)
+                    (CONS (CAR (WORLD-GROUND-DATA WORLD))
+                          (CONS (CAR (CDR (WORLD-GROUND-DATA WORLD)))
+                                (CONS (CAR (CDR (CDR (WORLD-GROUND-DATA WORLD))))
+                                      (CONS VALUE (QUOTE NIL)))))))))
+
+; Replace the data provided by ground declarations and clauses.
+(ACL2::defun WITH-WORLD-GROUND-DATA (SPECIALS GROUND-CLAUSES STRING-FACTS WORLD)
+  (CONS (WORLD-PACKAGES WORLD)
+        (CONS (WORLD-NAMES WORLD)
+              (CONS (WORLD-COUNTS WORLD)
+                    (CONS SPECIALS
+                          (CONS GROUND-CLAUSES
+                                (CONS STRING-FACTS
+                                      (CONS (WORLD-BOGUS-MUTUAL-RECURSION-P WORLD)
+                                            (QUOTE NIL)))))))))
+
+; Add a ground clause to the reverse-order clause index and, when named
+; by a string, to the string fact table (spec/formats.md, section 6).
+(ACL2::defun INDEX-GROUND-FACT (NAME FACT DATA WORLD)
+  (WITH-WORLD-GROUND-DATA
+   (CAR DATA) (CONS FACT (CAR (CDR DATA)))
+   (IF (STRINGP NAME)
+       (CONS (CONS NAME FACT) (CAR (CDR (CDR DATA))))
+     (CAR (CDR (CDR DATA))))
+   WORLD))
+
+; Add the clause of ground fact NAME to both of its lookup tables
+; (spec/logic.md, sections 3 and 4 and spec/formats.md, section 6).
+(ACL2::defun LOAD-GROUND-FACT (NAME CLAUSE WORLD)
+  ((LAMBDA (FACT NAME WORLD)
+     ((LAMBDA (INDEXED NAME FACT)
+        (IF (STRINGP NAME)
+            INDEXED
+          (REGISTER-NAME NAME (QUOTE NIL) (QUOTE NIL) FACT (QUOTE NIL)
+                         INDEXED)))
+      (INDEX-GROUND-FACT NAME FACT (WORLD-GROUND-DATA WORLD) WORLD)
+      NAME FACT))
+   (CONS CLAUSE (QUOTE NIL)) NAME WORLD))
+
+; A checked definition's equation as a wrapped clause
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun DEFINITION-FACT (NAME FORMALS BODY)
+  (UNIT-CLAUSE-RESULT (BINARY-CALL (QUOTE EQUAL) (CONS NAME FORMALS) BODY)))
+
+; Put ground-clause records into written order, for one-based citations
+; (spec/formats.md, section 6).
+(ACL2::defun FINALIZE-GROUND (WORLD)
+  (WITH-WORLD-GROUND-DATA
+   (CAR (WORLD-GROUND-DATA WORLD))
+   (REVERSE-ONTO (CAR (CDR (WORLD-GROUND-DATA WORLD))) (QUOTE NIL))
+   (CAR (CDR (CDR (WORLD-GROUND-DATA WORLD)))) WORLD))
+
+; == Named admissions ==
+
+(ACL2::defun LIBRARY-ORIGIN-P (ORIGIN)
+  (LIST-CONTAINS-P ORIGIN (QUOTE (KEYWORD::LIBRARY KEYWORD::INITIAL-LIBRARY))))
+
+; Whether NAME is an unused symbol outside KEYWORD
+; (spec/language.md, section 6 and spec/logic.md, section 6).
+(ACL2::defun NEW-NAME-P (NAME WORLD)
+  (IF (SYMBOLP NAME)
+      (IF (WORLD-NAME-ENTRY NAME WORLD)
+          (QUOTE NIL)
+        (IF (EQUAL (INPUT-SYMBOL-PACKAGE NAME) (QUOTE "KEYWORD"))
+            (QUOTE NIL)
+          (QUOTE T)))
+    (QUOTE NIL)))
+
+; Whether a new function NAME is allowed at the stated origin
+; (spec/language.md, section 6 and spec/logic.md, section 6).
+(ACL2::defun NEW-FUNCTION-NAME-P (NAME ORIGIN WORLD)
+  (IF (NEW-NAME-P NAME WORLD)
+      (IF (EQUAL NAME (QUOTE QUOTE))
+          (QUOTE NIL)
+        (IF (EQUAL ORIGIN (QUOTE KEYWORD::INITIAL-LIBRARY))
+            (QUOTE T)
+          (NOT (EQUAL (INPUT-SYMBOL-PACKAGE NAME) (QUOTE "COMMON-LISP")))))
+    (QUOTE NIL)))
+
+; The first elements of ROWS, used for names of functions and formulas
+; (spec/logic.md, section 6).
+(ACL2::defun ROW-NAMES (ROWS)
+  (IF (CONSP ROWS)
+      (CONS (CAR (CAR ROWS)) (ROW-NAMES (CDR ROWS)))
+    (QUOTE NIL)))
+
+; Whether all NAMES are fresh function names and distinct from SEEN
+; (spec/logic.md, section 6).
+(ACL2::defun NEW-FUNCTION-NAMES-P (NAMES SEEN ORIGIN WORLD)
+  (IF (CONSP NAMES)
+      (IF (NEW-FUNCTION-NAME-P (CAR NAMES) ORIGIN WORLD)
+          (IF (LIST-CONTAINS-P (CAR NAMES) SEEN)
+              (QUOTE NIL)
+            (NEW-FUNCTION-NAMES-P (CDR NAMES) (CONS (CAR NAMES) SEEN)
+                                  ORIGIN WORLD))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Whether all NAMES are fresh fact names and distinct from SEEN
+; (spec/logic.md, section 6).
+(ACL2::defun NEW-FACT-NAMES-P (NAMES SEEN WORLD)
+  (IF (CONSP NAMES)
+      (IF (NEW-NAME-P (CAR NAMES) WORLD)
+          (IF (LIST-CONTAINS-P (CAR NAMES) SEEN)
+              (QUOTE NIL)
+            (NEW-FACT-NAMES-P (CDR NAMES) (CONS (CAR NAMES) SEEN) WORLD))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Reserve NAMES immediately, without their arities or facts. The first
+; name indexes the fixed-input FORM for repeat checks
+; (spec/logic.md, section 6).
+(ACL2::defun RESERVE-NAMES (NAMES FORM WORLD)
+  (IF (CONSP NAMES)
+      (RESERVE-NAMES
+       (CDR NAMES) (QUOTE NIL)
+       (REGISTER-NAME (CAR NAMES) (QUOTE NIL) (QUOTE NIL)
+                      (QUOTE NIL) FORM WORLD))
+    WORLD))
+
+; Increase the verdict count at POSITION in WORLD
+; (spec/formats.md, section 9).
+(ACL2::defun INCREMENT-WORLD-COUNT (POSITION WORLD)
+  (WITH-WORLD-COUNTS
+   (REPLACE-AT-POSITION
+    POSITION (WORLD-COUNTS WORLD)
+    (BINARY-+ (ELEMENT-AT-POSITION POSITION (WORLD-COUNTS WORLD))
+              (QUOTE 1)))
+   WORLD))
+
+; == Package admission ==
+
+; Whether CODE belongs to an ASCII lowercase letter
+; (spec/logic.md, section 6).
+(ACL2::defun LOWERCASE-CODE-P (CODE)
+  (IF (< CODE (CHAR-CODE (QUOTE #\a)))
+      (QUOTE NIL)
+    (IF (< (CHAR-CODE (QUOTE #\z)) CODE) (QUOTE NIL) (QUOTE T))))
+
+; Whether NAME has an ASCII lowercase letter at or after INDEX.
+; The number of remaining bytes decreases (spec/logic.md, section 6).
+(ACL2::defun PACKAGE-NAME-LOWERCASE-P (NAME INDEX)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH INDEX (LENGTH NAME))))
+  (IF (INTEGERP INDEX)
+      (IF (< INDEX (LENGTH NAME))
+          (IF (LOWERCASE-CODE-P (CHAR-CODE (CHAR NAME INDEX)))
+              (QUOTE T)
+            (PACKAGE-NAME-LOWERCASE-P NAME (BINARY-+ INDEX (QUOTE 1))))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Whether NAME begins with the reserved package name prefix
+; (spec/logic.md, section 6).
+(ACL2::defun RESERVED-PACKAGE-PREFIX-P (NAME)
+  ((LAMBDA (PREFIX NAME)
+     (EQUAL (SUBSEQ NAME (QUOTE 0) (LENGTH PREFIX)) PREFIX))
+   (QUOTE "ACL2_*1*_") NAME))
+
+; Whether NAME is an allowed package name (spec/logic.md, section 6).
+(ACL2::defun VALID-PACKAGE-NAME-P (NAME)
+  (IF (STRINGP NAME)
+      (IF (EQUAL NAME (QUOTE ""))
+          (QUOTE NIL)
+        (IF (EQUAL NAME (QUOTE "LISP"))
+            (QUOTE NIL)
+          (IF (RESERVED-PACKAGE-PREFIX-P NAME)
+              (QUOTE NIL)
+            (IF (PACKAGE-NAME-LOWERCASE-P NAME (QUOTE 0))
+                (QUOTE NIL)
+              (QUOTE T)))))
+    (QUOTE NIL)))
+
+; Whether NAME is an allowed import after PREVIOUS, which is NIL
+; before the first import (spec/logic.md, section 6).
+(ACL2::defun ORDERED-IMPORT-NAME-P (NAME PREVIOUS)
+  (IF (EQUAL NAME (PACKAGE-WITNESS-NAME))
+      (QUOTE NIL)
+    (IF PREVIOUS
+        (PACKAGE-NAME-LESS-FROM-P PREVIOUS NAME (QUOTE 0))
+      (QUOTE T))))
+
+; Whether IMPORTS is a proper list of symbols with strictly ascending
+; allowed names. The reader has checked existence (spec/logic.md, section 6).
+(ACL2::defun VALID-PACKAGE-IMPORTS-P (IMPORTS PREVIOUS)
+  (IF (CONSP IMPORTS)
+      (IF (SYMBOLP (CAR IMPORTS))
+          ((LAMBDA (NAME REST PREVIOUS)
+             (IF (ORDERED-IMPORT-NAME-P NAME PREVIOUS)
+                 (VALID-PACKAGE-IMPORTS-P REST NAME)
+               (QUOTE NIL)))
+           (INPUT-SYMBOL-NAME (CAR IMPORTS)) (CDR IMPORTS) PREVIOUS)
+        (QUOTE NIL))
+    (EQUAL IMPORTS (QUOTE NIL))))
+
+; Whether a package declaration may follow its PREVIOUS record.
+; An open declaration may promote a hidden one with the same imports
+; (spec/logic.md, section 6).
+(ACL2::defun PACKAGE-DECLARATION-FRESH-P (PREVIOUS IMPORTS HIDDEN)
+  (IF PREVIOUS
+      (IF HIDDEN
+          (QUOTE NIL)
+        (IF (PACKAGE-HIDDEN-P PREVIOUS)
+            (EQUAL IMPORTS (PACKAGE-IMPORTS PREVIOUS))
+          (QUOTE NIL)))
+    (QUOTE T)))
+
+; Publish an open package and its axiom, or return NIL if the rule name
+; is already in use (spec/logic.md, sections 4 and 6).
+(ACL2::defun ADMIT-OPEN-PACKAGE (NAME IMPORTS FORM PREVIOUS RULE-NAME WORLD)
+  (IF (NEW-NAME-P RULE-NAME WORLD)
+      (CONS
+       (REGISTER-NAME
+        RULE-NAME (QUOTE NIL) (QUOTE NIL)
+        (PACKAGE-AXIOM-FACT NAME IMPORTS) (QUOTE NIL)
+        (INSTALL-PACKAGE NAME IMPORTS (QUOTE NIL) (QUOTE NIL)
+                         (CONS FORM (PACKAGE-ORIGIN-FORMS PREVIOUS))
+                         WORLD))
+       (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Admit a package with checked declaration data, using the existing
+; record to decide if its declaration is available (spec/logic.md, section 6).
+(ACL2::defun ADMIT-CHECKED-PACKAGE (NAME IMPORTS FORM PREVIOUS HIDDEN WORLD)
+  (IF (PACKAGE-DECLARATION-FRESH-P PREVIOUS IMPORTS HIDDEN)
+      (IF HIDDEN
+          (CONS (INSTALL-PACKAGE NAME IMPORTS (QUOTE T) (QUOTE NIL)
+                                 (CONS FORM (QUOTE NIL)) WORLD)
+                (QUOTE NIL))
+        (ADMIT-OPEN-PACKAGE NAME IMPORTS FORM PREVIOUS
+                            (PACKAGE-RULE-NAME NAME WORLD) WORLD))
+    (QUOTE NIL)))
+
+; Check and admit a package or hidden-package FORM
+; (spec/formats.md, section 4 and spec/logic.md, section 6).
+(ACL2::defun ADMIT-PACKAGE (FORM ORIGINAL HIDDEN WORLD)
+  (IF (LIST-HAS-LENGTH-P (CDR FORM) (QUOTE 2))
+      ((LAMBDA (NAME IMPORTS ORIGINAL HIDDEN WORLD)
+         (IF (VALID-PACKAGE-NAME-P NAME)
+             (IF (VALID-PACKAGE-IMPORTS-P IMPORTS (QUOTE NIL))
+                 (ADMIT-CHECKED-PACKAGE
+                  NAME IMPORTS ORIGINAL (FIND-PACKAGE NAME (WORLD-PACKAGES WORLD))
+                  HIDDEN WORLD)
+               (QUOTE NIL))
+           (QUOTE NIL)))
+       (CAR (CDR FORM)) (CAR (CDR (CDR FORM))) ORIGINAL HIDDEN WORLD)
+    (QUOTE NIL)))
+
+; == Definitions ==
+
+; Whether each member of DEFINITIONS has a name, formals and body
+; (spec/formats.md, section 4).
+(ACL2::defun DEFINITIONS-SHAPED-P (DEFINITIONS)
+  (IF (CONSP DEFINITIONS)
+      (IF (LIST-HAS-LENGTH-P (CAR DEFINITIONS) (QUOTE 3))
+          (DEFINITIONS-SHAPED-P (CDR DEFINITIONS))
+        (QUOTE NIL))
+    (EQUAL DEFINITIONS (QUOTE NIL))))
+
+; The formal parameters of DEFINITION (spec/formats.md, section 4).
+(ACL2::defun DEFINITION-FORMALS (DEFINITION)
+  (CAR (CDR DEFINITION)))
+
+; The body of DEFINITION (spec/formats.md, section 4).
+(ACL2::defun DEFINITION-BODY (DEFINITION)
+  (CAR (CDR (CDR DEFINITION))))
+
+; The list of (FUNCTION . ARITY) pairs for DEFINITIONS
+; (spec/logic.md, section 6).
+(ACL2::defun DEFINITION-ARITIES (DEFINITIONS)
+  (IF (CONSP DEFINITIONS)
+      (CONS (CONS (CAR (CAR DEFINITIONS))
+                  (LENGTH (DEFINITION-FORMALS (CAR DEFINITIONS))))
+            (DEFINITION-ARITIES (CDR DEFINITIONS)))
+    (QUOTE NIL)))
+
+; Whether DEFINITION has distinct formals and a closed body with the
+; clique's ARITIES in scope (spec/logic.md, section 6).
+(ACL2::defun DEFINITION-TERMS-P (DEFINITION ARITIES WORLD)
+  (IF (DISTINCT-VARIABLES-P (DEFINITION-FORMALS DEFINITION)
+                           (QUOTE NIL) WORLD)
+      (TERM-P (DEFINITION-BODY DEFINITION)
+              (DEFINITION-FORMALS DEFINITION) ARITIES WORLD)
+    (QUOTE NIL)))
+
+; Whether every definition is well formed in the temporary clique scope
+; (spec/logic.md, section 6).
+(ACL2::defun CLIQUE-TERMS-P (DEFINITIONS ARITIES WORLD)
+  (IF (CONSP DEFINITIONS)
+      (IF (DEFINITION-TERMS-P (CAR DEFINITIONS) ARITIES WORLD)
+          (CLIQUE-TERMS-P (CDR DEFINITIONS) ARITIES WORLD)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Whether TERM contains a call to a clique member. The proof obligations
+; follow the logical branch of MBE, while admission of a mutual recursion
+; checks both branches for a call.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN CLIQUE-CALL-P (TERM NAMES LOGICAL-ONLY-P)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (CONSP TERM)
+        (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+            (QUOTE NIL)
+          (IF (IF LOGICAL-ONLY-P (MBE-APPLICATION-P TERM) (QUOTE NIL))
+              (CLIQUE-CALL-P (CAR (CDR (CDR (CDR TERM)))) NAMES LOGICAL-ONLY-P)
+            (IF (IF (CONSP (CAR TERM))
+                    (CLIQUE-CALL-P (LAMBDA-BODY (CAR TERM)) NAMES LOGICAL-ONLY-P)
+                  (LIST-CONTAINS-P (CAR TERM) NAMES))
+                (QUOTE T)
+              (CLIQUE-CALL-IN-ARGUMENTS-P (CDR TERM) NAMES LOGICAL-ONLY-P))))
+      (QUOTE NIL)))
+
+  (COMMON-LISP::DEFUN CLIQUE-CALL-IN-ARGUMENTS-P (ARGUMENTS NAMES LOGICAL-ONLY-P)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT ARGUMENTS)))
+    (IF (CONSP ARGUMENTS)
+        (IF (CLIQUE-CALL-P (CAR ARGUMENTS) NAMES LOGICAL-ONLY-P)
+            (QUOTE T)
+          (CLIQUE-CALL-IN-ARGUMENTS-P (CDR ARGUMENTS) NAMES LOGICAL-ONLY-P))
+      (QUOTE NIL))))
+
+; Test the native condition that every clique member calls a member.
+(ACL2::defun CLIQUE-MEMBERS-CALL-P (DEFINITIONS NAMES)
+  (IF (CONSP DEFINITIONS)
+      (IF (CLIQUE-CALL-P (DEFINITION-BODY (CAR DEFINITIONS)) NAMES (QUOTE NIL))
+          (CLIQUE-MEMBERS-CALL-P (CDR DEFINITIONS) NAMES)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Whether one of DEFINITIONS calls a function of the clique
+; (spec/logic.md, section 6).
+(ACL2::defun RECURSIVE-CLIQUE-P (DEFINITIONS NAMES)
+  (IF (CONSP DEFINITIONS)
+      (IF (CLIQUE-CALL-P (DEFINITION-BODY (CAR DEFINITIONS)) NAMES (QUOTE T))
+          (QUOTE T)
+        (RECURSIVE-CLIQUE-P (CDR DEFINITIONS) NAMES))
+    (QUOTE NIL)))
+
+; Publish a definition's arity and equation and record its optional
+; originating FORM (spec/logic.md, sections 4 and 6).
+(ACL2::defun INSTALL-DEFINITION (DEFINITION FORM WORLD)
+  (REGISTER-NAME
+   (CAR DEFINITION) (LENGTH (DEFINITION-FORMALS DEFINITION)) (QUOTE NIL)
+   (DEFINITION-FACT (CAR DEFINITION) (DEFINITION-FORMALS DEFINITION)
+                    (DEFINITION-BODY DEFINITION))
+   FORM WORLD))
+
+; Publish DEFINITIONS. Only the first name needs the defining FORM
+; for later repeat checks (spec/logic.md, section 6).
+(ACL2::defun INSTALL-DEFINITIONS (DEFINITIONS FORM WORLD)
+  (IF (CONSP DEFINITIONS)
+      (INSTALL-DEFINITIONS (CDR DEFINITIONS) (QUOTE NIL)
+                           (INSTALL-DEFINITION (CAR DEFINITIONS)
+                                               FORM WORLD))
+    WORLD))
+
+; Either reserve a recursive clique and return PENDING, or publish a
+; nonrecursive clique and return no obligations (spec/logic.md, section 6).
+(ACL2::defun ADMIT-CHECKED-DEFINITIONS (DEFINITIONS NAMES FORM STORED WORLD)
+  (IF (RECURSIVE-CLIQUE-P DEFINITIONS NAMES)
+      (CONS (RESERVE-NAMES NAMES STORED WORLD) FORM)
+    (CONS (INSTALL-DEFINITIONS DEFINITIONS STORED WORLD) (QUOTE NIL))))
+
+; Validate the names and terms of a shaped definition clique before it
+; is admitted (spec/logic.md, section 6).
+(ACL2::defun ADMIT-DEFINITION-CLIQUE (DEFINITIONS NAMES FORM STORED ORIGIN WORLD)
+  (IF (NEW-FUNCTION-NAMES-P NAMES (QUOTE NIL) ORIGIN WORLD)
+      (IF (CLIQUE-TERMS-P DEFINITIONS (DEFINITION-ARITIES DEFINITIONS) WORLD)
+          (ADMIT-CHECKED-DEFINITIONS DEFINITIONS NAMES FORM STORED WORLD)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Whether RULERS has the syntax of ruler-extenders
+; (spec/formats.md, section 4).
+(ACL2::defun RULERS-P (RULERS)
+  (IF (EQUAL RULERS (QUOTE KEYWORD::ALL))
+      (QUOTE T)
+    (ALL-SYMBOLS-P RULERS)))
+
+; Check and admit a define FORM, with its fixed-input STORED copy if
+; applicable (spec/formats.md, section 4 and spec/logic.md, section 6).
+(ACL2::defun ADMIT-DEFINE (FORM STORED ORIGIN WORLD)
+  ((LAMBDA (RULERS DEFINITIONS FORM STORED ORIGIN WORLD)
+     (IF (RULERS-P RULERS)
+         (IF (CONSP DEFINITIONS)
+             (IF (DEFINITIONS-SHAPED-P DEFINITIONS)
+                 (ADMIT-DEFINITION-CLIQUE
+                  DEFINITIONS (ROW-NAMES DEFINITIONS)
+                  FORM STORED ORIGIN WORLD)
+               (QUOTE NIL))
+           (QUOTE NIL))
+       (QUOTE NIL)))
+   (CAR (CDR FORM)) (CDR (CDR FORM)) FORM STORED ORIGIN WORLD))
+
+; == Constraints ==
+
+; Whether VALUE is a permitted arity (spec/formats.md, section 4).
+(ACL2::defun ARITY-P (VALUE)
+  (IF (INTEGERP VALUE)
+      (IF (< VALUE (QUOTE 0)) (QUOTE NIL) (QUOTE T))
+    (QUOTE NIL)))
+
+; Whether each function specification in FUNCTIONS is a name and an
+; arity (spec/formats.md, section 4).
+(ACL2::defun CONSTRAINED-FUNCTIONS-SHAPED-P (FUNCTIONS)
+  (IF (CONSP FUNCTIONS)
+      (IF (LIST-HAS-LENGTH-P (CAR FUNCTIONS) (QUOTE 2))
+          (IF (ARITY-P (CAR (CDR (CAR FUNCTIONS))))
+              (CONSTRAINED-FUNCTIONS-SHAPED-P (CDR FUNCTIONS))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL FUNCTIONS (QUOTE NIL))))
+
+; Convert function specifications to (FUNCTION . ARITY) pairs
+; (spec/logic.md, section 6).
+(ACL2::defun CONSTRAINT-ARITIES (FUNCTIONS)
+  (IF (CONSP FUNCTIONS)
+      (CONS (CONS (CAR (CAR FUNCTIONS)) (CAR (CDR (CAR FUNCTIONS))))
+            (CONSTRAINT-ARITIES (CDR FUNCTIONS)))
+    (QUOTE NIL)))
+
+; Whether every formula has a name and a term in the constraint scope
+; (spec/formats.md, section 4 and spec/logic.md, section 6).
+(ACL2::defun CONSTRAINED-FORMULAS-P (FORMULAS ARITIES WORLD)
+  (IF (CONSP FORMULAS)
+      (IF (LIST-HAS-LENGTH-P (CAR FORMULAS) (QUOTE 2))
+          (IF (TERM-P (CAR (CDR (CAR FORMULAS))) (QUOTE KEYWORD::ANY)
+                      ARITIES WORLD)
+              (CONSTRAINED-FORMULAS-P (CDR FORMULAS) ARITIES WORLD)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL FORMULAS (QUOTE NIL))))
+
+; Bring each of FUNCTIONS into use, preserving the first one's
+; originating FORM when applicable (spec/logic.md, section 6).
+(ACL2::defun ENABLE-FUNCTIONS (ARITIES FORM WORLD)
+  (IF (CONSP ARITIES)
+      (ENABLE-FUNCTIONS
+       (CDR ARITIES) (QUOTE NIL)
+       (REGISTER-NAME (CAR (CAR ARITIES)) (CDR (CAR ARITIES))
+                      (QUOTE NIL) (QUOTE NIL) FORM WORLD))
+    WORLD))
+
+; Publish each named formula of a completed constraint as a fact
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun INSTALL-CONSTRAINT-FORMULAS (FORMULAS WORLD)
+  (IF (CONSP FORMULAS)
+      (INSTALL-CONSTRAINT-FORMULAS
+       (CDR FORMULAS)
+       (REGISTER-NAME (CAR (CAR FORMULAS)) (QUOTE NIL) (QUOTE NIL)
+                      (CONS (CDR (CAR FORMULAS)) (QUOTE NIL))
+                      (QUOTE NIL) WORLD))
+    WORLD))
+
+; Publish the constrained functions and their formulas
+; (spec/logic.md, section 6).
+(ACL2::defun INSTALL-CONSTRAINT (FUNCTIONS FORMULAS STORED WORLD)
+  (INSTALL-CONSTRAINT-FORMULAS
+   FORMULAS (ENABLE-FUNCTIONS (CONSTRAINT-ARITIES FUNCTIONS) STORED WORLD)))
+
+; Decide whether a checked constraint needs witness proofs
+; (spec/logic.md, section 6).
+(ACL2::defun ADMIT-CHECKED-CONSTRAINT
+ (FUNCTIONS FORMULAS FUNCTION-NAMES FORMULA-NAMES FORM STORED WORLD)
+  (IF (CONSP FORMULAS)
+      (CONS (RESERVE-NAMES FORMULA-NAMES (QUOTE NIL)
+                           (RESERVE-NAMES FUNCTION-NAMES STORED WORLD))
+            FORM)
+    (CONS (INSTALL-CONSTRAINT FUNCTIONS FORMULAS STORED WORLD) (QUOTE NIL))))
+
+; Check distinct legal names and the terms of a shaped constraint
+; (spec/logic.md, section 6).
+(ACL2::defun ADMIT-CONSTRAINT-NAMES
+ (FUNCTIONS FORMULAS FUNCTION-NAMES FORMULA-NAMES FORM STORED ORIGIN WORLD)
+  (IF (NEW-FUNCTION-NAMES-P FUNCTION-NAMES (QUOTE NIL) ORIGIN WORLD)
+      (IF (NEW-FACT-NAMES-P FORMULA-NAMES FUNCTION-NAMES WORLD)
+          (IF (CONSTRAINED-FORMULAS-P FORMULAS
+                                      (CONSTRAINT-ARITIES FUNCTIONS) WORLD)
+              (ADMIT-CHECKED-CONSTRAINT
+               FUNCTIONS FORMULAS FUNCTION-NAMES FORMULA-NAMES
+               FORM STORED WORLD)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Check and admit a constrain FORM, reserving its names if it has
+; formulas to prove (spec/formats.md, section 4 and spec/logic.md, section 6).
+(ACL2::defun ADMIT-CONSTRAIN (FORM STORED ORIGIN WORLD)
+  (IF (LIST-HAS-LENGTH-P (CDR FORM) (QUOTE 2))
+      ((LAMBDA (FUNCTIONS FORMULAS FORM STORED ORIGIN WORLD)
+         (IF (CONSP FUNCTIONS)
+             (IF (CONSTRAINED-FUNCTIONS-SHAPED-P FUNCTIONS)
+                 (ADMIT-CONSTRAINT-NAMES
+                  FUNCTIONS FORMULAS (ROW-NAMES FUNCTIONS)
+                  (ROW-NAMES FORMULAS) FORM STORED ORIGIN WORLD)
+               (QUOTE NIL))
+           (QUOTE NIL)))
+       (CAR (CDR FORM)) (CAR (CDR (CDR FORM))) FORM STORED ORIGIN WORLD)
+    (QUOTE NIL)))
+
+; == Choice ==
+
+; Bind each variable in BOUND to the corresponding projected value
+; of CALL, starting at INDEX (spec/logic.md, section 6).
+(ACL2::defun CHOICE-PROJECTIONS (BOUND CALL INDEX)
+  (IF (CONSP BOUND)
+      (CONS (CONS (CAR BOUND)
+                  (BINARY-CALL (QUOTE ACL2::MV-NTH) (QUOTE-DATUM INDEX)
+                               CALL))
+            (CHOICE-PROJECTIONS (CDR BOUND) CALL
+                                (BINARY-+ INDEX (QUOTE 1))))
+    (QUOTE NIL)))
+
+; The substitution for BOUND when CALL supplies the chosen values
+; (spec/logic.md, section 6).
+(ACL2::defun CHOICE-BINDINGS (BOUND CALL)
+  (IF (CONSP (CDR BOUND))
+      (CHOICE-PROJECTIONS BOUND CALL (QUOTE 0))
+    (CONS (CONS (CAR BOUND) CALL) (QUOTE NIL))))
+
+; Add the true-list requirement for a choice of multiple values
+; (spec/logic.md, section 6).
+(ACL2::defun CHOICE-BASIC (CALL BODY INSTANCE BOUND)
+  ((LAMBDA (IMPLICATION CALL BOUND)
+     (IF (CONSP (CDR BOUND))
+         (CONDITIONAL-TERM (UNARY-CALL (QUOTE ACL2::TRUE-LISTP) CALL)
+                           IMPLICATION (QUOTE (QUOTE NIL)))
+       IMPLICATION))
+   (BINARY-CALL (QUOTE ACL2::IMPLIES) BODY INSTANCE) CALL BOUND))
+
+; A condition that LEFT holds and RIGHT does not, in the prescribed
+; choice axiom syntax (spec/logic.md, section 6).
+(ACL2::defun CHOICE-DISAGREEMENT (LEFT RIGHT)
+  (CONDITIONAL-TERM LEFT (UNARY-CALL (QUOTE COMMON-LISP::NOT) RIGHT)
+                    (QUOTE (QUOTE NIL))))
+
+; Strengthen BASIC, using equality of the two calls and the two
+; possible disagreements between their predicates
+; (spec/logic.md, section 6).
+(ACL2::defun STRONG-CHOICE-TERM (BASIC SAME-CALL FIRST-DIFFERENCE SECOND-DIFFERENCE)
+  (CONDITIONAL-TERM
+   BASIC
+   (CONDITIONAL-TERM SAME-CALL SAME-CALL
+                     (CONDITIONAL-TERM FIRST-DIFFERENCE FIRST-DIFFERENCE
+                                       SECOND-DIFFERENCE))
+   (QUOTE (QUOTE NIL))))
+
+; Form the strengthened choice axiom using the second call and body
+; and the bindings for both calls (spec/logic.md, section 6).
+(ACL2::defun STRENGTHEN-CHOICE
+ (BASIC CALL BODY INSTANCE BINDINGS SECOND-CALL SECOND-BODY SECOND-BINDINGS)
+  (STRONG-CHOICE-TERM
+   BASIC (BINARY-CALL (QUOTE EQUAL) CALL SECOND-CALL)
+   (CHOICE-DISAGREEMENT INSTANCE (SUBSTITUTE-TERM SECOND-BODY BINDINGS))
+   (CHOICE-DISAGREEMENT (SUBSTITUTE-TERM SECOND-BODY SECOND-BINDINGS)
+                        (SUBSTITUTE-TERM BODY SECOND-BINDINGS))))
+
+; Add the optional strengthening to the basic axiom. BINDINGS supplies
+; the chosen values for CALL (spec/logic.md, section 6).
+(ACL2::defun CHOICE-AXIOM-FROM-INSTANCE
+ (INSTANCE CALL BINDINGS BOUND FREE BODY FREE-ALTERNATE STRONG)
+  ((LAMBDA (BASIC CALL BINDINGS INSTANCE BOUND FREE BODY
+                FREE-ALTERNATE STRONG)
+     (IF (IF FREE-ALTERNATE (QUOTE T) STRONG)
+         ((LAMBDA (SECOND-CALL BASIC CALL BODY INSTANCE BINDINGS BOUND
+                    FREE FREE-ALTERNATE)
+            (STRENGTHEN-CHOICE
+             BASIC CALL BODY INSTANCE BINDINGS SECOND-CALL
+             (SUBSTITUTE-TERM BODY (BIND-TERMS FREE FREE-ALTERNATE))
+             (CHOICE-BINDINGS BOUND SECOND-CALL)))
+          (CONS (CAR CALL) FREE-ALTERNATE)
+          BASIC CALL BODY INSTANCE BINDINGS BOUND FREE FREE-ALTERNATE)
+       BASIC))
+   (CHOICE-BASIC CALL BODY INSTANCE BOUND) CALL BINDINGS INSTANCE
+   BOUND FREE BODY FREE-ALTERNATE STRONG))
+
+; The ordinary or strengthened choice axiom for the checked fields
+; of a choose statement (spec/logic.md, section 6).
+(ACL2::defun CHOICE-AXIOM (NAME BOUND FREE BODY FREE-ALTERNATE STRONG)
+  ((LAMBDA (CALL BOUND FREE BODY FREE-ALTERNATE STRONG)
+     ((LAMBDA (BINDINGS CALL BOUND FREE BODY FREE-ALTERNATE STRONG)
+        (CHOICE-AXIOM-FROM-INSTANCE
+         (SUBSTITUTE-TERM BODY BINDINGS)
+         CALL BINDINGS BOUND FREE BODY FREE-ALTERNATE STRONG))
+      (CHOICE-BINDINGS BOUND CALL) CALL BOUND FREE BODY FREE-ALTERNATE STRONG))
+   (CONS NAME FREE) BOUND FREE BODY FREE-ALTERNATE STRONG))
+
+; Whether FREE-ALTERNATE is absent or is a parallel fresh variable
+; list distinct from SCOPE (spec/logic.md, section 6).
+(ACL2::defun ALTERNATE-CHOICE-FORMALS-P (FREE-ALTERNATE FREE SCOPE WORLD)
+  (IF FREE-ALTERNATE
+      (IF (DISTINCT-VARIABLES-P FREE-ALTERNATE SCOPE WORLD)
+          (EQUAL (LENGTH FREE-ALTERNATE) (LENGTH FREE))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Validate the choice body and the alternate formals, then publish
+; the chosen function and its fact (spec/logic.md, section 6).
+(ACL2::defun ADMIT-CHOICE-AXIOM (NAME BOUND FREE BODY FREE-ALTERNATE STRONG SCOPE STORED WORLD)
+  (IF (TERM-P BODY SCOPE (QUOTE NIL) WORLD)
+      (IF (ALTERNATE-CHOICE-FORMALS-P FREE-ALTERNATE FREE SCOPE WORLD)
+          (CONS
+           (REGISTER-NAME
+            NAME (LENGTH FREE) (QUOTE NIL)
+            (UNIT-CLAUSE-RESULT
+             (CHOICE-AXIOM NAME BOUND FREE BODY FREE-ALTERNATE STRONG))
+            STORED WORLD)
+           (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Validate a new choice name and its bound and free formals
+; (spec/logic.md, section 6).
+(ACL2::defun ADMIT-CHOICE-FIELDS (NAME BOUND FREE BODY FREE-ALTERNATE STRONG STORED ORIGIN WORLD)
+  (IF (NEW-FUNCTION-NAME-P NAME ORIGIN WORLD)
+      (IF (CONSP BOUND)
+          (IF (DISTINCT-VARIABLES-P BOUND (QUOTE NIL) WORLD)
+              (IF (DISTINCT-VARIABLES-P FREE BOUND WORLD)
+                  (ADMIT-CHOICE-AXIOM NAME BOUND FREE BODY FREE-ALTERNATE STRONG
+                                      (JOIN-LISTS BOUND FREE) STORED WORLD)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Check and admit a choose FORM (spec/formats.md, section 4;
+; spec/logic.md, section 6).
+(ACL2::defun ADMIT-CHOOSE (FORM STORED ORIGIN WORLD)
+  (IF (IF (LIST-HAS-LENGTH-P (CDR FORM) (QUOTE 5))
+          (QUOTE T)
+        (IF STORED
+            (EQUAL (TAIL-AT-POSITION (QUOTE 6) (CDR FORM)) (QUOTE (T)))
+          (QUOTE NIL)))
+      (ADMIT-CHOICE-FIELDS
+       (ELEMENT-AT-POSITION (QUOTE 1) (CDR FORM))
+       (ELEMENT-AT-POSITION (QUOTE 2) (CDR FORM))
+       (ELEMENT-AT-POSITION (QUOTE 3) (CDR FORM))
+       (ELEMENT-AT-POSITION (QUOTE 4) (CDR FORM))
+       (ELEMENT-AT-POSITION (QUOTE 5) (CDR FORM))
+       (ELEMENT-AT-POSITION (QUOTE 6) (CDR FORM))
+       STORED ORIGIN WORLD)
+    (QUOTE NIL)))
+
+; == Theorems, axioms, lemmas and reservations ==
+
+; The name of a checked theorem, axiom, lemma or reserve form
+; (spec/formats.md, sections 4 and 6).
+(ACL2::defun FACT-STATEMENT-NAME (FORM)
+  (CAR (CDR FORM)))
+
+; The unit clause of a theorem or axiom in its fact wrapper
+; (spec/logic.md, sections 2 and 4).
+(ACL2::defun FORMULA-FACT (FORM)
+  (CONS (CDR (CDR FORM)) (QUOTE NIL)))
+
+; Check a theorem or axiom's name, shape and formula
+; (spec/formats.md, section 4 and spec/logic.md, section 6).
+(ACL2::defun FORMULA-STATEMENT-P (FORM WORLD)
+  (IF (LIST-HAS-LENGTH-P (CDR FORM) (QUOTE 2))
+      (IF (NEW-NAME-P (FACT-STATEMENT-NAME FORM) WORLD)
+          (TERM-P (CAR (CDR (CDR FORM))) (QUOTE KEYWORD::ANY)
+                  (QUOTE NIL) WORLD)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Reserve the name of a well-formed theorem and return its pending form
+; (spec/logic.md, section 6).
+(ACL2::defun ADMIT-THEOREM (FORM ORIGINAL WORLD)
+  (IF (FORMULA-STATEMENT-P FORM WORLD)
+      (CONS (RESERVE-NAMES (CONS (FACT-STATEMENT-NAME FORM) (QUOTE NIL))
+                           ORIGINAL WORLD)
+            FORM)
+    (QUOTE NIL)))
+
+; Admit an axiom and count it as given or assumed according to ORIGIN
+; (spec/logic.md, section 6 and spec/formats.md, section 9).
+(ACL2::defun ADMIT-AXIOM (FORM ORIGINAL ORIGIN WORLD)
+  (IF (FORMULA-STATEMENT-P FORM WORLD)
+      (CONS
+       (INCREMENT-WORLD-COUNT
+        (IF (LIBRARY-ORIGIN-P ORIGIN) (QUOTE 4) (QUOTE 2))
+        (REGISTER-NAME (FACT-STATEMENT-NAME FORM) (QUOTE NIL) (QUOTE NIL)
+                       (FORMULA-FACT FORM) ORIGINAL WORLD))
+       (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Admit a reserve form, occupying the name without supplying a fact
+; (spec/logic.md, section 6).
+(ACL2::defun ADMIT-RESERVATION (FORM ORIGINAL ORIGIN WORLD)
+  (IF (LIST-HAS-LENGTH-P (CDR FORM) (QUOTE 1))
+      (IF (NEW-FUNCTION-NAME-P (FACT-STATEMENT-NAME FORM) ORIGIN WORLD)
+          (CONS (RESERVE-NAMES (CDR FORM) ORIGINAL WORLD) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Validate a new lemma name and nonempty clause and reserve the name
+; while its proof is checked (spec/formats.md, section 6;
+; spec/logic.md, section 6).
+(ACL2::defun PREPARE-LEMMA (NAME CLAUSE WORLD)
+  (IF (NEW-NAME-P NAME WORLD)
+      (IF (CONSP CLAUSE)
+          (IF (TERMS-P CLAUSE (QUOTE KEYWORD::ANY) (QUOTE NIL) WORLD)
+              (CONS (RESERVE-NAMES (CONS NAME (QUOTE NIL)) (QUOTE NIL)
+                                   WORLD)
+                    (CONS (QUOTE KEYWORD::LEMMA) (CONS NAME CLAUSE)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; == Logical terms in native events ==
+;
+; A native event can carry ACL2 result bindings and multiple results.
+; Recover the translated terms that its certificate proves.
+
+; Collect free variables in reverse order of first occurrence. Captured
+; variables in a lambda body are also actuals of its application.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN NATIVE-TERM-VARIABLES (TERM SEEN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (IF (SYMBOLP TERM) (IF TERM (NOT (EQUAL TERM (QUOTE T))) (QUOTE NIL)) (QUOTE NIL))
+        (IF (LIST-CONTAINS-P TERM SEEN) SEEN (CONS TERM SEEN))
+        (IF (IF (CONSP TERM) (NOT (QUOTED-TERM-P TERM)) (QUOTE NIL))
+            (NATIVE-ARGUMENT-VARIABLES (CDR TERM) SEEN)
+            SEEN)))
+  (COMMON-LISP::DEFUN NATIVE-ARGUMENT-VARIABLES (TERMS SEEN)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERMS)))
+    (IF (CONSP TERMS)
+        (NATIVE-ARGUMENT-VARIABLES (CDR TERMS) (NATIVE-TERM-VARIABLES (CAR TERMS) SEEN))
+        SEEN)))
+
+; Remove the suffix of variables that was present before the walk.
+(ACL2::defun REMOVE-BOUND-SUFFIX (VARIABLES BOUND)
+  (IF (IF (CONSP VARIABLES) (NOT (EQUAL VARIABLES BOUND)) (QUOTE NIL))
+      (CONS (CAR VARIABLES) (REMOVE-BOUND-SUFFIX (CDR VARIABLES) BOUND))
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-FREE-VARIABLES (TERM BOUND)
+  (REMOVE-BOUND-SUFFIX (NATIVE-TERM-VARIABLES TERM BOUND) BOUND))
+
+; The term of a native binding has a closed lambda and explicit captures.
+(ACL2::defun NATIVE-BINDING-TERM (BOUND VALUES BODY FREE)
+  (CONS
+   (CONS (QUOTE LAMBDA) (CONS (JOIN-LISTS BOUND FREE) (CONS BODY (QUOTE NIL))))
+   (JOIN-LISTS VALUES FREE)))
+
+; A native single-threaded state binding has one let binding named STATE.
+(ACL2::defun NATIVE-STATE-BINDING-P (ARGS)
+  ((LAMBDA (BINDING ARGS)
+     (IF (LIST-HAS-LENGTH-P ARGS (QUOTE 2))
+         (IF (LIST-HAS-LENGTH-P (CAR ARGS) (QUOTE 1))
+             (IF (LIST-HAS-LENGTH-P BINDING (QUOTE 2))
+                 (EQUAL (CAR BINDING) (QUOTE ACL2::STATE))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (CAR (CAR ARGS))
+   ARGS))
+
+(ACL2::defun NATIVE-STATE-LET (VALUE BODY)
+  ((LAMBDA (BOUND VALUE BODY)
+     (NATIVE-BINDING-TERM
+      BOUND
+      (CONS VALUE (QUOTE NIL))
+      BODY
+      (NATIVE-FREE-VARIABLES BODY BOUND)))
+   (QUOTE (ACL2::STATE))
+   VALUE
+   BODY))
+
+; Recognize the single-list-result wrapper for MV-LIST.
+(ACL2::defun NATIVE-MV-LIST-WRAPPER-P (HEAD ARGS)
+  ((LAMBDA (CALL HEAD ARGS)
+     (IF (EQUAL
+          HEAD
+          (QUOTE (LAMBDA (ACL2::BOYMOO-MV-LIST-DATA) ACL2::BOYMOO-MV-LIST-DATA)))
+         (IF (LIST-HAS-LENGTH-P ARGS (QUOTE 1))
+             (IF (LIST-HAS-LENGTH-P CALL (QUOTE 3))
+                 (IF (EQUAL (CAR CALL) (QUOTE ACL2::MV-LIST))
+                     (IF (QUOTED-TERM-P (CAR (CDR CALL)))
+                         (IF (INTEGERP (CAR (CDR (CAR (CDR CALL)))))
+                             (NOT (< (CAR (CDR (CAR (CDR CALL)))) (QUOTE 2)))
+                             (QUOTE NIL))
+                         (QUOTE NIL))
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (CAR ARGS)
+   HEAD
+   ARGS))
+
+; Return the quoted syntactic hypothesis inside ACL2's identity wrapper.
+(ACL2::defun NATIVE-SYNP-ARGUMENT (TERM)
+  (IF (IF (LIST-HAS-LENGTH-P TERM (QUOTE 2))
+          (IF (EQUAL
+               (CAR TERM)
+               (QUOTE (LAMBDA (ACL2::BOYMOO-SYNP-DATA) ACL2::BOYMOO-SYNP-DATA)))
+              (QUOTED-TERM-P (CAR (CDR TERM)))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (CAR (CDR TERM))
+      TERM))
+
+; Check that every named variable belongs to the result binding.
+(ACL2::defun NATIVE-BOUND-NAMES-P (NAMES BOUND)
+  (IF (CONSP NAMES)
+      (IF (LIST-CONTAINS-P (CAR NAMES) BOUND)
+          (NATIVE-BOUND-NAMES-P (CDR NAMES) BOUND)
+          (QUOTE NIL))
+      (EQUAL NAMES (QUOTE NIL))))
+
+; Return (T . IGNORED) for the declarations of an MV-LET binding.
+(ACL2::defun NATIVE-MV-IGNORED (CLAUSES BOUND)
+  (IF (EQUAL CLAUSES (QUOTE NIL))
+      (CONS (QUOTE T) (QUOTE NIL))
+      (IF (IF (CONSP CLAUSES)
+              (IF (CONSP (CAR CLAUSES))
+                  (IF (LIST-CONTAINS-P
+                       (CAR (CAR CLAUSES))
+                       (QUOTE (COMMON-LISP::IGNORE COMMON-LISP::IGNORABLE)))
+                      (NATIVE-BOUND-NAMES-P (CDR (CAR CLAUSES)) BOUND)
+                      (QUOTE NIL))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          ((LAMBDA (REST CLAUSES)
+             (IF (IF REST
+                     (EQUAL (CAR (CAR CLAUSES)) (QUOTE COMMON-LISP::IGNORE))
+                     (QUOTE NIL))
+                 (CONS (QUOTE T) (JOIN-LISTS (CDR (CAR CLAUSES)) (CDR REST)))
+                 REST))
+           (NATIVE-MV-IGNORED (CDR CLAUSES) BOUND)
+           CLAUSES)
+          (QUOTE NIL))))
+
+; Return (T . IGNORED) for the binding and declarations of a native MV-LET.
+(ACL2::defun NATIVE-MV-LET-DECLARATIONS (ARGS)
+  ((LAMBDA (BOUND ARGS)
+     (IF (IF (CONSP BOUND)
+             (IF (CONSP (CDR BOUND)) (ALL-SYMBOLS-P BOUND) (QUOTE NIL))
+             (QUOTE NIL))
+         (IF (LIST-HAS-LENGTH-P ARGS (QUOTE 3))
+             (QUOTE (T))
+           (IF (IF (LIST-HAS-LENGTH-P ARGS (QUOTE 4))
+                   (EQUAL (CAR (CAR (CDR (CDR ARGS)))) (QUOTE COMMON-LISP::DECLARE))
+                 (QUOTE NIL))
+               (NATIVE-MV-IGNORED (CDR (CAR (CDR (CDR ARGS)))) BOUND)
+             (QUOTE NIL)))
+         (QUOTE NIL)))
+   (CAR ARGS)
+   ARGS))
+
+; ACL2 tries MV, followed by MV0, MV1 and the remaining decimal suffixes.
+(ACL2::defun NATIVE-MV-VARIABLE (INDEX LEFT AVOID)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX LEFT)))
+  (IF (POSITIVE-INTEGER-P LEFT)
+      ((LAMBDA (NAME AVOID INDEX LEFT)
+         (IF (LIST-CONTAINS-P NAME AVOID)
+             (NATIVE-MV-VARIABLE
+              (BINARY-+ INDEX (QUOTE 1))
+              (BINARY-+ LEFT (QUOTE -1))
+              AVOID)
+             NAME))
+       (MAKE-INPUT-SYMBOL (QUOTE "ACL2") (JOIN-TEXT (QUOTE "MV") (DECIMAL-TEXT INDEX)))
+       AVOID
+       INDEX
+       LEFT)
+      (QUOTE ACL2::MV)))
+
+(ACL2::defun NATIVE-MV-RESULT-VARIABLE (VALUE FREE)
+  ((LAMBDA (AVOID)
+     (IF (LIST-CONTAINS-P (QUOTE ACL2::MV) AVOID)
+         (NATIVE-MV-VARIABLE (QUOTE 0) (BINARY-+ (QUOTE 1) (LENGTH AVOID)) AVOID)
+         (QUOTE ACL2::MV)))
+   (NATIVE-TERM-VARIABLES VALUE FREE)))
+
+; An ignored result keeps ACL2's HIDE around its MV-NTH projection.
+(ACL2::defun NATIVE-MV-PROJECTIONS (BOUND RESULTS INDEX IGNORED)
+  (IF (CONSP BOUND)
+      ((LAMBDA (PROJECTION BOUND IGNORED RESULTS INDEX)
+         (CONS
+          (IF (LIST-CONTAINS-P (CAR BOUND) IGNORED)
+              (UNARY-CALL (QUOTE ACL2::HIDE) PROJECTION)
+              PROJECTION)
+          (NATIVE-MV-PROJECTIONS (CDR BOUND) RESULTS (BINARY-+ (QUOTE 1) INDEX) IGNORED)))
+       (BINARY-CALL (QUOTE ACL2::MV-NTH) (QUOTE-DATUM INDEX) RESULTS)
+       BOUND
+       IGNORED
+       RESULTS
+       INDEX)
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-MV-LET (BOUND VALUE BODY IGNORED)
+  ((LAMBDA (FREE VALUE BOUND IGNORED BODY)
+     ((LAMBDA (RESULTS BOUND IGNORED VALUE BODY FREE)
+        ((LAMBDA (PROJECTIONS RESULTS VALUE BOUND BODY FREE)
+           (NATIVE-BINDING-TERM
+            (CONS RESULTS (QUOTE NIL))
+            (CONS VALUE (QUOTE NIL))
+            (NATIVE-BINDING-TERM BOUND PROJECTIONS BODY FREE)
+            FREE))
+         (NATIVE-MV-PROJECTIONS BOUND RESULTS (QUOTE 0) IGNORED)
+         RESULTS
+         VALUE
+         BOUND
+         BODY
+         FREE))
+      (NATIVE-MV-RESULT-VARIABLE VALUE FREE)
+      BOUND
+      IGNORED
+      VALUE
+      BODY
+      FREE))
+   (NATIVE-FREE-VARIABLES BODY BOUND)
+   VALUE
+   BOUND
+   IGNORED
+   BODY))
+
+; Decode native term syntax, leaving constants unchanged and the call
+; heads of ordinary applications intact.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN NATIVE-LOGICAL-TERM (TERM)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)
+                  KEYWORD::HINTS
+                  (("Goal" KEYWORD::IN-THEORY
+                    (ACL2::DISABLE QUOTED-TERM-P NATIVE-MV-LET-DECLARATIONS
+                                   NATIVE-STATE-BINDING-P NATIVE-MV-LIST-WRAPPER-P
+                                   LIST-HAS-LENGTH-P ACL2::TRUE-LISTP)))))
+    (IF (IF (CONSP TERM) (NOT (QUOTED-TERM-P TERM)) (QUOTE NIL))
+        ((LAMBDA (HEAD ARGS TERM)
+           (IF (IF (EQUAL HEAD (QUOTE ACL2::MV))
+                   (IF (CONSP (CDR ARGS)) (ACL2::TRUE-LISTP ARGS) (QUOTE NIL))
+                   (QUOTE NIL))
+               (NATIVE-LOGICAL-ARGUMENTS ARGS (QUOTE T))
+               (IF (IF (EQUAL HEAD (QUOTE ACL2::SYNP))
+                       (LIST-HAS-LENGTH-P ARGS (QUOTE 3))
+                       (QUOTE NIL))
+                   (CONS
+                    HEAD
+                    (CONS
+                     (NATIVE-LOGICAL-TERM (CAR ARGS))
+                     (CONS
+                      (NATIVE-LOGICAL-TERM (CAR (CDR ARGS)))
+                      (CONS
+                       (NATIVE-SYNP-ARGUMENT (NATIVE-LOGICAL-TERM (CAR (CDR (CDR ARGS)))))
+                       (QUOTE NIL)))))
+                   (IF (IF (EQUAL HEAD (QUOTE COMMON-LISP::LET))
+                           (NATIVE-STATE-BINDING-P ARGS)
+                           (QUOTE NIL))
+                       (NATIVE-STATE-LET
+                        (NATIVE-LOGICAL-TERM (CAR (CDR (CAR (CAR ARGS)))))
+                        (NATIVE-LOGICAL-TERM (CAR (CDR ARGS))))
+                       (IF (EQUAL HEAD (QUOTE ACL2::MV-LET))
+                           ((LAMBDA (DECLARATIONS ARGS TERM)
+                              (IF DECLARATIONS
+                                  (NATIVE-MV-LET
+                                   (CAR ARGS)
+                                   (NATIVE-LOGICAL-TERM (CAR (CDR ARGS)))
+                                   (NATIVE-LOGICAL-TERM
+                                    (IF (CONSP (CDR (CDR (CDR ARGS))))
+                                        (CAR (CDR (CDR (CDR ARGS))))
+                                      (CAR (CDR (CDR ARGS)))))
+                                   (CDR DECLARATIONS))
+                                TERM))
+                            (NATIVE-MV-LET-DECLARATIONS ARGS) ARGS TERM)
+                           (IF (NATIVE-MV-LIST-WRAPPER-P HEAD ARGS)
+                               (NATIVE-LOGICAL-TERM (CAR (CDR (CDR (CAR ARGS)))))
+                               (IF (IF (LIST-HAS-LENGTH-P HEAD (QUOTE 3))
+                                       (EQUAL (CAR HEAD) (QUOTE LAMBDA))
+                                       (QUOTE NIL))
+                                   (CONS
+                                    (CONS
+                                     (CAR HEAD)
+                                     (CONS
+                                      (CAR (CDR HEAD))
+                                      (CONS
+                                       (NATIVE-LOGICAL-TERM (CAR (CDR (CDR HEAD))))
+                                       (QUOTE NIL))))
+                                    (NATIVE-LOGICAL-ARGUMENTS ARGS (QUOTE NIL)))
+                                   (CONS HEAD (NATIVE-LOGICAL-ARGUMENTS ARGS (QUOTE NIL))))))))))
+         (CAR TERM)
+         (CDR TERM) TERM)
+        TERM))
+  (COMMON-LISP::DEFUN NATIVE-LOGICAL-ARGUMENTS (TERMS MULTIPLE-RESULTS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERMS)))
+    (IF (CONSP TERMS)
+        ((LAMBDA (TERM REST MULTIPLE-RESULTS)
+           (IF MULTIPLE-RESULTS (BINARY-CALL (QUOTE CONS) TERM REST) (CONS TERM REST)))
+         (NATIVE-LOGICAL-TERM (CAR TERMS))
+         (NATIVE-LOGICAL-ARGUMENTS (CDR TERMS) MULTIPLE-RESULTS)
+         MULTIPLE-RESULTS)
+        (IF MULTIPLE-RESULTS (QUOTE (QUOTE NIL)) TERMS))))
+
+; == Native event data ==
+;
+; A parsed event is retained for repetition checks. These functions
+; extract the logical data that the proof rules use.
+
+; Read an xargs list. RULERS is empty before the first ruler declaration,
+; otherwise a singleton containing the declared ruler extenders.
+(ACL2::defun NATIVE-XARGS (ARGS RULERS)
+  (IF (EQUAL ARGS (QUOTE NIL))
+      (CONS (QUOTE T) RULERS)
+      (IF (IF (CONSP ARGS) (CONSP (CDR ARGS)) (QUOTE NIL))
+          ((LAMBDA (KEY VALUE RULERS ARGS)
+             (IF (EQUAL KEY (QUOTE KEYWORD::RULER-EXTENDERS))
+                 (IF (NOT RULERS)
+                     (NATIVE-XARGS (CDR (CDR ARGS)) (CONS VALUE (QUOTE NIL)))
+                     (QUOTE NIL))
+                 (IF (EQUAL KEY (QUOTE KEYWORD::MODE))
+                     (IF (EQUAL VALUE (QUOTE KEYWORD::LOGIC))
+                         (NATIVE-XARGS (CDR (CDR ARGS)) RULERS)
+                         (QUOTE NIL))
+                     (IF (EQUAL KEY (QUOTE KEYWORD::VERIFY-GUARDS))
+                         (IF (SYMBOLP VALUE)
+                             (NATIVE-XARGS (CDR (CDR ARGS)) RULERS)
+                             (QUOTE NIL))
+                         (IF (EQUAL KEY (QUOTE KEYWORD::NON-EXECUTABLE))
+                             (IF (IF (EQUAL VALUE (QUOTE NIL))
+                                     (QUOTE T)
+                                     (EQUAL VALUE (QUOTE T)))
+                                 (NATIVE-XARGS (CDR (CDR ARGS)) RULERS)
+                                 (QUOTE NIL))
+                             (IF (LIST-CONTAINS-P
+                                  KEY
+                                  (QUOTE
+                                   (KEYWORD::GUARD
+                                    KEYWORD::MEASURE
+                                    KEYWORD::STOBJS
+                                    KEYWORD::WELL-FOUNDED-RELATION)))
+                                 (NATIVE-XARGS (CDR (CDR ARGS)) RULERS)
+                                 (QUOTE NIL)))))))
+           (CAR ARGS)
+           (CAR (CDR ARGS))
+           RULERS
+           ARGS)
+          (QUOTE NIL))))
+
+(ACL2::defun NATIVE-DECLARATIONS (CLAUSES RULERS)
+  (IF (EQUAL CLAUSES (QUOTE NIL))
+      (CONS (QUOTE T) RULERS)
+      (IF (IF (CONSP CLAUSES) (CONSP (CAR CLAUSES)) (QUOTE NIL))
+          (IF (EQUAL (CAR (CAR CLAUSES)) (QUOTE ACL2::XARGS))
+              ((LAMBDA (RESULT CLAUSES)
+                 (IF RESULT (NATIVE-DECLARATIONS (CDR CLAUSES) (CDR RESULT)) (QUOTE NIL)))
+               (NATIVE-XARGS (CDR (CAR CLAUSES)) RULERS)
+               CLAUSES)
+              (IF (LIST-CONTAINS-P
+                   (CAR (CAR CLAUSES))
+                   (QUOTE (COMMON-LISP::IGNORE COMMON-LISP::IGNORABLE)))
+                  (IF (ALL-SYMBOLS-P (CDR (CAR CLAUSES)))
+                      (NATIVE-DECLARATIONS (CDR CLAUSES) RULERS)
+                      (QUOTE NIL))
+                  (QUOTE NIL)))
+          (QUOTE NIL))))
+
+; Return the ruler extenders and the final body after the declarations.
+(ACL2::defun NATIVE-DEFINITION-BODY (DATA RULERS)
+  (IF (LIST-HAS-LENGTH-P DATA (QUOTE 1))
+      (CONS (CAR RULERS) (CONS (NATIVE-LOGICAL-TERM (CAR DATA)) (QUOTE NIL)))
+      (IF (IF (CONSP DATA)
+              (IF (CONSP (CAR DATA))
+                  (EQUAL (CAR (CAR DATA)) (QUOTE COMMON-LISP::DECLARE))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          ((LAMBDA (RESULT DATA)
+             (IF RESULT (NATIVE-DEFINITION-BODY (CDR DATA) (CDR RESULT)) (QUOTE NIL)))
+           (NATIVE-DECLARATIONS (CDR (CAR DATA)) RULERS)
+           DATA)
+          (QUOTE NIL))))
+
+; Return (RULERS (NAME FORMALS BODY)) for the data of a native DEFUN.
+(ACL2::defun NATIVE-DEFINITION (DATA)
+  (IF (CONSP DATA)
+      (IF (CONSP (CDR DATA))
+          ((LAMBDA (RESULT DATA)
+             (IF RESULT
+                 (CONS
+                  (CAR RESULT)
+                  (CONS
+                   (CONS
+                    (CAR DATA)
+                    (CONS (CAR (CDR DATA)) (CONS (CAR (CDR RESULT)) (QUOTE NIL))))
+                   (QUOTE NIL)))
+                 (QUOTE NIL)))
+           (NATIVE-DEFINITION-BODY (CDR (CDR DATA)) (QUOTE NIL))
+           DATA)
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+; All members of a native mutual recursion use the same ruler extenders.
+(ACL2::defun NATIVE-DEFINITIONS (EVENTS RULERS REVERSED)
+  (IF (EQUAL EVENTS (QUOTE NIL))
+      (IF REVERSED
+          (CONS (QUOTE KEYWORD::DEFINE) (CONS RULERS (REVERSE-ONTO REVERSED (QUOTE NIL))))
+          (QUOTE NIL))
+      (IF (IF (CONSP EVENTS)
+              (IF (CONSP (CAR EVENTS))
+                  (EQUAL (CAR (CAR EVENTS)) (QUOTE COMMON-LISP::DEFUN))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          ((LAMBDA (FUNCTION REVERSED RULERS EVENTS)
+             (IF FUNCTION
+                 (IF (IF (NOT REVERSED) (QUOTE T) (EQUAL (CAR FUNCTION) RULERS))
+                     (NATIVE-DEFINITIONS
+                      (CDR EVENTS)
+                      (CAR FUNCTION)
+                      (CONS (CAR (CDR FUNCTION)) REVERSED))
+                     (QUOTE NIL))
+                 (QUOTE NIL)))
+           (NATIVE-DEFINITION (CDR (CAR EVENTS)))
+           REVERSED
+           RULERS
+           EVENTS)
+          (QUOTE NIL))))
+
+; Ordinary statement theorems may register a well-founded relation.
+; Constraint formulas and axioms always have NIL rule classes.
+(ACL2::defun NATIVE-FORMULA (DATA WELL-FOUNDED-RELATION-P)
+  (IF (CONSP DATA)
+      (IF (CONSP (CDR DATA))
+          (IF (IF (EQUAL (CDR (CDR DATA)) (QUOTE (KEYWORD::RULE-CLASSES NIL)))
+                  (QUOTE T)
+                  (IF WELL-FOUNDED-RELATION-P
+                      (EQUAL
+                       (CDR (CDR DATA))
+                       (QUOTE (KEYWORD::RULE-CLASSES KEYWORD::WELL-FOUNDED-RELATION)))
+                      (QUOTE NIL)))
+              (CONS (CAR DATA) (CONS (NATIVE-LOGICAL-TERM (CAR (CDR DATA))) (QUOTE NIL)))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-FORMULAS (EVENTS)
+  (IF (EQUAL EVENTS (QUOTE NIL))
+      (CONS (QUOTE T) (QUOTE NIL))
+      (IF (IF (CONSP EVENTS)
+              (IF (CONSP (CAR EVENTS))
+                  (EQUAL (CAR (CAR EVENTS)) (QUOTE ACL2::DEFTHM))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          ((LAMBDA (FIRST REST)
+             (IF FIRST
+                 (IF REST (CONS (QUOTE T) (CONS FIRST (CDR REST))) (QUOTE NIL))
+                 (QUOTE NIL)))
+           (NATIVE-FORMULA (CDR (CAR EVENTS)) (QUOTE NIL))
+           (NATIVE-FORMULAS (CDR EVENTS)))
+          (QUOTE NIL))))
+
+; Signature markers describe ordinary or single-threaded values.
+(ACL2::defun NATIVE-SIGNATURE-MARKER-P (MARKER)
+  (LIST-CONTAINS-P MARKER (QUOTE (COMMON-LISP::* ACL2::STATE))))
+
+(ACL2::defun NATIVE-SIGNATURE-MARKERS-P (MARKERS)
+  (IF (CONSP MARKERS)
+      (IF (NATIVE-SIGNATURE-MARKER-P (CAR MARKERS))
+          (NATIVE-SIGNATURE-MARKERS-P (CDR MARKERS))
+          (QUOTE NIL))
+      (EQUAL MARKERS (QUOTE NIL))))
+
+(ACL2::defun NATIVE-SIGNATURE-RESULT-P (RESULT)
+  (IF (NATIVE-SIGNATURE-MARKER-P RESULT)
+      (QUOTE T)
+      (IF (IF (CONSP RESULT)
+              (IF (EQUAL (CAR RESULT) (QUOTE ACL2::MV))
+                  (CONSP (CDR (CDR RESULT)))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (NATIVE-SIGNATURE-MARKERS-P (CDR RESULT))
+          (QUOTE NIL))))
+
+(ACL2::defun NATIVE-SIGNATURE-OPTION-P (KEY)
+  (LIST-CONTAINS-P KEY (QUOTE (KEYWORD::FORMALS KEYWORD::GUARD))))
+
+(ACL2::defun NATIVE-SIGNATURE-OPTIONS-P (OPTIONS)
+  (IF (EQUAL OPTIONS (QUOTE NIL))
+      (QUOTE T)
+      (IF (LIST-HAS-LENGTH-P OPTIONS (QUOTE 2))
+          (NATIVE-SIGNATURE-OPTION-P (CAR OPTIONS))
+          (IF (LIST-HAS-LENGTH-P OPTIONS (QUOTE 4))
+              (IF (NATIVE-SIGNATURE-OPTION-P (CAR OPTIONS))
+                  (IF (NATIVE-SIGNATURE-OPTION-P (CAR (CDR (CDR OPTIONS))))
+                      (NOT (EQUAL (CAR OPTIONS) (CAR (CDR (CDR OPTIONS)))))
+                      (QUOTE NIL))
+                  (QUOTE NIL))
+              (QUOTE NIL)))))
+
+; A signature contributes a function and its arity to the logic.
+(ACL2::defun NATIVE-SIGNATURE (SIGNATURE)
+  ((LAMBDA (CALL SIGNATURE)
+     (IF (CONSP SIGNATURE)
+         (IF (CONSP CALL)
+             (IF (SYMBOLP (CAR CALL))
+                 (IF (NATIVE-SIGNATURE-MARKERS-P (CDR CALL))
+                     (IF (EQUAL (CAR (CDR SIGNATURE)) (QUOTE ACL2::=>))
+                         (IF (NATIVE-SIGNATURE-RESULT-P (CAR (CDR (CDR SIGNATURE))))
+                             (IF (NATIVE-SIGNATURE-OPTIONS-P (CDR (CDR (CDR SIGNATURE))))
+                                 (CONS (CAR CALL) (CONS (LENGTH (CDR CALL)) (QUOTE NIL)))
+                                 (QUOTE NIL))
+                             (QUOTE NIL))
+                         (QUOTE NIL))
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (CAR SIGNATURE)
+   SIGNATURE))
+
+(ACL2::defun NATIVE-SIGNATURES (ROWS)
+  (IF (EQUAL ROWS (QUOTE NIL))
+      (CONS (QUOTE T) (QUOTE NIL))
+      (IF (CONSP ROWS)
+          ((LAMBDA (SIGNATURE REST)
+             (IF SIGNATURE
+                 (IF REST (CONS (QUOTE T) (CONS SIGNATURE (CDR REST))) (QUOTE NIL))
+                 (QUOTE NIL)))
+           (NATIVE-SIGNATURE (CAR ROWS))
+           (NATIVE-SIGNATURES (CDR ROWS)))
+          (QUOTE NIL))))
+
+; The local witnesses of a native encapsulate are admission context.
+; The proof supplies the witnesses for the constraint formulas.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN NATIVE-WITNESS-BODY-P (TERM AVAILABLE WORLD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (CONSP TERM)
+        ((LAMBDA (HEAD ARGS TERM AVAILABLE WORLD)
+           (IF (EQUAL HEAD (QUOTE QUOTE))
+               (QUOTED-TERM-P TERM)
+               (IF (IF (SYMBOLP HEAD)
+                       (IF HEAD
+                           (IF (NOT (EQUAL HEAD (QUOTE T)))
+                               (NOT (EQUAL (INPUT-SYMBOL-PACKAGE HEAD) (QUOTE "KEYWORD")))
+                               (QUOTE NIL))
+                           (QUOTE NIL))
+                       (QUOTE NIL))
+                   ((LAMBDA (LOCAL HEAD WORLD ARGS AVAILABLE)
+                      ((LAMBDA (ENTRY ARGS AVAILABLE WORLD)
+                         ((LAMBDA (ARITY ENTRY ARGS AVAILABLE WORLD)
+                            (IF ENTRY
+                                (IF ARITY
+                                    (IF (LIST-HAS-LENGTH-P ARGS ARITY)
+                                        (NATIVE-WITNESS-ARGS-P ARGS AVAILABLE WORLD)
+                                        (QUOTE NIL))
+                                    (QUOTE T))
+                                (QUOTE NIL)))
+                          (CAR ENTRY)
+                          ENTRY
+                          ARGS
+                          AVAILABLE
+                          WORLD))
+                       (IF LOCAL (CDR LOCAL) (WORLD-NAME-ENTRY HEAD WORLD))
+                       ARGS
+                       AVAILABLE
+                       WORLD))
+                    (FIND-BINDING HEAD AVAILABLE)
+                    HEAD
+                    WORLD
+                    ARGS
+                    AVAILABLE)
+                   (IF (IF (LIST-HAS-LENGTH-P HEAD (QUOTE 3))
+                           (IF (EQUAL (CAR HEAD) (QUOTE LAMBDA))
+                               (IF (ALL-SYMBOLS-P (CAR (CDR HEAD)))
+                                   (LIST-HAS-LENGTH-P ARGS (LENGTH (CAR (CDR HEAD))))
+                                   (QUOTE NIL))
+                               (QUOTE NIL))
+                           (QUOTE NIL))
+                       (IF (NATIVE-WITNESS-BODY-P (CAR (CDR (CDR HEAD))) AVAILABLE WORLD)
+                           (NATIVE-WITNESS-ARGS-P ARGS AVAILABLE WORLD)
+                           (QUOTE NIL))
+                       (QUOTE NIL)))))
+         (CAR TERM)
+         (CDR TERM)
+         TERM
+         AVAILABLE
+         WORLD)
+        (QUOTE T)))
+  (COMMON-LISP::DEFUN NATIVE-WITNESS-ARGS-P (ARGS AVAILABLE WORLD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT ARGS)))
+    (IF (CONSP ARGS)
+        (IF (NATIVE-WITNESS-BODY-P (CAR ARGS) AVAILABLE WORLD)
+            (NATIVE-WITNESS-ARGS-P (CDR ARGS) AVAILABLE WORLD)
+            (QUOTE NIL))
+        (EQUAL ARGS (QUOTE NIL)))))
+
+(ACL2::defun REMOVE-NATIVE-SIGNATURE (NAME SIGNATURES)
+  (IF (CONSP SIGNATURES)
+      (IF (EQUAL NAME (CAR (CAR SIGNATURES)))
+          (CDR SIGNATURES)
+          (CONS (CAR SIGNATURES) (REMOVE-NATIVE-SIGNATURE NAME (CDR SIGNATURES))))
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-WITNESS (EVENT)
+  (IF (LIST-HAS-LENGTH-P EVENT (QUOTE 2))
+      (IF (EQUAL (CAR EVENT) (QUOTE ACL2::LOCAL))
+          (IF (CONSP (CAR (CDR EVENT)))
+              (IF (EQUAL (CAR (CAR (CDR EVENT))) (QUOTE COMMON-LISP::DEFUN))
+                  (NATIVE-DEFINITION (CDR (CAR (CDR EVENT))))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-WITNESSES (EVENTS PENDING AVAILABLE WORLD)
+  (IF (CONSP PENDING)
+      (IF (CONSP EVENTS)
+          ((LAMBDA (WITNESS PENDING WORLD AVAILABLE EVENTS)
+             (IF WITNESS
+                 ((LAMBDA (DEFINITION PENDING WORLD AVAILABLE EVENTS)
+                    ((LAMBDA (NAME PENDING DEFINITION WORLD AVAILABLE EVENTS)
+                       ((LAMBDA (SIGNATURE DEFINITION WORLD NAME AVAILABLE EVENTS PENDING)
+                          ((LAMBDA (FORMALS SIGNATURE WORLD NAME AVAILABLE DEFINITION EVENTS PENDING)
+                             (IF SIGNATURE
+                                 (IF (DISTINCT-VARIABLES-P FORMALS (QUOTE NIL) WORLD)
+                                     (IF (LIST-HAS-LENGTH-P FORMALS (CAR (CDR SIGNATURE)))
+                                         ((LAMBDA (KNOWN DEFINITION WORLD EVENTS NAME PENDING)
+                                            (IF (NATIVE-WITNESS-BODY-P
+                                                 (DEFINITION-BODY DEFINITION)
+                                                 KNOWN
+                                                 WORLD)
+                                                (NATIVE-WITNESSES
+                                                 (CDR EVENTS)
+                                                 (REMOVE-NATIVE-SIGNATURE NAME PENDING)
+                                                 KNOWN
+                                                 WORLD)
+                                                (QUOTE NIL)))
+                                          (CONS (CONS NAME (CDR SIGNATURE)) AVAILABLE)
+                                          DEFINITION
+                                          WORLD
+                                          EVENTS
+                                          NAME
+                                          PENDING)
+                                         (QUOTE NIL))
+                                     (QUOTE NIL))
+                                 (QUOTE NIL)))
+                           (DEFINITION-FORMALS DEFINITION)
+                           SIGNATURE
+                           WORLD
+                           NAME
+                           AVAILABLE
+                           DEFINITION
+                           EVENTS
+                           PENDING))
+                        (FIND-BINDING NAME PENDING)
+                        DEFINITION
+                        WORLD
+                        NAME
+                        AVAILABLE
+                        EVENTS
+                        PENDING))
+                     (CAR DEFINITION)
+                     PENDING
+                     DEFINITION
+                     WORLD
+                     AVAILABLE
+                     EVENTS))
+                  (CAR (CDR WITNESS))
+                  PENDING
+                  WORLD
+                  AVAILABLE
+                  EVENTS)
+                 (QUOTE NIL)))
+           (NATIVE-WITNESS (CAR EVENTS))
+           PENDING
+           WORLD
+           AVAILABLE
+           EVENTS)
+          (QUOTE NIL))
+      (NATIVE-FORMULAS EVENTS)))
+
+(ACL2::defun NATIVE-CONSTRAINT (DATA WORLD)
+  ((LAMBDA (SIGNATURES DATA WORLD)
+     (IF SIGNATURES
+         ((LAMBDA (FORMULAS SIGNATURES)
+            (IF FORMULAS
+                (CONS
+                 (QUOTE KEYWORD::CONSTRAIN)
+                 (CONS SIGNATURES (CONS (CDR FORMULAS) (QUOTE NIL))))
+                (QUOTE NIL)))
+          (NATIVE-WITNESSES (CDR DATA) SIGNATURES (QUOTE NIL) WORLD)
+          SIGNATURES)
+         (QUOTE NIL)))
+   (CDR (NATIVE-SIGNATURES (CAR DATA)))
+   DATA
+   WORLD))
+
+; Split a reversed variable name at its decimal suffix. Return the
+; character list of the root and the suffix's value, or zero.
+(ACL2::defun NATIVE-CHOICE-NAME-PARTS (REVERSED SUFFIX PLACE)
+  (IF (CONSP REVERSED)
+      ((LAMBDA (CODE REVERSED SUFFIX PLACE)
+         (IF (IF (NOT (< CODE (QUOTE 48))) (NOT (< (QUOTE 57) CODE)) (QUOTE NIL))
+             (NATIVE-CHOICE-NAME-PARTS
+              (CDR REVERSED)
+              (BINARY-+ SUFFIX (BINARY-* PLACE (BINARY-+ CODE (QUOTE -48))))
+              (BINARY-* PLACE (QUOTE 10)))
+             (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) SUFFIX)))
+       (CHAR-CODE (CAR REVERSED))
+       REVERSED
+       SUFFIX
+       PLACE)
+      (CONS (QUOTE NIL) SUFFIX)))
+
+(ACL2::defun NATIVE-CHOICE-FRESH-VARIABLE (PACKAGE ROOT INDEX LEFT AVOID WORLD)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX LEFT)))
+  (IF (POSITIVE-INTEGER-P LEFT)
+      ((LAMBDA (NAME AVOID WORLD PACKAGE ROOT INDEX LEFT)
+         (IF (IF (NOT (LIST-CONTAINS-P NAME AVOID)) (VARIABLE-P NAME WORLD) (QUOTE NIL))
+             NAME
+             (NATIVE-CHOICE-FRESH-VARIABLE
+              PACKAGE
+              ROOT
+              (BINARY-+ INDEX (QUOTE 1))
+              (BINARY-+ LEFT (QUOTE -1))
+              AVOID
+              WORLD)))
+       (INTERN-INPUT-SYMBOL (JOIN-TEXT ROOT (DECIMAL-TEXT INDEX)) PACKAGE WORLD)
+       AVOID
+       WORLD
+       PACKAGE
+       ROOT
+       INDEX
+       LEFT)
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-CHOICE-ROOT (NAME)
+  (IF (IF NAME (LIST-CONTAINS-P (CAR NAME) (QUOTE (#\* #\&))) (QUOTE T))
+      (COERCE (CONS (QUOTE #\V) NAME) (QUOTE STRING))
+      (COERCE NAME (QUOTE STRING))))
+
+(ACL2::defun NATIVE-CHOICE-VARIABLE (VARIABLE AVOID WORLD)
+  ((LAMBDA (PACKAGE VARIABLE WORLD AVOID)
+     ((LAMBDA (HOME VARIABLE WORLD AVOID)
+        ((LAMBDA (REVERSED HOME WORLD AVOID)
+           ((LAMBDA (PARTS HOME WORLD AVOID)
+              ((LAMBDA (IMPORTS HOME PARTS AVOID WORLD)
+                 (NATIVE-CHOICE-FRESH-VARIABLE
+                  HOME
+                  (NATIVE-CHOICE-ROOT (CAR PARTS))
+                  (BINARY-+ (QUOTE 1) (CDR PARTS))
+                  (BINARY-+ (QUOTE 1) (BINARY-+ (LENGTH AVOID) (LENGTH IMPORTS)))
+                  AVOID
+                  WORLD))
+               (PACKAGE-IMPORTS (FIND-PACKAGE HOME (WORLD-PACKAGES WORLD)))
+               HOME
+               PARTS
+               AVOID
+               WORLD))
+            (NATIVE-CHOICE-NAME-PARTS REVERSED (QUOTE 0) (QUOTE 1))
+            HOME
+            WORLD
+            AVOID))
+         (REVERSE-ONTO (COERCE (INPUT-SYMBOL-NAME VARIABLE) (QUOTE LIST)) (QUOTE NIL))
+         HOME
+         WORLD
+         AVOID))
+      (IF (EQUAL PACKAGE (QUOTE "COMMON-LISP")) (QUOTE "ACL2") PACKAGE)
+      VARIABLE
+      WORLD
+      AVOID))
+   (INPUT-SYMBOL-PACKAGE VARIABLE)
+   VARIABLE
+   WORLD
+   AVOID))
+
+; ACL2's second choice tuple avoids the bound and free variables and all
+; preceding members of the generated tuple.
+(ACL2::defun NATIVE-CHOICE-VARIABLES (FREE AVOID WORLD)
+  (IF (CONSP FREE)
+      ((LAMBDA (VARIABLE FREE AVOID WORLD)
+         (CONS VARIABLE (NATIVE-CHOICE-VARIABLES (CDR FREE) (CONS VARIABLE AVOID) WORLD)))
+       (NATIVE-CHOICE-VARIABLE (CAR FREE) AVOID WORLD)
+       FREE
+       AVOID
+       WORLD)
+      (QUOTE NIL)))
+
+(ACL2::defun NATIVE-CHOICE (DATA WORLD)
+  ((LAMBDA (NAME BOUND FREE BODY OPTIONS DATA WORLD)
+     (IF (LIST-HAS-LENGTH-P DATA (QUOTE 4))
+         (CONS
+          (QUOTE KEYWORD::CHOOSE)
+          (CONS NAME (CONS BOUND (CONS FREE (CONS BODY (CONS (QUOTE NIL) (QUOTE NIL)))))))
+         (IF (IF (EQUAL OPTIONS (QUOTE (KEYWORD::STRENGTHEN T)))
+                 (IF (ALL-SYMBOLS-P BOUND) (ALL-SYMBOLS-P FREE) (QUOTE NIL))
+                 (QUOTE NIL))
+             (IF FREE
+                 (CONS
+                  (QUOTE KEYWORD::CHOOSE)
+                  (CONS
+                   NAME
+                   (CONS
+                    BOUND
+                    (CONS
+                     FREE
+                     (CONS
+                      BODY
+                      (CONS
+                       (NATIVE-CHOICE-VARIABLES FREE (JOIN-LISTS BOUND FREE) WORLD)
+                       (QUOTE NIL)))))))
+                 (CONS
+                  (QUOTE KEYWORD::CHOOSE)
+                  (CONS
+                   NAME
+                   (CONS
+                    BOUND
+                    (CONS FREE (CONS BODY (CONS (QUOTE NIL) (CONS (QUOTE T) (QUOTE NIL)))))))))
+             (QUOTE NIL))))
+   (CAR DATA)
+   (CAR (CDR DATA))
+   (CAR (CDR (CDR DATA)))
+   (NATIVE-LOGICAL-TERM (CAR (CDR (CDR (CDR DATA)))))
+   (CDR (CDR (CDR (CDR DATA))))
+   DATA
+   WORLD))
+
+(ACL2::defun NATIVE-PACKAGE (DATA)
+  ((LAMBDA (IMPORTS OPTIONS DATA)
+     (IF (QUOTED-TERM-P IMPORTS)
+         (IF (IF (EQUAL OPTIONS (QUOTE NIL)) (QUOTE T) (EQUAL OPTIONS (QUOTE (NIL NIL T))))
+             (CONS
+              (IF OPTIONS (QUOTE KEYWORD::HIDDEN-PACKAGE) (QUOTE KEYWORD::PACKAGE))
+              (CONS (CAR DATA) (CONS (CAR (CDR IMPORTS)) (QUOTE NIL))))
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (CAR (CDR DATA))
+   (CDR (CDR DATA))
+   DATA))
+
+(ACL2::defun NATIVE-THEOREM (DATA AXIOM-P)
+  ((LAMBDA (FORMULA AXIOM-P)
+     (IF FORMULA
+         (CONS (IF AXIOM-P (QUOTE KEYWORD::AXIOM) (QUOTE KEYWORD::THEOREM)) FORMULA)
+         (QUOTE NIL)))
+   (NATIVE-FORMULA DATA (NOT AXIOM-P))
+   AXIOM-P))
+
+(ACL2::defun NATIVE-EVENT-DATA (EVENT WORLD)
+  ((LAMBDA (WORD DATA WORLD EVENT)
+     (IF (EQUAL WORD (QUOTE KEYWORD::DEFPKG))
+         (NATIVE-PACKAGE DATA)
+         (IF (EQUAL WORD (QUOTE KEYWORD::DEFUN))
+             ((LAMBDA (DEFINITION)
+                (IF DEFINITION (CONS (QUOTE KEYWORD::DEFINE) DEFINITION) (QUOTE NIL)))
+              (NATIVE-DEFINITION DATA))
+             (IF (EQUAL WORD (QUOTE KEYWORD::MUTUAL-RECURSION))
+                 ((LAMBDA (FORM WORLD)
+                    ((LAMBDA (DEFINITIONS FORM WORLD)
+                       (IF FORM
+                           (IF (IF (IF (WORLD-BOGUS-MUTUAL-RECURSION-P WORLD)
+                                       (QUOTE T)
+                                       (NOT (CONSP (CDR DEFINITIONS))))
+                                   (QUOTE T)
+                                   (CLIQUE-MEMBERS-CALL-P
+                                    DEFINITIONS
+                                    (ROW-NAMES DEFINITIONS)))
+                               FORM
+                               (QUOTE NIL))
+                           (QUOTE NIL)))
+                     (CDR (CDR FORM))
+                     FORM
+                     WORLD))
+                  (NATIVE-DEFINITIONS DATA (QUOTE NIL) (QUOTE NIL))
+                  WORLD)
+                 (IF (EQUAL WORD (QUOTE KEYWORD::BOGUS-MUTUAL-RECURSION))
+                     (IF (DECLARATION-SETTING-P DATA) EVENT (QUOTE NIL))
+                     (IF (EQUAL WORD (QUOTE KEYWORD::VERIFY-TERMINATION))
+                         (IF (CONSP DATA)
+                             (IF (SYMBOLP (CAR DATA))
+                                 (IF (ACL2::TRUE-LISTP DATA) EVENT (QUOTE NIL))
+                                 (QUOTE NIL))
+                             (QUOTE NIL))
+                         (IF (EQUAL WORD (QUOTE KEYWORD::DEFSTOBJ))
+                             (IF (LIST-HAS-LENGTH-P DATA (QUOTE 1))
+                                 (IF (SYMBOLP (CAR DATA)) EVENT (QUOTE NIL))
+                                 (QUOTE NIL))
+                             (IF (EQUAL WORD (QUOTE KEYWORD::DEFTHM))
+                                 (NATIVE-THEOREM DATA (QUOTE NIL))
+                                 (IF (EQUAL WORD (QUOTE KEYWORD::DEFAXIOM))
+                                     (NATIVE-THEOREM DATA (QUOTE T))
+                                     (IF (EQUAL WORD (QUOTE KEYWORD::DEFMACRO))
+                                         (IF (CONSP DATA)
+                                             (IF (EQUAL (CDR DATA) (QUOTE (NIL NIL)))
+                                                 (CONS
+                                                  (QUOTE KEYWORD::RESERVE)
+                                                  (CONS (CAR DATA) (QUOTE NIL)))
+                                                 (QUOTE NIL))
+                                             (QUOTE NIL))
+                                         (IF (EQUAL WORD (QUOTE KEYWORD::ENCAPSULATE))
+                                             (NATIVE-CONSTRAINT DATA WORLD)
+                                             (IF (EQUAL WORD (QUOTE KEYWORD::DEFCHOOSE))
+                                                 (NATIVE-CHOICE DATA WORLD)
+                                                 (QUOTE NIL)))))))))))))
+   (CAR EVENT)
+   (CDR EVENT)
+   WORLD
+   EVENT))
+
+; == Admission stages ==
+
+; The definitions in a define FORM (spec/formats.md, section 4).
+(ACL2::defun STATEMENT-DEFINITIONS (FORM)
+  (CDR (CDR FORM)))
+
+; The constrained functions in FORM (spec/formats.md, section 4).
+(ACL2::defun STATEMENT-CONSTRAINED-FUNCTIONS (FORM)
+  (CAR (CDR FORM)))
+
+; The constrained formulas in FORM (spec/formats.md, section 4).
+(ACL2::defun STATEMENT-CONSTRAINED-FORMULAS (FORM)
+  (CAR (CDR (CDR FORM))))
+
+; The primary symbol introduced by FORM. Package names are indexed
+; separately by their strings (spec/logic.md, section 6).
+(ACL2::defun STATEMENT-PRIMARY-NAME (FORM)
+  (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::DEFINE))
+      (CAR (CAR (STATEMENT-DEFINITIONS FORM)))
+    (IF (EQUAL (CAR FORM) (QUOTE KEYWORD::CONSTRAIN))
+        (CAR (CAR (STATEMENT-CONSTRAINED-FUNCTIONS FORM)))
+      (FACT-STATEMENT-NAME FORM))))
+
+; == Native ground declarations ==
+;
+; The ground theory supplies ACL2's initial packages, definitions and
+; clauses in their written order (spec/formats.md, section 4).
+
+(ACL2::defun LOAD-GROUND-PACKAGE (NAME IMPORTS HIDDEN WORLD)
+  (IF (IF (STRINGP NAME) (ALL-SYMBOLS-P IMPORTS) (QUOTE NIL))
+      ((LAMBDA (WITNESS IMPORTS NAME HIDDEN WORLD)
+         (IF (IF WITNESS (EQUAL IMPORTS (ACL2::PKG-IMPORTS NAME)) (QUOTE T))
+             ((LAMBDA (ADMITTED HIDDEN NAME IMPORTS)
+                (IF (IF HIDDEN (QUOTE T) (EQUAL NAME (QUOTE "COMMON-LISP")))
+                    ADMITTED
+                    (REGISTER-NAME
+                     (PACKAGE-RULE-NAME NAME ADMITTED)
+                     (QUOTE NIL)
+                     (QUOTE NIL)
+                     (PACKAGE-AXIOM-FACT NAME IMPORTS)
+                     (QUOTE NIL)
+                     ADMITTED)))
+              (INSTALL-STARTUP-PACKAGE NAME IMPORTS HIDDEN WITNESS WORLD)
+              HIDDEN
+              NAME
+              IMPORTS)
+             (QUOTE NIL)))
+       (NATIVE-INPUT-PACKAGE-ANCHOR NAME)
+       IMPORTS
+       NAME
+       HIDDEN
+       WORLD)
+      (QUOTE NIL)))
+
+; A startup name stays occupied until a permitted audit or
+; reclassification replaces its record.
+(ACL2::defun RESERVE-GROUND-NAMES (NAMES WORLD)
+  (IF (CONSP NAMES)
+      (RESERVE-GROUND-NAMES
+       (CDR NAMES)
+       (IF (WORLD-NAME-ENTRY (CAR NAMES) WORLD)
+           WORLD
+           (REGISTER-NAME
+            (CAR NAMES)
+            (QUOTE NIL)
+            (QUOTE NIL)
+            (QUOTE NIL)
+            (QUOTE (KEYWORD::INITIAL-NAME))
+            WORLD)))
+      WORLD))
+
+(ACL2::defun LOAD-PRIMITIVE-ARITIES (ROWS WORLD)
+  (IF (CONSP ROWS)
+      (LOAD-PRIMITIVE-ARITIES
+       (CDR ROWS)
+       (REGISTER-NAME
+        (CAR (CAR ROWS))
+        (CAR (CDR (CAR ROWS)))
+        (QUOTE T)
+        (QUOTE NIL)
+        (QUOTE NIL)
+        WORLD))
+      WORLD))
+
+; A reclassification record contains the full VERIFY-TERMINATION
+; argument list, the ruler extenders and the translated definitions.
+(ACL2::defun INITIAL-UPGRADE-RECORD-P (RECORD)
+  (IF (CONSP RECORD)
+      (IF (CONSP (CAR RECORD))
+          (IF (SYMBOLP (CAR (CAR RECORD)))
+              (IF (ACL2::TRUE-LISTP (CAR RECORD))
+                  (IF (CONSP (CDR RECORD))
+                      (IF (RULERS-P (CAR (CDR RECORD)))
+                          (IF (CONSP (CDR (CDR RECORD)))
+                              (IF (DEFINITIONS-SHAPED-P (CDR (CDR RECORD)))
+                                  (EQUAL (CAR (CAR RECORD)) (CAR (CAR (CDR (CDR RECORD)))))
+                                  (QUOTE NIL))
+                              (QUOTE NIL))
+                          (QUOTE NIL))
+                      (QUOTE NIL))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+(ACL2::defun LOAD-INITIAL-UPGRADES (RECORDS WORLD)
+  (IF (EQUAL RECORDS (QUOTE NIL))
+      WORLD
+      (IF (IF (CONSP RECORDS) (INITIAL-UPGRADE-RECORD-P (CAR RECORDS)) (QUOTE NIL))
+          (LOAD-INITIAL-UPGRADES
+           (CDR RECORDS)
+           (REGISTER-NAME
+            (CAR (CAR (CAR RECORDS)))
+            (QUOTE NIL)
+            (QUOTE NIL)
+            (QUOTE NIL)
+            (CONS (QUOTE KEYWORD::INITIAL-DEFINITION) (CAR RECORDS))
+            WORLD))
+          (QUOTE NIL))))
+
+(ACL2::defun LOAD-GROUND-CONSTANT (NAME VALUE WORLD)
+  (IF (EQUAL NAME (QUOTE ACL2::*BOYMOO-PRIMITIVE-ARITIES*))
+      (IF (CONSTRAINED-FUNCTIONS-SHAPED-P VALUE)
+          (LOAD-PRIMITIVE-ARITIES VALUE WORLD)
+          (QUOTE NIL))
+      (IF (EQUAL NAME (QUOTE ACL2::*COMMON-LISP-SPECIALS-AND-CONSTANTS*))
+          (IF (ALL-SYMBOLS-P VALUE)
+              (WITH-WORLD-GROUND-DATA
+               VALUE
+               (CAR (CDR (WORLD-GROUND-DATA WORLD)))
+               (CAR (CDR (CDR (WORLD-GROUND-DATA WORLD))))
+               WORLD)
+              (QUOTE NIL))
+          (IF (EQUAL NAME (QUOTE ACL2::*BOYMOO-INITIAL-NAMES*))
+              (IF (ALL-SYMBOLS-P VALUE) (RESERVE-GROUND-NAMES VALUE WORLD) (QUOTE NIL))
+              (IF (EQUAL NAME (QUOTE ACL2::*BOYMOO-INITIAL-UPGRADES*))
+                  (LOAD-INITIAL-UPGRADES VALUE WORLD)
+                  (QUOTE NIL))))))
+
+(ACL2::defun GROUND-LOWERCASE (CHARACTERS)
+  (IF (CONSP CHARACTERS)
+      ((LAMBDA (CODE CHARACTERS)
+         (CONS
+          (IF (IF (NOT (< CODE (QUOTE 65))) (NOT (< (QUOTE 90) CODE)) (QUOTE NIL))
+              (CODE-CHAR (BINARY-+ CODE (QUOTE 32)))
+              (CAR CHARACTERS))
+          (GROUND-LOWERCASE (CDR CHARACTERS))))
+       (CHAR-CODE (CAR CHARACTERS))
+       CHARACTERS)
+      (QUOTE NIL)))
+
+; The BM-CLAUSE- theorems have lower-case string names in certificates.
+(ACL2::defun GROUND-THEOREM-NAME (SYMBOL)
+  ((LAMBDA (NAME SYMBOL)
+     ((LAMBDA (END SYMBOL NAME)
+        ((LAMBDA (PREFIX SYMBOL END NAME)
+           (IF (IF (EQUAL (INPUT-SYMBOL-PACKAGE SYMBOL) (QUOTE "ACL2"))
+                   (IF (NOT (< END PREFIX))
+                       (EQUAL (SUBSEQ NAME (QUOTE 0) PREFIX) (QUOTE "BM-CLAUSE-"))
+                       (QUOTE NIL))
+                   (QUOTE NIL))
+               (COERCE
+                (GROUND-LOWERCASE (COERCE (SUBSEQ NAME PREFIX END) (QUOTE LIST)))
+                (QUOTE STRING))
+               SYMBOL))
+         (LENGTH (QUOTE "BM-CLAUSE-"))
+         SYMBOL
+         END
+         NAME))
+      (LENGTH NAME)
+      SYMBOL
+      NAME))
+   (INPUT-SYMBOL-NAME SYMBOL)
+   SYMBOL))
+
+(ACL2::defun GROUND-LITERALS (FORMULA)
+  (IF (IF (CONSP FORMULA)
+          (IF (EQUAL (CAR FORMULA) (QUOTE COMMON-LISP::OR))
+              (ACL2::TRUE-LISTP (CDR FORMULA))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (CDR FORMULA)
+      (CONS FORMULA (QUOTE NIL))))
+
+(ACL2::defun LOAD-GROUND-CHOICE (FORM WORLD)
+  ((LAMBDA (NAME BOUND FREE BODY FREE-ALTERNATE STRONG WORLD)
+     (IF (SYMBOLP NAME)
+         (IF (ACL2::TRUE-LISTP BOUND)
+             (REGISTER-NAME
+              NAME
+              (LENGTH FREE)
+              (QUOTE NIL)
+              (UNIT-CLAUSE-RESULT
+               (CHOICE-AXIOM NAME BOUND FREE BODY FREE-ALTERNATE STRONG))
+              (QUOTE NIL)
+              WORLD)
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (CAR (CDR FORM))
+   (CAR (CDR (CDR FORM)))
+   (CAR (CDR (CDR (CDR FORM))))
+   (CAR (CDR (CDR (CDR (CDR FORM)))))
+   (ELEMENT-AT-POSITION (QUOTE 6) FORM)
+   (ELEMENT-AT-POSITION (QUOTE 7) FORM)
+   WORLD))
+
+(ACL2::defun LOAD-GROUND-CONSTRAINT (FORM WORLD)
+  ((LAMBDA (FUNCTIONS FORMULAS WORLD)
+     (IF (CONSTRAINED-FUNCTIONS-SHAPED-P FUNCTIONS)
+         (IF (ALL-SYMBOLS-P (ROW-NAMES FORMULAS))
+             (INSTALL-CONSTRAINT FUNCTIONS FORMULAS (QUOTE NIL) WORLD)
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (STATEMENT-CONSTRAINED-FUNCTIONS FORM)
+   (STATEMENT-CONSTRAINED-FORMULAS FORM)
+   WORLD))
+
+(ACL2::defun LOAD-GROUND-EVENT (WORD FORM WORLD)
+  ((LAMBDA (NAME VALUE WORD WORLD FORM)
+     (IF (EQUAL WORD (QUOTE KEYWORD::PACKAGE))
+         (LOAD-GROUND-PACKAGE NAME VALUE (QUOTE NIL) WORLD)
+         (IF (EQUAL WORD (QUOTE KEYWORD::HIDDEN-PACKAGE))
+             (LOAD-GROUND-PACKAGE NAME VALUE (QUOTE T) WORLD)
+             (IF (EQUAL WORD (QUOTE KEYWORD::DEFINE))
+                 (IF (DEFINITIONS-SHAPED-P (STATEMENT-DEFINITIONS FORM))
+                     (IF (ALL-SYMBOLS-P (ROW-NAMES (STATEMENT-DEFINITIONS FORM)))
+                         (INSTALL-DEFINITIONS
+                          (STATEMENT-DEFINITIONS FORM)
+                          (QUOTE NIL)
+                          WORLD)
+                         (QUOTE NIL))
+                     (QUOTE NIL))
+                 (IF (EQUAL WORD (QUOTE KEYWORD::BOGUS-MUTUAL-RECURSION))
+                     (WITH-WORLD-BOGUS-MUTUAL-RECURSION NAME WORLD)
+                     (IF (EQUAL WORD (QUOTE KEYWORD::CONSTRAIN))
+                         (LOAD-GROUND-CONSTRAINT FORM WORLD)
+                         (IF (EQUAL WORD (QUOTE KEYWORD::CHOOSE))
+                             (LOAD-GROUND-CHOICE FORM WORLD)
+                             (IF (EQUAL WORD (QUOTE KEYWORD::RESERVE))
+                                 (IF (SYMBOLP NAME)
+                                     (REGISTER-NAME
+                                      NAME
+                                      (QUOTE NIL)
+                                      (QUOTE NIL)
+                                      (QUOTE NIL)
+                                      (QUOTE NIL)
+                                      WORLD)
+                                     (QUOTE NIL))
+                                 (IF (EQUAL WORD (QUOTE KEYWORD::THEOREM))
+                                     (IF (SYMBOLP NAME)
+                                         (LOAD-GROUND-FACT
+                                          (GROUND-THEOREM-NAME NAME)
+                                          (GROUND-LITERALS VALUE)
+                                          WORLD)
+                                         (QUOTE NIL))
+                                     (IF (EQUAL WORD (QUOTE KEYWORD::AXIOM))
+                                         (IF (SYMBOLP NAME)
+                                             (LOAD-GROUND-FACT
+                                              NAME
+                                              (GROUND-LITERALS VALUE)
+                                              WORLD)
+                                             (QUOTE NIL))
+                                         (QUOTE NIL)))))))))))
+   (CAR (CDR FORM))
+   (CAR (CDR (CDR FORM)))
+   WORD
+   WORLD
+   FORM))
+
+(ACL2::defun LOAD-GROUND-FORM (EVENT WORLD)
+  (IF (EQUAL (CAR EVENT) (QUOTE KEYWORD::DEFCONST))
+      (IF (LIST-HAS-LENGTH-P (CDR EVENT) (QUOTE 2))
+          (IF (QUOTED-TERM-P (CAR (CDR (CDR EVENT))))
+              (LOAD-GROUND-CONSTANT
+               (CAR (CDR EVENT))
+               (CAR (CDR (CAR (CDR (CDR EVENT)))))
+               WORLD)
+              (QUOTE NIL))
+          (QUOTE NIL))
+      ((LAMBDA (FORM WORLD)
+         (IF FORM (LOAD-GROUND-EVENT (CAR FORM) FORM WORLD) (QUOTE NIL)))
+       (NATIVE-EVENT-DATA EVENT WORLD)
+       WORLD)))
+
+; == Native admission ==
+
+(ACL2::defun REMOVE-NAME-RECORD (NAME WORLD)
+  (WITH-WORLD-NAMES
+   (NAME-TABLE-SET
+    NAME
+    (QUOTE NIL)
+    (SYMBOL-BUCKET NAME)
+    (NAME-BUCKET-WIDTHS)
+    (WORLD-NAMES WORLD))
+   WORLD))
+
+; Release only the stock names that an audit or reclassification is
+; permitted to introduce. An audit's named constraints can be new.
+(ACL2::defun RELEASE-INITIAL-NAMES (NAMES REQUIRED-P WORLD)
+  (IF (CONSP NAMES)
+      ((LAMBDA (NAME WORLD NAMES REQUIRED-P)
+         (IF (EQUAL (NAME-ORIGIN-FORM NAME WORLD) (QUOTE (KEYWORD::INITIAL-NAME)))
+             (RELEASE-INITIAL-NAMES (CDR NAMES) REQUIRED-P (REMOVE-NAME-RECORD NAME WORLD))
+             (IF (IF (NOT REQUIRED-P)
+                     (IF (SYMBOLP NAME) (NOT (WORLD-NAME-ENTRY NAME WORLD)) (QUOTE NIL))
+                     (QUOTE NIL))
+                 (RELEASE-INITIAL-NAMES (CDR NAMES) REQUIRED-P WORLD)
+                 (QUOTE NIL))))
+       (CAR NAMES)
+       WORLD
+       NAMES
+       REQUIRED-P)
+      WORLD))
+
+(ACL2::defun ADMIT-UPGRADE (DATA ORIGINAL WORLD)
+  ((LAMBDA (NAME WORLD DATA ORIGINAL)
+     ((LAMBDA (ENTRY DATA NAME WORLD ORIGINAL)
+        (IF (EQUAL (CAR ENTRY) (QUOTE KEYWORD::INITIAL-DEFINITION))
+            (IF (EQUAL DATA (CAR (CDR ENTRY)))
+                ((LAMBDA (DEFINITION NAME WORLD ORIGINAL)
+                   ((LAMBDA (NAMES NAME WORLD DEFINITION ORIGINAL)
+                      ((LAMBDA (RELEASED DEFINITION ORIGINAL)
+                         (IF RELEASED
+                             (ADMIT-DEFINE
+                              (CONS (QUOTE KEYWORD::DEFINE) DEFINITION)
+                              ORIGINAL
+                              (QUOTE KEYWORD::STATEMENTS)
+                              RELEASED)
+                             (QUOTE NIL)))
+                       (RELEASE-INITIAL-NAMES
+                        (CDR NAMES)
+                        (QUOTE T)
+                        (REMOVE-NAME-RECORD NAME WORLD))
+                       DEFINITION
+                       ORIGINAL))
+                    (ROW-NAMES (CDR DEFINITION))
+                    NAME
+                    WORLD
+                    DEFINITION
+                    ORIGINAL))
+                 (CDR (CDR ENTRY))
+                 NAME
+                 WORLD
+                 ORIGINAL)
+                (QUOTE NIL))
+            (QUOTE NIL)))
+      (NAME-ORIGIN-FORM NAME WORLD)
+      DATA
+      NAME
+      WORLD
+      ORIGINAL))
+   (CAR DATA)
+   WORLD
+   DATA
+   ORIGINAL))
+
+; The two functions of a fieldless single-threaded object use ACL2's
+; default generated names and equations.
+(ACL2::defun FIELDLESS-STOBJ-DEFINITIONS (NAME RECOGNIZER CREATOR)
+  (CONS
+   (QUOTE KEYWORD::DEFINE)
+   (CONS
+    (QUOTE NIL)
+    (CONS
+     (CONS
+      RECOGNIZER
+      (CONS
+       (CONS NAME (QUOTE NIL))
+       (CONS
+        (CONDITIONAL-TERM
+         (UNARY-CALL (QUOTE ACL2::TRUE-LISTP) NAME)
+         (CONDITIONAL-TERM
+          (BINARY-CALL
+           (QUOTE COMMON-LISP::=)
+           (UNARY-CALL (QUOTE LENGTH) NAME)
+           (QUOTE-DATUM (QUOTE 0)))
+          (QUOTE-DATUM (QUOTE T))
+          (QUOTE-DATUM (QUOTE NIL)))
+         (QUOTE-DATUM (QUOTE NIL)))
+        (QUOTE NIL))))
+     (CONS
+      (CONS CREATOR (CONS (QUOTE NIL) (CONS (QUOTE-DATUM (QUOTE NIL)) (QUOTE NIL))))
+      (QUOTE NIL))))))
+
+(ACL2::defun ADMIT-FIELDLESS-STOBJ (NAME ORIGINAL WORLD)
+  (IF (VARIABLE-P NAME WORLD)
+      (IF (NEW-NAME-P NAME WORLD)
+          (IF (NOT (EQUAL NAME (QUOTE ACL2::STATE)))
+              ((LAMBDA (PACKAGE NAME WORLD ORIGINAL)
+                 ((LAMBDA (ROOT PACKAGE WORLD NAME ORIGINAL)
+                    ((LAMBDA (LIVE ROOT WORLD NAME PACKAGE ORIGINAL)
+                       (IF (NOT
+                            (EQUAL
+                             (SUBSEQ ROOT (QUOTE 0) (LENGTH (QUOTE "{WGS}")))
+                             (QUOTE "{WGS}")))
+                           (IF (NEW-NAME-P LIVE WORLD)
+                               (IF (NOT (EQUAL NAME LIVE))
+                                   ((LAMBDA (RECOGNIZER CREATOR RESERVED NAME ORIGINAL)
+                                      (ADMIT-DEFINE
+                                       (FIELDLESS-STOBJ-DEFINITIONS
+                                        NAME
+                                        RECOGNIZER
+                                        CREATOR)
+                                       ORIGINAL
+                                       (QUOTE KEYWORD::STATEMENTS)
+                                       RESERVED))
+                                    (INTERN-INPUT-SYMBOL
+                                     (JOIN-TEXT ROOT (QUOTE "P"))
+                                     PACKAGE
+                                     WORLD)
+                                    (INTERN-INPUT-SYMBOL
+                                     (JOIN-TEXT (QUOTE "CREATE-") ROOT)
+                                     PACKAGE
+                                     WORLD)
+                                    (RESERVE-NAMES
+                                     (CONS NAME (CONS LIVE (QUOTE NIL)))
+                                     ORIGINAL
+                                     WORLD)
+                                    NAME
+                                    ORIGINAL)
+                                   (QUOTE NIL))
+                               (QUOTE NIL))
+                           (QUOTE NIL)))
+                     (INTERN-INPUT-SYMBOL
+                      (JOIN-TEXT (QUOTE "*THE-LIVE-") (JOIN-TEXT ROOT (QUOTE "*")))
+                      PACKAGE
+                      WORLD)
+                     ROOT
+                     WORLD
+                     NAME
+                     PACKAGE
+                     ORIGINAL))
+                  (INPUT-SYMBOL-NAME NAME)
+                  PACKAGE
+                  WORLD
+                  NAME
+                  ORIGINAL))
+               (INPUT-SYMBOL-PACKAGE NAME)
+               NAME
+               WORLD
+               ORIGINAL)
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+; Fixed statements retain the whole native event, including declarations.
+(ACL2::defun REPEATED-STATEMENT-P (FORM ORIGINAL WORLD)
+  (IF (LIST-CONTAINS-P (CAR FORM) (QUOTE (KEYWORD::PACKAGE KEYWORD::HIDDEN-PACKAGE)))
+      (LIST-CONTAINS-P
+       ORIGINAL
+       (PACKAGE-ORIGIN-FORMS
+        (FIND-PACKAGE (FACT-STATEMENT-NAME FORM) (WORLD-PACKAGES WORLD))))
+      (EQUAL ORIGINAL (NAME-ORIGIN-FORM (STATEMENT-PRIMARY-NAME FORM) WORLD))))
+
+(ACL2::defun ADMIT-FIXED-STATEMENT (WORD FORM ORIGINAL ORIGIN WORLD)
+  (IF (EQUAL WORD (QUOTE KEYWORD::DEFINE))
+      (ADMIT-DEFINE FORM ORIGINAL ORIGIN WORLD)
+      (IF (EQUAL WORD (QUOTE KEYWORD::CHOOSE))
+          (ADMIT-CHOOSE FORM ORIGINAL ORIGIN WORLD)
+          (IF (EQUAL WORD (QUOTE KEYWORD::CONSTRAIN))
+              (ADMIT-CONSTRAIN FORM ORIGINAL ORIGIN WORLD)
+              (IF (EQUAL WORD (QUOTE KEYWORD::THEOREM))
+                  (ADMIT-THEOREM FORM ORIGINAL WORLD)
+                  (IF (EQUAL WORD (QUOTE KEYWORD::AXIOM))
+                      (ADMIT-AXIOM FORM ORIGINAL ORIGIN WORLD)
+                      (IF (EQUAL WORD (QUOTE KEYWORD::RESERVE))
+                          (ADMIT-RESERVATION FORM ORIGINAL ORIGIN WORLD)
+                          (IF (EQUAL WORD (QUOTE KEYWORD::PACKAGE))
+                              (ADMIT-PACKAGE FORM ORIGINAL (QUOTE NIL) WORLD)
+                              (IF (EQUAL WORD (QUOTE KEYWORD::HIDDEN-PACKAGE))
+                                  (ADMIT-PACKAGE FORM ORIGINAL (QUOTE T) WORLD)
+                                  (IF (EQUAL WORD (QUOTE KEYWORD::BOGUS-MUTUAL-RECURSION))
+                                      (CONS
+                                       (WITH-WORLD-BOGUS-MUTUAL-RECURSION
+                                        (CAR (CDR FORM))
+                                        WORLD)
+                                       (QUOTE NIL))
+                                      (IF (EQUAL WORD (QUOTE KEYWORD::VERIFY-TERMINATION))
+                                          (ADMIT-UPGRADE (CDR FORM) ORIGINAL WORLD)
+                                          (IF (EQUAL WORD (QUOTE KEYWORD::DEFSTOBJ))
+                                              (ADMIT-FIELDLESS-STOBJ
+                                               (CAR (CDR FORM))
+                                               ORIGINAL
+                                               WORLD)
+                                              (QUOTE NIL)))))))))))))
+
+; An audit's stock package declarations repeat the ground declarations.
+(ACL2::defun INITIAL-PACKAGE-FORM-P (WORD FORM WORLD)
+  ((LAMBDA (PACKAGE WORD FORM)
+     (IF PACKAGE
+         (IF (EQUAL
+              (PACKAGE-HIDDEN-P PACKAGE)
+              (EQUAL WORD (QUOTE KEYWORD::HIDDEN-PACKAGE)))
+             (EQUAL (PACKAGE-IMPORTS PACKAGE) (CAR (CDR (CDR FORM))))
+             (QUOTE NIL))
+         (QUOTE NIL)))
+   (FIND-PACKAGE (CAR (CDR FORM)) (WORLD-PACKAGES WORLD))
+   WORD
+   FORM))
+
+; Return (INITIAL-NAMES . OPTIONAL-NAMES) for an auditable event.
+(ACL2::defun INITIAL-STATEMENT-NAMES (WORD FORM)
+  (IF (EQUAL WORD (QUOTE KEYWORD::DEFINE))
+      ((LAMBDA (DEFINITIONS)
+         (IF (CONSP DEFINITIONS)
+             (IF (DEFINITIONS-SHAPED-P DEFINITIONS)
+                 (CONS (ROW-NAMES DEFINITIONS) (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL)))
+       (STATEMENT-DEFINITIONS FORM))
+      (IF (EQUAL WORD (QUOTE KEYWORD::CONSTRAIN))
+          ((LAMBDA (FUNCTIONS FORMULAS)
+             (IF (CONSTRAINED-FUNCTIONS-SHAPED-P FUNCTIONS)
+                 (CONS (ROW-NAMES FUNCTIONS) (ROW-NAMES FORMULAS))
+                 (QUOTE NIL)))
+           (STATEMENT-CONSTRAINED-FUNCTIONS FORM)
+           (STATEMENT-CONSTRAINED-FORMULAS FORM))
+          (IF (LIST-CONTAINS-P
+               WORD
+               (QUOTE (KEYWORD::THEOREM KEYWORD::AXIOM KEYWORD::RESERVE KEYWORD::CHOOSE)))
+              (CONS (CONS (FACT-STATEMENT-NAME FORM) (QUOTE NIL)) (QUOTE NIL))
+              (QUOTE NIL)))))
+
+(ACL2::defun ADMIT-INITIAL-STATEMENT (WORD FORM ORIGINAL WORLD)
+  (IF (LIST-CONTAINS-P WORD (QUOTE (KEYWORD::PACKAGE KEYWORD::HIDDEN-PACKAGE)))
+      (IF (INITIAL-PACKAGE-FORM-P WORD FORM WORLD) (CONS WORLD (QUOTE NIL)) (QUOTE NIL))
+      ((LAMBDA (NAMES WORLD WORD FORM ORIGINAL)
+         (IF NAMES
+             ((LAMBDA (PREFIX NAMES WORD FORM ORIGINAL)
+                (IF PREFIX
+                    ((LAMBDA (RELEASED WORD FORM ORIGINAL)
+                       (IF RELEASED
+                           (ADMIT-FIXED-STATEMENT
+                            WORD
+                            FORM
+                            ORIGINAL
+                            (QUOTE KEYWORD::INITIAL-LIBRARY)
+                            RELEASED)
+                           (QUOTE NIL)))
+                     (RELEASE-INITIAL-NAMES (CDR NAMES) (QUOTE NIL) PREFIX)
+                     WORD
+                     FORM
+                     ORIGINAL)
+                    (QUOTE NIL)))
+              (RELEASE-INITIAL-NAMES (CAR NAMES) (QUOTE T) WORLD)
+              NAMES
+              WORD
+              FORM
+              ORIGINAL)
+             (QUOTE NIL)))
+       (INITIAL-STATEMENT-NAMES WORD FORM)
+       WORLD
+       WORD
+       FORM
+       ORIGINAL)))
+
+(ACL2::defun PREPARE-STATEMENT (EVENT ORIGIN WORLD)
+  (IF (EQUAL ORIGIN (QUOTE KEYWORD::LOCAL))
+      (IF (EQUAL (CAR EVENT) (QUOTE KEYWORD::DEFINE))
+          (ADMIT-DEFINE EVENT (QUOTE NIL) ORIGIN WORLD)
+          (IF (EQUAL (CAR EVENT) (QUOTE KEYWORD::CHOOSE))
+              (ADMIT-CHOOSE EVENT (QUOTE NIL) ORIGIN WORLD)
+              (QUOTE NIL)))
+      ((LAMBDA (FORM EVENT WORLD ORIGIN)
+         (IF FORM
+             (IF (REPEATED-STATEMENT-P FORM EVENT WORLD)
+                 (CONS WORLD (QUOTE NIL))
+                 (IF (EQUAL ORIGIN (QUOTE KEYWORD::INITIAL-LIBRARY))
+                     (ADMIT-INITIAL-STATEMENT (CAR FORM) FORM EVENT WORLD)
+                     (ADMIT-FIXED-STATEMENT (CAR FORM) FORM EVENT ORIGIN WORLD)))
+             (QUOTE NIL)))
+       (NATIVE-EVENT-DATA EVENT WORLD)
+       EVENT
+       WORLD
+       ORIGIN)))
+
+; Publish the checked PENDING statement's functions and facts
+; (spec/logic.md, sections 4 and 6).
+(ACL2::defun FINISH-STATEMENT (PENDING WORLD)
+  ((LAMBDA (WORD NAME STORED PENDING WORLD)
+     (IF (EQUAL WORD (QUOTE KEYWORD::DEFINE))
+         (INSTALL-DEFINITIONS (STATEMENT-DEFINITIONS PENDING) STORED WORLD)
+       (IF (EQUAL WORD (QUOTE KEYWORD::CONSTRAIN))
+           (INSTALL-CONSTRAINT (STATEMENT-CONSTRAINED-FUNCTIONS PENDING)
+                               (STATEMENT-CONSTRAINED-FORMULAS PENDING)
+                               STORED WORLD)
+         (IF (EQUAL WORD (QUOTE KEYWORD::LEMMA))
+             (REGISTER-NAME NAME (QUOTE NIL) (QUOTE NIL)
+                            (CONS (CDR (CDR PENDING)) (QUOTE NIL))
+                            (QUOTE NIL) WORLD)
+           (REGISTER-NAME NAME (QUOTE NIL) (QUOTE NIL)
+                          (FORMULA-FACT PENDING) STORED WORLD)))))
+   (CAR PENDING) (STATEMENT-PRIMARY-NAME PENDING)
+   (NAME-ORIGIN-FORM (STATEMENT-PRIMARY-NAME PENDING) WORLD)
+   PENDING WORLD))
+
+; Publish PENDING without proving its obligations, counting it as
+; given or skipped as the proof stream requires (spec/formats.md, section 6;
+; spec/formats.md, section 9).
+(ACL2::defun SKIP-STATEMENT (PENDING GIVEN-P WORLD)
+  (INCREMENT-WORLD-COUNT
+   (IF GIVEN-P
+       (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::THEOREM))
+           (QUOTE 4)
+         (QUOTE 3))
+     (QUOTE 1))
+   (FINISH-STATEMENT PENDING WORLD)))
+
+; == Witness obligations ==
+
+; Check WITNESSES against the FUNCTION specifications in order and
+; return (RENAMINGS) on success (spec/logic.md, section 6).
+(ACL2::defun WITNESS-RENAMINGS (FUNCTIONS WITNESSES RENAMINGS WORLD)
+  (IF (CONSP FUNCTIONS)
+      (IF (CONSP WITNESSES)
+          (IF (EQUAL (WORLD-FUNCTION-ARITY (CAR WITNESSES) WORLD)
+                     (CAR (CDR (CAR FUNCTIONS))))
+              (WITNESS-RENAMINGS
+               (CDR FUNCTIONS) (CDR WITNESSES)
+               (CONS (CONS (CAR (CAR FUNCTIONS)) (CAR WITNESSES))
+                     RENAMINGS)
+               WORLD)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF WITNESSES (QUOTE NIL) (CONS RENAMINGS (QUOTE NIL)))))
+
+; Each renamed formula in a unit clause, in written order
+; (spec/logic.md, section 6).
+(ACL2::defun WITNESS-GOALS (FORMULAS RENAMINGS)
+  (IF (CONSP FORMULAS)
+      (CONS (CONS (RENAME-FUNCTION-CALLS (CAR (CDR (CAR FORMULAS)))
+                                         RENAMINGS)
+                  (QUOTE NIL))
+            (WITNESS-GOALS (CDR FORMULAS) RENAMINGS))
+    (QUOTE NIL)))
+
+; Return WORLD with the witness goals, or NIL for invalid witnesses.
+; Constrained functions stay unavailable through the proofs
+; (spec/logic.md, section 6).
+(ACL2::defun PREPARE-WITNESS-GOALS (PENDING WITNESSES WORLD)
+  ((LAMBDA (RENAMINGS PENDING WORLD)
+     (IF RENAMINGS
+         (CONS WORLD (WITNESS-GOALS (STATEMENT-CONSTRAINED-FORMULAS PENDING)
+                                    (CAR RENAMINGS)))
+       (QUOTE NIL)))
+   (WITNESS-RENAMINGS (STATEMENT-CONSTRAINED-FUNCTIONS PENDING)
+                      WITNESSES (QUOTE NIL) WORLD)
+   PENDING WORLD))
+
+; == Termination obligations ==
+;
+; The walk visits the body in recorded-call order. Its state is
+; (ROOM . REVERSED-CLAUSES), or NIL when the combined budget has failed.
+; Rulers are (REVERSED-LITERALS . SIZE); their literals already have
+; the sign that an obligation uses. The environment is (BINDINGS . SIZES)
+; for substitutions through lambdas. The context contains the clique's
+; measure table, ruler-extenders, current measure and its size.
+
+; A measure selector's ACL2-COUNT term, or the standard measure term
+; as written. An out-of-range or nonpositive selector fails
+; (spec/formats.md, section 6).
+(ACL2::defun RESOLVE-MEASURE (MEASURE FORMALS)
+  (IF (INTEGERP MEASURE)
+      (IF (POSITIVE-INTEGER-P MEASURE)
+          ((LAMBDA (FORMAL)
+             (IF FORMAL
+                 (UNARY-CALL (QUOTE ACL2::ACL2-COUNT) FORMAL)
+               (QUOTE NIL)))
+           (ELEMENT-AT-POSITION MEASURE FORMALS))
+        (QUOTE NIL))
+    MEASURE))
+
+; Validate one measure per definition, using only WORLD's functions.
+; Return (MEASURES) in written order on success
+; (spec/logic.md, section 6 and spec/formats.md, section 6).
+(ACL2::defun VALIDATED-MEASURES (DATA DEFINITIONS REVERSED WORLD)
+  (IF (CONSP DEFINITIONS)
+      (IF (CONSP DATA)
+          ((LAMBDA (MEASURE DEFINITIONS REST REVERSED WORLD)
+             (IF (TERM-P MEASURE (DEFINITION-FORMALS (CAR DEFINITIONS))
+                         (QUOTE NIL) WORLD)
+                 (VALIDATED-MEASURES REST (CDR DEFINITIONS)
+                                     (CONS MEASURE REVERSED) WORLD)
+               (QUOTE NIL)))
+           (RESOLVE-MEASURE (CAR DATA)
+                            (DEFINITION-FORMALS (CAR DEFINITIONS)))
+           DEFINITIONS (CDR DATA) REVERSED WORLD)
+        (QUOTE NIL))
+    (IF DATA (QUOTE NIL) (CONS (REVERSE-ONTO REVERSED (QUOTE NIL))
+                                (QUOTE NIL)))))
+
+; Index each clique function by its formals and assigned measure,
+; as a binding (FUNCTION FORMALS . MEASURE) (spec/logic.md, section 6).
+(ACL2::defun RECURSIVE-MEASURE-TABLE (DEFINITIONS MEASURES)
+  (IF (CONSP DEFINITIONS)
+      (CONS (CONS (CAR (CAR DEFINITIONS))
+                  (CONS (DEFINITION-FORMALS (CAR DEFINITIONS))
+                        (CAR MEASURES)))
+            (RECURSIVE-MEASURE-TABLE (CDR DEFINITIONS) (CDR MEASURES)))
+    (QUOTE NIL)))
+
+; Record CLAUSE once and charge SIZE against the termination budget
+; (spec/formats.md, section 8 and spec/logic.md, section 6).
+(ACL2::defun KEEP-TERMINATION-CLAUSE (CLAUSE SIZE STATE)
+  (IF (LIST-CONTAINS-P CLAUSE (CDR STATE))
+      STATE
+    (IF (< (CAR STATE) SIZE)
+        (QUOTE NIL)
+      (CONS (BINARY-+ (CAR STATE) (UNARY-- SIZE))
+            (CONS CLAUSE (CDR STATE))))))
+
+; Add one ordinal obligation for MEASURE, subject to the combined
+; termination budget (spec/logic.md, section 6 and spec/formats.md, section 8).
+(ACL2::defun KEEP-ORDINAL-OBLIGATION (MEASURE SIZE STATE)
+  (IF (< (PROOF-LIMIT) SIZE)
+      (QUOTE NIL)
+    (KEEP-TERMINATION-CLAUSE
+     (CONS (UNARY-CALL (QUOTE ACL2::O-P) MEASURE) (QUOTE NIL))
+     SIZE STATE)))
+
+; Append the ordinality goals in measure order to STATE
+; (spec/logic.md, section 6).
+(ACL2::defun KEEP-ORDINAL-OBLIGATIONS (MEASURES STATE)
+  (IF STATE
+      (IF (CONSP MEASURES)
+          (KEEP-ORDINAL-OBLIGATIONS
+           (CDR MEASURES)
+           (KEEP-ORDINAL-OBLIGATION
+            (CAR MEASURES)
+            (BINARY-+ (CALL-SKELETON-SIZE (QUOTE 1))
+                      (LIMITED-DATUM-SIZE (CAR MEASURES)))
+            STATE))
+        STATE)
+    (QUOTE NIL)))
+
+; Whether FUNCTION extends rulers in CONTEXT, with KEYWORD::LAMBDAS
+; standing for applications of lambdas (spec/logic.md, section 6).
+(ACL2::defun EXTENDS-RULERS-P (FUNCTION CONTEXT)
+  ((LAMBDA (EXTENDERS FUNCTION)
+     (IF (EQUAL EXTENDERS (QUOTE KEYWORD::ALL))
+         (QUOTE T)
+       (LIST-CONTAINS-P FUNCTION EXTENDERS)))
+   (CAR (CDR CONTEXT)) FUNCTION))
+
+; Pair FORMALS with the sizes of ACTUALS under the current lambda
+; environment without walking expanded actuals (spec/logic.md, section 6;
+; spec/formats.md, section 8).
+(ACL2::defun ACTUAL-INSTANCE-SIZES (FORMALS ACTUALS SIZES)
+  (IF (CONSP FORMALS)
+      (CONS (CONS (CAR FORMALS)
+                  (LIMITED-INSTANCE-SIZE (CAR ACTUALS) SIZES))
+            (ACTUAL-INSTANCE-SIZES (CDR FORMALS) (CDR ACTUALS) SIZES))
+    (QUOTE NIL)))
+
+; The lambda body's term bindings and sizes from the caller's environment
+; (spec/logic.md, section 6).
+(ACL2::defun LAMBDA-ENVIRONMENT (FORMALS ACTUALS ENVIRONMENT)
+  (CONS (BIND-TERMS FORMALS (SUBSTITUTE-CLAUSE ACTUALS (CAR ENVIRONMENT)))
+        (ACTUAL-INSTANCE-SIZES FORMALS ACTUALS (CDR ENVIRONMENT))))
+
+; Push a ruling LITERAL of the measured SIZE onto RULERS
+; (spec/logic.md, section 6).
+(ACL2::defun PUSH-RULER (LITERAL SIZE RULERS)
+  (CONS (CONS LITERAL (CAR RULERS)) (BINARY-+ SIZE (CDR RULERS))))
+
+; Add the measure decrease for a recursive call after checking the
+; prospective size of its entire clause (spec/logic.md, section 6;
+; spec/formats.md, section 8).
+(ACL2::defun KEEP-RECURSIVE-CALL
+ (CALLED-MEASURE FORMALS ACTUALS RULERS ENVIRONMENT CURRENT SIZE STATE)
+  (IF (< (PROOF-LIMIT) SIZE)
+      (QUOTE NIL)
+    (KEEP-TERMINATION-CLAUSE
+     (REVERSE-ONTO
+      (CAR RULERS)
+      (CONS
+       (BINARY-CALL
+        (QUOTE ACL2::O<)
+        (SUBSTITUTE-TERM
+         CALLED-MEASURE
+         (BIND-TERMS FORMALS (SUBSTITUTE-CLAUSE ACTUALS (CAR ENVIRONMENT))))
+        CURRENT)
+       (QUOTE NIL)))
+     SIZE STATE)))
+
+; Compute the size of the recursive-call obligation with the actual
+; arguments substituted for the called function's formals
+; (spec/logic.md, section 6 and spec/formats.md, section 8).
+(ACL2::defun MEASURE-RECURSIVE-CALL
+ (FORMALS MEASURE ACTUALS RULERS ENVIRONMENT CONTEXT STATE)
+  (KEEP-RECURSIVE-CALL
+   MEASURE FORMALS ACTUALS RULERS ENVIRONMENT (CAR (CDR (CDR CONTEXT)))
+   (BINARY-+ (CDR RULERS)
+             (BINARY-+
+              (CALL-SKELETON-SIZE (QUOTE 2))
+              (BINARY-+
+               (CAR (CDR (CDR (CDR CONTEXT))))
+               (LIMITED-INSTANCE-SIZE
+                MEASURE (ACTUAL-INSTANCE-SIZES FORMALS ACTUALS
+                                               (CDR ENVIRONMENT))))))
+   STATE))
+
+; Record CALL if it names a function of the clique
+; (spec/logic.md, section 6).
+(ACL2::defun RECORD-RECURSIVE-CALL (CALL RULERS ENVIRONMENT CONTEXT STATE)
+  ((LAMBDA (ENTRY CALL RULERS ENVIRONMENT CONTEXT STATE)
+     (IF ENTRY
+         (MEASURE-RECURSIVE-CALL (CAR (CDR ENTRY)) (CDR (CDR ENTRY))
+                                (CDR CALL) RULERS ENVIRONMENT CONTEXT STATE)
+       STATE))
+   (FIND-BINDING (CAR CALL) (CAR CONTEXT))
+   CALL RULERS ENVIRONMENT CONTEXT STATE))
+
+; Walk the body TERM in call order. EXTEND-P is false when the enclosing
+; context records calls without adding tests. In this mutual recursion
+; the measure is three times ACL2-COUNT of the term or argument list
+; plus two for this function, one for the lambda and IF cases, and zero
+; for lists, lambda bodies and the two branches (spec/logic.md, section 6).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN WALK-TERMINATION-TERM (TERM EXTEND-P RULERS ENVIRONMENT CONTEXT STATE)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-+ (QUOTE 2) (BINARY-* (QUOTE 3) (ACL2::ACL2-COUNT TERM)))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF STATE
+        (IF (CONSP TERM)
+            (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+                STATE
+              (IF (CONSP (CAR TERM))
+                  (WALK-TERMINATION-LAMBDA
+                   TERM EXTEND-P RULERS ENVIRONMENT CONTEXT STATE)
+                (IF (MBE-APPLICATION-P TERM)
+                    (WALK-TERMINATION-TERM
+                     (CAR (CDR (CDR (CDR TERM)))) EXTEND-P
+                     RULERS ENVIRONMENT CONTEXT STATE)
+                  (IF (IF EXTEND-P (EQUAL (CAR TERM) (QUOTE IF)) (QUOTE NIL))
+                      (WALK-TERMINATION-IF TERM RULERS ENVIRONMENT CONTEXT
+                                           STATE)
+                    (WALK-TERMINATION-LIST
+                     (CDR TERM)
+                     (IF EXTEND-P (EXTENDS-RULERS-P (CAR TERM) CONTEXT)
+                       (QUOTE NIL))
+                     RULERS ENVIRONMENT CONTEXT
+                     (RECORD-RECURSIVE-CALL TERM RULERS ENVIRONMENT CONTEXT
+                                            STATE))))))
+          STATE)
+      (QUOTE NIL)))
+
+  ; Walk ARGUMENTS in order with the same rulers and environment.
+  ; The argument list decreases at each recursion (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN WALK-TERMINATION-LIST (ARGUMENTS EXTEND-P RULERS ENVIRONMENT CONTEXT STATE)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-* (QUOTE 3) (ACL2::ACL2-COUNT ARGUMENTS))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF STATE
+        (IF (CONSP ARGUMENTS)
+            (WALK-TERMINATION-LIST
+             (CDR ARGUMENTS) EXTEND-P RULERS ENVIRONMENT CONTEXT
+             (WALK-TERMINATION-TERM (CAR ARGUMENTS) EXTEND-P RULERS
+                                    ENVIRONMENT CONTEXT STATE))
+          STATE)
+      (QUOTE NIL)))
+
+  ; Walk a lambda's actuals first, then enter its body. The phase drops
+  ; to zero when passing the application on (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN WALK-TERMINATION-LAMBDA (TERM EXTEND-P RULERS ENVIRONMENT CONTEXT STATE)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-+ (QUOTE 1) (BINARY-* (QUOTE 3) (ACL2::ACL2-COUNT TERM)))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (WALK-TERMINATION-LAMBDA-BODY
+     TERM EXTEND-P RULERS ENVIRONMENT CONTEXT
+     (WALK-TERMINATION-LIST
+      (CDR TERM)
+      (IF EXTEND-P (EXTENDS-RULERS-P (QUOTE KEYWORD::LAMBDAS) CONTEXT)
+        (QUOTE NIL))
+      RULERS ENVIRONMENT CONTEXT STATE)))
+
+  ; Enter the smaller lambda body under the actuals' substitution,
+  ; provided walking the actuals succeeded (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN WALK-TERMINATION-LAMBDA-BODY
+   (TERM EXTEND-P RULERS ENVIRONMENT CONTEXT STATE)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-* (QUOTE 3) (ACL2::ACL2-COUNT TERM))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF (IF STATE (CONSP TERM) (QUOTE NIL))
+        (WALK-TERMINATION-TERM
+         (LAMBDA-BODY (CAR TERM)) EXTEND-P RULERS
+         (LAMBDA-ENVIRONMENT (LAMBDA-FORMALS (CAR TERM)) (CDR TERM)
+                             ENVIRONMENT)
+         CONTEXT STATE)
+      (QUOTE NIL)))
+
+  ; Visit an IF's test before entering its branches. When passing the
+  ; term on, the phase drops to zero (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN WALK-TERMINATION-IF (TERM RULERS ENVIRONMENT CONTEXT STATE)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-+ (QUOTE 1) (BINARY-* (QUOTE 3) (ACL2::ACL2-COUNT TERM)))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF (CONSP TERM)
+        (WALK-TERMINATION-BRANCHES
+         TERM RULERS ENVIRONMENT CONTEXT
+         (WALK-TERMINATION-TERM (CAR (CDR TERM))
+                                (EXTENDS-RULERS-P (QUOTE IF) CONTEXT)
+                                RULERS ENVIRONMENT CONTEXT STATE))
+      STATE))
+
+  ; Visit the smaller branches with the appropriate signed test ruler.
+  ; The consequent is visited first (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN WALK-TERMINATION-BRANCHES (TERM RULERS ENVIRONMENT CONTEXT STATE)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (BINARY-* (QUOTE 3) (ACL2::ACL2-COUNT TERM))
+                  KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+    (IF (IF STATE (CONSP TERM) (QUOTE NIL))
+        ((LAMBDA (TEST SIZE TERM RULERS ENVIRONMENT CONTEXT STATE)
+           (WALK-TERMINATION-TERM
+            (CAR (CDR (CDR (CDR TERM)))) (QUOTE T)
+            (PUSH-RULER TEST SIZE RULERS) ENVIRONMENT CONTEXT
+            (WALK-TERMINATION-TERM
+             (CAR (CDR (CDR TERM))) (QUOTE T)
+             (PUSH-RULER
+              (UNARY-CALL (QUOTE COMMON-LISP::NOT) TEST)
+              (BINARY-+ SIZE (CALL-SKELETON-SIZE (QUOTE 1))) RULERS)
+             ENVIRONMENT CONTEXT STATE)))
+         (SUBSTITUTE-TERM (CAR (CDR TERM)) (CAR ENVIRONMENT))
+         (LIMITED-INSTANCE-SIZE (CAR (CDR TERM)) (CDR ENVIRONMENT))
+         TERM RULERS ENVIRONMENT CONTEXT STATE)
+      (QUOTE NIL))))
+
+; Walk each of DEFINITIONS under its own measure, in clique order
+; (spec/logic.md, section 6).
+(ACL2::defun WALK-DEFINITION-BODIES (DEFINITIONS MEASURES EXTENDERS TABLE STATE)
+  (IF STATE
+      (IF (CONSP DEFINITIONS)
+          (WALK-DEFINITION-BODIES
+           (CDR DEFINITIONS) (CDR MEASURES) EXTENDERS TABLE
+           (WALK-TERMINATION-TERM
+            (DEFINITION-BODY (CAR DEFINITIONS)) (QUOTE T)
+            (QUOTE (NIL . 0)) (QUOTE NIL)
+            (CONS TABLE (CONS EXTENDERS
+                              (CONS (CAR MEASURES)
+                                    (CONS (LIMITED-DATUM-SIZE (CAR MEASURES))
+                                          (QUOTE NIL)))))
+            STATE))
+        STATE)
+    (QUOTE NIL)))
+
+; Produce (CLAUSES) for the ordinal and decrease goals in standard
+; order, or NIL when they exceed the shared budget
+; (spec/logic.md, section 6 and spec/formats.md, section 8).
+(ACL2::defun TERMINATION-GOALS (DEFINITIONS MEASURES EXTENDERS)
+  ((LAMBDA (STATE)
+     (IF STATE (CONS (REVERSE-ONTO (CDR STATE) (QUOTE NIL)) (QUOTE NIL))
+       (QUOTE NIL)))
+   (WALK-DEFINITION-BODIES
+    DEFINITIONS MEASURES EXTENDERS
+    (RECURSIVE-MEASURE-TABLE DEFINITIONS MEASURES)
+    (KEEP-ORDINAL-OBLIGATIONS MEASURES (CONS (PROOF-LIMIT) (QUOTE NIL))))))
+
+; Enable a pending clique for its proofs without publishing its equations
+; (spec/logic.md, section 6).
+(ACL2::defun PREPARE-RECURSION-PROOFS (PENDING GOALS WORLD)
+  (IF GOALS
+      (CONS (ENABLE-FUNCTIONS
+             (DEFINITION-ARITIES (STATEMENT-DEFINITIONS PENDING))
+             (NAME-ORIGIN-FORM (STATEMENT-PRIMARY-NAME PENDING) WORLD) WORLD)
+            (CAR GOALS))
+    (QUOTE NIL)))
+
+; Check the measure data and prepare the goals of the pending definition
+; (spec/logic.md, section 6 and spec/formats.md, section 6).
+(ACL2::defun PREPARE-MEASURE-GOALS (PENDING DATA WORLD)
+  ((LAMBDA (MEASURES PENDING WORLD)
+     (IF MEASURES
+         (PREPARE-RECURSION-PROOFS
+          PENDING (TERMINATION-GOALS (STATEMENT-DEFINITIONS PENDING)
+                                     (CAR MEASURES) (CAR (CDR PENDING)))
+          WORLD)
+       (QUOTE NIL)))
+   (VALIDATED-MEASURES DATA (STATEMENT-DEFINITIONS PENDING)
+                       (QUOTE NIL) WORLD)
+   PENDING WORLD))
+
+; The number of standard operands that precede the proofs of PENDING's
+; obligations (spec/formats.md, section 6).
+(ACL2::defun OBLIGATION-COUNT-INPUTS (PENDING)
+  (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::DEFINE))
+      (LENGTH (STATEMENT-DEFINITIONS PENDING))
+    (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::CONSTRAIN))
+        (LENGTH (STATEMENT-CONSTRAINED-FUNCTIONS PENDING))
+      (QUOTE 0))))
+
+; Return (PROOF-WORLD . CLAUSES) for the pending statement's entry data,
+; or NIL if it fails. A c certificate supplies one integer measure
+; (spec/formats.md, section 6 and spec/logic.md, section 6).
+(ACL2::defun PREPARE-OBLIGATIONS (PENDING MEASURES-OR-WITNESSES WORLD)
+  (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::DEFINE))
+      (PREPARE-MEASURE-GOALS PENDING MEASURES-OR-WITNESSES WORLD)
+    (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::CONSTRAIN))
+        (PREPARE-WITNESS-GOALS PENDING MEASURES-OR-WITNESSES WORLD)
+      (IF (EQUAL (CAR PENDING) (QUOTE KEYWORD::THEOREM))
+          (IF MEASURES-OR-WITNESSES
+              (QUOTE NIL)
+            (CONS WORLD (FORMULA-FACT PENDING)))
+        (QUOTE NIL)))))

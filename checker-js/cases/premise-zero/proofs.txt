@@ -1,3 +1,1 @@
-(theorem ACL2::C-GOAL)
-(instantiate 0 COMMON-LISP::NIL)
-(qed)
+(by (2 0))

@@ -234,7 +234,7 @@ The kinds, with the number of entries of each: 1, the axioms leave a value open 
 - **The axioms.** `ash` is defined: `(ash i c)` is the floor of `i` times 2 to the power `c`, where an argument that is not an integer counts as 0. So `(ash 0 c)` is 0 for every `c`.
 - **ACL2.** It computes `ash` by the code of the Lisp under it (entry 3.3), which refuses a left shift by a count too large to represent, even of 0, and ACL2 aborts.
 - **Example.** ACL2 proves `(implies (integerp c) (equal (ash 0 c) 0))`. With guard checking `:none`, `(ash 0 100000000000000000000)` has no value: ACL2 8.7 aborts with the message of the Lisp under it, `can't represent result of left shift`.
-- **ACL2 Core.** A checker never computes `ash`: a `compute` step evaluates only a primitive ([`spec/logic.md`](spec/logic.md), section 5), and a proof reasons about `ash` from its definition, as ACL2 proves the theorem above. A runner run without `-j` runs ACL2's definition, which makes 2 to the power `c` by one multiplication for each unit of `c`, and gives no value either. With `-j` the runner computes `ash` itself and gives 0, the value that the definition gives ([`runner/README.md`](runner/README.md), "The prelude").
+- **ACL2 Core.** Deduction rule 7 evaluates constant applications of primitive functions. A proof reasons about `ash` from its definition. A runner run without `-j` uses ACL2's definition, which makes 2 to the power `c` by one multiplication for each unit of `c`. With `-j` the runner computes `ash` directly and gives 0 in this example. See [the deduction rules](spec/logic.md#5-the-rules) and [the runner's prelude](runner/README.md#the-prelude).
 - **Check.** Forms 2.10.
 
 ### 2.11 `nthcdr` by a count far beyond a list that does not end in `nil`
@@ -583,7 +583,7 @@ sbcl --noinform --no-userinit --no-sysinit --non-interactive \
 - **ACL2.** It keeps the package, refuses `pkg-imports` and `pkg-witness` on its name (entry 2.8) and `symbol-package-name` on its symbols (2.9), computes `intern-in-package-of-symbol` at them (1.3), and accepts a later open declaration with the same imports.
 - **Example.** `BM-HIDDEN` is hidden; ACL2 cannot prove what it imports (`checks/expected/facts.txt`).
 - **ACL2 Core.** A hidden `defpkg` retains import information for evaluation with existing symbols. The reader rejects literal symbols of the hidden package. An ordinary `defpkg` with the same imports makes the package accessible again. See [hidden package declarations](spec/logic.md#hidden-package-declarations).
-- **Check.** Forms 1.3 and 2.9, and the hidden package results in `checks/expected/facts.txt`. On 2026-12-03, `python3 -B checks/admission.py checker/cases/accept-symbol-hidden-package/statements.txt` reported ACL2 8.7's refusal to read `BM-H::A`.
+- **Check.** Forms 1.3 and 2.9, and the hidden package results in `checks/expected/facts.txt`. On 2026-12-05 at 10:49 +0200, `sh checker/test-cases.sh checker/cases/reject-symbol-hidden-package` checked that all three paths gave `rejected statements 2` for a qualified hidden symbol.
 
 ## 8. Ways a session leaves the axioms
 

@@ -1,19 +1,14 @@
-; Character lists and the two ways of writing a symbol part.
+; Character spans and the spelling of escaped and plain text.
 
 (in-package "ACL2")
 
 (include-book "canon")
-(include-book "read")
+(include-book "checker-reader")
 
-; The reader and the printer use the same list operations.
-(defthm rt-app-is-append
-  (equal (boymoo::app x y) (append x y)))
+(defthm rt-reverse-onto-is-revappend
+  (equal (boymoo-checker::reverse-onto x tail) (revappend x tail)))
 
-(defthm rt-rev-onto-is-revappend
-  (equal (boymoo::rev-onto x acc) (revappend x acc)))
-
-(defthm rt-rev-is-revappend
-  (equal (boymoo::rev x) (revappend x nil)))
+(in-theory (disable boymoo-checker::reverse-onto))
 
 (defthm rt-append-associative
   (equal (append (append x y) z) (append x (append y z))))
@@ -49,9 +44,6 @@
 (defthm rt-len-of-append
   (equal (len (append x y)) (+ (len x) (len y))))
 
-(in-theory (disable boymoo::app boymoo::rev-onto boymoo::rev))
-
-; The plain characters of spec/formats.md, section 2.
 (defun rt-plain-char-p (c)
   (and (characterp c)
        (let ((n (char-code c)))
@@ -77,7 +69,7 @@
  (defun rt-byte-check (n)
    (let ((c (code-char n)))
      (and (iff (bm-plain-charp c) (rt-plain-char-p c))
-          (equal (boymoo::plain-char-p c) (rt-plain-char-p c))))))
+          (equal (boymoo-checker::plain-symbol-byte-p (char-code c)) (rt-plain-char-p c))))))
 
 (local
  (defun rt-byte-check-through (n)
@@ -103,15 +95,15 @@
            (iff (bm-plain-charp c) (rt-plain-char-p c)))
   :hints (("Goal" :use ((:instance rt-byte-check-of-code (n (char-code c))))
            :in-theory (disable rt-plain-char-p bm-plain-charp
-                               boymoo::plain-char-p))))
+                               boymoo-checker::plain-symbol-byte-p))))
 
 (defthm rt-reader-plain-char
-  (equal (boymoo::plain-char-p c) (rt-plain-char-p c))
+  (implies (characterp c)
+           (equal (boymoo-checker::plain-symbol-byte-p (char-code c))
+                  (rt-plain-char-p c)))
   :hints (("Goal" :use ((:instance rt-byte-check-of-code (n (char-code c))))
-           :cases ((characterp c))
-           :in-theory (disable bm-plain-charp))
-          ("Subgoal 1" :in-theory (disable bm-plain-charp rt-plain-char-p
-                                          boymoo::plain-char-p))))
+           :in-theory (disable bm-plain-charp rt-plain-char-p
+                               boymoo-checker::plain-symbol-byte-p))))
 
 (defthm rt-equal-char-codes
   (implies (and (characterp x) (characterp y))
@@ -125,15 +117,6 @@
            (equal (bm-all-plain cs) (rt-all-plain-p cs)))
   :hints (("Goal" :in-theory (disable bm-plain-charp rt-plain-char-p))))
 
-(defthm rt-reader-all-plain
-  (equal (boymoo::all-plain-p cs) (rt-all-plain-p cs))
-  :hints (("Goal" :in-theory (disable boymoo::plain-char-p rt-plain-char-p))))
-
-(in-theory (disable bm-plain-charp bm-all-plain
-                    boymoo::plain-char-p boymoo::all-plain-p))
-
-; In a string or between bars, the closing quote and the backslash are
-; written after a backslash, and every other character as itself.
 (defun rt-escaped-char (c close)
   (if (or (equal c close) (equal c #\\))
       (list #\\ c)
@@ -166,45 +149,417 @@
                   (revappend (rt-part-text (coerce s 'list)) acc)))
   :hints (("Goal" :in-theory (enable rt-part-text))))
 
-; The scans stop at the end of a plain run or at the closing quote.
-(defthm rt-lex-plain-of-run
-  (implies (and (rt-all-plain-p cs) (not (rt-plain-char-p (car rest))))
-           (equal (boymoo::lex-plain (append cs rest) acc)
-                  (cons (revappend cs acc) rest)))
-  :hints (("Goal" :induct (revappend cs acc)
-           :in-theory (disable rt-plain-char-p))))
+(in-theory (disable bm-escaped bm-part bm-plain-charp bm-all-plain
+                    boymoo-checker::plain-symbol-byte-p rt-plain-char-p))
+
+; The characters of TEXT from position START onward.
+(defund rt-suffix (text start)
+  (nthcdr start (coerce text 'list)))
 
 (local
- (defun rt-quoted-scan-induction (cs close dec raw)
-   (if (consp cs)
-       (rt-quoted-scan-induction (cdr cs) close (cons (car cs) dec)
-                                 (revappend (rt-escaped-char (car cs) close) raw))
-     (cons dec raw))))
+ (defun rt-position-induction (start chars)
+   (if (zp start)
+       chars
+     (rt-position-induction (1- start) (cdr chars)))))
 
-(defthm rt-lex-quoted-of-escaped-text
-  (implies (and (character-listp cs) (characterp close) (not (equal close #\\)))
-           (equal (boymoo::lex-quoted
-                   (append (rt-escaped-text cs close) (cons close rest))
-                   close dec raw)
-                  (list* (revappend cs dec)
-                         (revappend (rt-escaped-text cs close) raw)
-                         rest)))
-  :hints (("Goal" :induct (rt-quoted-scan-induction cs close dec raw))))
+(defthm rt-nthcdr-of-sum
+  (implies (and (natp start) (natp count))
+           (equal (nthcdr (+ start count) chars)
+                  (nthcdr count (nthcdr start chars))))
+  :hints (("Goal" :induct (rt-position-induction start chars))))
+
+(defthm rt-suffix-at-zero
+  (equal (rt-suffix text 0) (coerce text 'list))
+  :hints (("Goal" :in-theory (enable rt-suffix))))
+
+(defthm rt-suffix-at-next-position
+  (implies (natp start)
+           (equal (rt-suffix text (+ 1 start))
+                  (cdr (rt-suffix text start))))
+  :hints (("Goal" :use ((:instance rt-nthcdr-of-sum (count 1)
+                                   (chars (coerce text 'list))))
+           :in-theory (e/d (rt-suffix) (rt-nthcdr-of-sum)))))
+
+(defthm rt-suffix-at-two-positions
+  (implies (natp start)
+           (equal (rt-suffix text (+ 2 start))
+                  (cddr (rt-suffix text start))))
+  :hints (("Goal"
+           :use (rt-suffix-at-next-position
+                 (:instance rt-suffix-at-next-position (start (+ 1 start))))
+           :in-theory (disable rt-suffix-at-next-position))))
+
+
+(defthm rt-nthcdr-of-prefix
+  (equal (nthcdr (len prefix) (append prefix suffix)) suffix)
+  :hints (("Goal" :induct (len prefix))))
+
+(defthm rt-suffix-after-prefix
+  (implies (and (natp start)
+                (equal (rt-suffix text start) (append prefix rest)))
+           (equal (rt-suffix text (+ start (len prefix))) rest))
+  :rule-classes nil
+  :hints (("Goal" :use ((:instance rt-nthcdr-of-sum (count (len prefix))
+                                   (chars (coerce text 'list))))
+           :in-theory (e/d (rt-suffix) (rt-nthcdr-of-sum)))))
 
 (local
- (defthm rt-lex-quoted-at-close
-   (equal (boymoo::lex-quoted (cons close rest) close dec raw)
-          (list* dec raw rest))))
+ (defthm rt-char-at-nthcdr
+   (equal (nth start chars) (car (nthcdr start chars)))
+   :hints (("Goal" :induct (rt-position-induction start chars)))))
 
-(defthm rt-lex-part-of-text
-  (implies (and (character-listp cs) (not (rt-plain-char-p (car rest))))
-           (equal (boymoo::lex-part (append (rt-part-text cs) rest))
-                  (list* cs (rt-part-text cs) rest)))
-  :hints (("Goal" :in-theory (e/d (rt-part-text)
-                                   (boymoo::lex-quoted boymoo::lex-plain
-                                    rt-plain-char-p rt-escaped-text
-                                    rt-all-plain-p))
+(defthm rt-char-at
+  (equal (char text start) (car (rt-suffix text start)))
+  :hints (("Goal" :in-theory (enable rt-suffix char))))
+
+(defthm rt-byte-at
+  (implies (and (natp start) (integerp end))
+           (equal (boymoo-checker::text-byte text start end)
+                  (if (< start end)
+                      (char-code (car (rt-suffix text start)))
+                    -1)))
+  :hints (("Goal" :in-theory (enable boymoo-checker::text-byte))))
+
+(defthm rt-take-of-prefix
+  (implies (true-listp prefix)
+           (equal (take (len prefix) (append prefix rest)) prefix))
+  :hints (("Goal" :induct (len prefix))))
+
+(defthm rt-add-subtract
+  (implies (acl2-numberp n)
+           (equal (+ start (- start) n) n))
+  :hints (("Goal" :use ((:instance associativity-of-+
+                                   (x start) (y (- start)) (z n))))))
+
+(defthm rt-subseq-of-prefix
+  (implies (and (stringp text) (natp start) (character-listp prefix)
+                (equal (rt-suffix text start) (append prefix rest)))
+           (equal (subseq text start (+ start (len prefix)))
+                  (coerce prefix 'string)))
+  :rule-classes nil
+  :hints (("Goal" :in-theory (enable subseq subseq-list rt-suffix))))
+
+(in-theory (disable char boymoo-checker::text-byte))
+
+(defthm rt-suffix-cons-properties
+  (implies (equal (rt-suffix text start) (cons c rest))
+           (and (equal (car (rt-suffix text start)) c)
+                (equal (cdr (rt-suffix text start)) rest)))
+  :rule-classes :forward-chaining)
+
+(defthm rt-suffix-two-cons-properties
+  (implies (equal (rt-suffix text start) (list* c d rest))
+           (and (equal (cadr (rt-suffix text start)) d)
+                (equal (cddr (rt-suffix text start)) rest)))
+  :rule-classes :forward-chaining)
+
+(defthm rt-backslash-code
+  (implies (characterp c)
+           (equal (equal (char-code c) 92) (equal c #\\)))
+  :hints (("Goal" :use ((:instance rt-equal-char-codes (x c) (y #\\)))
+           :in-theory (disable rt-equal-char-codes))))
+
+; Read a delimited sequence starting after its opening delimiter. The
+; caller may already hold some of the decoded characters in reverse.
+(local
+ (defun rt-escape-induction (text start chars delimiter reversed)
+   (if (consp chars)
+       (rt-escape-induction text
+                            (+ start (len (rt-escaped-char (car chars) delimiter)))
+                            (cdr chars) delimiter (cons (car chars) reversed))
+     (list text start reversed))))
+
+(defthm rt-read-escaped-text
+  (implies (and (natp start) (integerp end)
+                (character-listp chars) (characterp delimiter)
+                (not (equal delimiter #\\))
+                (equal (rt-suffix text start)
+                       (append (rt-escaped-text chars delimiter)
+                               (cons delimiter rest)))
+                (< (+ start (len (rt-escaped-text chars delimiter))) end))
+           (equal (boymoo-checker::read-escaped-text
+                   text start end (char-code delimiter) reversed)
+                  (cons (coerce (revappend reversed chars) 'string)
+                        (+ 1 start (len (rt-escaped-text chars delimiter))))))
+  :rule-classes nil
+  :hints (("Goal" :induct (rt-escape-induction text start chars delimiter reversed)
+           :in-theory (disable boymoo-checker::read-escaped-text))
+          ("Subgoal *1/2"
+           :expand ((boymoo-checker::read-escaped-text
+                     text start end (char-code delimiter) reversed)))
+          ("Subgoal *1/1"
+           :expand ((boymoo-checker::read-escaped-text
+                     text start end (char-code delimiter) reversed)))))
+
+(local
+ (defun rt-span-induction (start chars)
+   (if (consp chars)
+       (rt-span-induction (1+ start) (cdr chars))
+     start)))
+
+(defthm rt-end-of-plain-part-at-bound
+  (implies (and (natp start) (character-listp chars)
+                (equal (rt-suffix text start) (append chars rest)))
+           (equal (equal (boymoo-checker::end-of-plain-part
+                          text start (+ start (len chars)))
+                         (+ start (len chars)))
+                  (rt-all-plain-p chars)))
+  :rule-classes nil
+  :hints (("Goal" :induct (rt-span-induction start chars)
+           :in-theory (disable boymoo-checker::end-of-plain-part))
+          ("Subgoal *1/2" :expand ((:free (end)
+                              (boymoo-checker::end-of-plain-part text start end))))
+          ("Subgoal *1/1" :expand ((:free (end)
+                              (boymoo-checker::end-of-plain-part text start end))))))
+
+(defthm rt-len-is-zero
+  (equal (equal (len chars) 0) (not (consp chars))))
+
+(defthm rt-plain-part-p
+  (implies (stringp part)
+           (equal (boymoo-checker::plain-part-p part)
+                  (and (consp (coerce part 'list))
+                       (rt-all-plain-p (coerce part 'list)))))
+  :hints (("Goal" :use ((:instance rt-end-of-plain-part-at-bound
+                                    (text part) (start 0)
+                                    (chars (coerce part 'list)) (rest nil)))
+           :in-theory (enable length))))
+
+(defthm rt-end-of-plain-part-at-end
+  (implies (natp end)
+           (equal (boymoo-checker::end-of-plain-part text end end) end))
+  :hints (("Goal" :expand ((boymoo-checker::end-of-plain-part text end end)))))
+
+(defthm rt-end-of-plain-part-of-prefix
+  (implies (and (natp start) (integerp end)
+                (character-listp chars) (rt-all-plain-p chars)
+                (equal (rt-suffix text start) (append chars rest))
+                (<= (+ start (len chars)) end)
+                (or (equal (+ start (len chars)) end)
+                    (and (consp rest) (characterp (car rest))
+                         (not (rt-plain-char-p (car rest))))))
+           (equal (boymoo-checker::end-of-plain-part text start end)
+                  (+ start (len chars))))
+  :rule-classes nil
+  :hints (("Goal" :induct (rt-span-induction start chars)
+           :in-theory (disable boymoo-checker::end-of-plain-part))
+          ("Subgoal *1/2"
+           :expand ((boymoo-checker::end-of-plain-part text start end)))
+          ("Subgoal *1/1"
+           :expand ((boymoo-checker::end-of-plain-part text start end)))))
+
+(in-theory (disable boymoo-checker::end-of-plain-part
+                    boymoo-checker::plain-part-p
+                    boymoo-checker::read-escaped-text))
+
+; The initial unescaped run of the string and the remaining data.
+(defun rt-unescaped-prefix (chars delimiter)
+  (if (and (consp chars)
+           (not (equal (car chars) delimiter))
+           (not (equal (car chars) #\\)))
+      (cons (car chars) (rt-unescaped-prefix (cdr chars) delimiter))
+    nil))
+
+(defun rt-escaped-suffix (chars delimiter)
+  (if (and (consp chars)
+           (not (equal (car chars) delimiter))
+           (not (equal (car chars) #\\)))
+      (rt-escaped-suffix (cdr chars) delimiter)
+    chars))
+
+(defthm rt-unescaped-and-escaped-data
+  (implies (true-listp chars)
+           (equal (append (rt-unescaped-prefix chars delimiter)
+                          (rt-escaped-suffix chars delimiter))
+                  chars))
+  :hints (("Goal" :induct (rt-unescaped-prefix chars delimiter))))
+
+(defthm rt-escaped-text-split
+  (equal (rt-escaped-text chars delimiter)
+         (append (rt-unescaped-prefix chars delimiter)
+                 (rt-escaped-text (rt-escaped-suffix chars delimiter) delimiter)))
+  :rule-classes nil
+  :hints (("Goal" :induct (rt-unescaped-prefix chars delimiter))))
+
+(defthm rt-split-character-lists
+  (implies (character-listp chars)
+           (and (character-listp (rt-unescaped-prefix chars delimiter))
+                (character-listp (rt-escaped-suffix chars delimiter))))
+  :hints (("Goal" :induct (rt-unescaped-prefix chars delimiter))))
+
+(local
+ (defun rt-unescaped-induction (start chars delimiter)
+   (if (and (consp chars)
+            (not (equal (car chars) delimiter))
+            (not (equal (car chars) #\\)))
+       (rt-unescaped-induction (1+ start) (cdr chars) delimiter)
+     start)))
+
+(local
+ (defthm rt-first-escape
+   (implies (and (consp (rt-escaped-suffix chars delimiter))
+                 (not (equal delimiter #\\)))
+            (equal (car (rt-escaped-text (rt-escaped-suffix chars delimiter)
+                                         delimiter))
+                   #\\))
+   :hints (("Goal" :induct (rt-escaped-suffix chars delimiter)))))
+
+(defthm rt-end-of-unescaped-printed-text
+  (implies (and (natp start) (integerp end)
+                (character-listp chars) (characterp delimiter)
+                (not (equal delimiter #\\))
+                (equal (rt-suffix text start)
+                       (append (rt-escaped-text chars delimiter)
+                               (cons delimiter rest)))
+                (< (+ start (len (rt-escaped-text chars delimiter))) end))
+           (equal (boymoo-checker::end-of-unescaped-text
+                   text start end (char-code delimiter))
+                  (+ start (len (rt-unescaped-prefix chars delimiter)))))
+  :rule-classes nil
+  :hints (("Goal" :induct (rt-unescaped-induction start chars delimiter)
+           :in-theory (disable boymoo-checker::end-of-unescaped-text char))
+          ("Subgoal *1/2"
+           :expand ((boymoo-checker::end-of-unescaped-text
+                     text start end (char-code delimiter))))
+          ("Subgoal *1/1"
+           :expand ((boymoo-checker::end-of-unescaped-text
+                     text start end (char-code delimiter))))))
+
+(in-theory (disable boymoo-checker::end-of-unescaped-text))
+
+(defthm rt-escaped-suffix-delimiter
+  (implies (and (true-listp chars) (not (equal delimiter #\\)))
+           (equal (car (append (rt-escaped-text (rt-escaped-suffix chars delimiter)
+                                               delimiter)
+                               (cons delimiter rest)))
+                  (if (consp (rt-escaped-suffix chars delimiter))
+                      #\\
+                    delimiter)))
+  :hints (("Goal" :induct (rt-escaped-suffix chars delimiter))))
+
+(local
+ (defthm rt-unescaped-prefix-is-all-when-no-escapes
+   (implies (and (true-listp chars)
+                 (not (consp (rt-escaped-suffix chars delimiter))))
+            (equal (rt-unescaped-prefix chars delimiter) chars))
+   :hints (("Goal" :induct (rt-escaped-suffix chars delimiter)))))
+
+(defthm rt-car-of-known-suffix
+  (implies (equal (rt-suffix text start) suffix)
+           (equal (car (rt-suffix text start)) (car suffix)))
+  :rule-classes nil)
+
+(defthm rt-escaped-text-of-atom
+  (implies (not (consp chars)) (equal (rt-escaped-text chars delimiter) nil)))
+
+(defthm rt-read-delimited-text
+  (implies (and (stringp text) (natp start) (integerp end)
+                (character-listp chars) (characterp delimiter)
+                (not (equal delimiter #\\))
+                (equal (rt-suffix text start)
+                       (append (rt-escaped-text chars delimiter)
+                               (cons delimiter rest)))
+                (< (+ start (len (rt-escaped-text chars delimiter))) end))
+           (equal (boymoo-checker::read-delimited-text
+                   text start end (char-code delimiter))
+                  (cons (coerce chars 'string)
+                        (+ 1 start (len (rt-escaped-text chars delimiter))))))
+  :rule-classes nil
+  :hints (("Goal"
+           :use (rt-escaped-text-split rt-end-of-unescaped-printed-text
+                 (:instance rt-subseq-of-prefix
+                            (prefix (rt-unescaped-prefix chars delimiter))
+                            (rest (append (rt-escaped-text
+                                           (rt-escaped-suffix chars delimiter) delimiter)
+                                          (cons delimiter rest))))
+                 (:instance rt-suffix-after-prefix
+                            (prefix (rt-unescaped-prefix chars delimiter))
+                            (rest (append (rt-escaped-text
+                                           (rt-escaped-suffix chars delimiter) delimiter)
+                                          (cons delimiter rest))))
+                 (:instance rt-car-of-known-suffix
+                            (start (+ start (len (rt-unescaped-prefix chars delimiter))))
+                            (suffix (append (rt-escaped-text
+                                             (rt-escaped-suffix chars delimiter) delimiter)
+                                            (cons delimiter rest))))
+                 (:instance rt-read-escaped-text
+                            (start (+ start (len (rt-unescaped-prefix chars delimiter))))
+                            (chars (rt-escaped-suffix chars delimiter))
+                            (reversed (revappend (rt-unescaped-prefix chars delimiter) nil))))
+           :do-not-induct t
+           :in-theory (disable subseq rt-escaped-text rt-unescaped-prefix
+                               rt-escaped-suffix))))
+
+(in-theory (disable boymoo-checker::read-delimited-text))
+
+(defthm rt-part-text-characters
+  (implies (character-listp chars)
+           (character-listp (rt-part-text chars)))
+  :hints (("Goal" :in-theory (enable rt-part-text))))
+
+(defthm rt-part-text-nonempty
+  (consp (rt-part-text chars))
+  :hints (("Goal" :in-theory (enable rt-part-text))))
+
+(defthm rt-plain-run-starts-without-a-bar
+  (implies (rt-all-plain-p chars) (not (equal (car chars) #\|)))
+  :hints (("Goal" :in-theory (enable rt-plain-char-p))))
+
+(defthm rt-bar-code
+  (implies (characterp c)
+           (equal (equal (char-code c) 124) (equal c #\|)))
+  :hints (("Goal" :use ((:instance rt-equal-char-codes (x c) (y #\|)))
+           :in-theory (disable rt-equal-char-codes))))
+
+(defthm rt-read-printed-symbol-part
+  (let* ((printed (rt-part-text chars))
+         (stop (+ start (len printed))))
+    (implies (and (stringp text) (natp start) (integerp end)
+                  (character-listp chars)
+                  (equal (rt-suffix text start) (append printed rest))
+                  (<= stop end)
+                  (or (equal stop end)
+                      (and (consp rest) (characterp (car rest))
+                           (not (rt-plain-char-p (car rest))))))
+             (equal (boymoo-checker::read-symbol-part text start end)
+                    (cons (coerce chars 'string) stop))))
+  :rule-classes nil
+  :hints (("Goal"
+           :use (rt-end-of-plain-part-of-prefix
+                 (:instance rt-subseq-of-prefix (prefix chars))
+                 (:instance rt-read-delimited-text
+                            (start (1+ start)) (delimiter #\|)))
+           :in-theory (e/d (rt-part-text) (subseq rt-escaped-text))
            :do-not-induct t)))
 
-(in-theory (disable bm-escaped bm-part
-                    boymoo::lex-quoted boymoo::lex-plain boymoo::lex-part))
+(in-theory (disable boymoo-checker::read-symbol-part))
+
+(local
+ (defthm rt-length-of-nthcdr
+   (implies (natp start)
+            (equal (len (nthcdr start chars)) (nfix (- (len chars) start))))
+   :hints (("Goal" :induct (nthcdr start chars)))))
+
+(defthm rt-length-of-suffix
+  (implies (and (stringp text) (natp start))
+           (equal (len (rt-suffix text start)) (nfix (- (length text) start))))
+  :rule-classes nil
+  :hints (("Goal" :in-theory (enable rt-suffix length))))
+
+(defund rt-text-span (text start stop)
+  (take (- stop start) (rt-suffix text start)))
+
+(defthm rt-text-span-at-one-position
+  (equal (rt-text-span text start start) nil)
+  :hints (("Goal" :in-theory (enable rt-text-span))))
+
+(defthm rt-text-span-over-next-character
+  (implies (and (natp start) (integerp stop) (< start stop))
+           (equal (rt-text-span text start stop)
+                  (cons (car (rt-suffix text start)) (rt-text-span text (1+ start) stop))))
+  :hints (("Goal" :in-theory (enable rt-text-span))))
+
+(defthmd rt-native-subseq-is-the-text-span
+  (implies (and (stringp text) (natp start) (integerp stop) (<= start stop))
+           (equal (subseq text start stop) (coerce (rt-text-span text start stop) 'string)))
+  :hints (("Goal" :in-theory (enable rt-text-span subseq subseq-list rt-suffix))))

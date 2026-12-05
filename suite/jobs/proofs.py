@@ -1,7 +1,6 @@
 # The jobs of the proofs in ACL2: the five sets of proofs about the
 # exporter that export/prove.sh runs one after another (round-trip,
-# guards, structure, well-formed and faithful), the guard proofs of the
-# checker (checker/proofs/guards.sh), the proofs about the compiler
+# guards, structure, well-formed and faithful), the proofs about the compiler
 # (compiler/proofs/certify.sh and certify-sets.sh) and the tests of the
 # compiler's models (compiler/model/core-test.sh and a64-test.sh).
 #
@@ -41,11 +40,7 @@ GROUND_FNS = ['export/ground-fns.sh', 'export/ground.lsp',
 EXPORTER = ['export/book.sh', 'export/export.lsp', 'export/readback.lsp',
             'export/proofs/guards*.lisp'] + EXPORT_CERTIFY + GROUND_FNS
 
-# What canonicaliser/canonicalise.sh, forms/forms.sh and checker/library.sh
-# read.
-TOOLS = ['canonicaliser/canonicalise.sh', 'canonicaliser/package.core',
-         'canonicaliser/canonicaliser.core', 'forms/forms.sh',
-         'forms/forms.core', 'compiler/frame.sh', 'checker/library.sh']
+TOOLS = ['forms/forms.sh', 'forms/forms.core', 'compiler/frame.sh']
 
 
 def scratch(name):
@@ -82,11 +77,9 @@ def jobs(ctx):
         ['sh', script, '--without-exports'],
         'build',
         inputs=EXPORT_CERTIFY + [
-            script, 'export/proofs/round-trip*.lisp',
-            'export/proofs/round-trip-tests.lsp',
-            'export/proofs/round-trip-bare-tests.lsp', 'checker/package.lsp']
-        + ['checker/%s.lisp' % b
-           for b in ('base', 'read', 'terms', 'rules', 'admit', 'check')],
+            script, 'export/proofs/round-trip*.lisp', 'export/proofs/round-trip*.lsp',
+            'checker/src/package.core', 'checker/src/text.core',
+            'checker/src/reader.core'],
         outputs=[round_trip_dir],
         tools=ACL2,
         cpu=1, mem=2400, est=35, timeout=1800))
@@ -94,7 +87,7 @@ def jobs(ctx):
         round_trip + '.exports',
         ['sh', script, '-d', round_trip_dir, '--exports'],
         'check',
-        inputs=[script, 'export/proofs/round-trip-bare-tests.lsp',
+        inputs=[script, 'export/proofs/round-trip*.lsp',
                 'checks/version.lsp', 'build/export/library.statements',
                 'build/export/books/std/strings/pretty.statements'],
         deps=[round_trip, 'export.library', 'export.books'],
@@ -160,21 +153,6 @@ def jobs(ctx):
             deps=[books_job],
             tools=ACL2,
             cpu=1, mem=1000, est=180, timeout=2400))
-
-    # The checker's guard proofs, on the checker that checker.build built.
-    out.append(Job(
-        'proofs.checker.guards',
-        ['sh', 'checker/proofs/guards.sh', '--require-all'],
-        'check',
-        inputs=['checker/proofs', 'checker/package.lsp']
-        + ['checker/%s.lisp' % b
-           for b in ('base', 'read', 'terms', 'rules', 'admit', 'check')]
-        + ['checker/closed.py', 'checks/reader.py', 'checker/acl2-run.lsp',
-           'checker/cases/accept-library-proofs-common-lisp', 'checker/cases/accept-library-proofs-witness',
-           'spec/ground.txt', 'checks/version.lsp'],
-        deps=['checker.build'],
-        tools=['acl2', 'python3'],
-        cpu=1, mem=2000, est=25, timeout=1800))
 
     # The compiler's proofs: certify.sh, and certify-sets.sh with one job
     # for each set, each after its own copy of the foundations.

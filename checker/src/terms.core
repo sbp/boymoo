@@ -1,0 +1,561 @@
+; The terms, clauses and substitutions used by admission and the rules.
+; A clause is a proper list of terms. A binding is (VARIABLE . TERM).
+; Term checks use the functions and packages in the admission world.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == Lists and positions ==
+
+; Whether VALUES is a proper list of exactly COUNT elements
+; (spec/formats.md, sections 4 and 6).
+(ACL2::defun LIST-HAS-LENGTH-P (VALUES COUNT)
+  (IF (EQUAL COUNT (QUOTE 0))
+      (EQUAL VALUES (QUOTE NIL))
+    (IF (CONSP VALUES)
+        (LIST-HAS-LENGTH-P (CDR VALUES) (BINARY-+ COUNT (QUOTE -1)))
+      (QUOTE NIL))))
+
+; Whether VALUES is a proper list of symbols (spec/formats.md, section 4).
+(ACL2::defun ALL-SYMBOLS-P (VALUES)
+  (IF (CONSP VALUES)
+      (IF (SYMBOLP (CAR VALUES))
+          (ALL-SYMBOLS-P (CDR VALUES))
+        (QUOTE NIL))
+    (EQUAL VALUES (QUOTE NIL))))
+
+; Join the proper list LEFT to RIGHT, retaining the order of both lists
+; (spec/formats.md, section 6).
+(ACL2::defun JOIN-LISTS (LEFT RIGHT)
+  (IF (CONSP LEFT)
+      (CONS (CAR LEFT) (JOIN-LISTS (CDR LEFT) RIGHT))
+    RIGHT))
+
+; The tail at a checked one-based INDEX in VALUES, or NIL if out of range
+; (spec/formats.md, section 6).
+(ACL2::defun TAIL-AT-POSITION (INDEX VALUES)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT VALUES)))
+  (IF (CONSP VALUES)
+      (IF (EQUAL INDEX (QUOTE 1))
+          VALUES
+        (TAIL-AT-POSITION (BINARY-+ INDEX (QUOTE -1)) (CDR VALUES)))
+    (QUOTE NIL)))
+
+; The element at a checked one-based INDEX in VALUES, or NIL when
+; out of range (spec/formats.md, section 6).
+(ACL2::defun ELEMENT-AT-POSITION (INDEX VALUES)
+  (CAR (TAIL-AT-POSITION INDEX VALUES)))
+
+; Remove the element at a previously checked one-based INDEX in VALUES
+; (spec/formats.md, section 6).
+(ACL2::defun REMOVE-AT-POSITION (INDEX VALUES)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT VALUES)))
+  (IF (CONSP VALUES)
+      (IF (EQUAL INDEX (QUOTE 1))
+          (CDR VALUES)
+        (CONS (CAR VALUES)
+              (REMOVE-AT-POSITION (BINARY-+ INDEX (QUOTE -1))
+                                  (CDR VALUES))))
+    (QUOTE NIL)))
+
+; Replace the element at a checked one-based INDEX and keep the other
+; elements of VALUES (spec/formats.md, section 6).
+(ACL2::defun REPLACE-AT-POSITION (INDEX VALUES REPLACEMENT)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT VALUES)))
+  (IF (CONSP VALUES)
+      (IF (EQUAL INDEX (QUOTE 1))
+          (CONS REPLACEMENT (CDR VALUES))
+        (CONS (CAR VALUES)
+              (REPLACE-AT-POSITION (BINARY-+ INDEX (QUOTE -1))
+                                   (CDR VALUES) REPLACEMENT)))
+    (QUOTE NIL)))
+
+; == Term syntax ==
+
+; Whether NAME begins with & or is enclosed in *, including a single *
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun VARIABLE-NAME-EXCLUDED-P (NAME)
+  (IF (EQUAL NAME (QUOTE ""))
+      (QUOTE NIL)
+    (IF (EQUAL (CHAR NAME (QUOTE 0)) (QUOTE #\&))
+        (QUOTE T)
+      (IF (EQUAL (CHAR NAME (QUOTE 0)) (QUOTE #\*))
+          (EQUAL (CHAR NAME (BINARY-+ (LENGTH NAME) (QUOTE -1)))
+                 (QUOTE #\*))
+        (QUOTE NIL)))))
+
+; Check the variable conditions on the name and package of SYMBOL
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun CHECK-VARIABLE-NAME (SYMBOL NAME PACKAGE-NAME WORLD)
+  (IF (EQUAL PACKAGE-NAME (QUOTE "KEYWORD"))
+      (QUOTE NIL)
+    (IF (VARIABLE-NAME-EXCLUDED-P NAME)
+        (QUOTE NIL)
+      (IF (EQUAL PACKAGE-NAME (QUOTE "COMMON-LISP"))
+          (IF (WORLD-COMMON-LISP-VARIABLE-P SYMBOL NAME WORLD)
+              (QUOTE T)
+            (QUOTE NIL))
+        (QUOTE T)))))
+
+; Whether SYMBOL is a variable in WORLD, including the special rule for
+; names of COMMON-LISP
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun VARIABLE-P (SYMBOL WORLD)
+  (IF (SYMBOLP SYMBOL)
+      (IF (EQUAL SYMBOL (QUOTE T))
+          (QUOTE NIL)
+        (IF SYMBOL
+            (CHECK-VARIABLE-NAME SYMBOL (INPUT-SYMBOL-NAME SYMBOL)
+                                 (INPUT-SYMBOL-PACKAGE SYMBOL) WORLD)
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; Whether VARIABLES are distinct legal variables outside SEEN, for
+; formals and choice parameters (spec/language.md, section 5;
+; spec/logic.md, section 6).
+(ACL2::defun DISTINCT-VARIABLES-P (VARIABLES SEEN WORLD)
+  (IF (CONSP VARIABLES)
+      (IF (VARIABLE-P (CAR VARIABLES) WORLD)
+          (IF (LIST-CONTAINS-P (CAR VARIABLES) SEEN)
+              (QUOTE NIL)
+            (DISTINCT-VARIABLES-P (CDR VARIABLES)
+                                  (CONS (CAR VARIABLES) SEEN) WORLD))
+        (QUOTE NIL))
+    (EQUAL VARIABLES (QUOTE NIL))))
+
+; Whether TERM is a constant of exactly two elements
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun QUOTED-TERM-P (TERM)
+  (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+      (LIST-HAS-LENGTH-P (CDR TERM) (QUOTE 1))
+    (QUOTE NIL)))
+
+; The formal parameters of a checked LAMBDA-FORM
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun LAMBDA-FORMALS (LAMBDA-FORM)
+  (CAR (CDR LAMBDA-FORM)))
+
+; The body of a checked LAMBDA-FORM
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun LAMBDA-BODY (LAMBDA-FORM)
+  (CAR (CDR (CDR LAMBDA-FORM))))
+
+; Whether TERM is a call of RETURN-LAST with the MBE marker.
+; The executable argument is ignored by termination analysis
+; (spec/logic.md, section 6).
+(ACL2::defun MBE-APPLICATION-P (TERM)
+  (IF (EQUAL (CAR TERM) (QUOTE ACL2::RETURN-LAST))
+      (EQUAL (CAR (CDR TERM)) (QUOTE (QUOTE ACL2::MBE1-RAW)))
+    (QUOTE NIL)))
+
+; Check lambda shape and arity before descending into the body and actuals
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun LAMBDA-APPLICATION-SHAPE-P (FUNCTION-POSITION ARGUMENTS WORLD)
+  (IF (EQUAL (CAR FUNCTION-POSITION) (QUOTE LAMBDA))
+      (IF (LIST-HAS-LENGTH-P (CDR FUNCTION-POSITION) (QUOTE 2))
+          (IF (DISTINCT-VARIABLES-P (LAMBDA-FORMALS FUNCTION-POSITION)
+                                    (QUOTE NIL) WORLD)
+              (EQUAL (LENGTH ARGUMENTS)
+                     (LENGTH (LAMBDA-FORMALS FUNCTION-POSITION)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; The arity of FUNCTION-NAME, with temporary EXTRA arities available in
+; a statement's own terms, or NIL for an unavailable function
+; (spec/logic.md, section 6).
+(ACL2::defun TERM-FUNCTION-ARITY (FUNCTION-NAME EXTRA WORLD)
+  ((LAMBDA (LOCAL-BINDING FUNCTION-NAME WORLD)
+     (IF LOCAL-BINDING
+         (CDR LOCAL-BINDING)
+       (WORLD-FUNCTION-ARITY FUNCTION-NAME WORLD)))
+   (FIND-BINDING FUNCTION-NAME EXTRA) FUNCTION-NAME WORLD))
+
+; Whether TERM has standard syntax in WORLD with functions EXTRA and
+; variables VARIABLES. KEYWORD::ANY permits any legal variable. A bounded
+; scope contains only checked variables
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN TERM-P (TERM VARIABLES EXTRA WORLD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (CONSP TERM)
+        (IF (CONSP (CAR TERM))
+            (IF (LAMBDA-APPLICATION-SHAPE-P (CAR TERM) (CDR TERM) WORLD)
+                (IF (TERM-P (LAMBDA-BODY (CAR TERM))
+                            (LAMBDA-FORMALS (CAR TERM)) EXTRA WORLD)
+                    (TERMS-P (CDR TERM) VARIABLES EXTRA WORLD)
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+              (QUOTED-TERM-P TERM)
+            (IF (EQUAL (TERM-FUNCTION-ARITY (CAR TERM) EXTRA WORLD)
+                       (LENGTH (CDR TERM)))
+                (TERMS-P (CDR TERM) VARIABLES EXTRA WORLD)
+              (QUOTE NIL))))
+      (IF (EQUAL VARIABLES (QUOTE KEYWORD::ANY))
+          (VARIABLE-P TERM WORLD)
+        (LIST-CONTAINS-P TERM VARIABLES))))
+
+  ; Whether TERMS is a proper list of terms under the same scope and arities
+  ; (spec/language.md, section 5 and spec/logic.md, section 5).
+  (COMMON-LISP::DEFUN TERMS-P (TERMS VARIABLES EXTRA WORLD)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERMS)))
+    (IF (CONSP TERMS)
+        (IF (TERM-P (CAR TERMS) VARIABLES EXTRA WORLD)
+            (TERMS-P (CDR TERMS) VARIABLES EXTRA WORLD)
+          (QUOTE NIL))
+      (EQUAL TERMS (QUOTE NIL)))))
+
+; The constant term for DATUM
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun QUOTE-DATUM (DATUM)
+  (CONS (QUOTE QUOTE) (CONS DATUM (QUOTE NIL))))
+
+; The term obtained by calling FUNCTION-NAME on one argument
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun UNARY-CALL (FUNCTION-NAME ARGUMENT)
+  (CONS FUNCTION-NAME (CONS ARGUMENT (QUOTE NIL))))
+
+; The term obtained by calling FUNCTION-NAME on two arguments
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun BINARY-CALL (FUNCTION-NAME LEFT RIGHT)
+  (CONS FUNCTION-NAME (CONS LEFT (CONS RIGHT (QUOTE NIL)))))
+
+; The conditional term with the stated test and branches
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun CONDITIONAL-TERM (TEST WHEN-TRUE WHEN-FALSE)
+  (CONS (QUOTE IF)
+        (CONS TEST (CONS WHEN-TRUE (CONS WHEN-FALSE (QUOTE NIL))))))
+
+; A wrapped unit clause for a named fact or a computed conclusion
+; (spec/logic.md, sections 2, 4 and 5).
+(ACL2::defun UNIT-CLAUSE-RESULT (TERM)
+  (CONS (CONS TERM (QUOTE NIL)) (QUOTE NIL)))
+
+; == Substitution and matching ==
+
+; Pair each variable in VARIABLES with its term in TERMS, in order
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun BIND-TERMS (VARIABLES TERMS)
+  (IF (CONSP VARIABLES)
+      (CONS (CONS (CAR VARIABLES) (CAR TERMS))
+            (BIND-TERMS (CDR VARIABLES) (CDR TERMS)))
+    (QUOTE NIL)))
+
+; TERM with BINDINGS applied simultaneously. Constants and function
+; positions are opaque, including a lambda's closed body
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN SUBSTITUTE-TERM (TERM BINDINGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF BINDINGS
+        (IF (CONSP TERM)
+            (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+                TERM
+              (CONS (CAR TERM) (SUBSTITUTE-CLAUSE (CDR TERM) BINDINGS)))
+          ((LAMBDA (BINDING TERM)
+             (IF BINDING (CDR BINDING) TERM))
+           (FIND-BINDING TERM BINDINGS) TERM))
+      TERM))
+
+  ; Apply BINDINGS to each literal of CLAUSE, or to each call argument
+  ; (spec/language.md, section 5 and spec/logic.md, section 5).
+  (COMMON-LISP::DEFUN SUBSTITUTE-CLAUSE (CLAUSE BINDINGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT CLAUSE)))
+    (IF BINDINGS
+        (IF (CONSP CLAUSE)
+            (CONS (SUBSTITUTE-TERM (CAR CLAUSE) BINDINGS)
+                  (SUBSTITUTE-CLAUSE (CDR CLAUSE) BINDINGS))
+          (QUOTE NIL))
+      CLAUSE)))
+
+; The term with each call renamed according to RENAMINGS, including
+; calls inside a lambda's body (spec/logic.md, section 6).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN RENAME-FUNCTION-CALLS (TERM RENAMINGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (CONSP TERM)
+        (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+            TERM
+          (CONS (RENAME-FUNCTION-POSITION (CAR TERM) RENAMINGS)
+                (RENAME-CALL-ARGUMENTS (CDR TERM) RENAMINGS)))
+      TERM))
+
+  ; Rename a function position or descend into its lambda body
+  ; (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN RENAME-FUNCTION-POSITION (FUNCTION-POSITION RENAMINGS)
+    (COMMON-LISP::DECLARE
+     (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT FUNCTION-POSITION)))
+    (IF (CONSP FUNCTION-POSITION)
+        (BINARY-CALL (QUOTE LAMBDA) (LAMBDA-FORMALS FUNCTION-POSITION)
+                     (RENAME-FUNCTION-CALLS (LAMBDA-BODY FUNCTION-POSITION)
+                                            RENAMINGS))
+      ((LAMBDA (BINDING FUNCTION-POSITION)
+         (IF BINDING (CDR BINDING) FUNCTION-POSITION))
+       (FIND-BINDING FUNCTION-POSITION RENAMINGS) FUNCTION-POSITION)))
+
+  ; Rename calls in each of the ARGUMENTS (spec/logic.md, section 6).
+  (COMMON-LISP::DEFUN RENAME-CALL-ARGUMENTS (ARGUMENTS RENAMINGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT ARGUMENTS)))
+    (IF (CONSP ARGUMENTS)
+        (CONS (RENAME-FUNCTION-CALLS (CAR ARGUMENTS) RENAMINGS)
+              (RENAME-CALL-ARGUMENTS (CDR ARGUMENTS) RENAMINGS))
+      (QUOTE NIL))))
+
+; Bind VARIABLE to TARGET, or check its existing binding. Return updated
+; BINDINGS or KEYWORD::NO-MATCH (spec/formats.md, section 6).
+(ACL2::defun MATCH-VARIABLE (VARIABLE TARGET BINDINGS)
+  ((LAMBDA (PREVIOUS VARIABLE TARGET BINDINGS)
+     (IF PREVIOUS
+         (IF (EQUAL (CDR PREVIOUS) TARGET)
+             BINDINGS
+           (QUOTE KEYWORD::NO-MATCH))
+       (CONS (CONS VARIABLE TARGET) BINDINGS)))
+   (FIND-BINDING VARIABLE BINDINGS) VARIABLE TARGET BINDINGS))
+
+; Match checked PATTERN to TARGET, returning extended BINDINGS or
+; KEYWORD::NO-MATCH. Match applies in the pattern direction only
+; (spec/formats.md, section 6).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN MATCH-TERM (PATTERN TARGET BINDINGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT PATTERN)))
+    (IF (CONSP PATTERN)
+        (IF (EQUAL (CAR PATTERN) (QUOTE QUOTE))
+            (IF (EQUAL PATTERN TARGET) BINDINGS (QUOTE KEYWORD::NO-MATCH))
+          (IF (CONSP TARGET)
+              (IF (EQUAL (CAR PATTERN) (CAR TARGET))
+                  (MATCH-ARGUMENTS (CDR PATTERN) (CDR TARGET) BINDINGS)
+                (QUOTE KEYWORD::NO-MATCH))
+            (QUOTE KEYWORD::NO-MATCH)))
+      (MATCH-VARIABLE PATTERN TARGET BINDINGS)))
+
+  ; Extend the bindings by matching corresponding arguments in order.
+  ; A previous failure prevents further matches (spec/formats.md, section 6).
+  (COMMON-LISP::DEFUN MATCH-ARGUMENTS (PATTERNS TARGETS BINDINGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT PATTERNS)))
+    (IF (EQUAL BINDINGS (QUOTE KEYWORD::NO-MATCH))
+        BINDINGS
+      (IF (CONSP PATTERNS)
+          (IF (CONSP TARGETS)
+              (MATCH-ARGUMENTS
+               (CDR PATTERNS) (CDR TARGETS)
+               (MATCH-TERM (CAR PATTERNS) (CAR TARGETS) BINDINGS))
+            (QUOTE KEYWORD::NO-MATCH))
+        (IF (CONSP TARGETS) (QUOTE KEYWORD::NO-MATCH) BINDINGS)))))
+
+; == Clause inclusion and paths ==
+
+; Whether every literal of PREMISE other than the constant NIL occurs
+; in GOAL (spec/formats.md, section 6 and spec/logic.md, section 5).
+(ACL2::defun CLAUSE-INCLUDED-P (PREMISE GOAL)
+  (IF (CONSP PREMISE)
+      (IF (EQUAL (CAR PREMISE) (QUOTE (QUOTE NIL)))
+          (CLAUSE-INCLUDED-P (CDR PREMISE) GOAL)
+        (IF (LIST-CONTAINS-P (CAR PREMISE) GOAL)
+            (CLAUSE-INCLUDED-P (CDR PREMISE) GOAL)
+          (QUOTE NIL)))
+    (QUOTE T)))
+
+; Keep the first occurrence of each literal, using SEEN in reverse order
+; until the result is complete (spec/formats.md, section 6).
+(ACL2::defun CONTRACT-LITERALS (CLAUSE SEEN)
+  (IF (CONSP CLAUSE)
+      (CONTRACT-LITERALS (CDR CLAUSE)
+                         (IF (LIST-CONTAINS-P (CAR CLAUSE) SEEN)
+                             SEEN
+                           (CONS (CAR CLAUSE) SEEN)))
+    (REVERSE-ONTO SEEN (QUOTE NIL))))
+
+; Remove the first occurrence of LITERAL, preserving the order and the
+; suffix beyond it. The caller has checked that LITERAL is present.
+(ACL2::defun REMOVE-FIRST-LITERAL (LITERAL CLAUSE)
+  (IF (CONSP CLAUSE)
+      (IF (EQUAL LITERAL (CAR CLAUSE))
+          (CDR CLAUSE)
+        (CONS (CAR CLAUSE) (REMOVE-FIRST-LITERAL LITERAL (CDR CLAUSE))))
+    (QUOTE NIL)))
+
+; Replace the checked position in a clause whose literals are distinct.
+; Only LITERAL can introduce a duplicate. Earlier literals win, and a
+; later copy is removed if LITERAL is new to the prefix.
+(ACL2::defun REPLACE-AND-CONTRACT-LITERAL (CLAUSE POSITION LITERAL SEEN)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT CLAUSE)))
+  (IF (CONSP CLAUSE)
+      (IF (EQUAL POSITION (QUOTE 1))
+          (IF SEEN
+              (CDR CLAUSE)
+            (CONS LITERAL
+                  (IF (LIST-CONTAINS-P LITERAL (CDR CLAUSE))
+                      (REMOVE-FIRST-LITERAL LITERAL (CDR CLAUSE))
+                    (CDR CLAUSE))))
+        (CONS (CAR CLAUSE)
+              (REPLACE-AND-CONTRACT-LITERAL
+               (CDR CLAUSE) (BINARY-+ POSITION (QUOTE -1)) LITERAL
+               (IF SEEN SEEN (EQUAL LITERAL (CAR CLAUSE))))))
+    (QUOTE NIL)))
+
+; Append the first occurrences in SUFFIX that are new to BASE, which is
+; already distinct. ADDED holds those occurrences in reverse order.
+(ACL2::defun APPEND-DISTINCT-LITERALS (SUFFIX BASE ADDED)
+  (IF (CONSP SUFFIX)
+      (APPEND-DISTINCT-LITERALS
+       (CDR SUFFIX) BASE
+       (IF (IF (LIST-CONTAINS-P (CAR SUFFIX) BASE)
+               (QUOTE T)
+             (LIST-CONTAINS-P (CAR SUFFIX) ADDED))
+           ADDED
+         (CONS (CAR SUFFIX) ADDED)))
+    (IF ADDED (JOIN-LISTS BASE (REVERSE-ONTO ADDED (QUOTE NIL))) BASE)))
+
+; Return the subterm of TERM selected by argument indices in PATH, or NIL
+; if a position or the end of the path is invalid (spec/formats.md, section 6).
+(ACL2::defun TERM-AT-ARGUMENT-PATH (TERM PATH)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT PATH)))
+  (IF (CONSP PATH)
+      (IF (CONSP TERM)
+          (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+              (QUOTE NIL)
+            (IF (POSITIVE-INTEGER-P (CAR PATH))
+                (TERM-AT-ARGUMENT-PATH
+                 (ELEMENT-AT-POSITION (CAR PATH) (CDR TERM)) (CDR PATH))
+              (QUOTE NIL)))
+        (QUOTE NIL))
+    (IF PATH (QUOTE NIL) TERM)))
+
+; The term at a nonempty PATH in CLAUSE, or NIL if the literal or an
+; argument position is invalid (spec/formats.md, section 6).
+(ACL2::defun TERM-AT-PATH (CLAUSE PATH)
+  (IF (CONSP PATH)
+      (IF (POSITIVE-INTEGER-P (CAR PATH))
+          (TERM-AT-ARGUMENT-PATH (ELEMENT-AT-POSITION (CAR PATH) CLAUSE)
+                                 (CDR PATH))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Replace the selected subterm of TERM along a previously checked PATH
+; of argument positions (spec/formats.md, section 6).
+(ACL2::defun REPLACE-TERM-AT-ARGUMENT-PATH (TERM PATH REPLACEMENT)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT PATH)))
+  (IF (CONSP PATH)
+      (CONS (CAR TERM)
+            (REPLACE-AT-POSITION
+             (CAR PATH) (CDR TERM)
+             (REPLACE-TERM-AT-ARGUMENT-PATH
+              (ELEMENT-AT-POSITION (CAR PATH) (CDR TERM))
+              (CDR PATH) REPLACEMENT)))
+    REPLACEMENT))
+
+; The selected literal after replacing its subterm at the checked PATH
+; (spec/formats.md, section 6).
+(ACL2::defun REWRITTEN-LITERAL (CLAUSE PATH REPLACEMENT)
+  (REPLACE-TERM-AT-ARGUMENT-PATH (ELEMENT-AT-POSITION (CAR PATH) CLAUSE)
+                                (CDR PATH) REPLACEMENT))
+
+; == Tree sizes and instance limits ==
+
+; The unit limit for proof conclusions, rule operands and instances,
+; and the obligations of one definition (spec/formats.md, section 8;
+; spec/formats.md, section 8).
+(ACL2::defun PROOF-LIMIT NIL
+  (QUOTE 67108864))
+
+; ROOM less the tree size of DATUM, stopping at the first negative
+; value (spec/formats.md, section 8).
+(ACL2::defun DATUM-ROOM (DATUM ROOM)
+  (IF (< ROOM (QUOTE 0))
+      ROOM
+    (IF (CONSP DATUM)
+        (DATUM-ROOM (CDR DATUM)
+                    (DATUM-ROOM (CAR DATUM) (BINARY-+ ROOM (QUOTE -1))))
+      (BINARY-+ ROOM (QUOTE -1)))))
+
+; ROOM less the sizes of the literals of CLAUSE, or a negative result
+; if the clause exceeds ROOM (spec/formats.md, section 8).
+(ACL2::defun CLAUSE-ROOM (CLAUSE ROOM)
+  (IF (< ROOM (QUOTE 0))
+      ROOM
+    (IF (CONSP CLAUSE)
+        (CLAUSE-ROOM (CDR CLAUSE) (DATUM-ROOM (CAR CLAUSE) ROOM))
+      ROOM)))
+
+; The size of DATUM capped at one more than the proof limit
+; (spec/formats.md, section 8).
+(ACL2::defun LIMITED-DATUM-SIZE (DATUM)
+  (BINARY-+ (PROOF-LIMIT) (UNARY-- (DATUM-ROOM DATUM (PROOF-LIMIT)))))
+
+; Pair each bound variable with the capped tree size of its replacement.
+; Repeated occurrences can then be charged without revisiting the
+; replacement (spec/formats.md, section 8).
+(ACL2::defun BINDING-SIZES (BINDINGS)
+  (IF (CONSP BINDINGS)
+      (CONS (CONS (CAR (CAR BINDINGS))
+                  (LIMITED-DATUM-SIZE (CDR (CAR BINDINGS))))
+            (BINDING-SIZES (CDR BINDINGS)))
+    (QUOTE NIL)))
+
+; ROOM after charging a variable's replacement size, or one for an
+; unbound variable (spec/formats.md, section 8).
+(ACL2::defun VARIABLE-INSTANCE-ROOM (VARIABLE SIZES ROOM)
+  ((LAMBDA (BINDING ROOM)
+     (BINARY-+ ROOM (IF BINDING (UNARY-- (CDR BINDING)) (QUOTE -1))))
+   (FIND-BINDING VARIABLE SIZES) ROOM))
+
+; ROOM after charging the substituted TERM. The size table SIZES suffices
+; because substitution leaves function positions and constants intact
+; (spec/formats.md, section 8).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN TERM-INSTANCE-ROOM (TERM SIZES ROOM)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (< ROOM (QUOTE 0))
+        ROOM
+      (IF (CONSP TERM)
+          (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+              (DATUM-ROOM TERM ROOM)
+            (ARGUMENT-INSTANCE-ROOM
+             (CDR TERM) SIZES
+             (DATUM-ROOM (CAR TERM) (BINARY-+ ROOM (QUOTE -1)))))
+        (VARIABLE-INSTANCE-ROOM TERM SIZES ROOM))))
+
+  ; Charge argument instances, counting the conses and the final NIL of the
+  ; argument list itself (spec/formats.md, section 8).
+  (COMMON-LISP::DEFUN ARGUMENT-INSTANCE-ROOM (ARGUMENTS SIZES ROOM)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT ARGUMENTS)))
+    (IF (< ROOM (QUOTE 0))
+        ROOM
+      (IF (CONSP ARGUMENTS)
+          (ARGUMENT-INSTANCE-ROOM
+           (CDR ARGUMENTS) SIZES
+           (TERM-INSTANCE-ROOM (CAR ARGUMENTS) SIZES
+                               (BINARY-+ ROOM (QUOTE -1))))
+        (BINARY-+ ROOM (QUOTE -1))))))
+
+; ROOM after charging each literal instance without building it
+; (spec/formats.md, section 8).
+(ACL2::defun CLAUSE-INSTANCE-ROOM (CLAUSE SIZES ROOM)
+  (IF (< ROOM (QUOTE 0))
+      ROOM
+    (IF (CONSP CLAUSE)
+        (CLAUSE-INSTANCE-ROOM (CDR CLAUSE) SIZES
+                              (TERM-INSTANCE-ROOM (CAR CLAUSE) SIZES ROOM))
+      ROOM)))
+
+; The capped size of TERM under the substitution whose values have SIZES
+; (spec/formats.md, section 8).
+(ACL2::defun LIMITED-INSTANCE-SIZE (TERM SIZES)
+  ((LAMBDA (ROOM)
+     (BINARY-+ (PROOF-LIMIT)
+               (IF (< ROOM (QUOTE 0)) (QUOTE 1) (UNARY-- ROOM))))
+   (TERM-INSTANCE-ROOM TERM SIZES (PROOF-LIMIT))))
+
+; The instantiated clause in a singleton, or NIL if the instance would
+; exceed its separate size budget (spec/formats.md, section 8).
+(ACL2::defun INSTANTIATE-CLAUSE-WITHIN-LIMIT (CLAUSE BINDINGS)
+  (IF (< (CLAUSE-INSTANCE-ROOM CLAUSE (BINDING-SIZES BINDINGS)
+                               (PROOF-LIMIT))
+         (QUOTE 0))
+      (QUOTE NIL)
+    (CONS (SUBSTITUTE-CLAUSE CLAUSE BINDINGS) (QUOTE NIL))))
+
+; The fixed size of a call of a symbol with ARGUMENT-COUNT actuals,
+; before charging the actual terms themselves (spec/formats.md, section 8).
+(ACL2::defun CALL-SKELETON-SIZE (ARGUMENT-COUNT)
+  (BINARY-+ ARGUMENT-COUNT (QUOTE 3)))

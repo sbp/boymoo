@@ -1,9 +1,7 @@
 "use strict";
 
 var fs = require("fs");
-var vm = require("vm");
-
-var check = vm.runInThisContext(fs.readFileSync("checker-js/check.js", "ascii") + "\ncheckBoymoo;");
+var check = require("./check");
 var paths = process.argv.slice(2);
 var audit = paths[0] === "--startup-audit";
 if (audit) {

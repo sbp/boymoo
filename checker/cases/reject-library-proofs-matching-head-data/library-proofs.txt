@@ -1,1 +1,1 @@
-(theorem ACL2::PROVED-FACT 0)
+(by (7 (COMMON-LISP::CAR (COMMON-LISP::QUOTE 0))) (1 ACL2::X))

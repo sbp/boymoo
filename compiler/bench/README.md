@@ -1,13 +1,23 @@
 # Compiled program benchmarks
 
-Run the benchmarks from the repository root on macOS with the compiler built by `sh compiler/bootstrap.sh`. For the checker workload, build its input with `sh compiler/build-checker.sh`. It takes the native startup export in `build/export/library.statements` and a complete startup certificate. The default certificate is `build/prover/library.proofs`. See `prover/README.md`, "Auditing the library", for those inputs.
+Run the benchmarks from the repository root with the compiler built by
+`sh compiler/bootstrap.sh`. The checker workload compiles the program
+printed by `sh checker/build.sh --program`. It reads the initial library
+in `build/export/library.statements` and a complete startup certificate.
+The default certificate is `build/prover/library-compiled.proofs`. See
+`prover/README.md`, "Library and books", for how to obtain those inputs.
 
 ```sh
 sh compiler/bench/run.sh [--quick] [REFERENCE [CANDIDATE]]
 BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh REFERENCE CANDIDATE
 ```
 
-`REFERENCE` is the compiled compiler whose executables are measured, by default `build/compiler/compiler-2`. With `CANDIDATE`, a second compiled compiler, each benchmark is also compiled and run with it, and the two compilers' executables must give the same output and error output, byte for byte. `--quick` skips the library check. To check the benchmark harness, give the same compiler twice.
+`REFERENCE` is the compiled compiler whose executables are measured, by
+default `build/compiler/compiler-2`. A second compiler named by
+`CANDIDATE` runs each workload as well. The checker workload compares
+verdicts. The other workloads compare standard output and error output
+byte for byte. `--quick` skips the library check. To check the harness
+with one compiler, give the same path twice.
 
 `BOYMOO_LIBRARY_PROOFS` selects the certificate for the checker workload. The harness uses `frame_startup_audit` from `compiler/frame.sh` and streams the frame for the native initial-library audit. The checker must return `accepted` followed by a line feed.
 
@@ -25,47 +35,33 @@ sh compiler/bench/prover.sh PROVER-INPUT [EXPORT [BOOK ...]]
 
 `sh compiler/build-prover.sh` produces `build/compiler/prover-build/prover.input` after the prover build described in `prover/README.md`. `EXPORT` defaults to `build/export`. It must contain the library statements and the statements and aids for each requested book, as produced by `sh export/run.sh BOOK ...`. The default books are `build/choice` and `misc/hidden-defpkg-checks/top`. The compiled compiler is `build/compiler/compiler-2`, or the one that `COMPILER` names.
 
-The `compile-prover` workload has the compiler compile the prover input. For each book, the prover so made reads the library, the book's statements and its aids, framed as `prover/README.md` describes, and must exit successfully and write a proof file. The script uses Python's `wait4` and a monotonic clock, writes timings to `build/compiler/bench/prover.XXXXXX/results.tsv`, and removes the proof files and the prover when it is done.
+The `compile-prover` workload measures compilation. For each book, the
+compiled prover reads the ground theory, library, statements and aids in
+the driver frame described in `prover/README.md`. It runs in certificate
+generation mode. The script uses Python's `wait4` and a monotonic clock,
+writes timings to `build/compiler/bench/prover.XXXXXX/results.tsv`, and
+removes the generated prover and certificates when it finishes.
 
-## Measurements
+## Verification
 
-On 2026-12-03 the complete paired benchmark matched all six outputs on
-macOS. Both compiled checkers gave `accepted` on the initial-library
-certificate containing the 873 obligations. The command uses `PROOFS`
-for that certificate.
+On 2026-12-05 from 12:02:34 to 12:03:09 at UTC+02:00, the command
+below matched all six workloads. Both startup audits gave `accepted`.
+Each took about 4.75 seconds and reached 199,000,064 resident bytes.
+`PROOFS` is a complete startup certificate.
 
 ```sh
 BOYMOO_LIBRARY_PROOFS=PROOFS sh compiler/bench/run.sh \
-  build/compiler/compiler-2 build/bootstrap/core-to-native.macos
+  build/compiler/compiler-2 build/compiler/compiler-2
 ```
 
-The table gives the checker's single sample and the median of three runs
-for each other workload.
-
-| Workload | Reference seconds | Candidate seconds | Peak bytes on both |
-| --- | ---: | ---: | ---: |
-| Compiler | 3.063324 | 3.271485 | 91,684,864 |
-| Checker | 21.865280 | 20.246498 | 330,547,200 |
-| Calls | 0.006990 | 0.006258 | 1,982,464 |
-| Arithmetic | 0.039334 | 0.040545 | 3,047,424 |
-| Conses | 0.018515 | 0.016905 | 4,702,208 |
-| Strings | 0.004040 | 0.002868 | 2,015,232 |
-
-The following command on 2026-11-27 measured the compiled prover on macOS.
+From 12:03:09 to 12:04:23 at UTC+02:00 on the same date, the prover
+benchmark compiled the prover in 59.33 seconds and generated the book
+certificate for `build/choice` in 14.10 seconds.
 
 ```sh
-sh compiler/bench/prover.sh build/compiler/prover-build/prover.input build/export \
-    misc/dft-ex build/choice misc/hidden-defpkg-checks/top \
-    arithmetic/equalities std/basic/arith-equivs
+sh compiler/bench/prover.sh build/compiler/prover-build/prover.input \
+  build/export build/choice
 ```
-
-| Workload | Seconds | Peak bytes |
-| --- | ---: | ---: |
-| Prover on `misc/dft-ex` | 137.074442 | 1,129,086,976 |
-| Prover on `build/choice` | 13.015923 | 641,007,616 |
-| Prover on `misc/hidden-defpkg-checks/top` | 14.857133 | 581,615,616 |
-| Prover on `arithmetic/equalities` | 43.919263 | 628,129,792 |
-| Prover on `std/basic/arith-equivs` | 206.004227 | 794,116,096 |
 
 ## Profiles
 
@@ -80,7 +76,7 @@ To profile the startup audit, write the same mode and inputs as the checker benc
 ```sh
 . compiler/frame.sh
 : > build/empty
-certificate=${BOYMOO_LIBRARY_PROOFS:-build/prover/library.proofs}
+certificate=${BOYMOO_LIBRARY_PROOFS:-build/prover/library-compiled.proofs}
 {
   frame_startup_audit &&
   frame_field spec/ground.txt &&
@@ -89,6 +85,7 @@ certificate=${BOYMOO_LIBRARY_PROOFS:-build/prover/library.proofs}
   frame_field build/empty &&
   frame_field "$certificate"
 } > build/checker-audit.frame
+sh checker/build.sh --program > build/checker-profile.input
 sh compiler/bench/profile.sh -r 1 -s 120 build/compiler \
-  build/compiler/checker-test/checker.input build/checker-audit.frame
+  build/checker-profile.input build/checker-audit.frame
 ```

@@ -61,8 +61,8 @@ added axioms and trust tags, and checks the guard verification status
 of every function defined in the core and of `bm-form` and `bm-form-in`,
 the printer's functions by which the shell prints. It certifies the
 books afresh in `build/export/acl2/` with `export/certify.sh
---fresh-guards`. In the commit suite (`suite/jobs/proofs.py`) the job
-`export.certify` certifies them there with the same command, from
+--fresh-guards`. In the commit suite (`suite/jobs/export-certify.py`) the
+job `export.certify` certifies them there, from
 scratch whenever ACL2 refuses a certificate, and the script certifies
 nothing: it confirms that each certificate is that of the present
 source and runs the tests on those certificates.
@@ -79,8 +79,8 @@ guards on the saved world values themselves.
 The proofs start from the supplied world and translations. ACL2's
 construction of the world, the shell's translation and source reading,
 and the bytes written to files are outside the guard theorems. The
-other exporter proof books cover the interpretation and structure of
-the forms.
+[round-trip proofs](round-trip.md) relate the printer's bytes to the
+checker reader on ACL2.
 
 ## Certification results
 
@@ -104,17 +104,3 @@ Certification times are the individual times reported by ACL2.
 | `guards-lines.lisp` | 332 | 13,153 | 46.41 |
 | `guards.lisp` | 39 | 1,913 | 0.11 |
 | Total | 2,166 | 86,225 | 113.55 |
-
-## Export run
-
-On 2026-11-21, `sh export/run.sh` under ACL2 8.7 exported the library
-and all 460 books and confirmed them on readback. With one ACL2 worker,
-the script reported 356 seconds for export and readback. The full
-command took 510 seconds, including the format checks and size report.
-`checks/reader.py` read every file.
-
-On 2026-11-21, `sh export/proofs/round-trip.sh`,
-`sh export/proofs/structure.sh`, `sh export/proofs/well-formed.sh`,
-and `sh export/proofs/faithful.sh` passed. So did `sh checks/run.sh`,
-`sh runner/test.sh`, and `sh checker/test.sh`. The runner compiled the
-program text of the library and all 460 books.

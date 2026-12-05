@@ -1,4 +1,3 @@
-#!/bin/sh
 # The tests of the canonicaliser.  From the root of the repository:
 #
 #   sh canonicaliser/test.sh [-s I/N]
@@ -48,7 +47,7 @@ usage() {
 }
 
 slice=1/1
-if [ "$1" = -s ]
+if [ "${1-}" = -s ]
 then
   [ $# -eq 2 ] || usage
   slice=$2
@@ -70,7 +69,7 @@ then
   RUNNER=build/runner/boymoo-run
   if [ -z "$BOYMOO_SUITE" ]
   then
-    make -s -f runner/Makefile > /dev/null || exit 2
+    make -s -j 1 -f runner/Makefile || exit 2
   elif [ ! -x "$RUNNER" ]
   then
     echo "canonicaliser/test.sh: $RUNNER is missing; under BOYMOO_SUITE the job runner.build builds it" >&2

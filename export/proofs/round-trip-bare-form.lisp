@@ -1,414 +1,278 @@
-; One form written for a current package reads as its word and data.
+; A raw form returns the word's tag, the represented data and its ending
+; position. The same result holds for canonical and bare-symbol spelling.
 
 (in-package "ACL2")
 
-(include-book "round-trip-bare-packages")
+(include-book "round-trip")
 
-(defund rt-atom-text-in (witness x)
-  (if (and (symbolp x) (bm-bare-symbol-p witness x))
-      (rt-part-text (coerce (symbol-name x) 'list))
-    (rt-atom-text x)))
+(defund rt-form-text (package word args)
+  (cons #\( (append (coerce word 'list) (rt-tail-text package args))))
 
-(mutual-recursion
- (defun rt-object-text-in (witness x rest)
-   (if (consp x)
-       (cons #\( (rt-object-text-in witness (car x)
-                                      (rt-tail-text-in witness (cdr x) rest)))
-     (append (rt-atom-text-in witness x) rest)))
- (defun rt-tail-text-in (witness x rest)
-   (cond ((consp x)
-          (cons #\Space (rt-object-text-in witness (car x)
-                                           (rt-tail-text-in witness (cdr x) rest))))
-         ((null x) (cons #\) rest))
-         (t (list* #\Space #\. #\Space
-                   (append (rt-atom-text-in witness x) (cons #\) rest)))))))
+(defun rt-form-word-chars-p (chars)
+  (if (consp chars)
+      (and (characterp (car chars))
+           (boymoo-checker::form-word-byte-p (char-code (car chars)))
+           (rt-form-word-chars-p (cdr chars)))
+    (equal chars nil)))
 
-(defun rt-arguments-text-in (witness args rest)
-  (if (consp args)
-      (cons #\Space (rt-object-text-in witness (car args)
-                                       (rt-arguments-text-in witness (cdr args) rest)))
-    rest))
+(defund rt-form-word-p (word)
+  (and (stringp word)
+       (not (equal word ""))
+       (rt-form-word-chars-p (coerce word 'list))))
 
-; Undo the accumulator reversal so that each piece of the form has its
-; text in the order consumed by the reader.
-(local
- (defthm rt-print-atom-in
-   (implies (and (rt-format-datum-p x) (not (consp x)))
-            (equal (bm-atom-in witness x acc)
-                   (revappend (rt-atom-text-in witness x) acc)))
-   :hints (("Goal" :in-theory (e/d (rt-atom-text-in)
-                                   (bm-bare-symbol-p bm-obj rt-format-datum-p))))))
+(defund rt-form-tag (mode word current)
+  (if (equal mode :proof)
+      (boymoo-checker::proof-word-tag word)
+    (boymoo-checker::event-head-tag (boymoo-checker::event-word word)
+                                   current nil mode)))
 
 (local
- (defun rt-printer-in-induction (tailp witness x acc rest)
-   (if (consp x)
-       (let ((start (cons (if tailp #\Space #\() acc)))
-         (list (rt-printer-in-induction nil witness (car x) start
-                                        (rt-tail-text-in witness (cdr x) rest))
-               (rt-printer-in-induction t witness (cdr x)
-                                        (bm-obj-in witness (car x) start) rest)))
-     (list tailp x acc rest))))
+ (defthm rt-print-object-in-order
+   (implies (and (rt-format-datum-p x) (stringp package))
+            (equal (bm-obj-in (pkg-witness package) x acc)
+                   (revappend (rt-object-text package x) acc)))
+   :hints (("Goal" :use ((:instance rt-print-datum-characters (itemp t)))))))
 
 (local
- (defthm rt-printer-in-writes-forward-text
+ (defthm rt-print-object-canonical-order
    (implies (rt-format-datum-p x)
-            (if tailp
-                (equal (revappend (bm-tail-in witness x acc) rest)
-                       (revappend acc (rt-tail-text-in witness x rest)))
-              (equal (revappend (bm-obj-in witness x acc) rest)
-                     (revappend acc (rt-object-text-in witness x rest)))))
+            (equal (bm-obj x acc)
+                   (revappend (rt-object-text nil x) acc)))
+   :hints (("Goal" :use ((:instance rt-print-datum-characters (itemp t) (package nil)))))))
+
+(local
+ (defun rt-arguments-print-induction (package args acc)
+   (if (consp args)
+       (rt-arguments-print-induction
+        package (cdr args)
+        (if (stringp package)
+            (bm-obj-in (pkg-witness package) (car args) (cons #\Space acc))
+          (bm-obj (car args) (cons #\Space acc))))
+     acc)))
+
+(local
+ (defthm rt-arguments-emitted-in-order
+   (implies (and (or (stringp package) (equal package nil))
+                 (rt-format-datum-p args) (true-listp args))
+            (equal (revappend (if (stringp package)
+                                  (bm-args-in (pkg-witness package) args acc)
+                                (bm-args args acc))
+                              '(#\)))
+                   (revappend acc (rt-tail-text package args))))
    :rule-classes nil
-   :hints (("Goal" :induct (rt-printer-in-induction tailp witness x acc rest)
-            :expand ((bm-obj-in witness x acc) (bm-tail-in witness x acc)
-                     (rt-object-text-in witness x rest) (rt-tail-text-in witness x rest))
-            :in-theory (disable bm-atom-in bm-obj-in bm-tail-in
-                                rt-object-text-in rt-tail-text-in)))))
+   :hints (("Goal" :induct (rt-arguments-print-induction package args acc)
+            :in-theory (disable bm-obj-in bm-obj
+                                rt-object-text)))))
 
-(local
- (defthm rt-print-in-arguments-in-order
-   (implies (rt-format-datum-p args)
-            (equal (revappend (bm-args-in witness args acc) rest)
-                   (revappend acc (rt-arguments-text-in witness args rest))))
-   :hints (("Goal" :induct (bm-args-in witness args acc)
-            :in-theory (disable bm-obj-in rt-object-text-in))
-           ("Subgoal *1/2"
-            :use ((:instance rt-printer-in-writes-forward-text
-                             (tailp nil) (x (car args))
-                             (acc (cons #\Space acc))
-                             (rest (rt-arguments-text-in witness (cdr args) rest))))))))
-
-(local
- (defthm rt-bm-form-in-reverses-characters
-   (implies (stringp word)
-            (equal (coerce (bm-form-in pkg word args) 'list)
-                   (revappend (bm-args-in (pkg-witness pkg) args
-                                          (revappend (coerce word 'list) '(#\()))
-                              '(#\)))))
-   :hints (("Goal" :use ((:instance bm-args-in-preserves-characters
-                                    (witness (pkg-witness pkg))
-                                    (acc (revappend (coerce word 'list) '(#\()))))
-            :in-theory (disable bm-args-in bm-args-in-preserves-characters
-                                rt-print-in-arguments-in-order)))))
-
-(defthm rt-bm-form-in-characters
+(defthm rt-form-text-character-list
   (implies (and (stringp word) (rt-format-datum-p args))
-           (equal (coerce (bm-form-in pkg word args) 'list)
-                  (cons #\( (append (coerce word 'list)
-                                    (rt-arguments-text-in
-                                     (pkg-witness pkg) args '(#\)))))))
-  :hints (("Goal" :in-theory (disable bm-form-in bm-args-in rt-arguments-text-in))))
+           (character-listp (rt-form-text package word args)))
+  :hints (("Goal" :in-theory (enable rt-form-text))))
 
-; Each atom is scanned either by the bare-symbol rule or by the rule
-; for its canonical text.
-(local
- (defthm rt-lex-atom-of-text-in
-   (implies (and (stringp pkg)
-                 (rt-format-datum-p x) (not (consp x))
-                 (rt-written-symbols-readable-in-p pkg x pkgs)
-                 (rt-atom-boundary-p rest))
-            (equal (boymoo::lex-atom
-                    (append (rt-atom-text-in (pkg-witness pkg) x) rest)
-                    pkgs (rt-current-package pkg))
-                   (cons (rt-datum-form x) rest)))
-   :hints (("Goal" :in-theory (e/d (rt-atom-text-in)
-                                   (bm-bare-name-p rt-bare-name-selects-readable-text
-                                    rt-datum-form rt-format-datum-p))))))
+(defthm rt-form-printer-characters
+  (implies (and (stringp word) (rt-format-datum-p args) (true-listp args)
+                (or (stringp package) (equal package nil)))
+           (equal (coerce (if (stringp package)
+                              (bm-form-in package word args)
+                            (bm-form word args))
+                          'list)
+                  (rt-form-text package word args)))
+  :rule-classes nil
+  :hints (("Goal"
+           :use ((:instance rt-arguments-emitted-in-order
+                            (acc (revappend (coerce word 'list) '(#\()))))
+           :in-theory (e/d (rt-form-text) (bm-args bm-args-in rt-tail-text))
+           :do-not-induct t)))
 
 (local
- (defthm rt-reader-whitespace-cannot-start-atom
-   (implies (boymoo::space-char-p (car cs))
-            (not (boymoo::lex-atom cs pkgs cur)))
-   :hints (("Goal" :in-theory (enable boymoo::space-char-p boymoo::lex-atom)))))
+ (defun rt-form-word-induction (start chars)
+   (if (consp chars)
+       (rt-form-word-induction (1+ start) (cdr chars))
+     start)))
 
 (local
- (defthm rt-atom-in-starts-with-data
-   (implies (and (stringp pkg)
-                 (rt-format-datum-p x) (not (consp x))
-                 (rt-written-symbols-readable-in-p pkg x pkgs)
-                 (rt-atom-boundary-p rest))
-            (let ((cs (append (rt-atom-text-in (pkg-witness pkg) x) rest)))
-              (and (not (equal (car cs) #\())
-                   (not (boymoo::space-char-p (car cs)))
-                   (not (boymoo::lone-dot-p cs)))))
+ (defthm rt-form-word-stops-at-boundary
+   (implies (and (natp start) (integerp end)
+                 (rt-form-word-chars-p chars)
+                 (rt-atom-boundary-p rest)
+                 (equal (rt-suffix text start) (append chars rest))
+                 (< (+ start (len chars)) end))
+            (equal (boymoo-checker::end-of-form-word text start end)
+                   (+ start (len chars))))
+   :rule-classes nil
+   :hints (("Goal" :induct (rt-form-word-induction start chars)
+            :in-theory (e/d (rt-atom-boundary-p)
+                            (boymoo-checker::end-of-form-word boymoo-checker::form-word-byte-p)))
+           ("Subgoal *1/2" :expand ((boymoo-checker::end-of-form-word text start end)))
+           ("Subgoal *1/1" :expand ((boymoo-checker::end-of-form-word text start end))))))
+
+(local
+ (defthm rt-form-word-has-character-list
+   (implies (rt-form-word-chars-p chars)
+            (character-listp chars))))
+
+(local
+ (defthm rt-form-word-does-not-start-with-upper-a
+   (implies (rt-form-word-chars-p chars)
+            (not (equal (car chars) #\A)))))
+
+(local
+ (defthm rt-character-list-of-nthcdr
+   (implies (character-listp chars)
+            (character-listp (nthcdr start chars)))
+   :hints (("Goal" :induct (nthcdr start chars)))))
+
+(defthm rt-character-list-of-suffix
+  (implies (stringp text)
+           (character-listp (rt-suffix text start)))
+  :hints (("Goal" :in-theory (enable rt-suffix))))
+
+(local
+ (defthm rt-character-list-of-take
+   (implies (and (character-listp chars) (<= n (len chars)))
+            (character-listp (take n chars)))
+   :hints (("Goal" :induct (take n chars)))))
+
+(local
+ (defthm rt-first-character-of-take
+   (implies (posp n) (equal (car (take n chars)) (car chars)))
+   :hints (("Goal" :expand ((take n chars))))))
+
+(local
+ (defthm rt-subseq-is-coerced-prefix
+   (implies (and (stringp text) (natp start) (natp width))
+            (equal (subseq text start (+ start width))
+                   (coerce (take width (rt-suffix text start)) 'string)))
+   :hints (("Goal" :in-theory (enable subseq subseq-list rt-suffix)))))
+
+(local
+ (defthm rt-event-head-qualifier-starts-with-upper-a
+   (implies (and (stringp text) (natp start) (integerp end)
+                 (<= end (length text))
+                 (boymoo-checker::event-head-start text start end mode))
+            (equal (char text start) #\A))
+   :rule-classes nil
    :hints (("Goal"
-            :use (rt-lex-atom-of-text-in
-                  (:instance rt-lex-atom-refuses-open-parenthesis
-                             (cs (append (rt-atom-text-in (pkg-witness pkg) x) rest))
-                             (cur (rt-current-package pkg)))
-                  (:instance rt-reader-whitespace-cannot-start-atom
-                             (cs (append (rt-atom-text-in (pkg-witness pkg) x) rest))
-                             (cur (rt-current-package pkg)))
-                  (:instance rt-lone-dot-is-not-an-atom
-                             (cs (append (rt-atom-text-in (pkg-witness pkg) x) rest))
-                             (cur (rt-current-package pkg))))
-            :in-theory (disable rt-datum-form rt-lex-atom-of-text-in
-                                rt-lex-atom-refuses-open-parenthesis
-                                rt-reader-whitespace-cannot-start-atom
-                                rt-lone-dot-is-not-an-atom boymoo::lone-dot-p
-                                boymoo::space-char-p)
+            :use (rt-length-of-suffix
+                  (:instance rt-subseq-is-coerced-prefix (width 6))
+                  (:instance rt-first-character-of-take (n 6) (chars (rt-suffix text start)))
+                  (:instance coerce-inverse-1 (x (take 6 (rt-suffix text start)))))
+            :in-theory (disable char subseq take rt-subseq-is-coerced-prefix rt-first-character-of-take)
             :do-not-induct t))))
 
 (local
- (defthm rt-object-in-starts-with-data
-   (implies (and (stringp pkg) (rt-format-datum-p x)
-                 (rt-written-symbols-readable-in-p pkg x pkgs)
-                 (rt-atom-boundary-p rest))
-            (let ((cs (rt-object-text-in (pkg-witness pkg) x rest)))
-              (and (not (boymoo::space-char-p (car cs)))
-                   (not (boymoo::lone-dot-p cs)))))
-   :hints (("Goal" :expand ((rt-object-text-in (pkg-witness pkg) x rest))
-            :use rt-atom-in-starts-with-data
-            :in-theory (disable rt-atom-in-starts-with-data rt-atom-boundary-p)))))
-
-(local
- (defthm rt-tail-in-has-atom-boundary
-   (rt-atom-boundary-p (rt-tail-text-in witness x rest))
-   :hints (("Goal" :in-theory (enable rt-atom-boundary-p)
-            :expand ((rt-tail-text-in witness x rest))))))
-
-(local
- (defthm rt-arguments-in-have-atom-boundary
-   (implies (rt-atom-boundary-p rest)
-            (rt-atom-boundary-p (rt-arguments-text-in witness args rest)))
-   :hints (("Goal" :in-theory (enable rt-atom-boundary-p)))))
-
-; A frame of the parser's stack holds the reversed elements of an open
-; list or of the outer form. Opening, closing and spacing are independent
-; of the current package.
-(local (in-theory (disable boymoo::parse-loop)))
-
-(local
- (defthm rt-open-in-list
-   (equal (boymoo::parse-loop (cons #\( rest) stack t pkgs cur)
-          (boymoo::parse-loop rest (cons nil stack) t pkgs cur))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\( rest) stack t pkgs cur))))))
-
-(local
- (defthm rt-close-in-list
-   (implies (consp (cdr stack))
-            (equal (boymoo::parse-loop (cons #\) rest) stack nil pkgs cur)
-                   (boymoo::parse-loop
-                    rest
-                    (cons (cons (revappend (car stack) nil) (cadr stack))
-                          (cddr stack))
-                    nil pkgs cur)))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\) rest) stack nil pkgs cur))))))
-
-(local
- (defthm rt-skip-in-one-space
-   (implies (not (boymoo::space-char-p (car rest)))
-            (equal (boymoo::skip-space (cons #\Space rest) nil) rest))
-   :hints (("Goal" :expand ((boymoo::skip-space (cons #\Space rest) nil)
-                            (boymoo::skip-space rest nil))
-            :in-theory (enable boymoo::space-char-p)))))
-
-(local
- (defthm rt-space-in-before-element
-   (implies (and (not (boymoo::space-char-p (car rest)))
-                 (not (boymoo::lone-dot-p rest)))
-            (equal (boymoo::parse-loop (cons #\Space rest) stack nil pkgs cur)
-                   (boymoo::parse-loop rest stack t pkgs cur)))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\Space rest) stack nil pkgs cur))
-            :in-theory (e/d (boymoo::space-char-p)
-                            (boymoo::lone-dot-p boymoo::skip-space))))))
-
-(local
- (defthm rt-parse-in-after-atom
-   (implies (and (stringp pkg)
-                 (rt-format-datum-p x) (not (consp x))
-                 (rt-written-symbols-readable-in-p pkg x pkgs)
-                 (rt-atom-boundary-p rest))
-            (let ((cur (rt-current-package pkg))
-                  (cs (append (rt-atom-text-in (pkg-witness pkg) x) rest)))
-              (equal (boymoo::parse-loop cs stack t pkgs cur)
-                     (boymoo::parse-loop
-                      rest (cons (cons (rt-datum-form x) (car stack)) (cdr stack))
-                      nil pkgs cur))))
-   :hints (("Goal" :use rt-atom-in-starts-with-data
-            :expand ((boymoo::parse-loop
-                      (append (rt-atom-text-in (pkg-witness pkg) x) rest)
-                      stack t pkgs (rt-current-package pkg)))
-            :in-theory (disable rt-datum-form rt-written-symbols-readable-in-p
-                                rt-atom-in-starts-with-data)))))
-
-(local
- (defthm rt-nonnil-datum-in-has-nonnil-form
-   (implies (rt-format-datum-p x)
-            (iff (rt-datum-form x) x))
-   :hints (("Goal" :use ((:instance rt-datum-form-injective (y nil)))
-            :in-theory (disable rt-datum-form rt-datum-form-injective)))))
-
-(local
- (defthm rt-close-in-dotted-list
-   (implies (and (stringp pkg) (consp (cdr stack))
-                 (rt-format-datum-p x) (not (consp x)) x
-                 (rt-written-symbols-readable-in-p pkg x pkgs))
-            (let ((cur (rt-current-package pkg))
-                  (cs (list* #\Space #\. #\Space
-                             (append (rt-atom-text-in (pkg-witness pkg) x)
-                                     (cons #\) rest)))))
-              (equal (boymoo::parse-loop cs stack nil pkgs cur)
-                     (boymoo::parse-loop
-                      rest
-                      (cons (cons (revappend (car stack) (rt-datum-form x))
-                                  (cadr stack))
-                            (cddr stack))
-                      nil pkgs cur))))
-   :hints (("Goal"
-            :use ((:instance rt-atom-in-starts-with-data (rest (cons #\) rest))))
-            :expand ((boymoo::parse-loop
-                      (list* #\Space #\. #\Space
-                             (append (rt-atom-text-in (pkg-witness pkg) x)
-                                     (cons #\) rest)))
-                      stack nil pkgs (rt-current-package pkg)))
-            :in-theory (e/d (rt-atom-boundary-p boymoo::lone-dot-p boymoo::space-char-p)
-                            (rt-datum-form boymoo::skip-space
-                             rt-written-symbols-readable-in-p
-                             rt-atom-in-starts-with-data))))))
-
-; Descend through a printed object and the tail of its open list.
-(local
- (defun rt-parser-in-induction (pkg tailp x rest stack)
-   (if (consp x)
-       (let ((frame (if tailp stack (cons nil stack))))
-         (list (rt-parser-in-induction pkg nil (car x)
-                                       (rt-tail-text-in (pkg-witness pkg) (cdr x) rest)
-                                       frame)
-               (rt-parser-in-induction pkg t (cdr x) rest
-                                       (cons (cons (rt-datum-form (car x)) (car frame))
-                                             (cdr frame)))))
-     (list tailp rest stack))))
-
-(local
- (defthm rt-parser-in-advances-through-object-and-tail
-   (implies (and (stringp pkg) (rt-format-datum-p x))
-            (let ((cur (rt-current-package pkg))
-                  (witness (pkg-witness pkg)))
-              (if tailp
-                  (implies (and (consp (cdr stack))
-                                (or (null x) (rt-written-symbols-readable-in-p pkg x pkgs)))
-                           (equal (boymoo::parse-loop
-                                   (rt-tail-text-in witness x rest) stack nil pkgs cur)
-                                  (boymoo::parse-loop
-                                   rest
-                                   (cons (cons (revappend (car stack) (rt-datum-form x))
-                                               (cadr stack))
-                                         (cddr stack))
-                                   nil pkgs cur)))
-                (implies (and (consp stack)
-                              (rt-written-symbols-readable-in-p pkg x pkgs)
-                              (rt-atom-boundary-p rest))
-                         (equal (boymoo::parse-loop
-                                 (rt-object-text-in witness x rest) stack t pkgs cur)
-                                (boymoo::parse-loop
-                                 rest
-                                 (cons (cons (rt-datum-form x) (car stack)) (cdr stack))
-                                 nil pkgs cur))))))
+ (defthm rt-read-printed-head
+   (let* ((chars (coerce word 'list))
+          (stop (+ start (len chars)))
+          (tag (rt-form-tag mode word current)))
+     (implies (and (stringp text) (natp start) (integerp end)
+                   (rt-form-word-p word) tag
+                   (rt-atom-boundary-p rest) (< stop end)
+                   (equal (rt-suffix text start) (append chars rest)))
+              (equal (boymoo-checker::read-head-word text start end current nil mode)
+                     (cons tag stop))))
    :rule-classes nil
-   :hints (("Goal" :induct (rt-parser-in-induction pkg tailp x rest stack)
-            :in-theory (disable rt-atom-boundary-p rt-object-text-in rt-tail-text-in
-                                bm-bare-symbol-p)
-            :expand ((rt-object-text-in (pkg-witness pkg) x rest)
-                     (rt-tail-text-in (pkg-witness pkg) x rest))))))
+   :hints (("Goal"
+            :use ((:instance rt-form-word-stops-at-boundary (chars (coerce word 'list)))
+                  (:instance rt-subseq-of-prefix (prefix (coerce word 'list))))
+            :in-theory (e/d (rt-form-tag rt-form-word-p)
+                            (boymoo-checker::end-of-form-word subseq
+                             boymoo-checker::proof-word-tag boymoo-checker::event-word
+                             boymoo-checker::event-head-tag))
+            :do-not-induct t))))
 
 (local
- (defthm rt-parse-in-object
-   (implies (and (stringp pkg) (rt-format-datum-p x)
-                 (rt-written-symbols-readable-in-p pkg x pkgs)
-                 (consp stack) (rt-atom-boundary-p rest))
-            (let ((cur (rt-current-package pkg)))
-              (equal (boymoo::parse-loop
-                      (rt-object-text-in (pkg-witness pkg) x rest) stack t pkgs cur)
-                     (boymoo::parse-loop
-                      rest (cons (cons (rt-datum-form x) (car stack)) (cdr stack))
-                      nil pkgs cur))))
-   :hints (("Goal" :use ((:instance rt-parser-in-advances-through-object-and-tail
-                                     (tailp nil)))
-            :in-theory (disable rt-object-text-in)))))
+ (defthm rt-four-times-negated
+   (implies (acl2-numberp x)
+            (equal (* 4 (- x)) (- (* 4 x))))
+   :hints (("Goal" :use ((:instance distributivity (x 4) (y x) (z (- x))))))))
 
 (local
- (defun rt-arguments-in-parser-induction (args stack)
-   (if (consp args)
-       (rt-arguments-in-parser-induction
-        (cdr args) (cons (cons (rt-datum-form (car args)) (car stack)) (cdr stack)))
-     stack)))
+ (defthm rt-printed-word-is-nonempty
+   (implies (rt-form-word-p word) (consp (coerce word 'list)))
+   :hints (("Goal" :use ((:instance coerce-inverse-2 (x word)))
+            :in-theory (e/d (rt-form-word-p) (coerce-inverse-2))))))
 
-(local
- (defthm rt-parse-in-arguments
-   (implies (and (stringp pkg) (rt-format-datum-p args) (consp stack)
-                 (or (null args) (rt-written-symbols-readable-in-p pkg args pkgs))
-                 (rt-atom-boundary-p rest))
-            (let ((cur (rt-current-package pkg)))
-              (equal (boymoo::parse-loop
-                      (rt-arguments-text-in (pkg-witness pkg) args rest) stack nil pkgs cur)
-                     (boymoo::parse-loop
-                      rest (cons (revappend (rt-datum-form args) (car stack)) (cdr stack))
-                      nil pkgs cur))))
-   :hints (("Goal" :induct (rt-arguments-in-parser-induction args stack)
-            :in-theory (disable rt-atom-boundary-p rt-object-text-in rt-tail-text-in
-                                bm-bare-symbol-p)))))
-
-(local
- (defthm rt-lex-in-print-word
-   (implies (and (rt-word-chars-p cs) (not (rt-word-char-p (car rest))))
-            (equal (boymoo::lex-word (append cs rest) acc)
-                   (cons (revappend cs acc) rest)))
-   :hints (("Goal" :induct (revappend cs acc)
-            :in-theory (disable rt-equal-char-codes)))))
-
-(local
- (defthm rt-boundary-after-word-in
-   (implies (rt-atom-boundary-p rest)
-            (not (rt-word-char-p (car rest))))
-   :hints (("Goal" :in-theory (enable rt-atom-boundary-p)))))
-
-(local
- (defthm rt-datum-form-of-true-list-in
-   (implies (true-listp args)
-            (true-listp (rt-datum-form args)))
-   :rule-classes :type-prescription))
-
-(local
- (defthm rt-close-in-form
-   (implies (not (consp (cdr stack)))
-            (equal (boymoo::parse-loop (cons #\) rest) stack nil pkgs cur)
-                   (cons (revappend (car stack) nil) rest)))
-   :hints (("Goal" :expand ((boymoo::parse-loop (cons #\) rest) stack nil pkgs cur))))))
-
-; The lookup condition concerns only the symbols that the form writes.
-(defthm rt-parse-printed-form-in-with-lookups
-  (implies (and (stringp pkg) (not (equal pkg ""))
-                (rt-word-p word) (rt-word-admitted-p word words)
-                (true-listp args) (rt-format-datum-p args)
-                (or (null args) (rt-written-symbols-readable-in-p pkg args pkgs)))
-           (equal (boymoo::parse-form (coerce (bm-form-in pkg word args) 'list)
-                                      words pkgs (rt-current-package pkg))
-                  (cons (cdr (boymoo::pair-of (coerce word 'list) words))
-                        (rt-datum-form args))))
+(defthm rt-read-printed-form-after-open
+  (let* ((word-chars (coerce word 'list))
+         (arguments (rt-tail-text package args))
+         (tag (rt-form-tag mode word current))
+         (stop (+ start (len word-chars) (len arguments))))
+    (implies (and (stringp text) (natp start) (integerp end)
+                  (<= end (length text)) (<= stop end)
+                  (rt-form-word-p word) tag
+                  (true-listp args) (rt-format-datum-p args)
+                  (or (not args) (rt-datum-readable-p package args packages current))
+                  (equal (rt-suffix text start) (append word-chars (append arguments rest))))
+             (equal (boymoo-checker::read-form-after-open text start end packages current mode)
+                    (cons (cons tag (rt-datum-form args)) stop))))
   :rule-classes nil
-  :hints (("Goal" :in-theory (disable bm-form-in boymoo::lex-word
-                                     boymoo::pair-of rt-arguments-text-in
-                                     rt-datum-form rt-written-symbols-readable-in-p)
-           :use ((:instance rt-arguments-in-have-atom-boundary
-                            (witness (pkg-witness pkg)) (rest '(#\))))))))
+  :hints (("Goal"
+           :use ((:instance rt-read-printed-head (rest (append (rt-tail-text package args) rest)))
+                 rt-event-head-qualifier-starts-with-upper-a
+                 rt-printed-word-is-nonempty
+                 (:instance rt-car-of-known-suffix
+                            (suffix (append (coerce word 'list)
+                                            (append (rt-tail-text package args) rest))))
+                 (:instance rt-suffix-after-prefix (prefix (coerce word 'list))
+                            (rest (append (rt-tail-text package args) rest)))
+                 (:instance rt-read-printed-list-components (x args) (itemp nil)
+                            (reversed (list (rt-form-tag mode word current))) (parents nil)
+                            (start (+ start (len (coerce word 'list))))
+                            (fuel (* 4 (+ 1 end (- (+ start (len (coerce word 'list)))))))))
+           :in-theory (e/d (rt-form-word-p)
+                            (boymoo-checker::read-head-word boymoo-checker::event-head-start
+                             rt-tail-text rt-datum-form boymoo-checker::close-input-list))
+           :do-not-induct t)))
 
-; Package declarations and the native imports supply the lookup
-; conditions without references to the text the printer chooses.
-(defthm rt-parse-printed-form-in
-  (implies (and (rt-visible-current-package-p pkg pkgs)
-                (rt-current-package-imports-agree-p pkg pkgs)
-                (rt-word-p word) (rt-word-admitted-p word words)
-                (true-listp args) (rt-format-datum-p args)
-                (or (null args) (rt-declarations-cover-written-symbols-p args pkgs)))
-           (equal (boymoo::parse-form (coerce (bm-form-in pkg word args) 'list)
-                                      words pkgs (rt-current-package pkg))
-                  (cons (cdr (boymoo::pair-of (coerce word 'list) words))
-                        (rt-datum-form args))))
+; The form may occupy a window in a larger text. The suffix after the
+; closing parenthesis is outside the returned data.
+(defthm rt-read-printed-raw-form
+  (let ((chars (rt-form-text package word args))
+        (tag (rt-form-tag mode word current)))
+    (implies (and (stringp text) (natp start) (integerp end)
+                  (<= end (length text)) (<= (+ start (len chars)) end)
+                  (rt-form-word-p word) tag
+                  (true-listp args) (rt-format-datum-p args)
+                  (or (not args) (rt-datum-readable-p package args packages current))
+                  (equal (rt-suffix text start) (append chars rest)))
+             (equal (boymoo-checker::read-raw-form (cons text (cons start end))
+                                                 start current packages mode)
+                    (cons (cons tag (rt-datum-form args))
+                          (+ start (len chars))))))
   :rule-classes nil
-  :hints (("Goal" :use (rt-parse-printed-form-in-with-lookups
-                        (:instance rt-declarations-supply-printed-symbol-lookups (x args)))
-           :in-theory (e/d (rt-visible-current-package-p)
-                           (bm-form-in boymoo::parse-form boymoo::pair-of boymoo::trie-get
-                            rt-word-p rt-word-admitted-p rt-datum-form rt-format-datum-p
-                            rt-declarations-cover-written-symbols-p
-                            rt-written-symbols-readable-in-p)))))
+  :hints (("Goal"
+           :use ((:instance rt-read-printed-form-after-open (start (1+ start))))
+           :expand ((boymoo-checker::skip-layout text start end))
+           :in-theory (e/d (rt-form-text boymoo-checker::read-raw-form)
+                           (rt-tail-text boymoo-checker::read-form-after-open
+                            boymoo-checker::skip-layout)))))
+
+(in-theory (disable boymoo-checker::read-raw-form boymoo-checker::read-form-after-open))
+
+(defthm rt-read-printer-form
+  (let* ((text (if (stringp package)
+                   (bm-form-in package word args)
+                 (bm-form word args)))
+         (end (length text))
+         (tag (rt-form-tag mode word current)))
+    (implies (and (or (stringp package) (equal package nil))
+                  (rt-form-word-p word) tag
+                  (true-listp args) (rt-format-datum-p args)
+                  (or (not args) (rt-datum-readable-p package args packages current)))
+             (equal (boymoo-checker::read-raw-form (cons text (cons 0 end))
+                                                 0 current packages mode)
+                    (cons (cons tag (rt-datum-form args)) end))))
+  :rule-classes nil
+  :hints (("Goal"
+           :use (rt-form-printer-characters
+                 (:instance rt-read-printed-raw-form
+                            (text (if (stringp package)
+                                      (bm-form-in package word args)
+                                    (bm-form word args)))
+                            (start 0) (end (length (if (stringp package)
+                                                       (bm-form-in package word args)
+                                                     (bm-form word args))))
+                            (rest nil)))
+           :in-theory (enable rt-form-word-p)
+           :do-not-induct t)))

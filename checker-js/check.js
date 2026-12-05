@@ -9,7 +9,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
     var serial = 0, place;
     var packages = table(), symbols = table(), names = table(), functions = table();
     var primitives = table(), specials = table(), facts = table(), stringFacts = table();
-    var upgrades = table();
+    var upgrades = table(), groundClauses = [];
     var seen = table();
     var bogusMutualRecursion = false;
     var skipped = 0, assumed = 0, givenDefinitions = 0, givenFacts = 0;
@@ -25,6 +25,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
     var equal = symbol(cl, "EQUAL"), not = symbol(cl, "NOT"), ifSymbol = symbol(cl, "IF");
     var listSymbol = symbol(cl, "LIST"), implies = symbol(acl2, "IMPLIES");
     var ord = symbol(acl2, "O-P"), lessOrd = symbol(acl2, "O<");
+    var countFunction = symbol(acl2, "ACL2-COUNT"), countVariable = symbol(acl2, "X");
     var returnLast = symbol(acl2, "RETURN-LAST"), mbeRaw = symbol(acl2, "MBE1-RAW");
     var all = symbol(keyword, "ALL"), lambdas = symbol(keyword, "LAMBDAS");
     var pkgImports = symbol(acl2, "PKG-IMPORTS"), witnessName = "ACL2-PKG-WITNESS";
@@ -40,7 +41,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
     var ruleClasses = symbol(keyword, "RULE-CLASSES"), strengthen = symbol(keyword, "STRENGTHEN");
     var wellFoundedRelation = symbol(keyword, "WELL-FOUNDED-RELATION");
     var signatureFormals = symbol(keyword, "FORMALS"), signatureGuard = symbol(keyword, "GUARD");
-    var quotedNil, quotedTrue;
+    var quotedNil, quotedTrue, oneIndex = integer(1);
     var plain = [];
     var plainAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+*/<=>!?$%&_^~.@";
     var i;
@@ -74,7 +75,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         }
         message += " (form " + place.number + ", line " + lineNumber + ")";
         if (place.input === "ground") {
-            throw new Error("Invalid ground theory. " + message);
+            throw {rejection: reject, text: "the ground theory could not be read\n" + message + "\n"};
         }
         throw {
             rejection: reject,
@@ -110,7 +111,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         return {kind: CHARACTER, value: code, size: 1};
     }
 
-    // A size above either format budget has the single value 'over'.
+    // Sizes above the format limit share the value 'over'.
     function cons(car, cdr) {
         return {
             kind: PAIR, car: car, cdr: cdr, id: freshId(),
@@ -918,13 +919,19 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
             sameRational(left, right));
     }
 
-    function checkTerm(root, scope, pending, findRecursiveCalls, requireCliqueCall) {
+    function checkTerm(root, scope, pending, findRecursiveCalls, requireCliqueCall, checked) {
         var stack = [root, scope, findRecursiveCalls], recursive = false, cliqueCall = false;
         var term, detect, operator, actuals, count, formals, executable;
         while (stack.length) {
             detect = stack.pop();
             scope = stack.pop();
             term = stack.pop();
+            if (checked && !scope && term.id !== undefined) {
+                if (checked[term.id]) {
+                    continue;
+                }
+                checked[term.id] = true;
+            }
             if (term.kind === SYMBOL) {
                 need(variable(term) && (!scope || scope[term.id]), "Illegal or out-of-scope variable");
                 continue;
@@ -1058,7 +1065,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
             definitionsFacts.push([def.fn, [call(equal, [call(def.fn, def.formals.items), def.body])]]);
         }
         return {
-            head: known[0], entry: recursive ? "measure" : null, known: known,
+            entry: recursive ? "measure" : null, known: known,
             pending: pending, facts: definitionsFacts, definitions: definitions,
             allRulers: rulers === all, extenders: extenders
         };
@@ -1083,7 +1090,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
             newFacts.push([entry[0], [entry[1]]]);
         }
         return {
-            head: known[0], entry: formulas.length ? "witness" : null,
+            entry: formulas.length ? "witness" : null,
             known: known, pending: pending, facts: newFacts
         };
     }
@@ -1650,6 +1657,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
     function groundFact(form) {
         var name = form.data[0], formula = form.data[1], index, clauseName;
         var literals = formula.kind === PAIR && formula.car === orSymbol ? items(formula.cdr) : [formula];
+        groundClauses.push(literals);
         if (form.word === "theorem" && name.kind === SYMBOL && name.pkg === acl2 &&
                 name.name.slice(0, 10) === "BM-CLAUSE-") {
             clauseName = name.name.slice(10).toLowerCase();
@@ -1806,7 +1814,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
             } else if (form.word === "axiom") {
                 assumed += 1;
             }
-            statement = {head: data[0], entry: form.word === "theorem" ? "theorem" : null,
+            statement = {entry: form.word === "theorem" ? "theorem" : null,
                 facts: [[data[0], [data[1]]]]};
             break;
         default:
@@ -1820,319 +1828,6 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
             }
         }
         establish(statement);
-    }
-
-    function truthValue(condition) {
-        return condition ? truth : nil;
-    }
-
-    function coerce(value, type) {
-        var result, index, characters;
-        if (type === listSymbol) {
-            result = nil;
-            if (value.kind === STRING) {
-                for (index = value.value.length - 1; index >= 0; index -= 1) {
-                    result = cons(character(value.value.charCodeAt(index)), result);
-                }
-            }
-            return result;
-        }
-        characters = [];
-        while (value.kind === PAIR) {
-            characters.push(String.fromCharCode(value.car.kind === CHARACTER ? value.car.value : 0));
-            value = value.cdr;
-        }
-        return string(characters.join(""));
-    }
-
-    function primitive(fn, args) {
-        var x = args[0], y = args[1], comparison, pkg, a, b, c, d, norm;
-        switch (fn.name) {
-        case "ACL2-NUMBERP":
-            return truthValue(numberp(x));
-        case "BAD-ATOM<=":
-            return nil;
-        case "BINARY-+":
-            return complex(addRational(real(x), real(y)), addRational(imag(x), imag(y)));
-        case "BINARY-*":
-            a = real(x);
-            b = imag(x);
-            c = real(y);
-            d = imag(y);
-            return complex(addRational(multiplyRational(a, c), negative(multiplyRational(b, d))),
-                addRational(multiplyRational(a, d), multiplyRational(b, c)));
-        case "UNARY--":
-            return complex(negative(real(x)), negative(imag(x)));
-        case "UNARY-/":
-            if (x.kind === COMPLEX) {
-                a = x.real;
-                b = x.imag;
-                norm = addRational(multiplyRational(a, a), multiplyRational(b, b));
-                return complex(divideRational(a, norm), divideRational(negative(b), norm));
-            }
-            return x.kind === RATIONAL && x.sign ? rational(x.sign, x.d, x.n) : zero;
-        case "<":
-            comparison = compareRational(real(x), real(y));
-            return truthValue(comparison < 0 || (comparison === 0 && compareRational(imag(x), imag(y)) < 0));
-        case "CAR":
-            return x.kind === PAIR ? x.car : nil;
-        case "CDR":
-            return x.kind === PAIR ? x.cdr : nil;
-        case "CHAR-CODE":
-            return integer(x.kind === CHARACTER ? x.value : 0);
-        case "CHARACTERP":
-            return truthValue(x.kind === CHARACTER);
-        case "CODE-CHAR":
-            a = natural(x);
-            return character(a >= 0 && a <= 255 ? a : 0);
-        case "COMPLEX":
-            return complex(fixedRational(x), fixedRational(y));
-        case "COMPLEX-RATIONALP":
-            return truthValue(x.kind === COMPLEX);
-        case "COERCE":
-            return coerce(x, y);
-        case "CONS":
-            return cons(x, y);
-        case "CONSP":
-            return truthValue(x.kind === PAIR);
-        case "DENOMINATOR":
-            return rational(1, x.kind === RATIONAL ? x.d : one, one);
-        case "EQUAL":
-            return truthValue(sameDatum(x, y));
-        case "IF":
-            return x === nil ? args[2] : y;
-        case "IMAGPART":
-            return imag(x);
-        case "INTEGERP":
-            return truthValue(isInteger(x));
-        case "INTERN-IN-PACKAGE-OF-SYMBOL":
-            return x.kind === STRING && y.kind === SYMBOL ? intern(y.pkg, x.value) : nil;
-        case "NUMERATOR":
-            return x.kind === RATIONAL ? rational(x.sign, x.n, one) : zero;
-        case "PKG-IMPORTS":
-        case "PKG-WITNESS":
-            if (x.kind !== STRING) {
-                return fn === pkgImports ? nil : symbol(acl2, witnessName);
-            }
-            pkg = packages[x.value];
-            need(pkg && !pkg.hidden, "Primitive requires the name of an open package");
-            return fn === pkgImports ? pkg.list : symbol(x.value, witnessName);
-        case "RATIONALP":
-            return truthValue(x.kind === RATIONAL);
-        case "REALPART":
-            return real(x);
-        case "STRINGP":
-            return truthValue(x.kind === STRING);
-        case "SYMBOL-NAME":
-            return string(x.kind === SYMBOL ? x.name : "");
-        case "SYMBOL-PACKAGE-NAME":
-            need(x.kind !== SYMBOL || !packages[x.pkg].hidden, "Symbol belongs to a hidden package");
-            return string(x.kind === SYMBOL ? x.pkg : "");
-        case "SYMBOLP":
-            return truthValue(x.kind === SYMBOL);
-        default:
-            reject("Unknown primitive");
-        }
-    }
-
-    function substitution(datum) {
-        var bindings = table(), pairs = items(datum), index, pair, v;
-        for (index = 0; index < pairs.length; index += 1) {
-            pair = fields(pairs[index], 2);
-            v = pair[0];
-            need(variable(v) && !bindings[v.id], "Substitution keys must be distinct variables");
-            checkTerm(pair[1], null, null, false);
-            bindings[v.id] = pair[1];
-        }
-        return pairs.length ? bindings : null;
-    }
-
-    function position(datum, last) {
-        var index = natural(datum);
-        need(index > 0 && index <= last, "Expected a positive index within range");
-        return index - 1;
-    }
-
-    function checkBudget(size, available) {
-        need(size <= available, "Proof conclusion budget exceeded");
-    }
-
-    function instantiateClause(clause, bindings, available) {
-        var index, size = 0, conclusion = [];
-        for (index = 0; index < clause.length; index += 1) {
-            size += instantiatedSize(clause[index], bindings);
-            checkBudget(size, available);
-        }
-        for (index = 0; index < clause.length; index += 1) {
-            conclusion.push(applyBindings(clause[index], bindings));
-        }
-        return conclusion;
-    }
-
-    function substituteAt(first, clause, data, available) {
-        need(first.length && isCall(first[0], equal, 2), "First premise must start with an equality");
-        var left = first[0].cdr.car, right = first[0].cdr.cdr.car;
-        var literal = position(data[2], clause.length);
-        var term = clause[literal], path = [], preceding = [];
-        var args, index, argument, start, frame, tail;
-        for (index = 3; index < data.length; index += 1) {
-            need(term.kind === PAIR && term.car !== quote, "A place can enter only arguments");
-            argument = position(data[index], term.length - 1);
-            args = term.cdr;
-            start = preceding.length;
-            while (argument > 0) {
-                preceding.push(args.car);
-                args = args.cdr;
-                argument -= 1;
-            }
-            path.push({head: term.car, rest: args.cdr, start: start, end: preceding.length});
-            term = args.car;
-        }
-        need(sameDatum(term, left), "Term at the place differs from the left side");
-        var rest = first.slice(1);
-        checkBudget(clauseSize(clause) - term.size + right.size + clauseSize(rest), available);
-        term = right;
-        while (path.length) {
-            frame = path.pop();
-            tail = cons(term, frame.rest);
-            for (index = frame.end - 1; index >= frame.start; index -= 1) {
-                tail = cons(preceding[index], tail);
-            }
-            term = cons(frame.head, tail);
-        }
-        var result = clause.slice();
-        result[literal] = term;
-        return result.concat(rest);
-    }
-
-    function induction(first, second, phi, measure, substitutions, available) {
-        var index, bindings, smaller, instance, hypothesis, expectedSize;
-        checkTerm(phi, null, null, false);
-        checkTerm(measure, null, null, false);
-        checkBudget(phi.size, available);
-        need(first.length === 1 && isCall(first[0], ord, 1) && sameDatum(first[0].cdr.car, measure),
-            "First induction premise must establish the measure is an ordinal");
-        need(second.length === substitutions.length + 1 &&
-            sameDatum(second[substitutions.length], phi), "Wrong induction premise");
-        for (index = 0; index < substitutions.length; index += 1) {
-            bindings = substitution(substitutions[index]);
-            // A unary, ternary and binary call add 4, 6 and 5 nodes.
-            expectedSize = 15 + instantiatedSize(measure, bindings) + measure.size +
-                instantiatedSize(phi, bindings) + quotedTrue.size;
-            need(expectedSize === second[index].size, "Wrong induction hypothesis");
-            smaller = applyBindings(measure, bindings);
-            instance = applyBindings(phi, bindings);
-            hypothesis = call(not, [call(ifSymbol, [call(lessOrd, [smaller, measure]),
-                instance, quotedTrue])]);
-            need(sameDatum(second[index], hypothesis), "Wrong induction hypothesis");
-        }
-        return [phi];
-    }
-
-    function step(form, previous, available) {
-        var data = form.data, p, q, index, j, term, fn, args, found;
-        var bindings, body, value, result;
-        switch (form.word) {
-        case "fact":
-            exactData(form, 1);
-            term = data[0];
-            need(term.kind === STRING || term.kind === SYMBOL, "Fact name must be a symbol or a string");
-            p = term.kind === STRING ? stringFacts[term.value] : facts[term.id];
-            need(p, "Fact is not in use");
-            return p;
-        case "instantiate":
-            exactData(form, 2);
-            p = previous[position(data[0], previous.length)];
-            return instantiateClause(p, substitution(data[1]), available);
-        case "subsume":
-            need(data.length, "Expected a premise");
-            p = previous[position(data[0], previous.length)];
-            q = data.slice(1);
-            for (index = 0; index < q.length; index += 1) {
-                checkTerm(q[index], null, null, false);
-            }
-            for (index = 0; index < p.length; index += 1) {
-                if (isQuote(p[index], nil)) {
-                    continue;
-                }
-                found = false;
-                for (j = 0; j < q.length && !found; j += 1) {
-                    found = sameDatum(p[index], q[j]);
-                }
-                need(found, "A premise literal is missing from the conclusion");
-            }
-            return q;
-        case "cut":
-            exactData(form, 2);
-            p = previous[position(data[0], previous.length)];
-            q = previous[position(data[1], previous.length)];
-            need(p.length && q.length && isCall(q[0], not, 1) && sameDatum(p[0], q[0].cdr.car),
-                "First literals must be a term and its negation, in that order");
-            checkBudget(clauseSize(p) - p[0].size + clauseSize(q) - q[0].size, available);
-            return p.slice(1).concat(q.slice(1));
-        case "substitute":
-            need(data.length >= 3, "Expected two premises and a place");
-            p = previous[position(data[0], previous.length)];
-            q = previous[position(data[1], previous.length)];
-            return substituteAt(p, q, data, available);
-        case "beta":
-            exactData(form, 1);
-            term = data[0];
-            checkTerm(term, null, null, false);
-            need(term.kind === PAIR && term.car.kind === PAIR, "Expected a lambda application");
-            bindings = bind(items(term.car.cdr.car), items(term.cdr));
-            body = term.car.cdr.cdr.car;
-            checkBudget(5 + term.size + instantiatedSize(body, bindings), available);
-            return [call(equal, [term, applyBindings(body, bindings)])];
-        case "compute":
-            exactData(form, 1);
-            term = data[0];
-            checkTerm(term, null, null, false);
-            need(term.kind === PAIR && term.car.kind === SYMBOL && primitives[term.car.id],
-                "Expected a primitive call");
-            fn = term.car;
-            args = items(term.cdr);
-            for (index = 0; index < args.length; index += 1) {
-                need(isCall(args[index], quote, 1), "Expected a constant argument");
-                args[index] = args[index].cdr.car;
-            }
-            // These are the only primitives that allocate new conses.
-            if (fn.name === "CONS") {
-                checkBudget(10 + term.size + args[0].size + args[1].size, available);
-            }
-            if (fn.name === "COERCE" && args[0].kind === STRING && args[1] === listSymbol) {
-                checkBudget(10 + term.size + 2 * args[0].value.length, available);
-            }
-            value = primitive(fn, args);
-            checkBudget(9 + term.size + value.size, available);
-            result = call(equal, [term, quoted(value)]);
-            return [result];
-        case "induct":
-            exactData(form, 5);
-            p = previous[position(data[0], previous.length)];
-            q = previous[position(data[1], previous.length)];
-            return induction(p, q, data[2], data[3], items(data[4]), available);
-        default:
-            reject("Word is not a proof step");
-        }
-    }
-
-    function prove(readProofForm, goal) {
-        var previous = [], available = limit, form, conclusion, size;
-        while (true) {
-            form = readProofForm("Proof ended before its qed");
-            if (form.word === "qed") {
-                exactData(form, 0);
-                need(previous.length && sameClause(previous[previous.length - 1], goal),
-                    "Proof does not end with the required clause");
-                return;
-            }
-            conclusion = step(form, previous, available);
-            size = clauseSize(conclusion);
-            checkBudget(size, available);
-            available -= size;
-            previous.push(conclusion);
-        }
     }
 
     function bindInstances(formals, actuals, bindings) {
@@ -2205,7 +1900,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         }
     }
 
-    function measures(definition, terms, readProofForm) {
+    function terminationGoals(definition, terms) {
         var clauses = [], bySize = table(), total = 0, index;
         for (index = 0; index < terms.length; index += 1) {
             checkTerm(terms[index], definition.definitions[index].formals.scope, null, false);
@@ -2214,9 +1909,7 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         }
         callObligations(definition, terms, record);
         activate(definition);
-        for (index = 0; index < clauses.length; index += 1) {
-            prove(readProofForm, clauses[index]);
-        }
+        return clauses;
 
         function record(clause, size) {
             var key = size + "," + clause.length, bucket = bySize[key], j;
@@ -2237,8 +1930,8 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         }
     }
 
-    function witness(definition, witnesses, readProofForm) {
-        var renames = table(), index, fn, target, fact;
+    function witnessGoals(definition, witnesses) {
+        var renames = table(), goals = [], index, fn, target, fact;
         for (index = 0; index < witnesses.length; index += 1) {
             fn = witnesses[index];
             target = definition.known[index];
@@ -2248,72 +1941,876 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         }
         for (index = 0; index < definition.facts.length; index += 1) {
             fact = definition.facts[index][1][0];
-            prove(readProofForm, [rewrite(fact, null, renames, false)]);
+            goals.push([rewrite(fact, null, renames, false)]);
+        }
+        return goals;
+    }
+
+    // The clauses of ACL2's primitive computations use the values specified
+    // in spec/language.md, sections 3 and 4.
+    function truthValue(condition) {
+        return condition ? truth : nil;
+    }
+
+    function openPackage(name) {
+        var pkg = packages[name];
+        need(pkg && !pkg.hidden, "Computation needs an open package");
+        return pkg;
+    }
+
+    function computePrimitive(fn, argumentsData, valueRoom) {
+        var x = argumentsData[0], y = argumentsData[1];
+        var leftReal, leftImaginary, rightReal, rightImaginary;
+        var denominator, comparison, result, offset;
+        switch (fn.pkg + "::" + fn.name) {
+        case "ACL2::ACL2-NUMBERP":
+            return truthValue(numberp(x));
+        case "ACL2::BAD-ATOM<=":
+            return nil;
+        case "ACL2::BINARY-*":
+            leftReal = real(x);
+            leftImaginary = imag(x);
+            rightReal = real(y);
+            rightImaginary = imag(y);
+            return complex(
+                addRational(multiplyRational(leftReal, rightReal),
+                    negative(multiplyRational(leftImaginary, rightImaginary))),
+                addRational(multiplyRational(leftReal, rightImaginary), multiplyRational(leftImaginary, rightReal)));
+        case "ACL2::BINARY-+":
+            return complex(addRational(real(x), real(y)), addRational(imag(x), imag(y)));
+        case "ACL2::UNARY--":
+            return complex(negative(real(x)), negative(imag(x)));
+        case "ACL2::UNARY-/":
+            if (x.kind === RATIONAL && x.sign !== 0) {
+                return rational(x.sign, x.d, x.n);
+            }
+            if (x.kind === COMPLEX) {
+                leftReal = x.real;
+                leftImaginary = x.imag;
+                denominator = addRational(multiplyRational(leftReal, leftReal),
+                    multiplyRational(leftImaginary, leftImaginary));
+                return complex(divideRational(leftReal, denominator),
+                    divideRational(negative(leftImaginary), denominator));
+            }
+            return zero;
+        case "COMMON-LISP::<":
+            comparison = compareRational(real(x), real(y));
+            return truthValue(comparison < 0 || (comparison === 0 && compareRational(imag(x), imag(y)) < 0));
+        case "COMMON-LISP::CAR":
+            return x.kind === PAIR ? x.car : nil;
+        case "COMMON-LISP::CDR":
+            return x.kind === PAIR ? x.cdr : nil;
+        case "COMMON-LISP::CHAR-CODE":
+            return integer(x.kind === CHARACTER ? x.value : 0);
+        case "COMMON-LISP::CHARACTERP":
+            return truthValue(x.kind === CHARACTER);
+        case "COMMON-LISP::CODE-CHAR":
+            offset = natural(x);
+            return character(offset >= 0 && offset < 256 ? offset : 0);
+        case "COMMON-LISP::COMPLEX":
+            return complex(fixedRational(x), fixedRational(y));
+        case "ACL2::COMPLEX-RATIONALP":
+            return truthValue(x.kind === COMPLEX);
+        case "COMMON-LISP::COERCE":
+            if (y === listSymbol) {
+                if (x.kind !== STRING) {
+                    return nil;
+                }
+                need(2 * x.value.length + 1 <= valueRoom, "Computed value exceeds the proof budget");
+                result = nil;
+                for (offset = x.value.length - 1; offset >= 0; offset -= 1) {
+                    result = cons(character(x.value.charCodeAt(offset)), result);
+                }
+                return result;
+            }
+            result = [];
+            for (; x.kind === PAIR; x = x.cdr) {
+                result.push(String.fromCharCode(x.car.kind === CHARACTER ? x.car.value : 0));
+            }
+            return string(result.join(""));
+        case "COMMON-LISP::CONS":
+            return cons(x, y);
+        case "COMMON-LISP::CONSP":
+            return truthValue(x.kind === PAIR);
+        case "COMMON-LISP::DENOMINATOR":
+            return rational(1, x.kind === RATIONAL ? x.d : one, one);
+        case "COMMON-LISP::EQUAL":
+            return truthValue(sameDatum(x, y));
+        case "COMMON-LISP::IF":
+            return x === nil ? argumentsData[2] : y;
+        case "COMMON-LISP::IMAGPART":
+            return imag(x);
+        case "COMMON-LISP::INTEGERP":
+            return truthValue(isInteger(x));
+        case "ACL2::INTERN-IN-PACKAGE-OF-SYMBOL":
+            return x.kind === STRING && y.kind === SYMBOL ? intern(y.pkg, x.value) : nil;
+        case "COMMON-LISP::NUMERATOR":
+            return x.kind === RATIONAL ? rational(x.sign, x.n, one) : zero;
+        case "ACL2::PKG-IMPORTS":
+            return x.kind === STRING ? openPackage(x.value).list : nil;
+        case "ACL2::PKG-WITNESS":
+            if (x.kind !== STRING) {
+                return symbol(acl2, witnessName);
+            }
+            openPackage(x.value);
+            return symbol(x.value, witnessName);
+        case "COMMON-LISP::RATIONALP":
+            return truthValue(x.kind === RATIONAL);
+        case "COMMON-LISP::REALPART":
+            return real(x);
+        case "COMMON-LISP::STRINGP":
+            return truthValue(x.kind === STRING);
+        case "COMMON-LISP::SYMBOL-NAME":
+            return string(x.kind === SYMBOL ? x.name : "");
+        case "ACL2::SYMBOL-PACKAGE-NAME":
+            if (x.kind !== SYMBOL) {
+                return string("");
+            }
+            openPackage(x.pkg);
+            return string(x.pkg);
+        case "COMMON-LISP::SYMBOLP":
+            return truthValue(x.kind === SYMBOL);
+        default:
+            reject("No computation rule for this primitive");
         }
     }
 
-    // Returns true for a skip, which the caller counts.
-    function finishEntry(definition, form, readProofForm) {
-        var data = form.data;
-        need((form.word === definition.entry || form.word === "skip") && data[0] === definition.head,
-            "Expected " + definition.entry + " or skip for the pending statement");
-        if (form.word === "skip") {
-            exactData(form, 1);
-            return true;
+    // Integers used as indices may have more digits than a JavaScript
+    // number can represent. They are converted only after their sign is
+    // known. An unrepresentable index lies outside every available list.
+    function integerSign(datum, sign) {
+        return isInteger(datum) && datum.sign === sign;
+    }
+
+    function negativeMagnitude(datum) {
+        return natural(rational(1, datum.n, one));
+    }
+
+    function earlierClause(history, number) {
+        var index = natural(number);
+        need(index > 0 && index <= history.length, "Earlier deduction index out of range");
+        return history[history.length - index];
+    }
+
+    function groundClause(number) {
+        var index = negativeMagnitude(number);
+        need(index > 0 && index <= groundClauses.length, "Ground clause index out of range");
+        return groundClauses[index - 1];
+    }
+
+    function literalIndex(clause, writtenIndex) {
+        var index = natural(writtenIndex);
+        need(index > 0 && index <= clause.length, "Literal index out of range");
+        return index - 1;
+    }
+
+    function termAtPath(clause, path, ancestors) {
+        need(path.length > 0, "A path must select a literal");
+        var term = clause[literalIndex(clause, path[0])], index, argument, argumentsList;
+        for (index = 1; index < path.length; index += 1) {
+            argument = natural(path[index]);
+            need(term.kind === PAIR && term.car !== quote && argument > 0 && argument < term.length,
+                "Argument index out of range");
+            if (ancestors) {
+                ancestors.push({head: term.car, actuals: term.cdr, index: argument});
+            }
+            argumentsList = term.cdr;
+            while (argument > 1) {
+                argument -= 1;
+                argumentsList = argumentsList.cdr;
+            }
+            term = argumentsList.car;
         }
-        if (form.word === "theorem") {
-            exactData(form, 1);
-            prove(readProofForm, definition.facts[0][1]);
-        } else {
-            exactData(form, definition.known.length + 1);
-            if (form.word === "measure") {
-                measures(definition, data.slice(1), readProofForm);
+        return term;
+    }
+
+    function replaceAtPath(ancestors, replacement) {
+        var frame, rest, prefix;
+        while (ancestors.length) {
+            frame = ancestors.pop();
+            prefix = [frame.head];
+            rest = frame.actuals;
+            while (prefix.length < frame.index) {
+                prefix.push(rest.car);
+                rest = rest.cdr;
+            }
+            prefix.push(replacement);
+            replacement = list(prefix, rest.cdr);
+        }
+        return replacement;
+    }
+
+    function expandAlias(datum, aliases) {
+        if (!integerSign(datum, -1)) {
+            return datum;
+        }
+        var index = negativeMagnitude(datum);
+        need(index > 0 && index <= aliases.length, "Symbol alias out of range");
+        return aliases[index - 1];
+    }
+
+    function resolveTerm(root, proof) {
+        var pending = [root], results = [], datum, head, actuals, start, index, tail, used;
+        while (pending.length) {
+            datum = pending.pop();
+            if (datum.term) {
+                head = datum.head;
+                actuals = datum.actuals;
+                start = datum.start;
+                used = changedPrefixLength(actuals, results, start);
+                if (used === 0 && head === datum.term.car) {
+                    datum = datum.term;
+                } else {
+                    tail = datum.term.cdr;
+                    for (index = 0; index < used; index += 1) {
+                        tail = tail.cdr;
+                    }
+                    datum = cons(head, list(results.slice(start, start + used), tail));
+                }
+                results.length = start;
+            } else if (datum.kind === PAIR) {
+                need(datum.length > 0, "A term operand must be a proper list or a variable");
+                head = datum.car;
+                if (isInteger(head) && head.sign >= 0) {
+                    datum = termAtPath(head.sign === 0 ? proof.goal : earlierClause(proof.history, head),
+                        items(datum.cdr));
+                } else {
+                    head = expandAlias(head, proof.aliases);
+                    if (head === quote) {
+                        need(datum.length === 2, "QUOTE takes one datum");
+                        datum = head === datum.car ? datum : cons(head, datum.cdr);
+                    } else {
+                        actuals = items(datum.cdr);
+                        pending.push({term: datum, head: head, actuals: actuals, start: results.length});
+                        for (index = actuals.length - 1; index >= 0; index -= 1) {
+                            pending.push(actuals[index]);
+                        }
+                        continue;
+                    }
+                }
             } else {
-                witness(definition, data.slice(1), readProofForm);
+                datum = expandAlias(datum, proof.aliases);
+            }
+            results.push(datum);
+        }
+        return results[0];
+    }
+
+    // The tree size counts each appearance, including shared subterms.
+    // Only the representation can share nodes.
+    function spendOperands(budget, size) {
+        budget.left -= size;
+        need(budget.left >= 0, "Resolved operands exceed the operand budget");
+    }
+
+    function termOperand(datum, proof, budget) {
+        var resolved = resolveTerm(datum, proof);
+        spendOperands(budget, resolved.size);
+        checkTerm(resolved, null, null, false, false, proof.checked);
+        return resolved;
+    }
+
+    function addBinding(bindings, variableDatum, termDatum, proof, budget, overhead) {
+        var variableName = expandAlias(variableDatum, proof.aliases);
+        need(variable(variableName) && !bindings[variableName.id], "Expected a distinct substitution variable");
+        spendOperands(budget, overhead);
+        bindings[variableName.id] = termOperand(termDatum, proof, budget);
+    }
+
+    function matchTerms(pattern, subject, bindings) {
+        var pending = [pattern, subject], visited = table(), previous, key;
+        var patternArgs, subjectArgs, index;
+        while (pending.length) {
+            subject = pending.pop();
+            pattern = pending.pop();
+            if (pattern.kind === SYMBOL) {
+                previous = bindings[pattern.id];
+                need(!previous || sameDatum(previous, subject), "Conflicting bindings in a pattern match");
+                bindings[pattern.id] = subject;
+            } else if (pattern.car === quote) {
+                need(sameDatum(pattern, subject), "Quoted pattern has a different value");
+            } else {
+                need(subject.kind === PAIR && pattern.length === subject.length &&
+                    sameDatum(pattern.car, subject.car), "Pattern application does not match");
+                key = pattern.id + "," + subject.id;
+                if (visited[key]) {
+                    continue;
+                }
+                patternArgs = items(pattern.cdr);
+                subjectArgs = items(subject.cdr);
+                for (index = patternArgs.length - 1; index >= 0; index -= 1) {
+                    pending.push(patternArgs[index], subjectArgs[index]);
+                }
+                visited[key] = true;
+            }
+        }
+    }
+
+    function closeClause(premise, goal, positions) {
+        var bindings = table(), matched = 0, index, literal, target;
+        for (index = 0; index < premise.length; index += 1) {
+            literal = premise[index];
+            if (!isQuote(literal, nil)) {
+                need(matched < positions.length, "Literal map omits a non-false premise literal");
+                target = literalIndex(goal, positions[matched]);
+                matchTerms(literal, goal[target], bindings);
+                matched += 1;
+            }
+        }
+        need(matched === positions.length, "Literal map has surplus positions");
+        return goal;
+    }
+
+    // Hash buckets accelerate literal lookup. Equality is structural even
+    // when unrelated literals have the same hash.
+    function mixHash(first, second) {
+        return (first * 65599 + second) | 0;
+    }
+
+    function hashSequence(hash, sequence) {
+        var index;
+        for (index = 0; index < sequence.length; index += 1) {
+            hash = mixHash(hash, typeof sequence === "string" ? sequence.charCodeAt(index) : sequence[index]);
+        }
+        return hash;
+    }
+
+    function literalHash(literal) {
+        var pending = [literal], node;
+        while (pending.length) {
+            node = pending[pending.length - 1];
+            if (node.hash === undefined) {
+                switch (node.kind) {
+                case PAIR:
+                    if (node.cdr.hash === undefined || node.car.hash === undefined) {
+                        pending.push(node.cdr, node.car);
+                        continue;
+                    }
+                    node.hash = mixHash(mixHash(PAIR, node.car.hash), node.cdr.hash);
+                    break;
+                case SYMBOL:
+                    node.hash = mixHash(SYMBOL, node.id | 0);
+                    break;
+                case STRING:
+                    node.hash = hashSequence(STRING, node.value);
+                    break;
+                case RATIONAL:
+                    node.hash = hashSequence(mixHash(hashSequence(RATIONAL, node.n), node.sign), node.d);
+                    break;
+                case COMPLEX:
+                    if (node.real.hash === undefined || node.imag.hash === undefined) {
+                        pending.push(node.imag, node.real);
+                        continue;
+                    }
+                    node.hash = mixHash(mixHash(COMPLEX, node.real.hash), node.imag.hash);
+                    break;
+                case CHARACTER:
+                    node.hash = mixHash(CHARACTER, node.value);
+                    break;
+                }
+            }
+            pending.pop();
+        }
+        return literal.hash;
+    }
+
+    function literalBucket(buckets, literal) {
+        var key = literal.size + "," + literalHash(literal);
+        if (!buckets[key]) {
+            buckets[key] = [];
+        }
+        return buckets[key];
+    }
+
+    function containsLiteral(clause, literal) {
+        var index;
+        for (index = 0; index < clause.length; index += 1) {
+            if (sameDatum(clause[index], literal)) {
+                return true;
             }
         }
         return false;
     }
 
-    function localDefinition(form, readProofForm) {
-        var definition = prepareDefine(form.data, false), head;
-        if (definition.entry) {
-            head = readProofForm("Recursive proof definition needs a measure or skip");
-            if (finishEntry(definition, head, readProofForm)) {
-                skipped += 1;
+    function includesClause(clause, premise) {
+        var buckets, index, literal;
+        if (clause.length > 8 && premise.length > 1) {
+            buckets = table();
+            for (index = 0; index < clause.length; index += 1) {
+                literalBucket(buckets, clause[index]).push(clause[index]);
             }
         }
-        establish(definition);
+        for (index = 0; index < premise.length; index += 1) {
+            literal = premise[index];
+            if (!isQuote(literal, nil) &&
+                    !containsLiteral(buckets ? literalBucket(buckets, literal) : clause, literal)) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    function lemma(form, readProofForm) {
-        need(form.data.length >= 2, "Expected a lemma name and one or more literals");
-        var name = form.data[0], literals = form.data.slice(1), index;
+    function contract(clause) {
+        var result = [], buckets = table(), index, bucket, literal;
+        for (index = 0; index < clause.length; index += 1) {
+            literal = clause[index];
+            bucket = clause.length > 8 ? literalBucket(buckets, literal) : result;
+            if (!containsLiteral(bucket, literal)) {
+                if (bucket !== result) {
+                    bucket.push(literal);
+                }
+                result.push(literal);
+            }
+        }
+        return result;
+    }
+
+    function instantiateLiterals(clause, bindings) {
+        var size = 0, index;
+        for (index = 0; index < clause.length; index += 1) {
+            size += instantiatedSize(clause[index], bindings);
+            need(size <= limit, "Instantiated clause exceeds the temporary budget");
+        }
+        return clause.map(function (literal) {
+            return applyBindings(literal, bindings);
+        });
+    }
+
+    function variablesIn(clause) {
+        var variables = [], seenTerms = table(), index, argument, term, pending;
+        for (index = 0; index < clause.length; index += 1) {
+            pending = [clause[index]];
+            while (pending.length) {
+                term = pending.pop();
+                if (seenTerms[term.id]) {
+                    continue;
+                }
+                seenTerms[term.id] = true;
+                if (term.kind === SYMBOL) {
+                    variables.push(term);
+                } else if (term.car !== quote) {
+                    argument = items(term.cdr);
+                    while (argument.length) {
+                        pending.push(argument.pop());
+                    }
+                }
+            }
+        }
+        return variables;
+    }
+
+    function withoutLiteral(clause, index) {
+        return clause.slice(0, index).concat(clause.slice(index + 1));
+    }
+
+    function cutClauses(first, second, firstIndex, secondIndex, negativePattern) {
+        var pattern = first[firstIndex], subject = second[secondIndex], bindings = table();
+        if (negativePattern) {
+            need(isCall(pattern, not, 1), "The first selected literal must be a negation");
+            pattern = pattern.cdr.car;
+        } else {
+            need(isCall(subject, not, 1), "The second selected literal must be a negation");
+            subject = subject.cdr.car;
+        }
+        matchTerms(pattern, subject, bindings);
+        return contract(instantiateLiterals(withoutLiteral(first, firstIndex), bindings)
+            .concat(withoutLiteral(second, secondIndex)));
+    }
+
+    function rewriteClause(first, second, path, equalityIndex, reverse) {
+        var pivot = first[equalityIndex], bindings = table(), ancestors = [];
+        need(isCall(pivot, equal, 2), "The selected literal must be an equality");
+        var left = pivot.cdr.car, right = pivot.cdr.cdr.car;
+        var oldTerm = termAtPath(second, path, ancestors);
+        var position = literalIndex(second, path[0]), replacement, remainder, changed;
+        matchTerms(reverse ? right : left, oldTerm, bindings);
+        replacement = reverse ? left : right;
+        need(instantiatedSize(replacement, bindings) <= limit, "Replacement exceeds the temporary budget");
+        replacement = applyBindings(replacement, bindings);
+        need(second[position].size - oldTerm.size + replacement.size <= limit, "Rewritten literal exceeds the proof budget");
+        remainder = instantiateLiterals(withoutLiteral(first, equalityIndex), bindings);
+        changed = second.slice();
+        changed[position] = replaceAtPath(ancestors, replacement);
+        return contract(changed.concat(remainder));
+    }
+
+    function betaConclusion(term, room) {
+        need(term.kind === PAIR && isCall(term.car, lambda, 2), "Beta needs a lambda application");
+        var formals = items(term.car.cdr.car);
+        var body = term.car.cdr.cdr.car;
+        var bindings = bind(formals, items(term.cdr));
+        need(5 + term.size + instantiatedSize(body, bindings) <= room, "Beta conclusion exceeds the proof budget");
+        return [call(equal, [term, applyBindings(body, bindings)])];
+    }
+
+    function computeConclusion(term, room) {
+        need(term.kind === PAIR && term.car.kind === SYMBOL && primitives[term.car.id],
+            "Computation needs a primitive application");
+        var args = items(term.cdr), index;
+        for (index = 0; index < args.length; index += 1) {
+            need(isCall(args[index], quote, 1), "Computation needs quoted arguments");
+            args[index] = args[index].cdr.car;
+        }
+        // Two arguments to EQUAL contribute five nodes besides the
+        // arguments, and the quotation contributes four besides its datum.
+        var valueRoom = room - term.size - 9;
+        need(valueRoom >= 1, "Computation conclusion exceeds the proof budget");
+        var value = computePrimitive(term.car, args, valueRoom);
+        need(value.size <= valueRoom, "Computed value exceeds the proof budget");
+        return [call(equal, [term, quoted(value)])];
+    }
+
+    function inductionBindings(data, proof, budget) {
+        var substitutions = items(data), index, pairIndex, pairs, pair, bindings;
+        spendOperands(budget, 1); // The final NIL of the outer list.
+        for (index = 0; index < substitutions.length; index += 1) {
+            pairs = items(substitutions[index]);
+            bindings = table();
+            spendOperands(budget, 2); // The outer cons and the inner list's final NIL.
+            for (pairIndex = 0; pairIndex < pairs.length; pairIndex += 1) {
+                pair = fields(pairs[pairIndex], 2);
+                // The inner cons, the pair's two conses and NIL, and its variable.
+                addBinding(bindings, pair[0], pair[1], proof, budget, 5);
+            }
+            substitutions[index] = bindings;
+        }
+        return substitutions;
+    }
+
+    function inductionConclusion(first, second, formula, measure, substitutions) {
+        var cases = [], size = 0, index, bindings, descent;
+        need(includesClause([call(ord, [measure])], first), "First premise does not establish an ordinal measure");
+        for (index = 0; index < substitutions.length; index += 1) {
+            bindings = substitutions[index];
+            // NOT, IF, O< and the quoted true value contribute twenty nodes.
+            size += 20 + measure.size + instantiatedSize(measure, bindings) + instantiatedSize(formula, bindings);
+            need(size <= limit, "Induction cases exceed the temporary budget");
+        }
+        for (index = 0; index < substitutions.length; index += 1) {
+            bindings = substitutions[index];
+            descent = call(lessOrd, [applyBindings(measure, bindings), measure]);
+            cases.push(call(not, [call(ifSymbol, [descent, applyBindings(formula, bindings), quotedTrue])]));
+        }
+        cases.push(formula);
+        need(includesClause(cases, second), "Second premise does not establish the induction case");
+        return [formula];
+    }
+
+    function premiseCount(rule, count) {
+        switch (rule) {
+        case 0:
+        case 3:
+        case 12:
+            need(count >= 1, "Deduction needs a premise");
+            return 1;
+        case 1:
+        case 6:
+        case 7:
+            need(count === 1, "Deduction takes one term operand");
+            return 0;
+        case 2:
+            need(count % 2 === 1, "Instantiation needs a premise and variable-term pairs");
+            return 1;
+        case 4:
+        case 10:
+            need(count === 2 || count === 4, "Cut takes two premises and can select two literals");
+            return 2;
+        case 5:
+        case 9:
+            need(count >= 3, "Rewrite needs two premises and a path");
+            return 2;
+        case 8:
+            need(count === 5, "Induction needs two premises, a formula, a measure and substitutions");
+            return 2;
+        default:
+            reject("Unknown deduction rule");
+        }
+    }
+
+    function applyRule(tag, args, premises, proof) {
+        var first = premises[0], second = premises[1], budget = {left: limit};
+        var bindings, clause, path, firstIndex, secondIndex, formula, measure, index;
+        switch (tag) {
+        case 0:
+            return closeClause(first, proof.goal, args.slice(1));
+        case 1:
+            formula = termOperand(args[0], proof, budget);
+            return [call(equal, [formula, formula])];
+        case 2:
+            bindings = table();
+            for (index = 1; index < args.length; index += 2) {
+                addBinding(bindings, args[index], args[index + 1], proof, budget, 1);
+            }
+            return contract(instantiateLiterals(first, bindings));
+        case 3:
+            clause = [];
+            for (index = 1; index < args.length; index += 1) {
+                clause.push(termOperand(args[index], proof, budget));
+            }
+            need(includesClause(clause, first), "Weakening omits a non-false premise literal");
+            return clause;
+        case 4:
+        case 10:
+            firstIndex = args.length === 2 ? literalIndex(first, oneIndex) : literalIndex(first, args[2]);
+            secondIndex = args.length === 2 ? literalIndex(second, oneIndex) : literalIndex(second, args[3]);
+            return cutClauses(first, second, firstIndex, secondIndex, tag === 10);
+        case 5:
+        case 9:
+            firstIndex = 0;
+            if (isInteger(args[2])) {
+                path = args.slice(2);
+            } else {
+                need(args.length === 3 || args.length === 4, "List path can be followed by one equality index");
+                path = items(args[2]);
+                if (args.length === 4) {
+                    firstIndex = literalIndex(first, args[3]);
+                }
+            }
+            need(firstIndex < first.length, "Equality index out of range");
+            return rewriteClause(first, second, path, firstIndex, tag === 9);
+        case 6:
+            return betaConclusion(termOperand(args[0], proof, budget), proof.room);
+        case 7:
+            return computeConclusion(termOperand(args[0], proof, budget), proof.room);
+        case 8:
+            formula = termOperand(args[2], proof, budget);
+            measure = termOperand(args[3], proof, budget);
+            return inductionConclusion(first, second, formula, measure, inductionBindings(args[4], proof, budget));
+        case 12:
+            bindings = table();
+            clause = variablesIn(first);
+            need(args.length - 1 <= clause.length, "Too many positional instantiation operands");
+            for (index = 1; index < args.length; index += 1) {
+                if (integerSign(args[index], 0)) {
+                    spendOperands(budget, 1);
+                } else {
+                    bindings[clause[index - 1].id] = termOperand(args[index], proof, budget);
+                }
+            }
+            return contract(instantiateLiterals(first, bindings));
+        }
+    }
+
+    function charge(proof, clause) {
+        proof.room -= clauseSize(clause);
+        need(proof.room >= 0, "Deduction exceeds the proof budget");
+        return clause;
+    }
+
+    function citeFact(datum) {
+        var clause;
+        if (datum.kind === SYMBOL) {
+            clause = facts[datum.id];
+        } else if (datum.kind === STRING) {
+            clause = stringFacts[datum.value];
+        } else if (integerSign(datum, -1)) {
+            clause = groundClause(datum);
+        }
+        need(clause, "No fact for this citation");
+        return clause;
+    }
+
+    // Nested deductions share the history of the outer deduction. A
+    // continuation collects its premises in written order.
+    function deduction(root, proof) {
+        var pending = [{datum: root}], results = [];
+        var task, datum, rule, args, count, index, premises;
+        while (pending.length) {
+            task = pending.pop();
+            if (task.datum) {
+                datum = task.datum;
+                if (datum.kind === PAIR) {
+                    args = items(datum);
+                    rule = natural(args.shift());
+                    count = premiseCount(rule, args.length);
+                    pending.push({tag: rule, args: args, count: count, start: results.length});
+                    for (index = count - 1; index >= 0; index -= 1) {
+                        pending.push({datum: args[index]});
+                    }
+                } else if (integerSign(datum, 1)) {
+                    results.push(earlierClause(proof.history, datum));
+                } else {
+                    results.push(charge(proof, citeFact(datum)));
+                }
+            } else {
+                premises = results.splice(task.start, task.count);
+                results.push(charge(proof, applyRule(task.tag, task.args, premises, proof)));
+            }
+        }
+        return results[0];
+    }
+
+    function prove(datum, goal) {
+        var proof = {goal: goal, aliases: [], history: [], room: limit, checked: table()};
+        var steps, tag, index, conclusion;
+        if (datum.kind !== PAIR) {
+            steps = [datum];
+        } else {
+            tag = natural(datum.car);
+            if (tag === 11) {
+                steps = items(datum.cdr);
+                need(steps.length >= 2, "Symbol table needs its list and at least one deduction");
+                proof.aliases = properSymbols(steps.shift());
+                need(proof.aliases.length, "Symbol table must be nonempty");
+            } else if (isInteger(datum.car) && datum.car.sign >= 0) {
+                steps = [datum];
+            } else {
+                steps = items(datum);
+            }
+        }
+        for (index = 0; index < steps.length; index += 1) {
+            conclusion = deduction(steps[index], proof);
+            proof.history.push(conclusion);
+        }
+        need(conclusion && includesClause(goal, conclusion), "Last clause does not prove this goal");
+    }
+
+    function selectedMeasure(definition, member, selector) {
+        var formals = definition.definitions[member].formals.items;
+        var index = natural(selector);
+        need(index > 0 && index <= formals.length, "Measure selector does not name a formal");
+        return call(countFunction, [formals[index - 1]]);
+    }
+
+    function countGroups(form) {
+        var data = form.data, groups = [], index = 0, grounds, selectors, selector, repetitions;
+        while (index < data.length) {
+            grounds = [];
+            selectors = [];
+            while (index < data.length && integerSign(data[index], -1)) {
+                grounds.push(data[index]);
+                index += 1;
+            }
+            need(grounds.length, "Count group needs one or more ground indices");
+            while (index < data.length && !integerSign(data[index], -1)) {
+                selector = data[index];
+                repetitions = one;
+                if (selector.kind === PAIR) {
+                    selector = fields(selector, 2);
+                    need(integerSign(selector[1], 1), "Count repetition must be positive");
+                    repetitions = selector[1].n;
+                    selector = selector[0];
+                }
+                need(integerSign(selector, 1), "Count selector must be positive");
+                selectors.push({formal: selector, repetitions: repetitions});
+                index += 1;
+            }
+            need(selectors.length, "Count group needs one or more selectors");
+            groups.push({grounds: grounds, selectors: selectors});
+        }
+        need(groups.length, "Count form must have at least one group");
+        return {groups: groups, group: 0, selector: 0, left: groups[0].selectors[0].repetitions, place: place};
+    }
+
+    function takeSelector(source) {
+        var count = source.count;
+        var group = count.groups[count.group], selector = group.selectors[count.selector];
+        var certificate = {word: "c", grounds: group.grounds, formal: selector.formal};
+        place = count.place;
+        if (compareMagnitude(count.left, one) > 0) {
+            count.left = subtractMagnitude(count.left, one);
+        } else {
+            count.selector += 1;
+            if (count.selector === group.selectors.length) {
+                count.selector = 0;
+                count.group += 1;
+                group = count.groups[count.group];
+            }
+            if (group) {
+                count.left = group.selectors[count.selector].repetitions;
+            } else {
+                source.count = null;
+            }
+        }
+        return certificate;
+    }
+
+    function proveCount(definition, certificate) {
+        need(definition.entry === "measure" && definition.known.length === 1,
+            "Count certificate needs a recursive single-function definition");
+        var measure = selectedMeasure(definition, 0, certificate.formal);
+        var bindings = table(), index;
+        bindings[countVariable.id] = measure.cdr.car;
+        var ground = certificate.grounds.map(function (number) {
+            return groundClause(number).map(function (literal) {
+                return applyBindings(literal, bindings);
+            });
+        });
+        var goals = terminationGoals(definition, [measure]);
+        need(ground.length <= goals.length, "Count certificate has unused ground indices");
+        for (index = 0; index < goals.length; index += 1) {
+            need(includesClause(goals[index], ground[Math.min(index, ground.length - 1)]),
+                "Count ground clause does not prove this termination obligation");
+        }
+    }
+
+    // Returns true when a skip supplies the entry. The caller counts it
+    // according to the statement and the field that contains it.
+    function finishEntry(definition, form) {
+        if (form.word === "skip") {
+            exactData(form, 0);
+            return true;
+        }
+        if (form.word === "c") {
+            proveCount(definition, form);
+            return false;
+        }
+        need(form.word === "by", "Expected by, c or skip for the pending statement");
+        var data = form.data, index, goals, terms, operands = 0;
+        if (definition.entry === "theorem") {
+            goals = [definition.facts[0][1]];
+        } else {
+            operands = definition.known.length;
+            need(data.length >= operands, "Entry does not supply all measures or witnesses");
+            terms = data.slice(0, operands);
+            if (definition.entry === "measure") {
+                for (index = 0; index < terms.length; index += 1) {
+                    if (isInteger(terms[index])) {
+                        terms[index] = selectedMeasure(definition, index, terms[index]);
+                    }
+                }
+                goals = terminationGoals(definition, terms);
+            } else {
+                goals = witnessGoals(definition, terms);
+            }
+        }
+        exactData(form, operands + goals.length);
+        for (index = 0; index < goals.length; index += 1) {
+            prove(data[operands + index], goals[index]);
+        }
+        return false;
+    }
+
+    function admitLemma(form) {
+        need(form.data.length >= 3, "Lemma needs a name, proof and one or more literals");
+        var name = form.data[0], literals = form.data.slice(2), index;
         freshName(name, false, false);
         for (index = 0; index < literals.length; index += 1) {
             checkTerm(literals[index], null, null, false);
         }
-        prove(readProofForm, literals);
+        prove(form.data[1], literals);
         facts[name.id] = literals;
     }
 
-    // A statement of the library is given when no form of its proofs remains
-    // or when its entry is a skip; it then returns false.
-    function checkStatementEntry(definition, proofInput, inLibrary) {
-        var statementPlace = place, head;
-        if (inLibrary && !remains(proofInput)) {
+    function checkStatementEntry(statement, proofInput, inLibrary) {
+        var statementPlace = place, form, definition;
+        if (inLibrary && !proofInput.count && !remains(proofInput)) {
             return false;
         }
         while (true) {
-            head = readProofForm("Missing entry for a statement with obligations");
-            if (head.word === "define") {
-                localDefinition(head, readProofForm);
-            } else if (head.word === "lemma") {
-                lemma(head, readProofForm);
-            } else if (head.word === "choose") {
-                admitChoose(head.data, false);
+            form = nextEntry();
+            if (form.word === "define") {
+                definition = prepareDefine(form.data, false);
+                if (definition.entry && finishEntry(definition, nextEntry())) {
+                    skipped += 1;
+                }
+                establish(definition);
+            } else if (form.word === "lemma") {
+                admitLemma(form);
+            } else if (form.word === "choose") {
+                admitChoose(form.data, false);
             } else {
-                if (finishEntry(definition, head, readProofForm)) {
+                if (finishEntry(statement, form)) {
                     if (inLibrary) {
                         return false;
                     }
@@ -2323,15 +2820,33 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
             }
         }
 
-        function readProofForm(message) {
-            place = statementPlace;
-            var form = nextForm(proofInput);
-            need(form, message);
-            return form;
+        function nextEntry() {
+            if (proofInput.count) {
+                return takeSelector(proofInput);
+            }
+            var next = nextForm(proofInput);
+            if (!next) {
+                place = statementPlace;
+                reject("Missing entry for a statement with obligations");
+            }
+            if (next.word === "end") {
+                exactData(next, 0);
+                place = statementPlace;
+                reject("Proof entries end before the pending statement is proved");
+            }
+            if (next.word === "c") {
+                proofInput.count = countGroups(next);
+                return takeSelector(proofInput);
+            }
+            return next;
         }
     }
 
     function finished(source) {
+        if (source.count) {
+            place = source.count.place;
+            reject("Count form has unused selectors");
+        }
         if (remains(source)) {
             locate(source, source.number + 1, source.pos);
             reject("Proof input remains after the last statement");
@@ -2364,4 +2879,8 @@ function checkBoymoo(ground, library, statements, proofs, libraryProofs, startup
         }
         throw error;
     }
+}
+
+if (typeof module === "object" && module.exports) {
+    module.exports = checkBoymoo;
 }

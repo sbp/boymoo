@@ -10,8 +10,9 @@
 # compiles the prover, and the script first runs sh compiler/bootstrap.sh
 # when that executable is missing or older than a book of the compiler.
 # With COMPILER set to another compiled compiler, that executable
-# compiles the prover as it stands. The canonicaliser and the forms tool
-# that pick out its input run compiled (canonicaliser/README.md).
+# compiles the prover as it stands. The driver exports the checker as
+# part of its ACL2 Core program. The canonicaliser and forms tool check
+# the export's readback records (canonicaliser/README.md).
 #
 # With BOYMOO_SUITE set, as the commit suite (suite/README.md) sets it, the
 # script neither builds the driver nor bootstraps the compiler, which the
@@ -84,6 +85,7 @@ fi
 out=$work/entry
 if [ ! -s "$out.program" ] || [ ! -s "$out.readback" ] || [ "$book.cert" -nt "$out.program" ] ||
   [ build/export/acl2/canon.cert -nt "$out.program" ] ||
+  [ build/export/acl2/guards.cert -nt "$out.program" ] ||
   [ export/export.lsp -nt "$out.program" ] || [ export/readback.lsp -nt "$out.program" ] ||
   [ spec/ground.txt -nt "$out.program" ]
 then
@@ -126,10 +128,14 @@ elif [ -z "$compiler" ]; then
     compiler=build/compiler/compiler-2
     stale=
     [ -x "$compiler" ] || stale=1
-    for source in compiler/*.lisp compiler/proofs/rega-check.lisp compiler/package.lsp; do
-        case $source in *checker-entry.lisp|*prover-entry.lisp) continue ;; esac
+    books=$(sh compiler/build.sh --books)
+    for book_name in $books; do
+        source=compiler/$book_name.lisp
         [ ! "$source" -nt "$compiler" ] || stale=1
     done
+    [ ! compiler/package.lsp -nt "$compiler" ] || stale=1
+    [ ! spec/ground.txt -nt "$compiler" ] || stale=1
+    [ ! bootstrap/startup-library.lisp -nt "$compiler" ] || stale=1
     [ -z "$stale" ] || sh compiler/bootstrap.sh
 fi
 

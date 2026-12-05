@@ -1,4 +1,4 @@
-"""Expand equality and propositional reasoning into Boymoo proof steps."""
+"""Derive clauses and render their deductions."""
 
 import sys
 from functools import lru_cache
@@ -43,14 +43,6 @@ def read_forms(path, *earlier):
         return reader.forms(source.read(), packages), packages
 
 
-def read_lines(path, *earlier):
-    """The canonical text of each form and the logical data it carries."""
-    forms, packages = read_forms(path, *earlier)
-    for form in forms:
-        word, data = reader.semantic(form, packages)
-        yield reader.canonical([form]), word.decode("ascii"), freeze(data)
-
-
 def sym(name, package="ACL2"):
     return ("sym", package.encode("ascii"), name.encode("ascii"))
 
@@ -73,7 +65,7 @@ def quote(datum):
     return QUOTE, datum
 
 
-FALSE, TRUE, ZERO, ONE, NEG_ONE = map(quote, (NIL, T, 0, 1, -1))
+FALSE, TRUE, ZERO, ONE = map(quote, (NIL, T, 0, 1))
 
 
 def eq(a, b):
@@ -113,10 +105,10 @@ def change(term, place, old, new):
 class Step:
     """One inference and the clause it will produce."""
 
-    __slots__ = ("word", "data", "clause")
+    __slots__ = ("rule", "data", "clause")
 
-    def __init__(self, word, data, clause):
-        self.word = word
+    def __init__(self, rule, data, clause):
+        self.rule = rule
         self.data = data
         self.clause = clause
 
@@ -126,32 +118,21 @@ class Step:
 
 
 def serialize(last):
-    """Number the steps used by the conclusion, within this proof."""
-    numbers, emitted, output = {}, {}, []
+    """Write the proof in dependency order, using backward references."""
+    numbers, output = {}, []
 
     def visit(step):
         if step not in numbers:
-            args = [visit(arg) if isinstance(arg, Step) else arg for arg in step.data]
-            source = line(step.word, *args)
-            if source not in emitted:
-                output.append(source)
-                emitted[source] = len(output)
-            numbers[step] = emitted[source]
-        return numbers[step]
+            for operand in step.data:
+                if isinstance(operand, Step):
+                    visit(operand)
+            n = len(output) + 1
+            args = tuple(n - numbers[arg] if isinstance(arg, Step) else arg for arg in step.data)
+            output.append(args[0] if step.rule is None else (step.rule, *args))
+            numbers[step] = n
 
     visit(last)
-    return output
-
-
-def proof_entry(kind, name, fields, proofs):
-    output = [line(kind, *fields)]
-    counts = []
-    for proof in proofs:
-        steps = serialize(proof)
-        counts.append(len(steps))
-        output.extend(steps)
-        output.append(line("qed"))
-    return kind, name, counts, b"".join(output)
+    return output[0] if len(output) == 1 else tuple(output)
 
 
 def unique(items):
@@ -189,7 +170,7 @@ class Proof:
     def fact(self, name, bindings=()):
         if isinstance(name, str):
             name = ("str", name.encode("ascii"))
-        step = Step("fact", (name,), self.facts[name])
+        step = Step(None, (name,), self.facts[name])
         return self.instantiate(step, bindings)
 
     def instantiate(self, step, bindings):
@@ -198,8 +179,8 @@ class Proof:
             return step
         mapping = dict(pairs)
         assert len(mapping) == len(pairs)
-        return Step("instantiate", (step, pairs),
-                    tuple(subst(lit, mapping) for lit in step.clause))
+        return Step(2, (step, *(item for pair in pairs for item in pair)),
+                    unique(subst(lit, mapping) for lit in step.clause))
 
     def use(self, name, bindings=(), evidence=()):
         step = self.fact(name, bindings)
@@ -215,7 +196,7 @@ class Proof:
         if step.clause == clause:
             return step
         assert set(step.clause) - {FALSE} <= set(clause), (step.clause, clause)
-        return Step("subsume", (step,) + clause, clause)
+        return Step(3, (step,) + clause, clause)
 
     def tidy(self, step):
         return self.subsume(step, unique(x for x in step.clause if x != FALSE))
@@ -226,8 +207,8 @@ class Proof:
 
     def cut(self, positive, negative):
         assert negative.first == neg(positive.first)
-        return self.tidy(Step("cut", (positive, negative),
-                              positive.clause[1:] + negative.clause[1:]))
+        return self.tidy(Step(4, (positive, negative),
+                              unique(positive.clause[1:] + negative.clause[1:])))
 
     def rewrite(self, step, equality, place=(1,)):
         head, a, b = equality.first
@@ -236,7 +217,7 @@ class Proof:
         clause = (step.clause[:index]
                   + (change(step.clause[index], place[1:], a, b),)
                   + step.clause[index + 1:] + equality.clause[1:])
-        return Step("substitute", (equality, step) + place, clause)
+        return Step(5, (equality, step) + place, unique(clause))
 
     def rewrite_first(self, step, equality):
         """Replace every occurrence of the left side in the first literal."""
@@ -257,11 +238,11 @@ class Proof:
 
     def beta(self, term):
         (_, formals, body), *args = term
-        return Step("beta", (term,), (eq(term, subst(body, dict(zip(formals, args)))),))
+        return Step(6, (term,), (eq(term, subst(body, dict(zip(formals, args)))),))
 
     def compute(self, term, value):
         assert term[0] in self.primitives and all(is_call(a, QUOTE) for a in term[1:])
-        return Step("compute", (term,), (eq(term, quote(value)),))
+        return Step(7, (term,), (eq(term, quote(value)),))
 
     def induct(self, ordinal, case, formula, measure, substitutions):
         def hypothesis(pairs):
@@ -271,7 +252,7 @@ class Proof:
 
         assert ordinal.clause == ((ORDINALP, measure),)
         case = self.subsume(case, tuple(map(hypothesis, substitutions)) + (formula,))
-        return Step("induct", (ordinal, case, formula, measure, substitutions), (formula,))
+        return Step(8, (ordinal, case, formula, measure, substitutions), (formula,))
 
     # Derived rules.
 
@@ -281,8 +262,7 @@ class Proof:
         return self.fact(term[0], zip(formals, term[1:]))
 
     def reflexive(self, term):
-        identity = self.fact("equal-same", ((sym("X"), term),))
-        return self.true_from_eq(identity)
+        return Step(1, (term,), (eq(term, term),))
 
     def symmetric(self, equality):
         return self.rewrite(self.reflexive(equality.first[1]), equality, (1, 1))
@@ -431,6 +411,10 @@ class Proof:
             return self.chain(first, self.simplify(first.first[2], evidence, definitions))
         if head == IF:
             test = term[1]
+            for premise in evidence:
+                if premise.first in (test, neg(test)):
+                    selected = self.select(term, premise)
+                    return self.chain(selected, self.simplify(selected.first[2], evidence, definitions))
             first = self.simplify(test, evidence, definitions)
             redex = (IF, first.first[2], term[2], term[3]) if first else term
             selected = None
@@ -460,6 +444,10 @@ class Proof:
                     result = self.reflexive(term)
                 result = self.rewrite(result, equality, (1, 2, index))
         current = result.first[2] if result else term
+        if head in (cl("CAR"), cl("CDR")) and is_call(current[1], CONS):
+            axiom = "CAR-CONS" if head == cl("CAR") else "CDR-CONS"
+            simplified = self.fact(sym(axiom), tuple(zip(map(sym, ("X", "Y")), current[1][1:])))
+            return self.chain(result, simplified) if result else simplified
         constant = self.constant(current)
         if constant is None:
             return result

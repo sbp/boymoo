@@ -2,13 +2,15 @@ count count forms/test/lines.txt forms/test/library.txt forms/test/proofs.txt
 range range 2 3 forms/test/lines.txt
 range-past-end range 3 9 forms/test/lines.txt
 range-empty range 3 2 forms/test/lines.txt
-find find forms/test/skip-b.txt forms/test/proofs.txt
+find find forms/test/skip.txt forms/test/proofs.txt
 find-none -p forms/test/library.txt find forms/test/known.txt forms/test/proofs.txt
 reach-roots reach -r TEST::LAMBDA-USER forms/test/library.txt
 reach-attach reach -r TEST::CONSTRAINED-USER -r TEST::MBE-USER forms/test/library.txt
 reach-known -p forms/test/library.txt reach -k forms/test/known.txt -c forms/test/callers.txt forms/test/library.txt
 repeats repeats forms/test/proofs.txt
 repeats-known repeats -k forms/test/library-proofs.txt forms/test/proofs.txt
+repeats-counts repeats -k forms/test/library-proofs.txt forms/test/counts.txt
 obligations obligations forms/test/statements.txt
 obligations-known obligations -k forms/test/library-statements.txt forms/test/statements.txt
+obligations-upgrades obligations forms/test/upgrades.txt
 skips skips -k forms/test/library-statements.txt forms/test/statements.txt

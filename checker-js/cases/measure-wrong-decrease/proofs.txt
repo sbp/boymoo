@@ -1,5 +1,1 @@
-(measure ACL2::C-FN ACL2::X)
-(fact ACL2::C-ORDINAL)
-(qed)
-(fact ACL2::C-ORDINAL)
-(qed)
+(by ACL2::X ACL2::C-ORDINAL ACL2::C-ORDINAL)

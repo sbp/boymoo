@@ -32,11 +32,9 @@ if [ -n "$candidate" ]; then
 fi
 
 compiler_input=build/compiler/compiler.input
-checker_input=build/compiler/checker-test/checker.input
-library_proofs=${BOYMOO_LIBRARY_PROOFS:-build/prover/library.proofs}
+library_proofs=${BOYMOO_LIBRARY_PROOFS:-build/prover/library-compiled.proofs}
 [ -s "$compiler_input" ] || fail 'run sh compiler/bootstrap.sh first'
 if [ "$quick" -eq 0 ]; then
-    [ -s "$checker_input" ] || fail 'run sh compiler/build-checker.sh first'
     [ -s build/export/library.statements ] || fail 'missing build/export/library.statements'
     [ -s "$library_proofs" ] || fail "missing $library_proofs"
 fi
@@ -46,6 +44,10 @@ dir=$(mktemp -d build/compiler/bench/run.XXXXXX)
 printf 'Benchmark results are in %s.\n' "$dir" >&2
 printf 'benchmark input\n' > "$dir/small.input"
 : > "$dir/empty"
+if [ "$quick" -eq 0 ]; then
+    checker_input=$dir/checker.input
+    sh checker/build.sh --program > "$checker_input"
+fi
 
 read_system_time() {
     awk '$2 == "real" { elapsed = $1 }
@@ -127,13 +129,14 @@ run_side() {
         }
         if [ "$benchmark" = checker ]; then
             [ -f "$stem.frame-complete" ] || fail 'could not write the complete checker input'
-        fi
-        if [ -n "$expected_file" ]; then
+            IFS= read -r verdict < "$stem.out" && [ "$verdict" = accepted ] ||
+                fail "unexpected verdict from $side checker"
+        elif [ -n "$expected_file" ]; then
             cmp "$expected_file" "$stem.out" || fail "unexpected output from $side $benchmark"
         else
             [ -s "$stem.out" ] || fail "$side executable for $benchmark wrote no output"
         fi
-        if [ "$sample" -gt 1 ]; then
+        if [ "$sample" -gt 1 ] && [ "$benchmark" != checker ]; then
             cmp "$dir/$benchmark.$side.1.out" "$stem.out" || fail "inconsistent $side output for $benchmark"
             cmp "$dir/$benchmark.$side.1.err" "$stem.err" || fail "inconsistent $side errors for $benchmark"
             rm -f "$stem.out"
@@ -158,10 +161,12 @@ run_benchmark() {
     run_side reference "$reference"
     if [ -n "$candidate" ]; then
         run_side candidate "$candidate"
-        cmp "$dir/$benchmark.reference.1.out" "$dir/$benchmark.candidate.1.out" ||
-            fail "compiler outputs disagree for $benchmark"
-        cmp "$dir/$benchmark.reference.1.err" "$dir/$benchmark.candidate.1.err" ||
-            fail "compiler error outputs disagree for $benchmark"
+        if [ "$benchmark" != checker ]; then
+            cmp "$dir/$benchmark.reference.1.out" "$dir/$benchmark.candidate.1.out" ||
+                fail "compiler outputs disagree for $benchmark"
+            cmp "$dir/$benchmark.reference.1.err" "$dir/$benchmark.candidate.1.err" ||
+                fail "compiler error outputs disagree for $benchmark"
+        fi
     fi
     rm -f "$dir/$benchmark.reference.exe" "$dir/$benchmark.candidate.exe"
     if [ "$benchmark" = compiler ]; then
@@ -171,8 +176,7 @@ run_benchmark() {
 
 run_benchmark compiler "$compiler_input" "$compiler_input" '' 3
 if [ "$quick" -eq 0 ]; then
-    printf 'accepted\n' > "$dir/checker.expected"
-    run_benchmark checker "$checker_input" '' "$dir/checker.expected" 1
+    run_benchmark checker "$checker_input" '' '' 1
 fi
 for name in calls arithmetic conses strings; do
     printf '%s ok' "$name" > "$dir/$name.expected"

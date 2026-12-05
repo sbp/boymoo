@@ -1,4 +1,5 @@
-// This tool takes exported statements and writes the skips for a book.
+// Write one (skip) for each distinct statement with obligations.
+// From the repository root: node --max-old-space-size=2048 checker-js/skips.js LIBRARY STATEMENTS
 "use strict";
 
 const fs = require("fs");
@@ -127,10 +128,6 @@ function canonicalForms(text, packages = new Map()) {
             throw new Error("Expected a datum in a form");
         }
         if (qualified) {
-            const pkg = packages.get(symbolParts(written)[0]);
-            if (pkg && pkg.hidden) {
-                throw new Error("A symbol in a hidden package: " + written);
-            }
             return null;
         }
         if (isNumber(written) || (inList && written === ".")) {
@@ -185,9 +182,10 @@ function canonicalForms(text, packages = new Map()) {
                     throw new Error("Whitespace after an opening parenthesis at byte " + position);
                 }
                 if (depth === 1) {
-                    if (text.startsWith("ACL2::", position)) {
+                    const prefix = ["ACL2::", "COMMON-LISP::"].find(name => text.startsWith(name, position));
+                    if (prefix) {
                         pieces.push(text.slice(segment, position));
-                        position += 6;
+                        position += prefix.length;
                         segment = position;
                     }
                     while (position < text.length && /[a-z-]/.test(text[position])) {
@@ -303,8 +301,11 @@ function callsDefinedFunction(definitions) {
             pending.push(term[3]);
             continue;
         }
-        if (operator === "COMMON-LISP::LET" && Array.isArray(term[1]) && Array.isArray(term[1][0])) {
-            pending.push(term[1][0][1], term[2]);
+        if (operator === "COMMON-LISP::LET" && Array.isArray(term[1])) {
+            for (const binding of term[1]) {
+                pending.push(binding[1]);
+            }
+            pending.push(term[term.length - 1]);
             continue;
         }
         if (operator === "ACL2::MV-LET") {
@@ -343,7 +344,7 @@ function upgradesOf(groundForms) {
 // definitions of the record whose arguments are its own.
 function skips(libraryForms, packages, book, upgrades = []) {
     const seen = new Set(libraryForms);
-    const entries = [];
+    let entries = 0;
     for (const text of canonicalForms(book, new Map(packages))) {
         if (seen.has(text)) {
             continue;
@@ -352,14 +353,14 @@ function skips(libraryForms, packages, book, upgrades = []) {
         const form = readCanonicalForm(text);
         let definitions;
         if (form[0] === "defthm") {
-            entries.push(form[1]);
-        } else if (form[0] === "defun") {
+            entries += 1;
+        } else if (form[0] === "defun" || form[0] === "defund") {
             definitions = [definition(form)];
         } else if (form[0] === "mutual-recursion") {
             definitions = form.slice(1).map(definition);
         } else if (form[0] === "encapsulate" && form.some(event =>
                 Array.isArray(event) && event[0] === "ACL2::DEFTHM")) {
-            entries.push(form[1][0][0][0]);
+            entries += 1;
         } else if (form[0] === "verify-termination") {
             const args = JSON.stringify(form.slice(1));
             const record = upgrades.find(entry => JSON.stringify(entry[0]) === args);
@@ -367,13 +368,11 @@ function skips(libraryForms, packages, book, upgrades = []) {
                 definitions = record.slice(2);
             }
         }
-        if (definitions) {
-            if (callsDefinedFunction(definitions)) {
-                entries.push(definitions[0][0]);
-            }
+        if (definitions && callsDefinedFunction(definitions)) {
+            entries += 1;
         }
     }
-    return entries.map(name => "(skip " + name + ")\n").join("");
+    return "(skip)\n".repeat(entries);
 }
 
 module.exports = skips;

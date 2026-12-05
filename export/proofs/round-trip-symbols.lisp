@@ -1,262 +1,286 @@
-; The representation of a datum in the reader and the rule of existence
-; for its symbols.
+; Resolve printed symbol names with the checker's package records.
 
 (in-package "ACL2")
 
 (include-book "round-trip-text")
 
-; The format joins two independently delimited parts with two colons.
-; The reader represents that text by a symbol in BOYMOO, except for the
-; two symbols used for truth and for the end of a list.
 (defund rt-symbol-text (package name)
   (append (rt-part-text (coerce package 'list))
           (list* #\: #\: (rt-part-text (coerce name 'list)))))
 
-(defund rt-reader-symbol (package name)
-  (let ((text (rt-symbol-text package name)))
-    (cond ((equal text (coerce "COMMON-LISP::NIL" 'list)) nil)
-          ((equal text (coerce "COMMON-LISP::T" 'list)) t)
-          (t (intern-in-package-of-symbol (coerce text 'string)
-                                          'boymoo::boymoo)))))
+; The checker uses native symbols in the packages with native anchors.
+; For the other packages, the representation contains both name parts.
+(defund rt-symbol-form (symbol)
+  (let ((package (symbol-package-name symbol)))
+    (if (boymoo-checker::native-input-package-anchor package)
+        symbol
+      (boymoo-checker::intern-dynamic-input-symbol package (symbol-name symbol)))))
 
 (defun rt-datum-form (x)
   (cond ((consp x) (cons (rt-datum-form (car x)) (rt-datum-form (cdr x))))
-        ((symbolp x) (rt-reader-symbol (symbol-package-name x) (symbol-name x)))
+        ((symbolp x) (rt-symbol-form x))
         (t x)))
 
-; A datum is one of the atoms of spec/language.md, section 1, or a cons of
-; two data. Its symbols have the nonempty package names of section 2.
 (defun rt-format-datum-p (x)
   (cond ((consp x)
          (and (rt-format-datum-p (car x)) (rt-format-datum-p (cdr x))))
         ((symbolp x) (not (equal (symbol-package-name x) "")))
         (t (or (rationalp x) (complex-rationalp x) (characterp x) (stringp x)))))
 
-; A qualified symbol needs a visible package and a miss in its import index.
-(defund rt-symbol-passes-index-p (package name pkgs)
-  (let ((record (boymoo::trie-get (coerce package 'list) pkgs)))
-    (and record
-         (not (boymoo::prec-hidden record))
-         (not (boymoo::trie-get (coerce name 'list) (boymoo::prec-trie record))))))
-
-(defun rt-written-symbols-pass-index-p (x pkgs)
-  (cond ((consp x)
-         (and (rt-written-symbols-pass-index-p (car x) pkgs)
-              (or (null (cdr x)) (rt-written-symbols-pass-index-p (cdr x) pkgs))))
-        ((symbolp x) (rt-symbol-passes-index-p (symbol-package-name x) (symbol-name x)
-                                        pkgs))
-        (t t)))
-
-; Every part has at least one character. These bounds distinguish the
-; full name of a represented symbol from the names "T" and "NIL".
-(defthm rt-part-text-consp
-  (consp (rt-part-text cs))
-  :hints (("Goal" :in-theory (enable rt-part-text))))
-
-(local
- (defthm rt-part-text-length
-   (< 0 (len (rt-part-text cs)))
-   :rule-classes :linear
-   :hints (("Goal" :in-theory (enable rt-part-text)))))
-
-(defthm rt-symbol-text-length
-  (< 3 (len (rt-symbol-text package name)))
-  :rule-classes :linear
-  :hints (("Goal" :in-theory (enable rt-symbol-text))))
-
-(local
- (defthm rt-part-text-characters
-   (implies (character-listp cs)
-            (character-listp (rt-part-text cs)))
-   :hints (("Goal" :in-theory (e/d (rt-part-text) (rt-escaped-text))))))
-
-(local
- (defthm rt-part-text-true-listp
-   (implies (character-listp cs) (true-listp (rt-part-text cs)))
-   :hints (("Goal" :use rt-part-text-characters
-            :in-theory (disable rt-part-text-characters)))))
-
-(defthm rt-symbol-text-characters
-  (implies (and (stringp package) (stringp name))
-           (character-listp (rt-symbol-text package name)))
-  :hints (("Goal" :in-theory (enable rt-symbol-text))))
-
-; Reading two symbol parts recovers the two strings used to make them.
-(local
- (defthm rt-lex-whole-part
-   (implies (character-listp cs)
-            (equal (boymoo::lex-part (rt-part-text cs))
-                   (list cs (rt-part-text cs))))
-   :hints (("Goal" :use ((:instance rt-lex-part-of-text (rest nil)))
-            :in-theory (disable rt-lex-part-of-text)))))
-
-(defund rt-symbol-text-components (text)
-  (let* ((package (boymoo::lex-part text))
-         (name (boymoo::lex-part (cddddr package))))
-    (list (coerce (car package) 'string) (coerce (car name) 'string))))
-
-(defthm rt-symbol-text-components-of-text
-  (implies (and (stringp package) (stringp name))
-           (equal (rt-symbol-text-components (rt-symbol-text package name))
-                  (list package name)))
-  :hints (("Goal" :in-theory (enable rt-symbol-text-components rt-symbol-text))))
-
-(local
- (defthm rt-symbol-text-injective
-   (implies (and (stringp package1) (stringp name1)
-                 (stringp package2) (stringp name2)
-                 (equal (rt-symbol-text package1 name1)
-                        (rt-symbol-text package2 name2)))
-            (and (equal package1 package2) (equal name1 name2)))
-   :rule-classes nil
-   :hints (("Goal" :use ((:instance rt-symbol-text-components-of-text
-                                     (package package1) (name name1))
-                         (:instance rt-symbol-text-components-of-text
-                                     (package package2) (name name2)))
-            :in-theory (disable rt-symbol-text-components-of-text)))))
-
-; Recover the symbol text from its representative. ACL2's interning
-; axiom then identifies two native symbols with the same pair of names.
-(local
- (defthm rt-rendered-symbol-length
-   (implies (and (stringp package) (stringp name))
-            (< 3 (length (coerce (rt-symbol-text package name) 'string))))
-   :rule-classes nil
-   :hints (("Goal" :in-theory (enable length)))))
-
-(local
- (defthm rt-intern-of-symbol-text-is-ordinary
-   (implies (and (stringp package) (stringp name))
-            (let ((s (intern-in-package-of-symbol
-                      (coerce (rt-symbol-text package name) 'string)
-                      'boymoo::boymoo)))
-              (and (not (equal s nil)) (not (equal s t)))))
-   :hints (("Goal"
-            :use ((:instance symbol-name-intern-in-package-of-symbol
-                             (s (coerce (rt-symbol-text package name) 'string))
-                             (any-symbol 'boymoo::boymoo))
-                  rt-rendered-symbol-length)
-            :in-theory (disable length symbol-name-intern-in-package-of-symbol)))))
-
-(local
- (defthm rt-text-of-reader-symbol
-   (implies (and (stringp package) (stringp name))
-            (equal (boymoo::sym-text (rt-reader-symbol package name))
-                   (rt-symbol-text package name)))
-   :hints (("Goal" :use rt-intern-of-symbol-text-is-ordinary
-            :in-theory (e/d (rt-reader-symbol) (rt-intern-of-symbol-text-is-ordinary))))))
-
-(defthm rt-reader-symbol-injective
-  (implies (and (stringp package1) (stringp name1)
-                (stringp package2) (stringp name2)
-                (equal (rt-reader-symbol package1 name1)
-                       (rt-reader-symbol package2 name2)))
-           (and (equal package1 package2) (equal name1 name2)))
-  :rule-classes nil
-  :hints (("Goal"
-           :use ((:instance rt-text-of-reader-symbol (package package1) (name name1))
-                 (:instance rt-text-of-reader-symbol (package package2) (name name2))
-                 rt-symbol-text-injective)
-           :in-theory (disable rt-text-of-reader-symbol boymoo::sym-text))))
-
-(local
- (defthm rt-native-symbol-injective
-   (implies (and (symbolp x) (symbolp y))
-            (equal (equal (rt-reader-symbol (symbol-package-name x) (symbol-name x))
-                          (rt-reader-symbol (symbol-package-name y) (symbol-name y)))
-                   (equal x y)))
-   :hints (("Goal"
-            :use ((:instance rt-reader-symbol-injective
-                             (package1 (symbol-package-name x)) (name1 (symbol-name x))
-                             (package2 (symbol-package-name y)) (name2 (symbol-name y)))
-                  (:instance intern-in-package-of-symbol-symbol-name (x x) (y y))
-                  (:instance intern-in-package-of-symbol-symbol-name (x y) (y y)))
-            :in-theory (disable intern-in-package-of-symbol-symbol-name)))))
-
-(defthm rt-reader-symbol-is-symbol
-  (symbolp (rt-reader-symbol package name))
+(defthm rt-symbol-form-is-symbol
+  (implies (symbolp x) (symbolp (rt-symbol-form x)))
   :rule-classes :type-prescription
-  :hints (("Goal" :in-theory (enable rt-reader-symbol))))
+  :hints (("Goal" :in-theory (enable rt-symbol-form))))
 
 (defthm rt-datum-form-of-nil
   (equal (rt-datum-form nil) nil)
-  :hints (("Goal" :in-theory (enable rt-reader-symbol rt-symbol-text rt-part-text))))
+  :hints (("Goal" :in-theory (enable rt-symbol-form))))
+
+(defthm rt-datum-form-of-cons
+  (equal (rt-datum-form (cons a d)) (cons (rt-datum-form a) (rt-datum-form d))))
+
+; A qualified spelling requires an open home package and a name owned
+; by that package. A native record resolves by interning with its witness.
+(defund rt-qualified-symbol-readable-p (symbol packages)
+  (let* ((package (symbol-package-name symbol))
+         (record (boymoo-checker::find-package package packages))
+         (witness (boymoo-checker::package-native-witness record)))
+    (and record
+         (not (boymoo-checker::package-hidden-p record))
+         (if (boymoo-checker::native-input-package-anchor package)
+             (and witness (symbolp witness)
+                  (equal (symbol-package-name witness) package))
+           (and (not witness)
+                (not (boymoo-checker::package-import (symbol-name symbol) record)))))))
+
+(defthm rt-read-qualified-symbol
+  (implies (and (symbolp symbol)
+                (rt-qualified-symbol-readable-p symbol packages))
+           (equal (boymoo-checker::read-qualified-symbol
+                   (symbol-package-name symbol) (cons (symbol-name symbol) stop) packages)
+                  (cons (rt-symbol-form symbol) stop)))
+  :hints (("Goal"
+           :use ((:instance intern-in-package-of-symbol-symbol-name
+                            (x symbol)
+                            (y (boymoo-checker::package-native-witness
+                                (boymoo-checker::find-package
+                                 (symbol-package-name symbol) packages)))))
+           :in-theory
+           (e/d (rt-symbol-form rt-qualified-symbol-readable-p)
+                (boymoo-checker::package-import boymoo-checker::find-package
+                 boymoo-checker::package-native-witness
+                 boymoo-checker::native-input-package-anchor
+                 boymoo-checker::intern-dynamic-input-symbol
+                 intern-in-package-of-symbol-symbol-name))
+           :do-not-induct t)))
+
+; The bare name must resolve through the current package to its expected
+; reader representation. An import entry can hold the symbol NIL.
+(defund rt-bare-symbol-readable-p (symbol current)
+  (let* ((record (cdr current))
+         (name (symbol-name symbol))
+         (witness (boymoo-checker::package-native-witness record))
+         (import (boymoo-checker::package-import name record))
+         (expected (rt-symbol-form symbol)))
+    (and current
+         (if witness
+             (equal (intern-in-package-of-symbol name witness) expected)
+           (if import
+               (equal (car import) expected)
+             (equal (boymoo-checker::intern-dynamic-input-symbol
+                     (car current) name) expected))))))
+
+(defthm rt-read-bare-symbol
+  (implies (and (symbolp symbol) (rt-bare-symbol-readable-p symbol current))
+           (equal (boymoo-checker::read-bare-symbol (symbol-name symbol) stop current)
+                  (cons (rt-symbol-form symbol) stop)))
+  :hints (("Goal" :in-theory
+           (e/d (rt-bare-symbol-readable-p)
+                (boymoo-checker::package-import
+                 boymoo-checker::intern-dynamic-input-symbol)))))
+
+(in-theory (disable boymoo-checker::read-qualified-symbol boymoo-checker::read-bare-symbol))
+
+; A printed part begins with a plain byte or its opening bar.
+(defthm rt-part-first-character
+  (implies (character-listp chars)
+           (characterp (car (rt-part-text chars))))
+  :hints (("Goal" :in-theory (enable rt-part-text)
+           :expand ((character-listp chars)))))
+
+(defthm rt-part-first-byte-kind
+  (implies (character-listp chars)
+           (or (equal (car (rt-part-text chars)) #\|)
+               (rt-plain-char-p (car (rt-part-text chars)))))
+  :rule-classes nil
+  :hints (("Goal" :in-theory (enable rt-part-text))))
+
+(defthm rt-plain-character-is-not-special-prefix
+  (implies (rt-plain-char-p c)
+           (and (not (equal (char-code c) 34))
+                (not (equal (char-code c) 35))
+                (not (equal (char-code c) 124))))
+  :hints (("Goal" :in-theory (enable rt-plain-char-p))))
+
+(defthm rt-end-of-plain-part-after-first
+  (implies (and (natp start) (integerp end) (< start end)
+                (boymoo-checker::plain-symbol-byte-p
+                 (boymoo-checker::text-byte text start end)))
+           (equal (boymoo-checker::end-of-plain-part text (+ 1 start) end)
+                  (boymoo-checker::end-of-plain-part text start end)))
+  :rule-classes nil
+  :hints (("Goal" :expand ((boymoo-checker::end-of-plain-part text start end)))))
+
+(defthm rt-part-stop-of-plain-start
+  (implies (and (natp start) (integerp end) (< start end)
+                (boymoo-checker::plain-symbol-byte-p
+                 (boymoo-checker::text-byte text start end))
+                (equal (boymoo-checker::read-symbol-part text start end)
+                       (cons part stop)))
+           (and (equal (boymoo-checker::end-of-plain-part text (+ 1 start) end) stop)
+                (equal (subseq text start stop) part)))
+  :rule-classes nil
+  :hints (("Goal" :use (rt-end-of-plain-part-after-first
+                        (:instance rt-plain-character-is-not-special-prefix
+                                   (c (car (rt-suffix text start)))))
+           :in-theory (e/d (boymoo-checker::read-symbol-part) (subseq))
+           :do-not-induct t)))
+
+(defthm rt-colons-separate-symbol-parts
+  (implies (and (natp start) (integerp end) (< (+ 1 start) end)
+                (equal (rt-suffix text start) (list* #\: #\: rest)))
+           (boymoo-checker::symbol-separator-p text start end)))
+
+(defthm rt-plain-character-code
+  (implies (rt-plain-char-p c) (characterp c))
+  :hints (("Goal" :in-theory (enable rt-plain-char-p))))
 
 (local
- (defun rt-datum-pair-induction (x y)
-   (if (and (consp x) (consp y))
-       (list (rt-datum-pair-induction (car x) (car y))
-             (rt-datum-pair-induction (cdr x) (cdr y)))
-     nil)))
+ (defthm rt-qualified-atom-path
+   (implies (and (natp start) (integerp end) (< start end)
+                 (or (equal (car (rt-suffix text start)) #\|)
+                     (rt-plain-char-p (car (rt-suffix text start))))
+                 (equal (boymoo-checker::read-symbol-part text start end)
+                        (cons package separator))
+                 (boymoo-checker::symbol-separator-p text separator end)
+                 (equal (boymoo-checker::read-symbol-part text (+ 2 separator) end)
+                        (cons name stop)))
+            (equal (boymoo-checker::read-input-atom text start end packages current)
+                   (boymoo-checker::read-qualified-symbol
+                    package (cons name stop) packages)))
+   :rule-classes nil
+   :hints (("Goal" :use ((:instance rt-part-stop-of-plain-start (part package) (stop separator)))
+            :in-theory (disable boymoo-checker::symbol-separator-p
+                                boymoo-checker::read-unqualified-plain
+                                boymoo-checker::read-hash-atom subseq)))))
 
-(defthm rt-datum-form-injective
-  (implies (and (rt-format-datum-p x) (rt-format-datum-p y))
-           (equal (equal (rt-datum-form x) (rt-datum-form y))
-                  (equal x y)))
-  :hints (("Goal" :induct (rt-datum-pair-induction x y)
-           :expand ((rt-datum-form x) (rt-datum-form y)))))
 
-; A printed symbol is read by scanning its package, its two colons,
-; and its name, then checking the package declaration and import index.
-(defthm rt-print-symbol
-  (implies (symbolp x)
-           (equal (bm-obj x acc)
-                  (revappend (rt-symbol-text (symbol-package-name x) (symbol-name x))
-                             acc)))
-  :hints (("Goal" :in-theory (enable rt-symbol-text)
-           :expand ((bm-obj x acc)))))
+(defthm rt-part-text-length-positive
+  (< 0 (len (rt-part-text chars)))
+  :rule-classes :linear)
+
+(defthm rt-read-printed-qualified-symbol
+  (let* ((package (symbol-package-name symbol))
+         (name (symbol-name symbol))
+         (stop (+ start (len (rt-symbol-text package name)))))
+    (implies (and (symbolp symbol) (stringp text) (natp start) (integerp end)
+                  (rt-qualified-symbol-readable-p symbol packages)
+                  (equal (rt-suffix text start) (append (rt-symbol-text package name) rest))
+                  (<= stop end)
+                  (or (equal stop end)
+                      (and (consp rest) (characterp (car rest))
+                           (not (rt-plain-char-p (car rest))))))
+             (equal (boymoo-checker::read-input-atom text start end packages current)
+                    (cons (rt-symbol-form symbol) stop))))
+  :rule-classes nil
+  :hints (("Goal"
+           :use ((:instance rt-read-printed-symbol-part
+                            (chars (coerce (symbol-package-name symbol) 'list))
+                            (rest (list* #\: #\: (append
+                                    (rt-part-text (coerce (symbol-name symbol) 'list)) rest))))
+                 (:instance rt-read-printed-symbol-part
+                            (chars (coerce (symbol-name symbol) 'list))
+                            (start (+ 2 start
+                                      (len (rt-part-text
+                                            (coerce (symbol-package-name symbol) 'list))))))
+                 (:instance rt-suffix-after-prefix
+                            (prefix (rt-part-text (coerce (symbol-package-name symbol) 'list)))
+                            (rest (list* #\: #\: (append
+                                    (rt-part-text (coerce (symbol-name symbol) 'list)) rest))))
+                 (:instance rt-car-of-known-suffix
+                            (suffix (append (rt-symbol-text (symbol-package-name symbol)
+                                                            (symbol-name symbol)) rest)))
+                 (:instance rt-part-first-byte-kind
+                            (chars (coerce (symbol-package-name symbol) 'list)))
+                 (:instance rt-qualified-atom-path
+                            (package (symbol-package-name symbol)) (name (symbol-name symbol))
+                            (separator (+ start
+                                          (len (rt-part-text
+                                                (coerce (symbol-package-name symbol) 'list)))))
+                            (stop (+ start (len (rt-symbol-text (symbol-package-name symbol)
+                                                               (symbol-name symbol)))))))
+           :in-theory (e/d (rt-symbol-text)
+                           (boymoo-checker::read-input-atom boymoo-checker::symbol-separator-p))
+           :do-not-induct t)))
+
+(in-theory (disable boymoo-checker::read-input-atom))
+
+; The four prefix bytes are part of the interned name, including when
+; some of the bytes are zero.
+(defthm rt-write-length-prefix-bytes
+  (equal (boymoo-checker::write-length-prefix size tail)
+         (list* (code-char (boymoo-checker::low-byte (ash size -24)))
+                (code-char (boymoo-checker::low-byte (ash size -16)))
+                (code-char (boymoo-checker::low-byte (ash size -8)))
+                (code-char (boymoo-checker::low-byte (ash size 0))) tail))
+  :hints (("Goal"
+           :expand ((boymoo-checker::write-big-endian size -8 tail)
+                    (boymoo-checker::write-big-endian size 0 tail))
+           :in-theory (disable ash boymoo-checker::low-byte))))
+
+(defund rt-dynamic-symbol-characters (package name)
+  (boymoo-checker::write-length-prefix
+   (length package) (append (coerce package 'list) (coerce name 'list))))
+
+(defthm rt-dynamic-symbol-characters-p
+  (implies (and (stringp package) (stringp name))
+           (character-listp (rt-dynamic-symbol-characters package name)))
+  :hints (("Goal" :in-theory (enable rt-dynamic-symbol-characters))))
+
+(defthm rt-dynamic-symbol-characters-length
+  (equal (len (rt-dynamic-symbol-characters package name))
+         (+ 4 (len (coerce package 'list)) (len (coerce name 'list))))
+  :hints (("Goal" :in-theory (enable rt-dynamic-symbol-characters))))
+
+(defthm rt-dynamic-input-symbol-name
+  (implies (and (stringp package) (stringp name))
+           (equal (symbol-name
+                   (boymoo-checker::intern-dynamic-input-symbol package name))
+                  (coerce (rt-dynamic-symbol-characters package name) 'string)))
+  :hints (("Goal" :in-theory (enable rt-dynamic-symbol-characters))))
 
 (local
- (defthm rt-lex-symbol-text-after-package
-   (implies (and (stringp package) (stringp name)
-                 (not (rt-plain-char-p (car rest)))
-                 (rt-symbol-passes-index-p package name pkgs))
-            (equal (boymoo::lex-symbol-rest
-                    (list* (coerce package 'list)
-                           (rt-part-text (coerce package 'list))
-                           #\: #\:
-                           (append (rt-part-text (coerce name 'list)) rest))
-                    pkgs)
-                   (cons (rt-reader-symbol package name) rest)))
-   :hints (("Goal" :in-theory (enable rt-symbol-passes-index-p rt-reader-symbol
-                                     rt-symbol-text)))))
+ (defthm rt-dynamic-input-symbol-is-not-nil
+   (implies (and (stringp package) (stringp name))
+            (not (equal (boymoo-checker::intern-dynamic-input-symbol package name) nil)))
+   :hints (("Goal"
+            :use (rt-dynamic-input-symbol-name rt-dynamic-symbol-characters-length
+                  (:instance coerce-inverse-1
+                             (x (rt-dynamic-symbol-characters package name))))
+            :in-theory
+            (disable boymoo-checker::intern-dynamic-input-symbol
+                     rt-dynamic-input-symbol-name rt-dynamic-symbol-characters-length)))))
 
-(local
- (defthm rt-part-text-first-when-quoted
-   (implies (not (and (consp cs) (rt-all-plain-p cs)))
-            (equal (car (rt-part-text cs)) #\|))
-   :hints (("Goal" :in-theory (enable rt-part-text)))))
+(defthm rt-datum-form-preserves-nil
+  (equal (equal (rt-datum-form x) nil) (equal x nil))
+  :hints (("Goal" :use ((:instance rt-dynamic-input-symbol-is-not-nil
+                                    (package (symbol-package-name x)) (name (symbol-name x))))
+           :in-theory (e/d (rt-symbol-form)
+                                  (boymoo-checker::intern-dynamic-input-symbol
+                                   boymoo-checker::native-input-package-anchor))
+           :expand ((rt-datum-form x)))))
 
-(local
- (defthm rt-part-text-when-plain
-   (implies (and (consp cs) (rt-all-plain-p cs))
-            (equal (rt-part-text cs) cs))
-   :hints (("Goal" :in-theory (enable rt-part-text)))))
-
-(local
- (defthm rt-lex-part-of-empty-bars
-   (equal (boymoo::lex-part (list* #\| #\| rest))
-          (list* nil '(#\| #\|) rest))
-   :hints (("Goal" :in-theory (enable boymoo::lex-part boymoo::lex-quoted)))))
-
-(local
- (defthm rt-lex-atom-of-package-part
-   (implies (character-listp cs)
-            (equal (boymoo::lex-atom
-                    (append (rt-part-text cs) (cons #\: rest)) pkgs cur)
-                   (boymoo::lex-symbol-rest
-                    (list* cs (rt-part-text cs) #\: rest) pkgs)))
-   :hints (("Goal" :cases ((and (consp cs) (rt-all-plain-p cs)))
-            :in-theory (disable boymoo::lex-symbol-rest boymoo::lex-sharp
-                                boymoo::lex-bare boymoo::number-like-p
-                                boymoo::number-value rt-all-plain-p rt-plain-char-p)
-            :do-not-induct t))))
-
-(defthm rt-lex-atom-of-symbol-text
-  (implies (and (stringp package) (stringp name)
-                (not (rt-plain-char-p (car rest)))
-                (rt-symbol-passes-index-p package name pkgs))
-           (equal (boymoo::lex-atom (append (rt-symbol-text package name) rest) pkgs cur)
-                  (cons (rt-reader-symbol package name) rest)))
-  :hints (("Goal" :in-theory (e/d (rt-symbol-text)
-                                   (boymoo::lex-atom boymoo::lex-symbol-rest)))))
+(defthm rt-datum-form-is-nonnil
+  (iff (rt-datum-form x) x)
+  :hints (("Goal" :use rt-datum-form-preserves-nil
+           :in-theory (disable rt-datum-form rt-datum-form-preserves-nil))))

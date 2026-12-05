@@ -785,11 +785,9 @@
          (proof (book-proofs-rollback-proof (nthcdr start entries) (library-library-proof lib))))
     (if (failure-p proof)
         (cons proof lib)
-      (let* ((lib (library-make-library proof (take start entries)))
-             (source (proof-form "skip" (list name))))
-        (cons (if (failure-p source)
-                  source
-                (book-proofs-make-certificate (list (list "skip" name nil source)) nil reason))
+      (let ((lib (library-make-library proof (take start entries))))
+        (cons (book-proofs-make-certificate
+               (list (list "skip" name nil *proof-skip-text*)) nil reason)
               lib)))))
 
 (defun book-proofs-book-prover-prove (lib kind data name measures index)

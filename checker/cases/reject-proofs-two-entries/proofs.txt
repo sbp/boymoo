@@ -1,2 +1,2 @@
-(skip ACL2::HOST)
-(skip ACL2::HOST)
+(skip)
+(skip)

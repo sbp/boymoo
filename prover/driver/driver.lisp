@@ -185,7 +185,8 @@
   (let ((entries (driver-search library statements aids options)))
     (if (failure-p entries)
         entries
-      (car (prove-prover-assemble entries nil)))))
+      (let ((result (prove-prover-assemble entries nil)))
+        (if (failure-p result) result (car result))))))
 
 (defun driver-entry-numbers (entries)
   (if (endp entries)
@@ -198,31 +199,43 @@
         ((zp index) (cons (prove-entry-with-blocks (car entries) nil) (cdr entries)))
         (t (cons (car entries) (driver-without-certificate (cdr entries) (1- index))))))
 
-(defun driver-check (n ground library statements entries numbers baseline-checked)
+(defun driver-checker-field (text)
+  (cons text (cons 0 (length text))))
+
+(defun driver-check-certificate (ground library statements proofs)
+  (boymoo-checker::format-check-result
+   (boymoo-checker::check-five-fields
+    (driver-checker-field ground)
+    (driver-checker-field library)
+    (driver-checker-field statements)
+    (driver-checker-field proofs)
+    (driver-checker-field "")
+    :library)))
+
+(defun driver-check (n ground library statements entries numbers skips-checked)
   (if (zp n)
       '(:failure "fuel" "driver-check")
     (let* ((assembled (prove-prover-assemble entries nil))
            (text (car assembled))
-           (verdict (car (boymoo::check ground library statements text)))
-           (choice (prove-prover-checked entries (cadr assembled) numbers verdict)))
-      (cond ((not choice) (list text verdict))
+           (verdict (and (not (failure-p assembled))
+                         (driver-check-certificate ground library statements text)))
+           (choice (and verdict (prove-prover-checked entries (cadr assembled) numbers verdict))))
+      (cond ((failure-p assembled) assembled)
+            ((not choice) (list text verdict))
             ((failure-p choice)
              (if (prove-rejected verdict) (list text verdict) choice))
             (t
-             (let* ((baseline-needed (and (not baseline-checked)
-                                          (not (equal (car (prove-rejected verdict)) "proofs"))))
-                    (baseline-text (and baseline-needed
-                                        (car (prove-prover-assemble entries t))))
-                    (baseline-verdict
-                     (and baseline-needed
-                          (car (boymoo::check ground library statements baseline-text)))))
-               (cond ((or (not baseline-needed)
-                          (equal (prove-skip-count baseline-verdict) (len entries)))
+             (let* ((check-skips (and (not skips-checked)
+                                     (not (equal (car (prove-rejected verdict)) "proofs"))))
+                    (skip-text (and check-skips (car (prove-prover-assemble entries t))))
+                    (skip-verdict (and check-skips
+                                       (driver-check-certificate ground library statements skip-text))))
+               (cond ((or (not check-skips) (equal (prove-skip-count skip-verdict) (len entries)))
                       (driver-check (1- n) ground library statements
                                     (driver-without-certificate entries choice) numbers
-                                    (or baseline-needed baseline-checked)))
-                     ((prove-rejected baseline-verdict)
-                      (list baseline-text baseline-verdict))
+                                    (or check-skips skips-checked)))
+                     ((prove-rejected skip-verdict)
+                      (list skip-text skip-verdict))
                      (t '(:failure "failure" "")))))))))
 
 (defun driver-prove-checked (ground library statements aids options)

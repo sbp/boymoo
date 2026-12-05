@@ -1,2 +1,1 @@
-(theorem ACL2::C-GOAL)
-(fact ACL2::C-PKG-PACKAGE)
+(by ACL2::C-PKG-PACKAGE)

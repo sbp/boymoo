@@ -1,1 +1,1 @@
-(theorem ACL2::C-LEN)
+(by (1 ACL2::X))

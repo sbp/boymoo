@@ -10,11 +10,6 @@
 # checks/ there, so that it never meets export.books, which certifies
 # build/hidden, build/outer and build/choice to export them.
 
-# Cores and memory of the exports: ACL2 holds about 660 MB, and an export
-# a little more.
-EXPORT_JOBS = 6
-MEASURE_JOBS = 6
-
 # The shares of the reader agreement and ACL2 admission checks.
 TEXTS_SHARES = 4
 ADMISSION_SHARES = 4
@@ -49,6 +44,7 @@ TEXTS = [
     'canonicaliser/canonicaliser.core', 'forms/forms.core',
     'forms/test/*.txt', 'canonicaliser/test/accept',
     'canonicaliser/test/reject', 'checker/cases', 'checker-js/cases',
+    'checker/build.sh', 'checker/src',
     'bootstrap/light-to-core.core',
 ]
 
@@ -61,7 +57,6 @@ ADMISSION_TEXTS = [
 ADMISSION_PRODUCTS = [
     'build/export/library.statements', 'build/export/library.program',
     'build/export/library.readback',
-    'build/checker/checker.statements', 'build/checker/checker.program',
     'build/compiler/compiler.statements', 'build/compiler/compiler.program',
     'build/compiler/compiler.input', 'build/bootstrap/core-to-native.light',
     'build/bootstrap/core-to-native.core',
@@ -102,7 +97,7 @@ def jobs(ctx):
         env={'BOYMOO_EXPORT_LIBRARY': '1'},
         cpu=1, mem=2200, est=10, timeout=1800))
 
-    # The books, EXPORT_JOBS runs of ACL2 at a time.  It fails if a book
+    # The books, one run of ACL2 at a time. It fails if a book
     # is not exported.  Its outputs are the files of the books it names,
     # never the directory, into which other builds export their own books;
     # and the three books of this repository that it certifies to export
@@ -119,7 +114,7 @@ def jobs(ctx):
                   for kind in ('lisp', 'cert', 'port', 'log')]
     out.append(Job(
         'export.books',
-        ['sh', 'export/run.sh', '-b', '-j', str(EXPORT_JOBS)], 'build',
+        ['sh', 'export/run.sh', '-b', '-j', '1'], 'build',
         inputs=EXPORTER + ['export/run.sh', 'export/books.txt',
                            'export/choice.lisp', 'checks/hidden.lisp',
                            'checks/outer.lisp', 'checks/hidden.lsp',
@@ -131,19 +126,18 @@ def jobs(ctx):
         shared=files + ['build/export/books.list']
         + [p for p in local if not p.endswith('.log')],
         tools=['acl2'],
-        cpu=EXPORT_JOBS, mem=EXPORT_JOBS * 750, est=110, timeout=1800))
+        cpu=1, mem=750, est=470, timeout=1800))
 
     # Every exported file read by checks/reader.py, the read-back of each
-    # confirmed, and the summary of export/measure.py, in MEASURE_JOBS
-    # processes.
+    # confirmed, and the summary of export/measure.py.
     out.append(Job(
         'export.measure',
-        ['sh', 'export/run.sh', '-m', '-j', str(MEASURE_JOBS)], 'check',
+        ['sh', 'export/run.sh', '-m', '-j', '1'], 'check',
         inputs=['export/run.sh', 'export/measure.py', 'checks/reader.py',
                 'spec/ground.txt', 'export/books.txt'],
         deps=['export.library', 'export.books'],
         tools=['python3'],
-        cpu=MEASURE_JOBS, mem=2000, est=40))
+        cpu=1, mem=2000, est=90))
 
     # ACL2's initial world, printed as startup source.
     out.append(Job(
@@ -186,13 +180,13 @@ def jobs(ctx):
             'checks.admission.texts.%d' % k,
             ['sh', 'checks/run.sh', 'admission-texts', str(k), str(ADMISSION_SHARES)],
             'check',
-            inputs=RUN + ADMISSION + ADMISSION_TEXTS,
+            inputs=RUN + ADMISSION + ADMISSION_TEXTS + ['bootstrap/test/light-text.sh'],
             tools=['acl2', 'python3'],
             cpu=1, mem=1500, est=120, timeout=1800))
     out.append(Job(
         'checks.admission.products', ['sh', 'checks/run.sh', 'admission-products'],
         'check', inputs=RUN + ADMISSION + ADMISSION_PRODUCTS + ['checks/reader.py', 'spec/ground.txt'],
-        deps=['checks.ground', 'export.library', 'checker.build', 'compiler.bootstrap',
+        deps=['checks.ground', 'export.library', 'compiler.bootstrap',
               'bootstrap.build', 'prover.compiled'],
         tools=['acl2', 'python3'],
         cpu=1, mem=3000, est=45, timeout=1800))

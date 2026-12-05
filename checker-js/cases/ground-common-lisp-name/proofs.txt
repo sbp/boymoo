@@ -1,3 +1,1 @@
-(theorem ACL2::C-GOAL)
-(fact ACL2::COMMON-LISP-PACKAGE)
-(qed)
+(by ACL2::COMMON-LISP-PACKAGE)

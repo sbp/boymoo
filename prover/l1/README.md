@@ -17,13 +17,18 @@ Run the commands from the repository root.
 ```sh
 sh prover/l1/build.sh
 sh compiler/build-prover.sh
-sh compiler/build-checker.sh
 sh prover/l1/test.sh
 ```
 
 The build uses the certified shared books under `build/prover/acl2/` and the exporter prerequisites under `build/export/`. It puts the L1 certificates in `build/prover/l1/acl2/` and the exported program in `build/prover/l1/export/`. An optional book name limits certification to that book and its predecessors.
 
-The test needs the compiled driver and checker: `sh compiler/build-prover.sh` builds the driver, once every set is built, and compiles it, and `sh compiler/build-checker.sh` compiles the checker. It runs `sh prover/driver/test.sh --sets L1 prover/l1/expected.tsv`: for each input of `prover/l1/expected.tsv` the compiled driver, with L1's tactics alone, writes a proof file, and the compiled checker in ACL2 Core and the JavaScript checker judge it. The two must give the same verdict, and the verdict and the number of obligations proved must be the table's. The table was recorded on 2026-11-24 with `sh prover/driver/test.sh --sets L1 --record`.
+`sh prover/l1/test.sh` runs the L1 table after the driver and
+checkers are built. It checks the verdict and obligation counts for
+each input on the compiled checker, reference runner and JavaScript
+checker.
+The table was verified on 2026-12-04 with
+`sh prover/driver/test.sh --record --sets L1 prover/l1/expected.tsv`.
+See `prover/README.md`, “Testing”.
 
 To evaluate terms in ACL2 with the certified books, give them on standard input, in the format of `spec/formats.md`. The values go to standard output, `no value` for a term that has none. With `-v`, the evaluation CPU time is reported on standard error.
 

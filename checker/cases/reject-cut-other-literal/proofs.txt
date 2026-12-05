@@ -1,4 +1,2 @@
-(lemma ACL2::L ACL2::X)
-(fact "non-nil-true")
-(fact ACL2::AX)
-(cut 1 2)
+(lemma ACL2::L (4 (3 (1 ACL2::X) (COMMON-LISP::EQUAL ACL2::X ACL2::X) (COMMON-LISP::EQUAL ACL2::Y (COMMON-LISP::QUOTE COMMON-LISP::NIL))) ACL2::AX) (COMMON-LISP::EQUAL ACL2::X ACL2::X))
+(by (1 ACL2::X))

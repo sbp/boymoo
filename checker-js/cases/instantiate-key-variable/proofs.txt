@@ -1,4 +1,1 @@
-(theorem ACL2::C-GOAL)
-(fact "non-nil-true")
-(instantiate 1 ((COMMON-LISP::T ACL2::Y)))
-(qed)
+(by ("non-nil-true" (2 1 COMMON-LISP::T ACL2::Y)))

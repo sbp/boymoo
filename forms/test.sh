@@ -26,12 +26,20 @@
 # says whether all passed.  It writes into build/forms/test/, or into
 # BOYMOO_SCRATCH/test/ if BOYMOO_SCRATCH is set.
 
+t=${BOYMOO_SCRATCH:-build/forms}
+t=${t%/}/test
+mkdir -p "$t" || exit 2
+
 if [ -z "$RUNNER" ]
 then
   RUNNER=build/runner/boymoo-run
   if [ -z "$BOYMOO_SUITE" ]
   then
-    make -s -f runner/Makefile > /dev/null || exit 2
+    if ! make -s -f runner/Makefile > "$t/runner-build.log" 2>&1
+    then
+      cat "$t/runner-build.log" >&2
+      exit 2
+    fi
   elif [ ! -x "$RUNNER" ]
   then
     echo "forms/test.sh: $RUNNER is missing; under BOYMOO_SUITE the job runner.build builds it" >&2
@@ -40,10 +48,6 @@ then
 fi
 export RUNNER
 
-t=${BOYMOO_SCRATCH:-build/forms}
-t=${t%/}/test
-rm -rf "$t"
-mkdir -p "$t" || exit 2
 failed=0
 
 # Prints the group's line and records a failure.
@@ -91,7 +95,7 @@ group "a text that breaks a rule is rejected at the form that fails" $bad
 # 3. range and count read as the canonicaliser does.
 n=0
 bad=0
-for f in spec/ground.txt spec/example/statements.txt checks/expected/facts.txt \
+for f in spec/ground.txt spec/example/statements.txt spec/example/proofs.txt checks/expected/facts.txt \
   checks/expected/edge.txt canonicaliser/canonicaliser.core
 do
   n=$((n + 1))

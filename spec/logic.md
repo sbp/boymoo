@@ -1,6 +1,6 @@
 # The logic
 
-This document defines what a checker checks: the facts it starts from, the eight rules by which a proof derives new facts, the conditions under which each statement is admitted, and what a verdict means. [`language.md`](language.md) defines data, terms and statements, and [`formats.md`](formats.md) the text of the inputs and of the verdict.
+This document defines what a checker checks: the facts it starts from, the rules by which a proof derives new facts, the conditions under which each statement is admitted, and what a verdict means. `spec/language.md` defines data, terms and statements, and [`formats.md`](formats.md) the text of the inputs and of the verdict.
 
 The axioms, proof rules and principles for admitting statements are those of ACL2. A Boymoo certificate records each proof step so the checker can verify it directly.
 
@@ -28,7 +28,7 @@ A **fact** is a clause that the checker holds as established, under a name. The 
 
 ## 3. The ground theory
 
-The ground theory is built into the initial world that each checker holds before reading its four inputs. Its package declarations, function definitions and axioms use ACL2's names and formulas. Its primitive arities and special Common Lisp names are data. On 2026-12-03, `sh checks/run.sh ground` matched the 192 source forms against ACL2 8.7, enumerated 84 axioms and proved 41 facts and 23 built-in clauses. See [the startup source](ground.txt).
+The checker reads the ground theory in the first document field of its executable input frame and installs it in the initial world before reading the library and book. Standard commands supply `spec/ground.txt`, including when auditing the startup library. Its package declarations, function definitions and axioms use ACL2's names and formulas. Its primitive arities and special Common Lisp names are data. On 2026-12-03, `sh checks/run.sh ground` matched the 192 source forms against ACL2 8.7, enumerated 84 axioms and proved 41 facts and 23 built-in clauses.
 
 | Startup contents | Count | What they are |
 |---|---|---|
@@ -142,47 +142,46 @@ A statement's facts are added when the statement and its entry have been checked
 
 ## 5. The rules
 
-A proof is a sequence of steps. Each step applies one rule to the conclusions of earlier steps, its **premises**, and to the data that the step writes, and has a clause as its **conclusion**. If a condition of the rule does not hold, the step fails. Every term that a step writes must be a term (`language.md`, section 5).
+A proof deduction cites a clause, refers to a previously checked outer conclusion, or applies a numeric rule to its premises and operands. Each premise is itself a deduction. The checker resolves term references and symbol aliases before checking operands. `formats.md`, section 6, gives the shapes, order and scope of deductions. Section 8 of that document gives the budgets.
 
-There are eight rules. `C` and `D` stand for clauses, and `++` joins two lists of literals.
+### Clause operations
 
-| | Rule | Premises | Data | Conclusion |
-|---|---|---|---|---|
-| 1 | `fact` | none | a name | the clause of the fact with that name |
-| 2 | `instantiate` | `C` | a substitution `s` | `C` with `s` applied to every literal |
-| 3 | `subsume` | `C` | the literals of a clause `D` | `D` |
-| 4 | `cut` | `(a . R1)` and `((not a) . R2)` | none | `R1 ++ R2` |
-| 5 | `substitute` | `((equal a b) . R1)` and `C` | a place in `C` | `C` with the term at that place, which is `a`, replaced by `b`; then `++ R1` |
-| 6 | `beta` | none | a lambda application `t` | `((equal t body'))`, where `body'` is the body with the actuals put for the formals |
-| 7 | `compute` | none | a call `t` of a primitive on constants | `((equal t 'v))`, where `v` is the value of the call |
-| 8 | `induct` | two clauses, given below | a formula, a measure, substitutions | the clause of the formula |
+A **substitution** assigns terms to distinct variables. Applying it to a term replaces each occurrence of a listed variable with its assigned term. This is simultaneous, so a term inserted for one variable is used as supplied. Substitution visits call arguments and lambda actuals and leaves quotes and function positions intact, including lambda bodies. A lambda's body is closed over its own formals. For an assignment of values to the variables, evaluating a substituted term is the same as evaluating the original term with the variables given the values of their replacement terms. This follows by induction on the term, and extends to each literal of a clause. Consequently an instance of a true clause is true.
 
-For each rule: its conditions, and why its conclusion is true whenever its premises are. "True" means true as section 2 defines it, for the functions in use, whatever functions satisfy the facts.
+To **match** a pattern term against a target term, visit the pattern in argument order and record a substitution. The first occurrence of a pattern variable pairs it with the target at that position. Every later occurrence requires the same target by structural equality. A quoted pattern requires an identical quote term. For any other application, require an identical function position and the same number of arguments, then match corresponding arguments. A successful match makes the substituted pattern structurally equal to the target. This follows by induction on the pattern and holds for every pair matched with the same bindings. The check uses the specified pair at each position.
 
-**1. `fact`.** The name must be the name of a fact at this step (section 4). *Sound* because every fact is an axiom, or follows from the facts before it (section 9).
+A clause is **included** in another if each of its literals other than quoted `NIL` appears in the other clause by structural equality. If the first clause holds under arbitrary values, one of its literals is true and is therefore a literal of the second clause. Thus inclusion gives a sound weakening, even when the lists differ in order or multiplicity. **Contraction** keeps the first occurrence of each literal. A literal has the same value at each occurrence, so contraction preserves truth under every assignment.
 
-**2. `instantiate`.** The data is a list of pairs `(v t)`: the `v` are distinct variables and the `t` are terms. *Sound* because a clause claims something for every value of its variables, and so for the values of the terms `t`. Nothing is captured, since the body of every lambda is closed.
+### Conclusions
 
-**3. `subsume`.** Every literal of `C`, other than the constant `'nil`, must be among the literals of `D`. This one rule weakens a clause, reorders it, removes a repeated literal, and removes a literal `'nil`. *Sound* because under any values some literal of `C` is not `NIL`; it is not the constant `'nil`; so it is a literal of `D`.
+**Citations.** A named or ground-indexed fact supplies its available clause as specified in section 4 and `formats.md`, section 6. The clause holds by its startup status, admission or proof. A relative reference reuses the clause of an earlier outer deduction of the same proof, which has already been checked.
 
-**4. `cut`.** The first literal of the second premise must be `(not a)`, where `a` is the first literal of the first premise, and `not` is the function of the ground theory. *Sound*: take any values. If `a` is `NIL`, the first premise gives a literal of `R1` that is not `NIL`. If `a` is not `NIL`, then `(not a)` is `NIL` by the definition of `not`, and the second premise gives a literal of `R2`.
+**Rule 0, match and close.** Omit precisely the literals with the syntax `(COMMON-LISP::QUOTE COMMON-LISP::NIL)`. Match all other premise literals, including applications that evaluate to `NIL`, to the specified goal literals and share the pattern substitution across these matches. Matching uses the written terms without evaluation. The substituted premise is true by instantiation, and each of its literals other than quoted `NIL` occurs in the goal. Inclusion therefore establishes the goal. The rule concludes the goal in its own order.
 
-**5. `substitute`.** The first literal of the first premise must be a call of `equal`, on `a` and `b`. The place is a number `I`, which picks the `I`-th literal of `C`, and then zero or more numbers, each of which picks an argument of a call or an actual of a lambda application. A place never enters a constant, the body of a lambda, or the position of a function, and a number that picks nothing fails. The term at the place must be exactly `a`. *Sound*: take any values. If a literal of `R1` is not `NIL`, the conclusion holds. Otherwise `a` and `b` have the same value, and a function gives the same value on the same arguments, so the literal has the same value after the replacement as before; and `C` holds.
+**Rule 1, reflexivity.** For the checked term `TERM`, the clause `((equal TERM TERM))` is true because the two operands denote the same value.
 
-**6. `beta`.** The data must be a lambda application. *Sound* because that is what a lambda application means in ACL2's logic: it is how ACL2 gives meaning to `let`.
+**Rules 2 and 12, instantiation.** Rule 2 gives the distinct variables and their replacement terms. Rule 12 numbers the distinct variables in the premise by first occurrence and assigns replacements to the positions supplied, omitting written zeroes. Extend either substitution by leaving all other variables alone. Conclude the instantiated premise after contraction. Both operations preserve truth as above.
 
-**7. `compute`.** The data must be a call `(f 'c1 ... 'cn)` of a primitive function of `n` arguments on constants, and not one of the calls that are not computed (`language.md`, section 4). `v` is the value that the table of `language.md`, section 3, gives. *Sound* because that value is the one the axioms fix (section 9, step 5). This rule is also how a proof obtains the axiom of a declared package: `(compute (pkg-imports '"NAME"))`.
+**Rule 3, weakening.** Check inclusion of the premise in the written clause and conclude that clause. A written literal can occur several times or in a different position.
 
-**8. `induct`.** The data is a term `phi`, a term `m`, and a list of substitutions `s1`, ..., `sk`, where `k` may be 0. Write `t/s` for a term `t` with a substitution `s` applied. The two premises must be exactly these clauses:
+**Rules 4 and 10, cut.** In each rule, match the specified pattern from the first premise to the target from the second. After instantiation of the first premise, the selected literals are a term `a` and `(not a)`. Here `not` is `COMMON-LISP::NOT` of the ground theory. For each assignment of values, exactly one of those two literals is false. Its premise must therefore have a true literal among its remaining occurrences. Remove the two selected occurrences and take the instantiated first remainder followed by the second remainder, then contract. Rule 4 has the negative literal in the second premise and rule 10 has it in the first.
 
-1. `((o-p m))`: the measure is an ordinal.
-2. `((not (if (o< m/s1 m) phi/s1 't)) ... (not (if (o< m/sk m) phi/sk 't)) phi)`: `phi` holds if it holds at every one of the `k` substitutions at which the measure is smaller.
+**Rules 5 and 9, rewriting.** Take the selected equality of the first premise as `(equal a b)`, with `a` the source in rule 5 and `b` the source in rule 9. Match that source to the selected subterm of the second premise. Instantiate the other side of the equality and the remaining literals of the first premise with the match substitution. Under any assignment, either one of the instantiated remaining literals is true, or the instantiated sides of the equality have equal values. In the latter case, replacing the selected subterm preserves the value of its enclosing literal. The replacement is in a term position and functions take equal values on equal arguments, including lambda applications on their actuals. Thus the changed second premise followed by the instantiated remainder of the first is true. Contraction preserves it.
 
-The conclusion is `(phi)`. *Sound*: this is ACL2's principle of induction with a single case. It rests on one fact outside the logic, which ACL2 rests on too: among the objects that `o-p` recognizes, which are the ordinals below ε<sub>0</sub>, there is no infinite sequence that descends by `o<`. Suppose `phi` were `NIL` under some values. Among all such values, take some for which the value of `m` is least; one exists, because every value of `m` is an ordinal by the first premise. By the second premise, some literal `(not (if (o< m/si m) phi/si 't))` is not `NIL` under those values, so `(o< m/si m)` is not `NIL` and `phi/si` is `NIL`. Then `phi` is `NIL` under the values that give each variable the value of what `si` puts for it, and under those the value of `m` is smaller. That contradicts the choice.
+**Rule 6, beta reduction.** For a checked lambda application, put its actuals for its formals simultaneously in its body. Conclude the equality of the application and that body instance. This is the interpretation of a lambda application in ACL2.
 
-ACL2 states its principle with several cases, each with a test and its own substitutions and with the measure shown to decrease under the test. A proof in that form is turned into this one by a case split inside the proof of the second premise.
+**Rule 7, computation.** Check that the operand is a call of a primitive on constants and that the call can be computed under the conditions of `spec/language.md`, section 4. If the table of section 3 gives the value `v`, conclude that the call equals the quoted datum `v`. Section 9, step 5, explains why the evaluations give equalities in ACL2.
 
-**Why these eight.** `fact` brings in what is known, `instantiate` and `substitute` are the two rules of equality and variables, `subsume` and `cut` are the propositional rules, `beta` gives the meaning of the one binding form, `compute` gives the values of the primitives on constants, and `induct` is the only rule that is not a rule of first-order logic. Every other step of reasoning, such as modus ponens, case analysis, the symmetry of `equal` and the opening of a definition, is a short sequence of these. Larger steps are the work of the last step of `PLAN.md`, where each is to be justified by a proof in these eight.
+**Rule 8, induction.** Let `phi` be the formula, `m` the measure and `s1` through `sk` the ordered substitutions, with `k` possibly zero. Write `t/s` for a term with substitution `s` applied. The first and second premise clauses must respectively be included in the following prerequisites.
+
+1. `((o-p m))`.
+2. `((not (if (o< m/s1 m) phi/s1 't)) ... (not (if (o< m/sk m) phi/sk 't)) phi)`.
+
+The function symbols here are `ACL2::O-P`, `ACL2::O<`, `COMMON-LISP::NOT` and `COMMON-LISP::IF`. The first prerequisite says that the measure is always an ordinal. The second says that `phi` holds if it holds at each of the substitutions for which the measure decreases. Inclusion establishes both prerequisites. The conclusion is the unit clause `(phi)`.
+
+To see why it holds, suppose `phi` were false under some assignment. Choose such an assignment whose value of `m` is least. ACL2's induction principle uses the well-foundedness of `o<` on the ordinals below ε<sub>0</sub> that `o-p` recognizes, so this choice exists. The second prerequisite forces a case literal to be true. For that substitution `si`, `m/si` is smaller than `m` and `phi/si` is false. Assign each variable the value of its replacement under the chosen assignment. This makes `phi` false at a smaller measure and contradicts the choice. With zero substitutions the second prerequisite already asserts `phi`.
+
+ACL2 can state an induction with several cases, each with a test and its own substitutions. A certificate can derive the second prerequisite by a case split that uses those tests.
 
 ## 6. Admitting statements
 
@@ -211,7 +210,7 @@ Conditions 5 and 6 describe the checker's canonical package declarations. ACL2 s
 
 ### Hidden package declarations
 
-The checker admits a hidden `defpkg` under conditions 2 to 6 of an ordinary package declaration when `NAME` is a nonempty string and the package is new. It retains the imports for evaluation of `intern-in-package-of-symbol` on existing symbols of the package. The declaration adds no package axiom. A later ordinary `defpkg` with the same name and imports opens the package. The reader rejects a literal reference to the package while it is hidden. See [the symbol rules](language.md#2-symbols-and-packages).
+The checker admits a hidden `defpkg` under conditions 2 to 6 of an ordinary package declaration when `NAME` is a nonempty string and the package is new. It retains the imports for evaluation of `intern-in-package-of-symbol` on existing symbols of the package. The declaration adds no package axiom. A later ordinary `defpkg` with the same name and imports opens the package. The reader rejects a literal reference to the package while it is hidden. See `spec/language.md`, section 2.
 
 ACL2 can retain a hidden package from a locally included book. It can intern relative to an existing symbol in that package and still refuses ordinary references to the hidden package. The package checks in `sh checks/run.sh` exercise the local include, the presence of the hidden package, and its import and witness behavior (`EDGE-CASES.md`, entries 1.3 and 7.6).
 
@@ -235,7 +234,7 @@ A `verify-termination` event uses the initial-world program functions named by t
 
 A fieldless `defstobj` reserves the object name and the name of the live variable. It installs the equations of ACL2's recognizer and creator. The recognizer returns true on the empty list, and the creator returns the empty list.
 
-**The obligations of termination.** They are ACL2's measure conjectures. The entry `(measure F1 M1 ... Mk)` gives a **measure** for each function: `Mi` is a term whose variables are among `FORMALSi` and whose functions are in use when the entry is read. The `Fi` are not yet in use then, so no measure calls one of them. The obligations are clauses, in this order: first `((o-p Mi))` for each `i` in order; then, for each `i` in order, one clause for each call that the following walk of `BODYi` records, in the order in which it records them. A clause that is the same as an earlier one is left out, and does not count toward the budget of `formats.md`, section 8.
+**The obligations of termination.** They are ACL2's measure conjectures. A `by` entry supplies a **measure** for each function before the proofs. A count certificate supplies the measure for a single function. An integer operand must be a positive index of one of that function's formals and denotes its `ACL2::ACL2-COUNT` (`formats.md`, section 6). A bare `0`, a negative integer or an index outside the formal list rejects the entry. The quoted term `(COMMON-LISP::QUOTE 0)` supplies a constant measure with the usual termination obligations. After decoding any selector, `Mi` is a term whose variables are among `FORMALSi` and whose functions are in use when the entry is read. The `Fi` are not yet in use then, so no measure calls one of them. The obligations begin with `((o-p Mi))` for each `i` in order. Then, for each `i` in order, give one clause per call that the following walk of `BODYi` records, in the order of that walk. The termination budget of `formats.md`, section 8, counts the first occurrence of each distinct clause for either proving entry.
 
 **The walk** is ACL2's termination machine. It goes through a term with a list of **rulers**, at first empty, and a substitution, at first the identity. A ruler is a term with a sign. `RULERS`, the ruler-extenders of the statement, says where the walk looks for tests: a function `g` **extends the rulers** if `RULERS` is `KEYWORD::ALL` or `g` is a member of it, and lambdas extend them if `RULERS` is `KEYWORD::ALL` or `KEYWORD::LAMBDAS` is a member of it.
 
@@ -280,7 +279,7 @@ ACL2 also takes the form with no recognizer, `(and (o-p (fn x)) (implies (rel x 
 - `(o-p (fn m))` follows from `(mp m)` and the first half of the theorem;
 - for a call, `(mp m')` is an instance of `(mp m)`, and under the rulers `(rel m' m)` holds, so the second half of the theorem gives `(o< (fn m') (fn m))`.
 
-The relation's theorem is available as a `defthm` statement. The checker's proof can cite its formula and give the embedded measure in its `measure` entry.
+The relation's theorem is available as a `defthm` statement. The checker's proof can cite its formula and give the embedded measure in its `by` entry.
 
 ACL2 8.7 starts with two relations: `o<` on the objects `o-p` recognizes, and `l<` on those `lexp` recognizes. For `l<` its world holds no theorem of the name `well-founded-l<`. ACL2's source file `boot-strap-pass-2-b.lisp` quotes the theorem, `well-founded-l<`, with the embedding `ltoo`, from the book `ordinals/lexicographic-book.lisp` that is distributed with ACL2. A proof about a definition that ACL2 measured with `l<` takes the embedding from the statements of that book, or defines one of its own.
 
@@ -297,7 +296,7 @@ An `encapsulate` declares functions `F1` to `Fk` with native ACL2 signatures and
 
 It brings the `Fi` into use and adds each formula as a fact under its name. ACL2 establishes the formulas from the local witnesses in the event. The checker has its own witnesses from the proof entry.
 
-**The obligations.** The entry `(witness F1 G1 ... Gk)` names, for each `Fi`, a function `Gi` that is in use when the entry is read and has `Ni` arguments. The `Fi` are not in use then, so no witness is, or is defined with, one of them; nor are they while the proofs of the entry are checked, since its obligations name the witnesses and not the `Fi`. They come into use, with the formulas as facts, when the last of those proofs is checked or at the `skip`. The obligations are the clauses `(TERMj')` for each `j` in order, where `TERMj'` is `TERMj` with the name of every call of an `Fi` replaced by `Gi`, at any depth: in the arguments of calls, in the actuals of lambda applications and in the bodies of lambdas. Nothing inside a constant is replaced: a constant is data. A witness that is not yet a function is first defined by a `define` entry of the proofs, or introduced by a `choose` entry.
+**The obligations.** The `by` entry names a witness `Gi` for each `Fi`, in order and before the proofs. Each `Gi` is in use when the entry is read and has `Ni` arguments. The `Fi` are not in use then, so no witness is, or is defined with, one of them; nor are they while the proofs of the entry are checked, since its obligations name the witnesses and not the `Fi`. They come into use, with the formulas as facts, when the last of those proofs is checked or at the `skip`. The obligations are the clauses `(TERMj')` for each `j` in order, where `TERMj'` is `TERMj` with the name of every call of an `Fi` replaced by `Gi`, at any depth: in the arguments of calls, in the actuals of lambda applications and in the bodies of lambdas. Nothing inside a constant is replaced: a constant is data. A witness that is not yet a function is first defined by a `define` entry of the proofs, or introduced by a `choose` entry.
 
 **Why the formulas may be assumed of functions with no definition.** The functions `Gi` exist and satisfy the formulas. So whatever functions are in use before the statement, there are functions for the `Fi` that make every formula true: the `Gi`. Any proof that uses the formulas is therefore a proof about some functions that exist, and a conclusion of it that does not mention the `Fi` does not depend on the choice. This is ACL2's principle for `encapsulate`: the local definitions of the book are the witnesses, and they are needed only to show that the constraint can be met.
 
@@ -325,7 +324,7 @@ The basic axiom says: if any values of the bound variables make the body true, t
 
 ### Theorems and axioms
 
-The checker admits `(defthm NAME TERM KEYWORD::RULE-CLASSES RULES)` when `NAME` is a new symbol, `TERM` is a term whose functions are in use, and either the entry `(theorem NAME)` is followed by a proof of the clause `(TERM)`, or the entry is `(skip NAME)`, or the statement is in the library and is given. The same formula becomes a fact for either allowed rule class. When a theorem has `KEYWORD::WELL-FOUNDED-RELATION`, ACL2 uses that theorem to recognize the relation in later recursive definitions. See [statement events](formats.md#4-statements).
+The checker admits `(defthm NAME TERM KEYWORD::RULE-CLASSES RULES)` when `NAME` is a new symbol and `TERM` is a term whose functions are in use. A `by` entry must prove the clause `(TERM)`. A theorem can also be admitted with `(skip)` or given at library exhaustion. The same formula becomes a fact for either allowed rule class. When a theorem has `KEYWORD::WELL-FOUNDED-RELATION`, ACL2 uses that theorem to recognize the relation in later recursive definitions. See [statement events](formats.md#4-statements).
 
 The checker admits `(defaxiom NAME TERM KEYWORD::RULE-CLASSES COMMON-LISP::NIL)` when `NAME` is a new symbol and `TERM` is a term whose functions are in use. It adds the formula as a fact, with no obligation, and the verdict counts it: among the assumed if it is a statement of the book, and among the given facts if it is in the library.
 
@@ -339,19 +338,19 @@ The checker admits a statement without further tests when the complete event has
 
 ### Entries of the proofs
 
-A `define` entry uses the definition conditions above on its own ruler-extenders, formals and bodies. If some body calls a function of the entry, the next entry must be its `measure`, with proofs of its obligations, or its `skip`, which the verdict counts among the skipped.
+A `define` entry uses the definition conditions above on its own ruler-extenders, formals and bodies. If some body calls a function of the entry, the next entry must prove its obligations by `by` or a count certificate, or discharge them with `(skip)`, which the verdict counts among the skipped.
 
-`(lemma NAME L1 ... Ln)` is admitted when `NAME` is a new symbol, there is at least one literal, each literal is a term whose functions are in use, and the proof that follows proves the clause. It adds the clause as a fact. A lemma is never skipped: it is the proof's own claim.
+`(lemma NAME PROOF L1 ... Ln)` is admitted when `NAME` is a new symbol, there is at least one literal, each literal is a term whose functions are in use, and `PROOF` proves the clause. It adds the clause as a fact. A lemma is never skipped: it is the proof's own claim.
 
 A `choose` entry uses the choice conditions above, with the explicit `FREE2` supplied by the entry, and adds the resulting fact under the function name. It has no obligation and the verdict does not count it: its axiom may be assumed for the reason given for the statement.
 
-A `choose` entry is how a proof meets a constraint that only a choice function meets, as that of a `defun-sk` is. ACL2 introduces the function of a `defun-sk` and its witness with an `encapsulate`, and proves the constraint, inside it, from a `defchoose` that is local to it; the exported constraint carries the formulas ACL2 retains. Its proof does what ACL2 did: a `choose` entry introduces a function by the `defchoose`, a `define` entry defines the other function from it where one is needed, the `witness` entry names the two, and the proofs derive the formulas from the axiom of choice (`EDGE-CASES.md`, entry 6.9).
+A `choose` entry is how a proof meets a constraint that only a choice function meets, as that of a `defun-sk` is. ACL2 introduces the function of a `defun-sk` and its witness with an `encapsulate`, and proves the constraint, inside it, from a `defchoose` that is local to it; the exported constraint carries the formulas ACL2 retains. Its proof does what ACL2 did: a `choose` entry introduces a function by the `defchoose`, a `define` entry defines the other function from it where one is needed, the `by` entry names the two witnesses and proves the formulas from the axiom of choice (`EDGE-CASES.md`, entry 6.9).
 
 The certificate can use local events from a book by stating its own definitions, lemmas and choices. A lemma requires a proof. A definition or a choice extends the theory by the same principle as the corresponding statement. Native `local` events in the program text supply proof support for admission by ACL2.
 
 ## 7. The library
 
-The first input holds additional ACL2 statements that are taken as given unless the fourth input proves them. The initial-world library is supplied by the native initialization forms exported from ACL2. It provides existing Common Lisp functions such as `nth` and `expt`, along with their applicable facts. The ordinary library and book statements extend the initial world under the same name rules. See [names and statements](language.md#6-statements).
+The first input holds additional ACL2 statements that are taken as given unless the fourth input proves them. The initial-world library is supplied by the native initialization forms exported from ACL2. It provides existing Common Lisp functions such as `nth` and `expt`, along with their applicable facts. The ordinary library and book statements extend the initial world under the same name rules. See `spec/language.md`, section 6.
 
 **What ACL2 starts with.** The world of ACL2 8.7, before it reads a book, holds 1,489 functions defined in logic mode, the 37 of the ground theory among them. Among the 1,489 are 40 cliques of more than one function, each of which has one definition record. The world also holds 162 functions in logic mode that have no definition and are not primitive. An `encapsulate` event introduced every one of them, and for 40 of them ACL2 stores no constraint. The library records them as constraints, with the formulas ACL2 stores as their constraints, which are the facts about them. 68 of the 162 have an attachment, a function that ACL2 runs in their place. An attachment is no part of the logic and becomes no statement (`language.md`, section 4). One of the 1,489 defined functions, `apply$-equivalence`, which `defun-sk` defines, has its equation in the constraint of the `encapsulate` that introduced its witness: it is a function in that constraint record and has no separate definition record (`EDGE-CASES.md`, entry 6.6).
 
@@ -359,55 +358,109 @@ The first input holds additional ACL2 statements that are taken as given unless 
 
 A statement of the library is admitted when it meets every condition of its kind except the obligations. So a given statement is well formed: its names are new, its terms are terms, its symbols exist. What is not shown is that its recursion ends, that its constraint can be met, or that its theorem follows.
 
-**The library's proofs.** The fourth input proves statements of the ordinary library in the same certificate format used for a book. Each statement with obligations has a `theorem`, `measure` or `witness` entry with its proofs, or is given by `skip` or by the end of the library's proofs. The checker uses the facts available at that statement. A name declared in the library or its proofs is in use for subsequent book statements and proofs. See [the order of checking](formats.md#7-the-order-of-checking).
+**The library's proofs.** The fourth input proves statements of the ordinary library in the same certificate format used for a book. Each statement with obligations is proved by a `by` or count entry, or is given by `skip` or by the end of the library's proofs. The checker uses the facts available at that statement. A name declared in the library or its proofs is in use for subsequent book statements and proofs. See [the order of checking](formats.md#7-the-order-of-checking).
 
 The verdict counts what was given (`formats.md`, section 9). A statement is given because it came on the first input and the fourth does not prove it, and nothing in a book can change that (`formats.md`, section 5). When the fourth input proves every statement of the library that has obligations, and the library contains no axioms, the counts of the given are 0.
 
-**Auditing the initial library.** The startup audit takes the native initialization forms whose contents `sh export/book.sh :library` verifies against ACL2's initial world. It checks the forms in order. Each proof has the preceding declarations and their established or given facts available. The target's facts enter the audit context after that target is admitted. The audit introduces occupied names from the startup source as it reaches their declarations. It uses the same proof entries and step rules as ordinary proof checking.
+**Auditing the initial library.** The startup audit takes the native initialization forms whose contents `sh export/book.sh :library` verifies against ACL2's initial world. It checks the forms in order. Each proof has the preceding declarations and their established or given facts available. The target's facts enter the audit context after that target is admitted. The audit introduces occupied names from the startup source as it reaches their declarations. It uses the same proof entries and deduction rules as ordinary proof checking.
 
 ## 8. An example
 
-[`example/statements.txt`](example/statements.txt) holds one statement, the theorem `(equal x x)`, and [`example/proofs.txt`](example/proofs.txt) proves it from the ground theory. Here are its steps, with the conclusion a checker computes for each, in ACL2's usual print.
+`spec/example/statements.txt` contains the following theorem.
 
-| Step | Text | Conclusion |
-|---|---|---|
-| 1 | `(fact "non-nil-true")` | `((equal x 'nil) x)` |
-| 2 | `(instantiate 1 ((x (equal x x))))` | `((equal (equal x x) 'nil) (equal x x))` |
-| 3 | `(fact "equal-same")` | `((equal (equal x x) 't))` |
-| 4 | `(substitute 3 2 1 1)` | `((equal 't 'nil) (equal x x))` |
-| 5 | `(compute (equal 't 'nil))` | `((equal (equal 't 'nil) 'nil))` |
-| 6 | `(substitute 5 4 1)` | `('nil (equal x x))` |
-| 7 | `(subsume 6 (equal x x))` | `((equal x x))` |
+```lisp
+(defthm ACL2::EQUAL-REFLEXIVE (COMMON-LISP::EQUAL ACL2::X ACL2::X)
+  KEYWORD::RULE-CLASSES COMMON-LISP::NIL)
+```
 
-Step 4 replaces the first argument of the first literal of step 2 using the equality of step 3. Step 6 replaces the entire first literal of step 4. Step 7 drops the literal `'nil`. The last conclusion is the theorem's clause, so the checker gives `accepted` with an empty library. The facts check has ACL2 prove each of the seven conclusions and records `(accepted "example step N")` in `checks/expected/facts.txt`.
+Its certificate in `spec/example/proofs.txt` has one form.
+
+```lisp
+(by (1 (0 1 1)))
+```
+
+The one operand of rule 1 is a term reference. It selects the current goal (`0`), its first literal (`1`) and the first argument of that literal (`1`). The selected term is `ACL2::X`. Reflexivity concludes the clause whose sole literal is the equality of `ACL2::X` with itself. That conclusion is included in the goal.
+
+The same theorem can use a symbol table. In `(by (11 (ACL2::X) (1 -1)))`, `11` introduces the table and `-1` denotes its first symbol in the term position of rule 1.
+
+To check the first proof with both library fields empty, run from the repository root.
+
+```sh
+. compiler/frame.sh
+{
+    frame_field spec/ground.txt
+    frame_size 0
+    frame_field spec/example/statements.txt
+    frame_field spec/example/proofs.txt
+    frame_size 0
+} | build/compiler/checker
+```
+
+Run `sh checker/test-cases.sh spec/example` to check the example on all
+three execution paths. On 2026-12-05 at 10:49 +0200, the compiled checker,
+the checker on the reference runner and the JavaScript checker each gave
+`accepted`.
+
+To check the symbol-table variant, put `(by (11 (ACL2::X) (1 -1)))` in a
+file and pass its path to the third `frame_field` in the command above.
+On 2026-12-05 at 10:57 +0200, each of the three checkers also accepted that
+certificate.
 
 ## 9. The argument for the verdict
 
-The claim of section 1 follows from seven steps. Each can be attacked on its own.
+### Step 1. Reading and resolution
 
-**Step 1. An input has one reading.** A form is a word and data, and ends where its outermost parenthesis closes (`formats.md`, section 1); each text of a datum is the text of one datum, given the packages declared and the current package (`formats.md`, section 2). So two checkers that are given the same bytes hold the same statements and the same steps. A reader who looks at a statement sees what the checker sees, given the current package and what it imports; the canonical text of the statement, which the canonicaliser writes, shows every symbol with its package.
+Each legal datum has one reading in its current package. A proof form has a fixed head and a finite list of data. The pending statement determines how `by` partitions its operands. A `c` form partitions at the next negative integer after a selector. Within a proof, the first element distinguishes a symbol-table proof, a single tagged deduction and a list of deductions. The position of an operand determines whether its integer is a tag, a citation, an index or an alias. These decisions are specified in `formats.md`, sections 1, 2 and 6.
 
-**Step 2. Every symbol a checker holds is an object, and the checker knows its name and its package.** A symbol reaches a checker in three ways.
+Proof-local expansion uses a checked table of symbols and paths into clauses that already have ordinary term syntax. The goal clause is formed from the checked statement, lemma or obligation. The checker can use the goal's terms as operands while its truth remains to be established. Each positive reference points to an earlier outer deduction of the same proof. Every expanded operand is checked in its required position, preserving the language's restrictions on variables, functions and arities.
 
-- *It is written in a form.* The reader resolves a bare name using the current package and its imports. For a symbol whose package and name are `P` and `N`, `P` must be accessible to the ACL2 reader and its imports contain no other symbol named `N`. By `symbol-package-name-intern-in-package-of-symbol` and the imports of `P`, interning `N` in `P` gives a symbol whose package name is `P`. By `symbol-name-intern-in-package-of-symbol` its name is `N`. By `intern-in-package-of-symbol-symbol-name` there is one such symbol. The text `P::N` denotes that object. See [the symbol rules](language.md#2-symbols-and-packages).
-- *It is in the ground theory.* The initial package declarations establish the same symbol properties.
-- *`compute` made it.* Only `intern-in-package-of-symbol` and `pkg-witness` give a symbol that is not `T`, `NIL` or part of an argument. The first is computed only for a symbol of a package that is declared, openly or as a hidden package, and gives an import of that package, which exists because an admitted package declaration lists existing imports, or a symbol of the package with a name it does not import, which exists by the rule of existence. The second is computed only for a package that is declared openly, whose imports have no symbol named `ACL2-PKG-WITNESS`, or, for an argument that is not a string, gives `ACL2::ACL2-PKG-WITNESS`.
+### Step 2. Symbol existence and identity
 
-Without the rule, a checker could be given `P::N` where `P` imports a symbol `Q::N`. ACL2's axioms say that interning `N` in `P` gives `Q::N`, so no object has the package name `P` and the name `N`. A checker that held `P::N` as an object apart from `Q::N` would compute `(equal 'P::N 'Q::N)` to `NIL` and `(symbol-package-name 'P::N)` to `"P"`, and from those and the axioms it would derive `NIL`. The rule does not rest on who wrote the declarations: it is applied to every symbol against the declarations that the same input makes, and section 6 shows that any declarations that are admitted can be assumed.
+For a symbol of home package `P` and name `N`, the checker establishes that `P` is accessible and that it imports no other symbol of name `N`. This includes every symbol in a proof-local symbol table, even if the proof never uses it. By `symbol-package-name-intern-in-package-of-symbol` and `symbol-name-intern-in-package-of-symbol`, interning `N` in `P` gives a symbol with that home and name. By `intern-in-package-of-symbol-symbol-name`, that symbol is unique. In a bare occurrence, the current package's import selects the existing symbol when it imports that name. The startup declarations satisfy the same properties.
 
-**Step 3. Every fact of the ground theory is one that ACL2 holds.** The axioms and package facts have ACL2's names and formulas. The 37 functions have ACL2's definitions. The 23 built-in clauses come from ACL2's `*initial-built-in-clauses*`. The ground check has ACL2 prove each of those clauses and each of the 41 other facts as a formula. It also checks the occupied names and special symbols and compares the startup source in `ground.txt` with the initial world. The import list of `COMMON-LISP` is discussed in section 10.
+Proof aliases select symbols already read, and references and substitutions only reuse terms. Computation can intern a symbol in a declared package, including a hidden one, or obtain the witness of a declared open package. An import exists by its package declaration. A symbol that takes its name in its own package exists by the symbol rules, and the witness name is excluded from imports by section 6. The argument for admitting packages in that section makes these properties hold for all the declarations together. See `spec/language.md`, sections 2 to 4.
 
-**Step 4. Each rule gives a true conclusion from true premises.** Section 5 argues this for each of the eight. Two things are used from outside: that a lambda application means its body with the actuals put for the formals, and that `o<` is well founded on the ordinals that `o-p` recognizes. ACL2's logic rests on both. The built-in clauses of step 3 add a third thing that ACL2's logic rests on and no axiom states: that the conses are well founded.
+### Step 3. Ground facts
 
-**Step 5. `compute` gives the value the axioms fix.** A constant stands for the object it writes: an integer for itself, built from 0 and 1 by `binary-+` and `unary--`; a fraction for its numerator times the reciprocal of its denominator; a complex rational for `complex` of its parts; a character for `code-char` of its code; a string for `coerce` of the list of its characters; a symbol for the interning of step 2; a cons for `cons` of its parts. For each primitive, the value in the table of `language.md` is the one that ACL2's axioms give to such objects: the axioms named `completion-of-` give the values outside the guards, and the rest are the arithmetic of the rationals and of the complex rationals, the pairing of characters with codes, the pairing of strings with lists of characters, and the axioms about symbols. The calls that ACL2's evaluator refuses are not computed. In two places the value rests on what ACL2 does and not on an axiom: `bad-atom<=` on data, for which ACL2's evaluator gives `NIL`, and `intern-in-package-of-symbol` at a symbol of a hidden package, which ACL2's evaluator computes from the imports it keeps; ACL2 proves theorems by both (section 10). For the second, step 6 shows that every package of an input, a hidden one among them, can import what it declares while the axioms hold. The check records ACL2's own value for 157 calls, and they are the table's. That a checker's own arithmetic is right is a matter of its code, which is why two checkers are to be written apart and compared.
+The claim uses the startup theory of `spec/ground.txt`. The axioms and package facts have ACL2's formulas, the ground equations come from ACL2's definitions, and the built-in clauses of ACL2's prover supply the assumptions about `acl2-count`. On 2026-12-03, `sh checks/run.sh ground` compared the startup source with ACL2 8.7 and checked its facts, as described in section 3. The verdict's logical interpretation is relative to that startup theory.
 
-**Step 6. Each admission adds only what can be assumed.** Section 6 argues it for each kind. The packages of an input, the hidden ones among them, can all be as declared, together, with ACL2's axioms about symbols true of them. A name reservation and a repeated statement add no fact. A definition whose obligations are proved has a function that satisfies it; a constraint whose witnesses are shown is met by them; a choice axiom, of a statement or of an entry of the proofs, is met by a least-value function. In each of those three the functions that were there before keep their meaning, so nothing about them becomes provable that was not already true of them. Whatever is admitted without its obligation, by `skip`, by `defaxiom` or as a given statement of the library, is counted.
+A named citation retrieves an available fact of that name. An indexed citation retrieves the clause of the indicated ground theorem or axiom. Flattening a top-level `COMMON-LISP::OR` represents the same disjunction. This index is fixed by the ground input and is independent of the ordinary declarations made afterward. The assumptions of ACL2's initial world and the facts admitted before a proof are the starting clauses for that proof.
 
-**Step 7. The checker's bookkeeping lets nothing else in.** A fact enters the table in the seven ways of section 4 and no other. Names are never reused, so the name on a `fact` step means one fact. A term is checked before it is used, so no step reasons about a function that is not in use or a call with the wrong number of arguments. `QUOTE` names no function, so a list that begins with it is always a constant, although `QUOTE` alone may be a variable; `T`, `NIL` and the keywords name no function and no variable (`language.md`, sections 5 and 6). So no term is read in two ways. A proof with no step proves nothing, and a proof proves only the clause its last step concludes. A statement of the second input with obligations needs its own entry, in order; a statement of the library with obligations needs its own entry too, in order, unless the library's proofs have ended; it is counted when that entry is a `skip` and when they have ended.
+### Step 4. Deductions and the goal
 
-**Conclusion.** Go through the forms in the order a checker takes them. By steps 3 and 6, the facts present at any form are ACL2's axioms, the axioms that admitted statements add, and the counted assumptions, together with clauses that follow from those. By steps 2, 4, 5 and 7, each step of each proof concludes a clause that follows from the facts present. So every theorem follows from them. If the verdict is `accepted`, nothing was counted, and by step 6 the theory is the ground theory, with the packages as declared, extended only by functions that exist.
+Take the outer deductions in order. For each one, argue by induction on its finite tree of nested premises. A citation brings in an available true clause. A relative reference uses the induction hypothesis on an earlier outer deduction. The nested premises use that same context and supply true clauses to their enclosing rule. Thus the soundness arguments of section 5 apply at every node.
 
-**What the argument does not cover.** That ACL2's axioms are consistent. That a checker's code does what this document says: the remedy is that it is small, that two are written apart, and that their verdicts are compared. And that the statements are what the book says: the remedy is that ACL2 writes them and that they are plain enough to read.
+Rule 0 establishes the goal by simultaneous instantiation and inclusion. Rule 1 gives an equality of a term with itself. Rules 2 and 12 instantiate universally true premises, and rule 3 uses inclusion. Rules 4 and 10 eliminate one pair of complementary occurrences. Rules 5 and 9 replace equal terms in the chosen direction, retaining the side conditions. Any contraction preserves the disjunction of the resulting literals. Rule 6 uses the meaning of lambda application, rule 7 uses the equality justified in step 5, and rule 8 uses the two established prerequisites and the well-foundedness of `o<` on ACL2 ordinals.
+
+After the last outer deduction the checker applies inclusion once more. This proves the obligation or lemma even when the last clause has a different order or fewer or repeated literals. Both inclusion and contraction inspect exact literals.
+
+### Step 5. Primitive computation
+
+A constant denotes the object represented by its datum. Integers are given by 0, 1, addition and negation, fractions by their numerators and reciprocals of their denominators, and complex rationals by `complex` of their parts. Characters come from their codes, strings from their lists of characters, symbols from the interning in step 2, and conses from their parts.
+
+The values in the table of `spec/language.md`, section 3, follow the axioms about these objects, including the `completion-of-` axioms for arguments outside the guards. The rule checks the evaluator restrictions of section 4 of that document. Two computations follow facts that ACL2's evaluator uses directly. `bad-atom<=` gives `NIL` on data, and `intern-in-package-of-symbol` at a hidden symbol uses the declared imports. Section 10 gives the ACL2 checks for these facts. The conclusion of rule 7 equates the call with its computed object.
+
+### Step 6. Admission and count certificates
+
+Each published clause is a startup fact, a clause obtained by proof, or a fact installed by the admission rules of section 6. A pending statement's formula or defining equation becomes available as a fact only when its admission finishes. A constraint can use only previously admitted witness functions. A choice function exists by the choice principle. A definition with proved termination obligations exists by the definitional principle. Its equation therefore extends the theory conservatively over the previously interpreted functions. The same reasoning applies to local entries.
+
+For a count entry, selecting a formal supplies the very measure that a `by` entry with the same selector would supply. Each cited ground clause is true, and substituting the selected formal for `ACL2::X` preserves truth. Inclusion gives each ordinary termination obligation, in order and with the same clause-generation checks as `by`. Reusing the last citation proves each remaining obligation by the same argument. A sequence of selectors gives a sequence of such admissions. None gains access to a later definition's equations.
+
+A skip of a book statement or local definition and each ordinary book axiom contribute to the verdict counts. An ordinary library axiom, a skip of a library statement and each obligation-bearing statement reached at fresh library exhaustion are counted as given. An `end` or `fail` form cannot give a positive verdict. A repeated statement introduces no additional facts.
+
+### Step 7. Size checks and progress
+
+Within each `by` or `lemma` proof, the conclusion budget charges citations and computed conclusions at their specified sizes, including nested deductions. A relative reference reuses a checked clause and spends no additional room. After contraction the charge is the size of the retained literals. These rules only restrict which sound deductions can finish checking.
+
+The resolved operand budget counts each occurrence selected by a reference at its full tree size. The checks for temporary instances bound clause or term construction before contraction, substitution into cut and rewrite side conditions, and construction of the induction cases. The beta and computation rules check the output equality against the remaining conclusion budget. A deduction that passes these checks still has to satisfy the exact term, matching and inclusion conditions of its rule.
+
+The termination budget bounds the sum of sizes of the distinct clauses for a definition, for both kinds of proving entry. A `c` entry checks direct inclusion of the ground clauses and spends no proof room. Omitting an identical obligation leaves the same obligations to be established. Exceeding a bound rejects the entire entry, so no fact from that entry can rely on a partial construction or an unchecked obligation.
+
+The reader and the nested-premise checks traverse finite input. Term references lead to already resolved terms. A count selector is consumed only for a pending definition, so even a large repetition count can be checked against a finite sequence of definitions. The termination walk traverses body syntax and builds obligations for calls without running those calls. These progress properties use the input and deduction structure. The size bounds restrict expansion, and atom sizes leave the cost of arithmetic and byte processing dependent on the data.
+
+### Conclusion
+
+Induct on the admission order of `formats.md`, section 7. Before each entry, the available facts follow from the startup theory, the admitted extensions and the assumptions already counted. In an `accepted` verdict all four counts are zero. Every proved obligation holds by steps 1 to 7, and the admissible extensions preserve each earlier interpretation as described in section 6. Every theorem of the library and book therefore holds in the stated theory. A `provisional` verdict establishes the same implication with the counted assumptions added.
 
 ## 10. ACL2 Core and ACL2
 
@@ -422,35 +475,30 @@ Four of those places bear on the claim of section 1, because there ACL2 computes
 
 ## 11. What each mechanism buys
 
-Every rule, kind of form and special case is something to implement twice and to trust. This table lists the ones a reader might think could be left out, with what each costs and what it buys. Section 5 does the same for the eight rules.
-
-| Mechanism | What it costs | What it buys |
+| Mechanism | What it costs | What it gives the certificate |
 |---|---|---|
-| Words that are not data | One more kind of token in the reader. | The format's own vocabulary is in no package, so a file can be read before any package exists, and no statement can collide with it. |
-| One text for each atom | A reader that must reject every other spelling of a number, a character, a string or a part of a symbol. | No choice in how an atom is written, so that two readers cannot differ on what one denotes. |
-| Whitespace of any layout, and comments that run to the end of a line | A reader that finds the end of a form by its parentheses, past strings, bars and comments. | Texts that people can lay out and explain as they write them. |
-| Bare symbols, read in the current package | The current package and the imports of each package, in every reader, and the statement `in-package`, which sets the current package. | Shorter texts, in which a symbol of the current package or one that it imports is written as its name alone. The symbol that a bare symbol denotes is held to the rule of existence like any other, and a run that ACL2 would read as a number is never a bare symbol, so that a bare symbol means to ACL2 what it means here. |
-| Canonical text, which the canonicaliser writes | One more program, written in ACL2 Core. | One text for each sequence of forms, with every symbol written with its package, which every comparison of texts compares; so no writer need write it, and no layout that a writer chose can make two texts of the same forms differ. |
-| The ground theory as startup source | The shared ACL2 declarations and data used for initialization. | Every checker starts with the same facts. The ground check compares them with ACL2's own world. |
-| 36 facts beyond ACL2's axioms | 36 more clauses to believe, each proved by ACL2 in the check. | What ACL2's prover knows about its primitives without an axiom. Without them the kinds of object could not be told apart in a proof. |
-| Clauses, not single formulas | Two notions, formula and clause. | Case analysis and hypotheses without wrapping every step in `if`; the propositional rules are two. |
-| `defun` and `mutual-recursion` | One definition or a group in dependency order. | ACL2's native admission of the declared equations. |
-| `define` and `lemma` entries in the proofs | Two kinds of entry, in the one space of names. | No statement for `local`, no scopes, and no `include-book` statement: what a book wrote for ACL2's prover is the proof's business. |
-| A `choose` entry in the proofs | One more kind of entry, admitted by the choice conditions. | A proof of the constraint of a `defun-sk`, which ACL2 too proves from a local `defchoose`. Without it every such constraint could only be skipped or given. |
-| A witness that is a function name, not a term | A `define` entry when the witness is not yet a function. | Putting the witness for the constrained function is a renaming, with no substitution into lambdas. |
-| Strengthened `defchoose` and `FREE2` in a `choose` entry | A choice option or a second list of variables. | The strengthened choice axiom. |
-| `true-listp`, `mv-nth` and `zp` in the ground theory | Three definitions. | ACL2's axiom of choice for several bound variables, exactly. |
-| `acl2-count`, `integer-abs`, `length` and `len` in the ground theory | Four definitions taken as axioms. | The function by which ACL2 measures a recursion on conses. |
-| ACL2's 23 built-in clauses about `acl2-count`, with the definition of `null`, which one of them mentions | 23 clauses that ACL2 assumes and does not prove, and one definition. | That `acl2-count` is a measure: without them no recursion on the `car` or the `cdr` of a cons could be shown to end. They are ACL2's own clauses, so a proof can cite what ACL2's prover would have found. |
-| A measure in a proof entry | The prover can read the ACL2 measure and relation in its aids. | The proof can supply any measure that establishes the checker's termination obligations. |
-| Ruler-extenders in a definition | A declaration and the cases of the walk. | The recursion tests that govern the checker's termination obligations. |
-| Name reservation by `defmacro` | A declaration of the name, or a record of the name in the initial world. | ACL2's rule that a name is used once, for the names that have no logical content. |
-| Hidden `defpkg` | The hidden argument of the native declaration. | The import information for an existing symbol of a hidden package. |
-| ACL2's special names | 122 symbols that every checker holds. | ACL2's rule for a variable. |
-| A repeated statement adds nothing | A comparison of complete canonical events. | Statements with the same canonical text share one set of obligations. |
-| `skip` | One kind of entry and one count. | A provisional verdict for every book before any proof exists, and a measure of what remains. |
-| Four inputs | Separate reads for library statements and library proofs. | The caller supplies the library as context for the book. Its proofs can establish the library's obligations. |
-| Two budgets, stated in sizes | The arithmetic of sizes in each checker. | Every check ends, and two checkers reject the same form. |
-| A rejection that names a place | No symbol in the verdict. | No printer in a checker, and exact agreement on a rejection even when the form that fails has no readable name. |
-
-**Left out on purpose.** There is no statement for the value of a constant, for `local`, for `include-book` or for a guard; no rule that evaluates a defined function; no rule that uses a theorem about constrained functions at other functions. Each can be had from what is there: a constant is its value, a local event is a lemma or a definition of the proof, an included book is its statements, an evaluation is a proof by the rules, and the last two rules are among the larger steps of `PLAN.md`, step 8.
+| Proof entry words and numeric rule tags | A form reader and a dispatch by entry and deduction kind. | Package-independent proof vocabulary and compact deductions. |
+| Restricted datum spelling and canonical layout | Validation of atom spellings, separators and package-qualified names. | A common interpretation of the bytes and one representation for comparing canonical events. |
+| Whitespace and line comments | A reader that tracks strings, bars and character bytes. | Layout across lines and room for annotations. |
+| Bare symbols | The current package, imports and the symbol existence check. | A short spelling in contexts with a declared current package. |
+| The ground theory as startup source | A shared set of ACL2 declarations and facts. | A common initial context, including the indexed clauses cited by proofs and count certificates. |
+| ACL2's prover facts and built-in clauses | Additional clauses checked as described in section 3. | Facts about the primitives and the ordinality and decrease of `acl2-count`. |
+| Clauses | Lists of literals with an interpretation as a disjunction. | Explicit side conditions and case analysis. |
+| Relative citations and nested premises | A context of earlier outer conclusions and an ordered traversal of premises. | Reuse within a proof and small deductions composed directly as operands. |
+| Indexed ground citations | An ordinal position for each ground theorem and axiom. | Short citations of frequently used ground facts. |
+| Term references and symbol tables | An expansion pass at term and substitution positions. | Reuse of terms already present in goals and deductions and short names within one proof. |
+| Explicit literal and argument positions | Checks for each pivot, correspondence and path. | A single selected match, cut or replacement for each written position. |
+| Matching and reflexivity | One-way matching with consistent variable bindings and a dedicated equality rule. | Direct applications of an instance of a fact or the equality of a term with itself. |
+| Contraction and weakening | Structural membership checks and a fixed first-occurrence order for contraction. | Shorter clauses, with explicit reordering and repetition available when positions matter. |
+| `defun`, `mutual-recursion` and ruler extenders | Ordered definitions and ACL2's termination walk. | Native equations justified by a measure that decreases on recursive calls. |
+| Measures in `by` and count certificates | One measure per function, or an indexed `ACL2::ACL2-COUNT` measure with ground clauses. | Explicit termination evidence, including repeated uses of the same ground derivations. |
+| `define`, `lemma` and `choose` entries | Local admissions in the same space of names as statements. | Proofs can introduce helper functions and facts as they are needed. |
+| Function names as witnesses | A local `define` or `choose` when a witness function needs to be introduced. | Witness obligations that replace function names, including names inside lambda bodies. |
+| Strengthened choice and `FREE2` | ACL2's choice option, or an explicit second variable list in a proof entry. | The strengthened choice axiom as stated in section 6. |
+| `true-listp`, `mv-nth` and `zp` in the ground theory | Three definitions in the startup source. | The choice axiom for several bound variables. |
+| `defmacro` reservations and ACL2's special names | A table of occupied names and the variable checks. | ACL2's name and variable restrictions. |
+| Hidden `defpkg` | An ACL2 package declaration with a visibility setting. | The import information for existing symbols of a hidden package. |
+| Repeated statement recognition | Comparison of complete canonical events. | One admission and set of obligations for repeated copies of an event. |
+| `skip` and separate library proofs | An entry form and verdict counts for obligations supplied as assumptions. | A provisional verdict when an obligation is skipped or a library statement is given. |
+| `end`, `fail` and rejection locations | An explicit failure form for each of the two location kinds. | A certificate can request rejection at a pending statement or at the form itself. |
+| Tree-size budgets | Size calculations on resolved operands, prospective instances, conclusions and termination clauses. | Checkable bounds on expansion and deterministic failures at a proof form. |

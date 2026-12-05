@@ -40,7 +40,7 @@ Because the book exporter is written in ACL2, not in ACL2 Light, it requires ACL
 
 Only arm64 Linux and macOS, and x64 Linux are supported by the compiler and bootstrap. Support is tentatively planned for RV64I Zmmul and WASM + WASI.
 
-There are still many improvements to be made throughout. The proof format, for example, is currently too verbose.
+There are still many improvements to be made throughout.
 
 ## Status
 

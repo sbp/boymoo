@@ -14,9 +14,7 @@
   (car (cddddr entry)))
 
 (defun t4-bookrun-skipped (name reason)
-  (proof-with-checked-results
-   ((source (proof-form "skip" (list name))))
-   (t4-bookrun-make-entry name source 0 reason)))
+  (t4-bookrun-make-entry name *proof-skip-text* 0 reason))
 
 (defun t4-bookrun-definition-names (definitions)
   (if (endp definitions)

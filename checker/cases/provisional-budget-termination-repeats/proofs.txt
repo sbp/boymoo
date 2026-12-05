@@ -1,0 +1,1 @@
+(by ACL2::X ACL2::G1 (0 ACL2::G3 2))

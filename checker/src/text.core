@@ -1,0 +1,606 @@
+; Byte operations and the lexical grammar of inputs.
+; reader.core uses these functions to read forms and symbols.
+; entry.core uses the byte length prefix and prints decimal counts.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == Significant bytes ==
+
+; Return the code of the space, the ordinary separator
+; (spec/formats.md, section 1).
+(ACL2::defun SPACE-BYTE NIL (QUOTE 32))
+
+; Return the code of the line feed, also ending comments and verdicts
+; (spec/formats.md, sections 1 and 9).
+(ACL2::defun LINE-FEED-BYTE NIL (QUOTE 10))
+
+; Return the code of the semicolon that starts a comment
+; (spec/formats.md, section 1).
+(ACL2::defun COMMENT-BYTE NIL (QUOTE 59))
+
+; Return the code of the opening parenthesis for forms and lists
+; (spec/formats.md, sections 1 and 2).
+(ACL2::defun OPEN-PARENTHESIS-BYTE NIL (QUOTE 40))
+
+; Return the code of the closing parenthesis for forms and lists
+; (spec/formats.md, sections 1 and 2).
+(ACL2::defun CLOSE-PARENTHESIS-BYTE NIL (QUOTE 41))
+
+; Return the code of the quotation mark that encloses a string
+; (spec/formats.md, section 2).
+(ACL2::defun STRING-DELIMITER-BYTE NIL (QUOTE 34))
+
+; Return the code of the vertical bar that encloses a symbol part
+; (spec/formats.md, section 2).
+(ACL2::defun SYMBOL-DELIMITER-BYTE NIL (QUOTE 124))
+
+; Return the code of the backslash used in escapes and character prefixes
+; (spec/formats.md, section 2).
+(ACL2::defun BACKSLASH-BYTE NIL (QUOTE 92))
+
+; Return the code of the colon, used twice to qualify a symbol
+; (spec/formats.md, section 2).
+(ACL2::defun COLON-BYTE NIL (QUOTE 58))
+
+; Return the code of the period, including the dotted list separator
+; (spec/formats.md, section 2).
+(ACL2::defun DOT-BYTE NIL (QUOTE 46))
+
+; Return the code of the hyphen used in words and to sign numbers
+; (spec/formats.md, sections 1 and 2).
+(ACL2::defun HYPHEN-BYTE NIL (QUOTE 45))
+
+; Return the code of the zero digit, the first decimal character
+; (spec/formats.md, sections 2 and 9).
+(ACL2::defun ZERO-DIGIT-BYTE NIL (QUOTE 48))
+
+; Return the marker outside the byte range for end of field
+; (spec/formats.md, sections 1 and 2).
+(ACL2::defun END-OF-TEXT-BYTE NIL (QUOTE -1))
+
+; == Bytes and whitespace ==
+
+; Whether POSITION is an integer byte position before the integer bound END.
+(ACL2::defun TEXT-BEFORE-END-P (POSITION END)
+  (IF (INTEGERP POSITION)
+      (IF (INTEGERP END) (< POSITION END) (QUOTE NIL))
+    (QUOTE NIL)))
+
+; The natural number of bytes remaining at POSITION, up to END.
+(ACL2::defun TEXT-SPAN-LENGTH (POSITION END)
+  (ACL2::NFIX (BINARY-+ END (UNARY-- POSITION))))
+
+; Return the byte at POSITION in TEXT, or -1 at the bound END.
+; Reads stay within one text of a frame (spec/formats.md, sections 1 and 2).
+(ACL2::defun TEXT-BYTE (TEXT POSITION END)
+  (IF (TEXT-BEFORE-END-P POSITION END)
+      (CHAR-CODE (CHAR TEXT POSITION))
+    (END-OF-TEXT-BYTE)))
+
+; Return whether BYTE is printable ASCII (spec/formats.md, section 1).
+(ACL2::defun PRINTABLE-BYTE-P (BYTE)
+  (IF (< BYTE (SPACE-BYTE))
+      (QUOTE NIL)
+    (< BYTE (QUOTE 127))))
+
+; Return whether BYTE starts whitespace or a comment
+; (spec/formats.md, section 1).
+(ACL2::defun LAYOUT-BYTE-P (BYTE)
+  (IF (EQUAL BYTE (SPACE-BYTE))
+      (QUOTE T)
+    (IF (EQUAL BYTE (LINE-FEED-BYTE))
+        (QUOTE T)
+      (EQUAL BYTE (COMMENT-BYTE)))))
+
+; Return the first byte outside the comment starting at POSITION, whose
+; semicolon has been consumed, or NIL on a bad byte. The distance to END
+; decreases (spec/formats.md, section 1).
+(ACL2::defun END-OF-COMMENT (TEXT POSITION END)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  ((LAMBDA (BYTE TEXT POSITION END)
+     (IF (EQUAL BYTE (LINE-FEED-BYTE))
+         POSITION
+       (IF (EQUAL BYTE (END-OF-TEXT-BYTE))
+           END
+         (IF (PRINTABLE-BYTE-P BYTE)
+             (END-OF-COMMENT TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+           (QUOTE NIL)))))
+   (TEXT-BYTE TEXT POSITION END) TEXT POSITION END))
+
+(ACL2::local
+ (ACL2::DEFTHM END-OF-COMMENT-INTEGER
+   (ACL2::IMPLIES (COMMON-LISP::AND (INTEGERP POSITION) (INTEGERP END)
+                                  (END-OF-COMMENT TEXT POSITION END))
+                  (INTEGERP (END-OF-COMMENT TEXT POSITION END)))))
+
+(ACL2::local
+ (ACL2::DEFTHM END-OF-COMMENT-LOWER-BOUND
+   (ACL2::IMPLIES (COMMON-LISP::AND (INTEGERP POSITION) (INTEGERP END)
+                                  (COMMON-LISP::<= POSITION END)
+                                  (END-OF-COMMENT TEXT POSITION END))
+                  (COMMON-LISP::<= POSITION (END-OF-COMMENT TEXT POSITION END)))
+   KEYWORD::RULE-CLASSES KEYWORD::LINEAR))
+
+; Return the position after whitespace at POSITION in TEXT, up to END,
+; or NIL on an invalid comment. Each recursive call advances POSITION
+; (spec/formats.md, section 1).
+(ACL2::defun SKIP-LAYOUT (TEXT POSITION END)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  ((LAMBDA (BYTE TEXT POSITION END)
+     (IF (EQUAL BYTE (COMMENT-BYTE))
+         ((LAMBDA (AFTER-COMMENT TEXT END)
+            (IF AFTER-COMMENT
+                (SKIP-LAYOUT TEXT AFTER-COMMENT END)
+              (QUOTE NIL)))
+          (END-OF-COMMENT TEXT (BINARY-+ POSITION (QUOTE 1)) END) TEXT END)
+       (IF (IF (EQUAL BYTE (SPACE-BYTE))
+               (QUOTE T)
+             (EQUAL BYTE (LINE-FEED-BYTE)))
+           (SKIP-LAYOUT TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+         POSITION)))
+   (TEXT-BYTE TEXT POSITION END) TEXT POSITION END))
+
+; == Lists ==
+
+; Whether VALUE occurs in VALUES by structural equality
+; (spec/logic.md, section 5).
+(ACL2::defun LIST-CONTAINS-P (VALUE VALUES)
+  (IF (CONSP VALUES)
+      (IF (EQUAL VALUE (CAR VALUES))
+          (QUOTE T)
+        (LIST-CONTAINS-P VALUE (CDR VALUES)))
+    (QUOTE NIL)))
+
+; The first pair with the specified KEY in BINDINGS, or NIL when absent
+; (spec/language.md, section 5 and spec/logic.md, section 5).
+(ACL2::defun FIND-BINDING (KEY BINDINGS)
+  (IF (CONSP BINDINGS)
+      (IF (EQUAL KEY (CAR (CAR BINDINGS)))
+          (CAR BINDINGS)
+        (FIND-BINDING KEY (CDR BINDINGS)))
+    (QUOTE NIL)))
+
+; Return REVERSED in reverse order before TAIL. Both proper lists and
+; dotted lists are assembled this way (spec/formats.md, section 2).
+(ACL2::defun REVERSE-ONTO (REVERSED TAIL)
+  (IF (CONSP REVERSED)
+      (REVERSE-ONTO (CDR REVERSED) (CONS (CAR REVERSED) TAIL))
+    TAIL))
+
+; Return whether VALUES is a list ending in NIL, as required for
+; deduction operands (spec/formats.md, section 6).
+(ACL2::defun PROPER-LIST-P (VALUES)
+  (IF (CONSP VALUES)
+      (PROPER-LIST-P (CDR VALUES))
+    (EQUAL VALUES (QUOTE NIL))))
+
+; Return the concatenation of FIRST and SECOND, such as the parts of a
+; verdict line (spec/formats.md, section 9).
+(ACL2::defun JOIN-TEXT (FIRST SECOND)
+  (COERCE (REVERSE-ONTO (REVERSE-ONTO
+                         (COERCE FIRST (QUOTE LIST)) (QUOTE NIL))
+                        (COERCE SECOND (QUOTE LIST)))
+          (QUOTE STRING)))
+
+; == Words and symbol parts ==
+
+; Return whether BYTE is a decimal digit (spec/formats.md, section 2).
+(ACL2::defun DECIMAL-BYTE-P (BYTE)
+  (IF (< BYTE (ZERO-DIGIT-BYTE)) (QUOTE NIL) (< BYTE (QUOTE 58))))
+
+; Return the value of a decimal digit BYTE (spec/formats.md, section 2).
+(ACL2::defun DECIMAL-BYTE-VALUE (BYTE)
+  (BINARY-+ BYTE (UNARY-- (ZERO-DIGIT-BYTE))))
+
+; Return whether BYTE is a plain symbol-part byte. The letters, digits
+; and punctuation from < through @ occupy consecutive ranges. The two
+; lists hold the other punctuation (spec/formats.md, section 2).
+(ACL2::defun PLAIN-SYMBOL-BYTE-P (BYTE)
+  (IF (< BYTE (QUOTE 65))
+      (IF (< BYTE (ZERO-DIGIT-BYTE))
+          (IF (< BYTE (QUOTE 33))
+              (QUOTE NIL)
+            (LIST-CONTAINS-P BYTE (QUOTE (33 36 37 38 42 43 45 46 47))))
+        (IF (< BYTE (QUOTE 58)) (QUOTE T) (< (QUOTE 59) BYTE)))
+    (IF (< BYTE (QUOTE 91))
+        (QUOTE T)
+      (LIST-CONTAINS-P BYTE (QUOTE (94 95 126))))))
+
+; Return the end of the plain part starting at POSITION, up to END.
+; Each step consumes one byte (spec/formats.md, section 2).
+(ACL2::defun END-OF-PLAIN-PART (TEXT POSITION END)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (IF (PLAIN-SYMBOL-BYTE-P (TEXT-BYTE TEXT POSITION END))
+      (END-OF-PLAIN-PART TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+    POSITION))
+
+; Return whether PART is nonempty and can be written without bars
+; (spec/formats.md, section 2).
+(ACL2::defun PLAIN-PART-P (PART)
+  ((LAMBDA (END PART)
+     (IF (EQUAL END (QUOTE 0))
+         (QUOTE NIL)
+       (EQUAL (END-OF-PLAIN-PART PART (QUOTE 0) END) END)))
+   (LENGTH PART) PART))
+
+; Return whether BYTE can appear in a form's word
+; (spec/formats.md, section 1).
+(ACL2::defun FORM-WORD-BYTE-P (BYTE)
+  (IF (EQUAL BYTE (HYPHEN-BYTE))
+      (QUOTE T)
+    (IF (< BYTE (QUOTE 97)) (QUOTE NIL) (< BYTE (QUOTE 123)))))
+
+; Return the end of the word at POSITION, up to END, advancing one byte
+; per call (spec/formats.md, section 1).
+(ACL2::defun END-OF-FORM-WORD (TEXT POSITION END)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (IF (FORM-WORD-BYTE-P (TEXT-BYTE TEXT POSITION END))
+      (END-OF-FORM-WORD TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+    POSITION))
+
+; Return whether the run TEXT[POSITION, END) contains a digit. Each call
+; advances one byte (spec/formats.md, section 2, telling the kinds apart).
+(ACL2::defun SPAN-HAS-DIGIT-P (TEXT POSITION END)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (IF (TEXT-BEFORE-END-P POSITION END)
+      (IF (DECIMAL-BYTE-P (CHAR-CODE (CHAR TEXT POSITION)))
+          (QUOTE T)
+        (SPAN-HAS-DIGIT-P TEXT (BINARY-+ POSITION (QUOTE 1)) END))
+    (QUOTE NIL)))
+
+; Return whether all bytes of TEXT[POSITION, END) are dots. Each call
+; advances one byte (spec/formats.md, section 2, telling the kinds apart).
+(ACL2::defun SPAN-ALL-DOTS-P (TEXT POSITION END)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (IF (TEXT-BEFORE-END-P POSITION END)
+      (IF (EQUAL (CHAR-CODE (CHAR TEXT POSITION)) (DOT-BYTE))
+          (SPAN-ALL-DOTS-P TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Return whether a nonempty, nonnumeric plain part TEXT[START, END)
+; can only name a symbol when qualified (spec/formats.md, section 2).
+(ACL2::defun PART-REQUIRES-QUALIFICATION-P (TEXT START END)
+  ((LAMBDA (FIRST TEXT START END)
+     (IF (DECIMAL-BYTE-P FIRST)
+         (QUOTE T)
+       (IF (IF (EQUAL FIRST (DOT-BYTE))
+               (SPAN-ALL-DOTS-P TEXT START END)
+             (QUOTE NIL))
+           (QUOTE T)
+         (IF (LIST-CONTAINS-P FIRST (QUOTE (43 45 46 94 95)))
+             (SPAN-HAS-DIGIT-P TEXT (BINARY-+ START (QUOTE 1)) END)
+           (QUOTE NIL)))))
+   (CHAR-CODE (CHAR TEXT START)) TEXT START END))
+
+; == Numbers ==
+
+; Whether VALUE is a positive integer, as required for a position
+; (spec/formats.md, section 6).
+(ACL2::defun POSITIVE-INTEGER-P (VALUE)
+  (IF (INTEGERP VALUE) (< (QUOTE 0) VALUE) (QUOTE NIL)))
+
+; Extend VALUE by the decimal digits from POSITION in TEXT, up to END.
+; Return (VALUE . STOP), advancing one byte per call. This helper allows
+; zeros within a numeral (spec/formats.md, section 2).
+(ACL2::defun READ-DECIMAL-RUN (TEXT POSITION END VALUE)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  ((LAMBDA (BYTE TEXT POSITION END VALUE)
+     (IF (DECIMAL-BYTE-P BYTE)
+         (READ-DECIMAL-RUN TEXT (BINARY-+ POSITION (QUOTE 1)) END
+                           (BINARY-+ (BINARY-* (QUOTE 10) VALUE)
+                                     (DECIMAL-BYTE-VALUE BYTE)))
+       (CONS VALUE POSITION)))
+   (TEXT-BYTE TEXT POSITION END) TEXT POSITION END VALUE))
+
+; Return (NATURAL . STOP) for the unsigned integer at START, or NIL if
+; there is no first digit. The text of zero consumes exactly one byte,
+; so an additional digit causes the caller's boundary check to fail
+; (spec/formats.md, section 2).
+(ACL2::defun READ-UNSIGNED-INTEGER (TEXT START END)
+  ((LAMBDA (FIRST TEXT START END)
+     (IF (EQUAL FIRST (ZERO-DIGIT-BYTE))
+         (CONS (QUOTE 0) (BINARY-+ START (QUOTE 1)))
+       (IF (DECIMAL-BYTE-P FIRST)
+           (READ-DECIMAL-RUN TEXT (BINARY-+ START (QUOTE 1)) END
+                             (DECIMAL-BYTE-VALUE FIRST))
+         (QUOTE NIL))))
+   (TEXT-BYTE TEXT START END) TEXT START END))
+
+; Return the negative of the positive integer in PARSED with its ending
+; position, or NIL. The format excludes negative zero
+; (spec/formats.md, section 2).
+(ACL2::defun NEGATIVE-INTEGER-READ (PARSED)
+  (IF (CONSP PARSED)
+      (IF (< (QUOTE 0) (CAR PARSED))
+          (CONS (UNARY-- (CAR PARSED)) (CDR PARSED))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Return (INTEGER . STOP) for a signed or unsigned numerator at START,
+; or NIL (spec/formats.md, section 2).
+(ACL2::defun READ-INTEGER (TEXT START END)
+  (IF (EQUAL (TEXT-BYTE TEXT START END) (HYPHEN-BYTE))
+      (NEGATIVE-INTEGER-READ
+       (READ-UNSIGNED-INTEGER TEXT (BINARY-+ START (QUOTE 1)) END))
+    (READ-UNSIGNED-INTEGER TEXT START END)))
+
+; Return the fraction NUMERATOR/VALUE in a singleton list if its reduced
+; denominator remains VALUE, and NIL otherwise (spec/formats.md, section 2).
+(ACL2::defun REDUCED-FRACTION (NUMERATOR VALUE)
+  ((LAMBDA (FRACTION VALUE)
+     (IF (EQUAL (DENOMINATOR FRACTION) VALUE)
+         (CONS FRACTION (QUOTE NIL))
+       (QUOTE NIL)))
+   (BINARY-* NUMERATOR (UNARY-/ VALUE)) VALUE))
+
+; Return the fraction with the given NUMERATOR and a denominator occupying
+; TEXT[START, END), in a singleton list, or NIL (spec/formats.md, section 2).
+(ACL2::defun READ-FRACTION (NUMERATOR TEXT START END)
+  ((LAMBDA (PARSED NUMERATOR END)
+     (IF (IF (CONSP PARSED)
+             (IF (EQUAL (CDR PARSED) END) (< (QUOTE 1) (CAR PARSED))
+               (QUOTE NIL))
+           (QUOTE NIL))
+         (REDUCED-FRACTION NUMERATOR (CAR PARSED))
+       (QUOTE NIL)))
+   (READ-UNSIGNED-INTEGER TEXT START END) NUMERATOR END))
+
+; Return the rational written by the full run TEXT[START, END), in a
+; singleton list, or NIL. This includes integer zero
+; (spec/formats.md, section 2).
+(ACL2::defun READ-RATIONAL-SPAN (TEXT START END)
+  ((LAMBDA (PARSED TEXT END)
+     (IF (CONSP PARSED)
+         (IF (EQUAL (CDR PARSED) END)
+             (CONS (CAR PARSED) (QUOTE NIL))
+           (IF (IF (EQUAL (CAR PARSED) (QUOTE 0))
+                   (QUOTE NIL)
+                 (EQUAL (TEXT-BYTE TEXT (CDR PARSED) END) (QUOTE 47)))
+               (READ-FRACTION (CAR PARSED) TEXT
+                              (BINARY-+ (CDR PARSED) (QUOTE 1)) END)
+             (QUOTE NIL)))
+       (QUOTE NIL)))
+   (READ-INTEGER TEXT START END) TEXT END))
+
+; Return (NUMBER . STOP) for a complex rational with REAL-PART parsed
+; and the imaginary part beginning at START. Its nonzero imaginary
+; part must end at a close parenthesis (spec/formats.md, section 2).
+(ACL2::defun READ-IMAGINARY-PART (REAL-PART TEXT START END)
+  ((LAMBDA (STOP REAL-PART TEXT START END)
+     (IF (EQUAL (TEXT-BYTE TEXT STOP END) (CLOSE-PARENTHESIS-BYTE))
+         ((LAMBDA (IMAGINARY REAL-PART STOP)
+            (IF (CONSP IMAGINARY)
+                (IF (EQUAL (CAR IMAGINARY) (QUOTE 0))
+                    (QUOTE NIL)
+                  (CONS (COMPLEX REAL-PART (CAR IMAGINARY))
+                        (BINARY-+ STOP (QUOTE 1))))
+              (QUOTE NIL)))
+          (READ-RATIONAL-SPAN TEXT START STOP) REAL-PART STOP)
+       (QUOTE NIL)))
+   (END-OF-PLAIN-PART TEXT START END) REAL-PART TEXT START END))
+
+; Return (NUMBER . STOP) for the complex rational whose real part
+; starts at START after the opening prefix, or NIL. Its parts are
+; separated by exactly one space (spec/formats.md, section 2).
+(ACL2::defun READ-COMPLEX-PARTS (TEXT START END)
+  ((LAMBDA (STOP TEXT START END)
+     (IF (EQUAL (TEXT-BYTE TEXT STOP END) (SPACE-BYTE))
+         ((LAMBDA (REAL TEXT STOP END)
+            (IF (CONSP REAL)
+                (READ-IMAGINARY-PART
+                 (CAR REAL) TEXT (BINARY-+ STOP (QUOTE 1)) END)
+              (QUOTE NIL)))
+          (READ-RATIONAL-SPAN TEXT START STOP) TEXT STOP END)
+       (QUOTE NIL)))
+   (END-OF-PLAIN-PART TEXT START END) TEXT START END))
+
+; == Characters, strings and barred parts ==
+
+; Return (CHARACTER . STOP) if TEXT contains one character byte at
+; POSITION followed by an atom boundary, or NIL (spec/formats.md, section 2).
+(ACL2::defun READ-CHARACTER-BYTE (TEXT POSITION END)
+  (IF (< POSITION END)
+      ((LAMBDA (STOP TEXT POSITION END)
+         ((LAMBDA (NEXT TEXT POSITION STOP)
+            (IF (IF (LAYOUT-BYTE-P NEXT)
+                    (QUOTE T)
+                  (IF (EQUAL NEXT (CLOSE-PARENTHESIS-BYTE))
+                      (QUOTE T)
+                    (EQUAL NEXT (END-OF-TEXT-BYTE))))
+                (CONS (CHAR TEXT POSITION) STOP)
+              (QUOTE NIL)))
+          (TEXT-BYTE TEXT STOP END) TEXT POSITION STOP))
+       (BINARY-+ POSITION (QUOTE 1)) TEXT POSITION END)
+    (QUOTE NIL)))
+
+; Return (DATUM . STOP) for the character or complex rational after the
+; hash at START, or NIL for a bad prefix (spec/formats.md, section 2).
+(ACL2::defun READ-HASH-ATOM (TEXT START END)
+  ((LAMBDA (PREFIX TEXT START END)
+     (IF (EQUAL PREFIX (BACKSLASH-BYTE))
+         (READ-CHARACTER-BYTE TEXT (BINARY-+ START (QUOTE 2)) END)
+       (IF (IF (EQUAL PREFIX (CHAR-CODE (QUOTE #\C)))
+               (EQUAL (TEXT-BYTE TEXT (BINARY-+ START (QUOTE 2)) END)
+                      (OPEN-PARENTHESIS-BYTE))
+             (QUOTE NIL))
+           (READ-COMPLEX-PARTS TEXT (BINARY-+ START (QUOTE 3)) END)
+         (QUOTE NIL))))
+   (TEXT-BYTE TEXT (BINARY-+ START (QUOTE 1)) END) TEXT START END))
+
+; Return the position of the first closing DELIMITER, backslash or bound
+; END from POSITION. Each step consumes one raw byte
+; (spec/formats.md, section 2).
+(ACL2::defun END-OF-UNESCAPED-TEXT (TEXT POSITION END DELIMITER)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (IF (TEXT-BEFORE-END-P POSITION END)
+      ((LAMBDA (BYTE TEXT POSITION END DELIMITER)
+         (IF (IF (EQUAL BYTE DELIMITER)
+                 (QUOTE T)
+               (EQUAL BYTE (BACKSLASH-BYTE)))
+             POSITION
+           (END-OF-UNESCAPED-TEXT
+            TEXT (BINARY-+ POSITION (QUOTE 1)) END DELIMITER)))
+       (CHAR-CODE (CHAR TEXT POSITION)) TEXT POSITION END DELIMITER)
+    END))
+
+; Return (STRING . STOP) for the delimited text ending after POSITION,
+; with its decoded prefix in REVERSED. Consume one byte, or two for an
+; escape. Bad escapes and missing delimiters fail (spec/formats.md, section 2).
+(ACL2::defun READ-ESCAPED-TEXT (TEXT POSITION END DELIMITER REVERSED)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (TEXT-SPAN-LENGTH POSITION END)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  ((LAMBDA (BYTE TEXT POSITION END DELIMITER REVERSED)
+     (IF (EQUAL BYTE DELIMITER)
+         (CONS (COERCE (REVERSE-ONTO REVERSED (QUOTE NIL))
+                       (QUOTE STRING))
+               (BINARY-+ POSITION (QUOTE 1)))
+       (IF (EQUAL BYTE (END-OF-TEXT-BYTE))
+           (QUOTE NIL)
+         (IF (EQUAL BYTE (BACKSLASH-BYTE))
+             ((LAMBDA (ESCAPED TEXT POSITION END DELIMITER REVERSED)
+                (IF (IF (EQUAL ESCAPED DELIMITER)
+                        (QUOTE T)
+                      (EQUAL ESCAPED (BACKSLASH-BYTE)))
+                    (READ-ESCAPED-TEXT TEXT (BINARY-+ POSITION (QUOTE 2))
+                                       END DELIMITER
+                                       (CONS (CODE-CHAR ESCAPED) REVERSED))
+                  (QUOTE NIL)))
+              (TEXT-BYTE TEXT (BINARY-+ POSITION (QUOTE 1)) END)
+              TEXT POSITION END DELIMITER REVERSED)
+           (READ-ESCAPED-TEXT TEXT (BINARY-+ POSITION (QUOTE 1))
+                              END DELIMITER
+                              (CONS (CODE-CHAR BYTE) REVERSED))))))
+   (TEXT-BYTE TEXT POSITION END) TEXT POSITION END DELIMITER REVERSED))
+
+; Return (STRING . STOP) for a quoted string or a barred part whose data
+; begin at START. Closing DELIMITER is the quote or bar byte. Copy an
+; unescaped span directly (spec/formats.md, section 2).
+(ACL2::defun READ-DELIMITED-TEXT (TEXT START END DELIMITER)
+  ((LAMBDA (STOP TEXT START END DELIMITER)
+     (IF (< STOP END)
+         (IF (EQUAL (CHAR-CODE (CHAR TEXT STOP)) DELIMITER)
+             (CONS (SUBSEQ TEXT START STOP) (BINARY-+ STOP (QUOTE 1)))
+           (READ-ESCAPED-TEXT
+            TEXT STOP END DELIMITER
+            (REVERSE-ONTO (COERCE (SUBSEQ TEXT START STOP) (QUOTE LIST))
+                          (QUOTE NIL))))
+       (QUOTE NIL)))
+   (END-OF-UNESCAPED-TEXT TEXT START END DELIMITER)
+   TEXT START END DELIMITER))
+
+; == Byte length prefixes ==
+
+; Return the width of a frame field length, in bytes, as written by
+; compiler/frame.sh (spec/formats.md, section 6).
+(ACL2::defun LENGTH-PREFIX-SIZE NIL (QUOTE 4))
+
+; Read BYTES bytes from POSITION in TEXT as the low digits after VALUE.
+; The digit count decreases. The caller ensures the full prefix is present
+; (compiler/frame.sh and spec/formats.md, section 6).
+(ACL2::defun READ-BIG-ENDIAN (TEXT POSITION BYTES VALUE)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX BYTES)))
+  (IF (POSITIVE-INTEGER-P BYTES)
+      (READ-BIG-ENDIAN TEXT (BINARY-+ POSITION (QUOTE 1))
+                       (BINARY-+ BYTES (QUOTE -1))
+                       (BINARY-+ (ASH VALUE (QUOTE 8))
+                                 (CHAR-CODE (CHAR TEXT POSITION))))
+    VALUE))
+
+; Return the integer in the length prefix at POSITION of TEXT. The
+; same prefix separates dynamic symbol parts
+; (spec/formats.md, sections 2 and 6).
+(ACL2::defun READ-LENGTH-PREFIX (TEXT POSITION)
+  (READ-BIG-ENDIAN TEXT POSITION (LENGTH-PREFIX-SIZE) (QUOTE 0)))
+
+; Return the lowest byte of a natural NUMBER by masking off its higher
+; digits. This writes the prefix used for symbols (spec/formats.md, section 2).
+(ACL2::defun LOW-BYTE (NUMBER)
+  (BINARY-LOGXOR NUMBER (ASH (ASH NUMBER (QUOTE -8)) (QUOTE 8))))
+
+; Return the fixed-width digits of NUMBER up to and including the byte
+; at SHIFT, prepended to TAIL. SHIFT increases towards zero by eight
+; bits (spec/formats.md, section 2).
+(ACL2::defun WRITE-BIG-ENDIAN (NUMBER SHIFT TAIL)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX (UNARY-- SHIFT))
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (CONS (CODE-CHAR (LOW-BYTE (ASH NUMBER SHIFT)))
+        (IF (IF (INTEGERP SHIFT) (< SHIFT (QUOTE 0)) (QUOTE NIL))
+            (WRITE-BIG-ENDIAN NUMBER (BINARY-+ SHIFT (QUOTE 8)) TAIL)
+          TAIL)))
+
+; Return the four bytes of NUMBER before TAIL, for a symbol's package
+; length (spec/formats.md, section 2).
+(ACL2::defun WRITE-LENGTH-PREFIX (NUMBER TAIL)
+  (WRITE-BIG-ENDIAN NUMBER (QUOTE -24) TAIL))
+
+; == Decimal text for verdicts ==
+
+; Return the largest power of ten no greater than NUMBER, or 1 for zero,
+; starting at a positive integer PLACE. The natural distance from
+; PLACE to NUMBER decreases
+; (spec/formats.md, section 9).
+(ACL2::defun HIGHEST-DECIMAL-PLACE (NUMBER PLACE)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE
+                (ACL2::NFIX (BINARY-+ (QUOTE 1) (BINARY-+ NUMBER (UNARY-- PLACE))))
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  (IF (IF (INTEGERP NUMBER) (POSITIVE-INTEGER-P PLACE) (QUOTE NIL))
+      ((LAMBDA (NEXT-PLACE NUMBER PLACE)
+         (IF (< NUMBER NEXT-PLACE)
+             PLACE
+           (HIGHEST-DECIMAL-PLACE NUMBER NEXT-PLACE)))
+       (BINARY-* (QUOTE 10) PLACE) NUMBER PLACE)
+    (QUOTE 1)))
+
+; Return (DIGIT . REMAINDER) for NUMBER at PLACE, extending DIGIT for
+; each positive integer PLACE removed from NUMBER. NUMBER decreases
+; (spec/formats.md, section 9).
+(ACL2::defun DECIMAL-DIGIT (NUMBER PLACE DIGIT)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX NUMBER)))
+  (IF (IF (INTEGERP NUMBER) (POSITIVE-INTEGER-P PLACE) (QUOTE NIL))
+      (IF (< NUMBER PLACE)
+          (CONS DIGIT NUMBER)
+        (DECIMAL-DIGIT (BINARY-+ NUMBER (UNARY-- PLACE)) PLACE
+                       (BINARY-+ DIGIT (QUOTE 1))))
+    (CONS DIGIT NUMBER)))
+
+; Return the characters for NUMBER at PLACE and the smaller decimal
+; places, followed by TAIL. PLACE decreases tenfold at each call
+; (spec/formats.md, section 9).
+(ACL2::defun DECIMAL-CHARACTERS (NUMBER PLACE TAIL)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX PLACE)
+                KEYWORD::RULER-EXTENDERS KEYWORD::ALL))
+  ((LAMBDA (DIGIT-AND-REST PLACE TAIL)
+     (CONS (CODE-CHAR (BINARY-+ (ZERO-DIGIT-BYTE) (CAR DIGIT-AND-REST)))
+           (IF (IF (INTEGERP PLACE) (< (QUOTE 1) PLACE) (QUOTE NIL))
+               (DECIMAL-CHARACTERS (CDR DIGIT-AND-REST)
+                                   (BINARY-* PLACE (QUOTE 1/10)) TAIL)
+             TAIL)))
+   (DECIMAL-DIGIT NUMBER PLACE (QUOTE 0)) PLACE TAIL))
+
+; Return natural NUMBER's canonical decimal string
+; (spec/formats.md, section 9).
+(ACL2::defun DECIMAL-TEXT (NUMBER)
+  (COERCE (DECIMAL-CHARACTERS
+           NUMBER (HIGHEST-DECIMAL-PLACE NUMBER (QUOTE 1)) (QUOTE NIL))
+          (QUOTE STRING)))

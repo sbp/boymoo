@@ -16,28 +16,21 @@
 # the statements before it as the library. Last, each obligation still
 # unproved is given to each set alone, in the order of SETS, until one
 # proves it: a set alone holds less memory than the driver trying the sets
-# in turn. By default SETS is L1,H2,T1,H4,H3,B2,T3,B1,T2,T4,H1, the
-# driver's order with L1 and H2 first, the order with which the library has
-# been proved in full (PLAN.md, step 6): L1 alone proves the theorems about
-# the warrants of loop$ functions, such as APPLY$-UNTIL$, for which the
-# driver runs out of memory. The driver is the compiled driver,
+# in turn. The default tactic order is L1,H2,T1,H4,H3,B2,T3,B1,T2,T4,H1.
+# The separate attempts let L1 try loop$ warrants such as
+# APPLY$-UNTIL$ with only its own tactic state. The driver is
 # build/compiler/prover, run by prover/driver/prove.sh. Each run of it has
 # SECONDS (600) and the heap limit built into the executable
 # (compiler/build-prover.sh); JOBS (3) run at a time. The aids are the
 # measures that sh review/termination/run.sh writes, each a form
 # (measure F M REL "default").
 #
-# Every text is read as forms, never as lines, with sh forms/forms.sh. The
-# proofs are joined in the order of the library. A piece is proved with the
-# statements before it as given, so it may state again a helper entry that
-# an earlier piece stated, under the same name: sh forms/forms.sh repeats
-# leaves out a define, lemma or choose entry whose head was written before,
-# with its proofs and, for a definition, the measure or skip entry that
-# follows it for it. An obligation that no run proved keeps its skip entry,
-# and a checker then counts it as given. OUT ends up holding the library's
-# proofs, and the script prints how many obligations are proved.
+# The proofs are joined in the order of the library. The main entries of
+# each piece correspond to the obligations of its statements in order.
+# The forms tool removes repeated helpers with their certificates.
+# A skip for a main obligation gives that statement to the checker.
 #
-# The cache is build/prover/library-compiled/. A run reuses completed
+# The cache is build/prover/library-certificates/. A run reuses completed
 # attempts from its cache. With -a it only joins them. With -f it empties
 # its cache first, as it must after the prover changes.
 # --check verifies the certificate with both checkers in startup audit mode.
@@ -62,7 +55,7 @@ fail() {
 }
 
 library=build/export/library.statements
-work=build/prover/library-compiled
+work=build/prover/library-certificates
 measures=build/termination/library.measures
 
 if [ "${1-}" = --check ]; then
@@ -81,9 +74,10 @@ sys.exit(not initial_world_agrees())' || fail 'Run sh export/book.sh :library to
   BOYMOO_GROUND=spec/ground.txt sh compiler/check.sh "$@" > "$scratch/core" || fail 'The compiled checker stopped.'
   BOYMOO_GROUND=spec/ground.txt sh checker-js/check.sh "$@" node > "$scratch/javascript" ||
     fail 'The JavaScript checker stopped.'
-  core=$(sed -n 1p "$scratch/core")
-  javascript=$(sed -n 1p "$scratch/javascript")
-  [ -n "$core" ] && [ "$core" = "$javascript" ] || fail 'The checkers gave different verdicts.'
+  IFS= read -r core < "$scratch/core" &&
+    IFS= read -r javascript < "$scratch/javascript" &&
+    [ -n "$core" ] && [ "$core" = "$javascript" ] ||
+    fail 'The checkers did not give the same complete verdict.'
   printf '%s\n' "$core"
   case $core in accepted|provisional\ *) exit 0 ;; *) exit 1 ;; esac
 fi
@@ -99,14 +93,13 @@ statement_of() {
   awk -v k="$1" 'NR == k { print; exit }' "$work/obligations"
 }
 
-# The skip entry of obligation $1, written to the file $2.
-skip_of() {
-  forms range "$1" "$1" "$work/skips" > "$2"
+proof_skips() {
+  python3 -B prover/tools/certificates.py "$1" spec/ground.txt "$library"
 }
 
-# Whether the proofs $1 exist and do not hold the skip entry in the file $2.
+# Whether the single-obligation certificate $1 proves its main entry.
 proves() {
-  [ -s "$1" ] && found=$(forms find "$2" "$1") && [ -z "$found" ]
+  [ -s "$1" ] && found=$(proof_skips "$1") && [ -z "$found" ]
 }
 
 # One run of the driver (the script calls itself for each). FIRST and LAST
@@ -145,7 +138,6 @@ then
   rm -rf "$unit"
   mkdir -p "$unit" || exit 2
   n=$(statement_of "$k")
-  skip_of "$k" "$unit/skip" || exit 2
   sh forms/forms.sh range 1 "$((n - 1))" "$library" > "$unit/library" || exit 2
   sh forms/forms.sh range "$n" "$n" "$library" > "$unit/statements" || exit 2
   for set in $(echo "$sets" | tr , ' ')
@@ -155,7 +147,7 @@ then
       "$unit/statements" "$work/aids" > "$unit/proofs.$set" 2> "$unit/errors.$set"
     status=$?
     printf '%s %d %d\n' "$set" "$status" "$(($(date +%s) - start))" >> "$unit/tried"
-    if [ "$status" -eq 0 ] && proves "$unit/proofs.$set" "$unit/skip"
+    if [ "$status" -eq 0 ] && proves "$unit/proofs.$set"
     then
       mv "$unit/proofs.$set" "$unit/proofs"
       break
@@ -211,10 +203,8 @@ mkdir -p "$work/piece" "$work/single" "$work/alone" "$work/join" || exit 2
 
 cp "$measures" "$work/aids" || exit 2
 
-# The obligations: the number of each statement that has one, and its skip
-# entry, the K-th skip entry for the K-th number.
+# The statement number of each obligation, in input order.
 sh forms/forms.sh obligations "$library" > "$work/obligations" || exit 2
-sh forms/forms.sh skips "$library" > "$work/skips" || exit 2
 total=$(awk 'END { print NR }' "$work/obligations")
 
 # The pieces: for each run of PIECE obligations, the numbers of its first
@@ -231,10 +221,29 @@ awk -v n="$piece" '
 left_by_piece() {
   if [ -s "$3" ]
   then
-    forms range "$1" "$2" "$work/skips" > "$work/join/skips.$1" || exit 2
-    forms find "$3" "$work/join/skips.$1" | awk -v a="$1" '{ print a + $1 - 1 }'
+    skips=$(proof_skips "$3") || exit 2
+    printf '%s\n' "$skips" | awk -v a="$1" 'NF { print a + $1 - 1 }'
   else
     awk -v a="$1" -v b="$2" 'BEGIN { for (k = a; k <= b; k++) print k }'
+  fi
+}
+
+run_units() {
+  fields=$1
+  shift
+  if [ "$jobs" -eq 1 ]
+  then
+    while read -r first second third
+    do
+      if [ "$fields" -eq 1 ]
+      then
+        sh prover/library.sh "$@" "$first" || return
+      else
+        sh prover/library.sh "$@" "$first" "$second" "$third" || return
+      fi
+    done
+  else
+    xargs -P "$jobs" -n "$fields" sh prover/library.sh "$@"
   fi
 }
 
@@ -245,7 +254,7 @@ then
   do
     [ -f "$work/piece/$first/status" ] || echo "piece $first $last"
   done < "$work/pieces" \
-    | xargs -P "$jobs" -n 3 sh prover/library.sh --run "$seconds" || exit 2
+    | run_units 3 --run "$seconds" || exit 2
 
   # Second pass: each obligation of a piece that did not end, or that its
   # piece left as a skip, not already run alone.
@@ -258,35 +267,33 @@ then
     n=$(statement_of "$k")
     [ -f "$work/single/$n/status" ] || echo "single $n $n"
   done < "$work/left" \
-    | xargs -P "$jobs" -n 3 sh prover/library.sh --run "$seconds" || exit 2
+    | run_units 3 --run "$seconds" || exit 2
 
   # Third pass: each obligation that neither its piece nor its own run
   # proved, not already given to the sets alone.
   while read -r k
   do
     n=$(statement_of "$k")
-    skip_of "$k" "$work/join/skip" || exit 2
-    if ! proves "$work/single/$n/proofs" "$work/join/skip" && [ ! -f "$work/alone/$k/status" ]
+    if ! proves "$work/single/$n/proofs" && [ ! -f "$work/alone/$k/status" ]
     then
       echo "$k"
     fi
   done < "$work/left" \
-    | xargs -P "$jobs" -n 1 sh prover/library.sh --alone "$seconds" "$sets" || exit 2
+    | run_units 1 --alone "$seconds" "$sets" || exit 2
 fi
 
 # The proof of obligation $1 alone, if there is one: from the sets alone,
 # else from its own run of the driver; otherwise its skip entry.
 best_of() {
   n=$(statement_of "$1")
-  skip_of "$1" "$work/join/skip" || exit 2
-  if proves "$work/alone/$1/proofs" "$work/join/skip"
+  if proves "$work/alone/$1/proofs"
   then
     cat "$work/alone/$1/proofs"
-  elif proves "$work/single/$n/proofs" "$work/join/skip"
+  elif proves "$work/single/$n/proofs"
   then
     cat "$work/single/$n/proofs"
   else
-    cat "$work/join/skip"
+    printf '%s\n' '(skip)'
   fi
 }
 
@@ -301,20 +308,15 @@ do
   proofs=$work/piece/$first/proofs
   if [ -s "$proofs" ]
   then
-    left_by_piece "$a" "$b" "$proofs" > "$work/join/left" || exit 2
-    forms range "$a" "$b" "$work/skips" > "$work/join/skips.$a" || exit 2
-    forms find "$work/join/skips.$a" "$proofs" > "$work/join/places" || exit 2
+    proof_skips "$proofs" > "$work/join/places" || exit 2
     count=$(forms count "$proofs") || exit 2
     from=1
-    exec 3< "$work/join/left"
-    while read -r place
+    while read -r group place
     do
-      read -r k <&3
       forms range "$from" "$((place - 1))" "$proofs" >> "$out.joined" || exit 2
-      best_of "$k" >> "$out.joined"
+      best_of "$((a + group - 1))" >> "$out.joined"
       from=$((place + 1))
     done < "$work/join/places"
-    exec 3<&-
     forms range "$from" "$count" "$proofs" >> "$out.joined" || exit 2
   else
     k=$a
@@ -329,5 +331,6 @@ forms repeats "$out.joined" > "$out.tmp" || exit 2
 rm -f "$out.joined"
 mv "$out.tmp" "$out"
 
-skips=$(forms find "$work/skips" "$out" | awk 'END { print NR }')
+proof_skips "$out" > "$work/join/places" || exit 2
+skips=$(awk 'END { print NR }' "$work/join/places")
 echo "$((total - skips)) of $total obligations of the library proved; $skips left as skips; $(wc -c < "$out" | tr -d ' ') bytes in $out"

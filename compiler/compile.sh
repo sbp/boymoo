@@ -37,7 +37,6 @@ dir=$(mktemp -d "${work%/}/compile.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
 
-. checker/quote.sh
 . compiler/target.sh
 world=${BOYMOO_COMPILER_WORLD-}
 if [ -z "$world" ]; then

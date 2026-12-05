@@ -628,8 +628,8 @@
                           (car witness) "" nil)))))))))
 
 (defun l1-books-skip (name reason)
-  (proof-with-checked-results ((source (proof-form "skip" (list name))))
-    (l1-books-make-certificate source 0 reason nil)))
+  (declare (ignore name))
+  (l1-books-make-certificate *proof-skip-text* 0 reason nil))
 
 (defun l1-books-theorem-direct-prepared (proof name formula rewriter)
   (proof-with-checked-results

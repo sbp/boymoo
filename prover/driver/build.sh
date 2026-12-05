@@ -75,18 +75,25 @@ certify() {
     fi
 }
 
-# The checker has its own package and certification chain.
-copy_changed checker/package.lsp "$checker/package.lsp"
-previous=$checker/package.lsp
-for book in base read terms rules admit check; do
-    path=$checker/$book
-    copy_changed "checker/$book.lisp" "$path.lisp"
-    if [ ! -s "$path.cert" ] || [ "$path.lisp" -nt "$path.cert" ] ||
-       [ "$previous" -nt "$path.cert" ]; then
-        certify "$path" 1 "(ld \"$checker/package.lsp\" :ld-error-action :error)"
-    fi
-    previous=$path.cert
-done
+# The driver includes the checker's ordered Core sources as one ACL2 book.
+sources=$(sh checker/build.sh --sources)
+# The source list consists of repository paths without whitespace.
+set -- $sources
+[ "$#" -ge 2 ] || fail 'missing checker sources'
+copy_changed "$1" "$checker/package.lsp"
+shift
+{
+    printf '%s\n' '(in-package "BOYMOO-CHECKER")'
+    for source do
+        sed '/^(ACL2::in-package "BOYMOO-CHECKER")$/d' "$source"
+        printf '\n'
+    done
+} > "$lock/check.lisp"
+copy_changed "$lock/check.lisp" "$checker/check.lisp"
+if [ ! -s "$checker/check.cert" ] || [ "$checker/check.lisp" -nt "$checker/check.cert" ] ||
+   [ "$checker/package.lsp" -nt "$checker/check.cert" ]; then
+    certify "$checker/check" 1 "(ld \"$checker/package.lsp\" :ld-error-action :error)"
+fi
 
 load_package="(ld \"$shared/package.lsp\" :ld-error-action :error)"
 while IFS= read -r book; do
@@ -145,7 +152,8 @@ export_current() {
         [ -s "$exported.$suffix" ] &&
             [ ! "$books/driver.cert" -nt "$exported.$suffix" ] || return 1
     done
-    for source in export/core.lisp export/export.lsp export/readback.lsp spec/ground.txt; do
+    for source in build/export/acl2/canon.cert build/export/acl2/guards.cert \
+                  export/core.lisp export/export.lsp export/readback.lsp spec/ground.txt; do
         [ ! "$source" -nt "$exported.readback" ] || return 1
     done
     readback_agrees "$exported.readback"

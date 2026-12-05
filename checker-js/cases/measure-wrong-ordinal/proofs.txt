@@ -1,4 +1,1 @@
-(measure ACL2::C-FN ACL2::X)
-(fact ACL2::C-LOW)
-(instantiate 1 ((ACL2::Y ACL2::X)))
-(qed)
+(by ACL2::X (2 ACL2::C-LOW ACL2::Y ACL2::X) (2 ACL2::C-LOW ACL2::Y ACL2::X))

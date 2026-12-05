@@ -2,7 +2,8 @@
 # Certifies the books of the compiler and, with -x, exports the
 # last one named. From the root of the repository:
 #
-#     sh compiler/build.sh [-d DIR] [-x] BOOK ...
+#     sh compiler/build.sh [-d DIR] [-x] [BOOK ...]
+#     sh compiler/build.sh --books
 #
 # DIR is the build directory, build/compiler by default; the books are
 # certified in DIR/acl2 in the order given, each after copying
@@ -12,7 +13,8 @@
 # before it in the list was certified again. Name every book that a book
 # includes before it. With -x, the exporter exports the last book, and DIR
 # receives compiler.statements and compiler.program. With no BOOK, every
-# book of the compiler is built in order.
+# book of the compiler is built in the order of inclusion from compile.lisp.
+# --books prints those book names in order, one per line.
 #
 # Several builds can run at once when each has its own DIR. Each file it
 # writes into DIR is written under a new name and then renamed, so that a
@@ -24,6 +26,18 @@
 # The export readback is inspected by the forms tool on the reference
 # runner before the compiled compiler and tools are built.
 set -eu
+books='a64 read index qir abi isel rega emit x64-emit proofs/rega-check data
+resolve simplify lower expand rt-qir opt sha256 macos linux runtime x64
+x64-runtime-memory x64-runtime-numbers x64-runtime-primitives x64-runtime compile'
+if [ "$#" -eq 1 ] && [ "$1" = --books ]
+then
+    for book in $books
+    do
+        printf '%s\n' "$book"
+    done
+    exit
+fi
+
 TOOLS_ON_RUNNER=1
 export TOOLS_ON_RUNNER
 
@@ -33,15 +47,13 @@ while [ $# -gt 0 ]; do
     case $1 in
         -d) dir=$2; shift 2 ;;
         -x) export_it=1; shift ;;
-        -*) echo 'Usage: sh compiler/build.sh [-d DIR] [-x] BOOK ...' >&2; exit 2 ;;
+        -*) echo 'Usage: sh compiler/build.sh [-d DIR] [-x] [BOOK ...] | --books' >&2; exit 2 ;;
         *) break ;;
     esac
 done
 if [ $# -eq 0 ]; then
-    set -- a64 x64 read index data sha256 macos linux runtime \
-        x64-runtime-memory x64-runtime-numbers x64-runtime-primitives x64-runtime \
-        qir rt-qir resolve simplify lower expand opt abi isel rega \
-        proofs/rega-check emit x64-emit compile
+    # The repository's book names have no whitespace.
+    set -- $books
     export_it=1
 fi
 

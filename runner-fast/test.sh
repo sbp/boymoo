@@ -13,7 +13,7 @@
 #   - sh export/run.sh (or sh runner/test.sh): build/export/library.*;
 #   - sh runner/test.sh: the cases of build/runner/test/ and the exported
 #     book of runner/test/book.lisp, under build/export/books/;
-#   - sh checker/build.sh: the checker's program text in build/checker/.
+# The checker cases use the Core sources listed by checker/build.sh.
 #
 # It needs make, cc and the POSIX tools that runner/test.sh uses,
 # and not ACL2.  It compares the two runners on: (a) the reference
@@ -54,10 +54,9 @@ for f in build/export/library.program \
          $RT/facts.terms $RT/facts.none $RT/facts.packages $RT/edge.terms $RT/edge.none \
          $RT/book.terms $RT/book.none $RT/lib.terms $RT/lib.none $RT/arith.terms $RT/arith.none \
          $RT/prelude.terms $RT/prelude.none $RT/large.terms $RT/large.none \
-         $RT/text-1.program $RT/text-1.in $RT/text-1.status $B.statements $B.program \
-         build/checker/checker.statements build/checker/checker.program; do
+         $RT/text-1.program $RT/text-1.in $RT/text-1.status $B.statements $B.program; do
     if [ ! -f $f ]; then
-        echo "runner-fast/test.sh: no $f; run sh runner/test.sh and sh checker/build.sh first" >&2
+        echo "runner-fast/test.sh: no $f. Run sh runner/test.sh first." >&2
         exit 1
     fi
 done
@@ -210,51 +209,68 @@ awk -v set=loop -f runner-fast/test/gen.awk > $T/loop.in || exit 1
 same $T/loop.in $PROG && [ $rs -eq 0 ]
 report $? "$(grep -c . < $T/loop.in) calls of functions of the library that loop over the quotient and string-append: the same on both runners (status $rs)"
 
-# (d) The checker, on every case, as checker/check.sh runs it.
-. checker/quote.sh
-quote spec/ground.txt > $T/ground.q
-CHECK="-j -w bootstrap/startup-library.lisp -p build/checker/checker.statements build/checker/checker.program"
-input() { if [ -f "$1" ]; then echo "$1"; else echo /dev/null; fi; }
+# (d) The checker on both runners, using the same frames and source list.
+. checker/verdict.sh
+. compiler/frame.sh
+. compiler/target.sh
+checker_sources=$(sh checker/build.sh --sources) || exit 1
+frame_field spec/ground.txt > "$T/ground.frame" || exit 1
 n=0
 ok=0
 for d in checker/cases/*/ checker-js/cases/*/; do
+    [ -f "${d}verdict.txt" ] || continue
     {
-        printf '(BOYMOO::CHECK-FOUR '
-        cat $T/ground.q
-        printf ' '
-        quote "$(input ${d}library.txt)"
-        printf ' '
-        quote "$(input ${d}statements.txt)"
-        printf ' '
-        quote "$(input ${d}proofs.txt)"
-        printf ' '
-        quote "$(input ${d}library-proofs.txt)"
-        printf ')\n'
-    } > $T/check.in
-    same $T/check.in $CHECK || { ok=1; echo "   on: $d"; }
+        cat "$T/ground.frame" &&
+        frame_field "${d}library.txt" &&
+        frame_field "${d}statements.txt" &&
+        frame_field "${d}proofs.txt" &&
+        frame_field "${d}library-proofs.txt"
+    } > "$T/check.frame" || exit 1
+    if ! IFS= read -r expected_verdict < "${d}verdict.txt" ||
+       [ -z "$expected_verdict" ] ||
+       ! RUNNER=$R sh checker/reference.sh "$T/check.frame" > "$T/ref.out" ||
+       ! RUNNER=$F sh checker/reference.sh "$T/check.frame" > "$T/fast.out" ||
+       ! verdict_matches "${d}verdict.txt" "$T/ref.out" ||
+       ! verdict_matches "${d}verdict.txt" "$T/fast.out"; then
+        printf '   different checker verdict on %s\n' "$d"
+        ok=1
+    fi
     n=$((n + 1))
 done
 report $ok "the checker on $n cases of checker/cases/ and checker-js/cases/: the same on both runners"
 
-#     The checker finds the forms of each input by text-forms, with char
-#     from the prelude: on texts that are empty, end without a line feed,
-#     hold blank lines, comments and a return, and hold every byte, the
-#     fast runner must give the value of the reference runner.
-mkdir -p $T/lines
-: > $T/lines/empty
-printf '(a)' > $T/lines/one
-printf '(a)\n\n; c\n (b\n  c)\r\n' > $T/lines/mixed
-printf '\n\n' > $T/lines/feeds
+# The native event reader sees exhaustion, a complete form without a
+# final line feed, mixed layout, and bytes outside the event grammar.
+mkdir -p "$T/lines"
+: > "$T/lines/empty"
+printf '(defun ACL2::RT-ID (ACL2::X) ACL2::X)' > "$T/lines/one"
+printf '\n\n; c\n (defun ACL2::RT-ID\n  (ACL2::X) ACL2::X)\n' > "$T/lines/mixed"
+printf '\n\n' > "$T/lines/feeds"
 i=0
-while [ $i -lt 256 ]; do printf "\\$(printf %03o $i)"; i=$((i + 1)); done > $T/lines/bytes
+while [ "$i" -lt 256 ]; do
+    printf '%b' "\\0$(printf '%03o' "$i")"
+    i=$((i + 1))
+done > "$T/lines/bytes"
 for f in empty one mixed feeds bytes
 do
-  printf '(BOYMOO::TEXT-FORMS '
-  quote $T/lines/$f
-  printf ')\n'
-done > $T/lines.in
-same $T/lines.in $CHECK && [ $rs -eq 0 ]
-report $? "the checker's text-forms on five texts: the same on both runners (status $rs)"
+    printf '(BOYMOO-CHECKER::READ-NEXT-FORM (COMMON-LISP::CONS '
+    quote "$T/lines/$f" || exit 1
+    printf ' (COMMON-LISP::CONS (%s 0) (%s %s))) (%s 0) (%s COMMON-LISP::NIL) ' \
+        "$Q" "$Q" "$(wc -c < "$T/lines/$f")" "$Q" "$Q"
+    printf '(BOYMOO-CHECKER::WORLD-PACKAGES (BOYMOO-CHECKER::INITIAL-WORLD)) (%s KEYWORD::EVENT))\n' "$Q"
+done > "$T/lines.in"
+cat > "$T/lines.expected" <<'EOF'
+COMMON-LISP::T
+((KEYWORD::DEFUN ACL2::RT-ID (ACL2::X) ACL2::X) 37)
+((KEYWORD::DEFUN ACL2::RT-ID (ACL2::X) ACL2::X) 46)
+COMMON-LISP::T
+COMMON-LISP::NIL
+EOF
+# The source list has one space-free path per line.
+# shellcheck disable=SC2086
+same "$T/lines.in" -j -m "${RUNNER_MEGABYTES:-3072}" -p $checker_sources &&
+    [ "$rs" -eq 0 ] && cmp -s "$T/lines.expected" "$T/ref.out"
+report $? "the checker's event reader on five texts: both runners give the expected results"
 
 # (e) A recursion deeper than the fast runner's C stack holds.
 echo "(ACL2::RT-DEEP ($Q 10000000))" > $T/case.in

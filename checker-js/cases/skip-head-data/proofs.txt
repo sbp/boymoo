@@ -1,1 +1,1 @@
-(skip ACL2::C-GOAL ACL2::X)
+(skip ACL2::X)

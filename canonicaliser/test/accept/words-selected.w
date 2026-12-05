@@ -1,2 +1,2 @@
 reserve
-qed
+end

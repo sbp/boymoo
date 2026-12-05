@@ -1,4 +1,3 @@
-#!/bin/sh
 set -eu
 
 usage() {
@@ -33,25 +32,27 @@ if [ -z "$engine" ]; then
     exit 2
 fi
 ground=${BOYMOO_GROUND:-spec/ground.txt}
+here=$(dirname "$0")
 case ${engine##*/} in
-    node|node[0-9]*) exec "$engine" checker-js/check-node.js ${audit:+"$audit"} "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
-    jsc|jsc[0-9]*) exec "$engine" checker-js/check.js checker-js/check-jsc.js -- ${audit:+"$audit"} "$ground" "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
+    node|node[0-9]*) exec "$engine" --max-old-space-size=2048 "$here/check-node.js" ${audit:+"$audit"} "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
+    jsc|jsc[0-9]*) exec "$engine" "$here/check.js" "$here/check-jsc.js" -- ${audit:+"$audit"} "$ground" "$1" "$2" "$3" ${library_proofs:+"$library_proofs"} ;;
 esac
 
 export LC_ALL=C
-mkdir -p build
-scratch=$(mktemp -d build/checker-js-input.XXXXXX)
+work=${BOYMOO_SCRATCH:-build/checker-js}
+mkdir -p "$work"
+scratch=$(mktemp -d "$work/input.XXXXXX")
 trap 'rm -rf "$scratch"' 0
 trap 'exit 2' HUP INT TERM
 {
     printf '%s\n' 'var boymooInputs = [];'
     for source in "$ground" "$1" "$2" "$3" ${library_proofs:+"$library_proofs"}; do
         od -A n -t x1 -v < "$source" > "$scratch/bytes"
-        awk -f checker-js/encode.awk "$scratch/bytes"
+        awk -f "$here/encode.awk" "$scratch/bytes"
     done
 } > "$scratch/inputs.js"
 if [ -n "$audit" ]; then
     printf '%s\n' 'boymooInputs[5] = true;' >> "$scratch/inputs.js"
 fi
-cat checker-js/check.js "$scratch/inputs.js" checker-js/check-shell.js > "$scratch/run.js"
+cat "$here/check.js" "$scratch/inputs.js" "$here/check-shell.js" > "$scratch/run.js"
 "$engine" "$scratch/run.js"

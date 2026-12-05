@@ -1,3 +1,1 @@
-(theorem ACL2::C-LIB)
-(compute (COMMON-LISP::CAR 1))
-(qed)
+(by (7 (COMMON-LISP::CAR 1)))

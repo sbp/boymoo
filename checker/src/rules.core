@@ -1,0 +1,737 @@
+; Execute the rules on resolved operands and checked premise clauses.
+; The proof driver supplies premises in order, resolves references and
+; charges each returned clause. This file validates operands, checks
+; temporary sizes and constructs the rules' conclusions.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == Shared rule checks ==
+
+; Whether the sizes of the data in OPERANDS fit the separate operand
+; budget. Rule-specific checks require the right list shape
+; (spec/formats.md, section 8).
+(ACL2::defun OPERANDS-FIT-P (OPERANDS)
+  (IF (< (CLAUSE-ROOM OPERANDS (PROOF-LIMIT)) (QUOTE 0))
+      (QUOTE NIL)
+    (QUOTE T)))
+
+; The sole operand when it is a standard term that fits the operand
+; budget, or NIL (spec/formats.md, sections 6 and 8).
+(ACL2::defun SINGLE-TERM-OPERAND (OPERANDS WORLD)
+  (IF (LIST-HAS-LENGTH-P OPERANDS (QUOTE 1))
+      (IF (OPERANDS-FIT-P OPERANDS)
+          (IF (TERM-P (CAR OPERANDS) (QUOTE KEYWORD::ANY)
+                      (QUOTE NIL) WORLD)
+              (CAR OPERANDS)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Whether TERM calls FUNCTION with exactly ARITY arguments
+; (spec/formats.md, section 6 and spec/language.md, section 5).
+(ACL2::defun CALL-OF-ARITY-P (TERM FUNCTION ARITY)
+  (IF (EQUAL (CAR TERM) FUNCTION)
+      (LIST-HAS-LENGTH-P (CDR TERM) ARITY)
+    (QUOTE NIL)))
+
+; Return CLAUSE with its first occurrences and mark the result distinct
+; (spec/formats.md, section 6).
+(ACL2::defun CONTRACTED-CONCLUSION (CLAUSE)
+  (CONS (CONTRACT-LITERALS CLAUSE (QUOTE NIL)) (QUOTE T)))
+
+; == Match and close, reflexivity, and weakening ==
+
+; Match every non-false literal of PREMISE to its designated literal of
+; GOAL, extending one set of bindings. Return those bindings or
+; KEYWORD::NO-MATCH for an invalid map or a failed match
+; (spec/formats.md, section 6, rule 0).
+(ACL2::defun MATCH-GOAL-LITERALS (PREMISE POSITIONS GOAL BINDINGS)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::NO-MATCH))
+      BINDINGS
+    (IF (CONSP PREMISE)
+        (IF (EQUAL (CAR PREMISE) (QUOTE (QUOTE NIL)))
+            (MATCH-GOAL-LITERALS (CDR PREMISE) POSITIONS GOAL BINDINGS)
+          (IF (POSITIVE-INTEGER-P (CAR POSITIONS))
+              ((LAMBDA (TARGET PREMISE POSITIONS GOAL BINDINGS)
+                 (IF TARGET
+                     (MATCH-GOAL-LITERALS
+                      (CDR PREMISE) (CDR POSITIONS) GOAL
+                      (MATCH-TERM (CAR PREMISE) TARGET BINDINGS))
+                   (QUOTE KEYWORD::NO-MATCH)))
+               (ELEMENT-AT-POSITION (CAR POSITIONS) GOAL)
+               PREMISE POSITIONS GOAL BINDINGS)
+            (QUOTE KEYWORD::NO-MATCH)))
+      (IF POSITIONS (QUOTE KEYWORD::NO-MATCH) BINDINGS))))
+
+; Conclude GOAL when the specified literal map matches the premise
+; (spec/formats.md, section 6, rule 0).
+(ACL2::defun RULE-MATCH-CLOSE (PREMISE POSITIONS GOAL)
+  (IF (EQUAL (MATCH-GOAL-LITERALS PREMISE POSITIONS GOAL (QUOTE NIL))
+             (QUOTE KEYWORD::NO-MATCH))
+      (QUOTE NIL)
+    (CONS GOAL (QUOTE NIL))))
+
+; Conclude equality of the one operand TERM with itself
+; (spec/formats.md, section 6, rule 1).
+(ACL2::defun RULE-REFLEXIVITY (TERM)
+  (IF TERM (UNIT-CLAUSE-RESULT (BINARY-CALL (QUOTE EQUAL) TERM TERM))
+    (QUOTE NIL)))
+
+; Conclude the written literals when they are terms and include the
+; premise's non-false literals (spec/formats.md, section 6, rule 3).
+(ACL2::defun RULE-WEAKEN (PREMISE LITERALS WORLD)
+  (IF (OPERANDS-FIT-P LITERALS)
+      (IF (TERMS-P LITERALS (QUOTE KEYWORD::ANY) (QUOTE NIL) WORLD)
+          (IF (CLAUSE-INCLUDED-P PREMISE LITERALS)
+              (CONS LITERALS (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; == Instantiation ==
+
+; Add a well-formed, fresh VARIABLE and its replacement TERM to BINDINGS.
+; Return KEYWORD::INVALID-SUBSTITUTION if either operand fails
+; (spec/logic.md, section 5 and spec/formats.md, section 6, rules 2 and 8).
+(ACL2::defun CHECKED-BINDING (VARIABLE TERM BINDINGS WORLD)
+  (IF (VARIABLE-P VARIABLE WORLD)
+      (IF (FIND-BINDING VARIABLE BINDINGS)
+          (QUOTE KEYWORD::INVALID-SUBSTITUTION)
+        (IF (TERM-P TERM (QUOTE KEYWORD::ANY) (QUOTE NIL) WORLD)
+            (CONS (CONS VARIABLE TERM) BINDINGS)
+          (QUOTE KEYWORD::INVALID-SUBSTITUTION)))
+    (QUOTE KEYWORD::INVALID-SUBSTITUTION)))
+
+; Read the flat sequence (VARIABLE TERM ...) into BINDINGS or return
+; KEYWORD::INVALID-SUBSTITUTION for a malformed sequence
+; (spec/formats.md, section 6, rule 2).
+(ACL2::defun READ-INSTANTIATION-BINDINGS (OPERANDS BINDINGS WORLD)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      BINDINGS
+    (IF (CONSP OPERANDS)
+        (IF (CONSP (CDR OPERANDS))
+            (READ-INSTANTIATION-BINDINGS
+             (CDR (CDR OPERANDS))
+             (CHECKED-BINDING (CAR OPERANDS) (CAR (CDR OPERANDS))
+                              BINDINGS WORLD)
+             WORLD)
+          (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      (IF OPERANDS (QUOTE KEYWORD::INVALID-SUBSTITUTION) BINDINGS))))
+
+; Contract the instance if the substitution is valid and the full
+; pre-contraction instance fits (spec/formats.md, section 6, rules 2 and 12;
+; spec/formats.md, section 8).
+(ACL2::defun CONCLUDE-INSTANTIATION (CLAUSE BINDINGS)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      (QUOTE NIL)
+    ((LAMBDA (INSTANCE)
+       (IF INSTANCE (CONTRACTED-CONCLUSION (CAR INSTANCE)) (QUOTE NIL)))
+     (INSTANTIATE-CLAUSE-WITHIN-LIMIT CLAUSE BINDINGS))))
+
+; Simultaneously instantiate the premise with the written variable
+; and term pairs (spec/formats.md, section 6, rule 2).
+(ACL2::defun RULE-INSTANTIATE (CLAUSE OPERANDS WORLD)
+  (IF (OPERANDS-FIT-P OPERANDS)
+      (CONCLUDE-INSTANTIATION
+       CLAUSE (READ-INSTANTIATION-BINDINGS OPERANDS (QUOTE NIL) WORLD))
+    (QUOTE NIL)))
+
+; Collect variables in reverse first-occurrence order. Quoted data
+; and whole function positions are opaque (spec/formats.md, section 6, rule 12).
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN COLLECT-TERM-VARIABLES (TERM REVERSED)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERM)))
+    (IF (CONSP TERM)
+        (IF (EQUAL (CAR TERM) (QUOTE QUOTE))
+            REVERSED
+          (COLLECT-CLAUSE-VARIABLES (CDR TERM) REVERSED))
+      (IF (LIST-CONTAINS-P TERM REVERSED)
+          REVERSED
+        (CONS TERM REVERSED))))
+
+  ; Visit TERMS in order, extending the reverse list of distinct variables
+  ; seen so far (spec/formats.md, section 6, rule 12).
+  (COMMON-LISP::DEFUN COLLECT-CLAUSE-VARIABLES (TERMS REVERSED)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TERMS)))
+    (IF (CONSP TERMS)
+        (COLLECT-CLAUSE-VARIABLES (CDR TERMS)
+                                  (COLLECT-TERM-VARIABLES (CAR TERMS)
+                                                          REVERSED))
+      REVERSED)))
+
+; Turn REPLACEMENTS into a substitution for the available VARIABLES.
+; Written zeros consume a position without binding that variable
+; (spec/formats.md, section 6, rule 12).
+(ACL2::defun POSITIONAL-BINDINGS (VARIABLES REPLACEMENTS BINDINGS WORLD)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      BINDINGS
+    (IF (CONSP REPLACEMENTS)
+        (IF (CONSP VARIABLES)
+            (POSITIONAL-BINDINGS
+             (CDR VARIABLES) (CDR REPLACEMENTS)
+             (IF (EQUAL (CAR REPLACEMENTS) (QUOTE 0))
+                 BINDINGS
+               (CHECKED-BINDING (CAR VARIABLES) (CAR REPLACEMENTS)
+                                BINDINGS WORLD))
+             WORLD)
+          (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      (IF REPLACEMENTS (QUOTE KEYWORD::INVALID-SUBSTITUTION) BINDINGS))))
+
+; Instantiate CLAUSE by first variable occurrence and contract the result
+; (spec/formats.md, section 6, rule 12).
+(ACL2::defun RULE-POSITIONAL-INSTANTIATION (CLAUSE REPLACEMENTS WORLD)
+  (IF (OPERANDS-FIT-P REPLACEMENTS)
+      (CONCLUDE-INSTANTIATION
+       CLAUSE
+       (IF REPLACEMENTS
+           (POSITIONAL-BINDINGS
+            (REVERSE-ONTO (COLLECT-CLAUSE-VARIABLES CLAUSE (QUOTE NIL))
+                          (QUOTE NIL))
+            REPLACEMENTS (QUOTE NIL) WORLD)
+         (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; == Cut ==
+;
+; Whichever premise has the negative pivot, the pattern always comes
+; from the first premise. The match changes only that premise's remainder.
+
+; Join the instantiated first remainder to the second before contracting
+; (spec/formats.md, section 6, rules 4 and 10).
+(ACL2::defun CONCLUDE-CUT (INSTANCE SECOND-REMAINDER)
+  (IF INSTANCE
+      (CONTRACTED-CONCLUSION (JOIN-LISTS (CAR INSTANCE) SECOND-REMAINDER))
+    (QUOTE NIL)))
+
+; Remove the selected occurrences and instantiate the first remainder
+; under the one-way match (spec/formats.md, section 6, rules 4 and 10).
+(ACL2::defun CUT-REMAINDERS (FIRST SECOND FIRST-INDEX SECOND-INDEX BINDINGS)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::NO-MATCH))
+      (QUOTE NIL)
+    (CONCLUDE-CUT
+     (INSTANTIATE-CLAUSE-WITHIN-LIMIT
+      (REMOVE-AT-POSITION FIRST-INDEX FIRST) BINDINGS)
+     (REMOVE-AT-POSITION SECOND-INDEX SECOND))))
+
+; Match selected pivots, checking the position of the negative literal
+; (spec/formats.md, section 6, rules 4 and 10).
+(ACL2::defun CUT-PIVOTS (FIRST-PIVOT SECOND-PIVOT FIRST SECOND FIRST-INDEX SECOND-INDEX
+    NEGATIVE-IN-FIRST)
+  (IF (CALL-OF-ARITY-P (IF NEGATIVE-IN-FIRST FIRST-PIVOT SECOND-PIVOT)
+                       (QUOTE NOT) (QUOTE 1))
+      (CUT-REMAINDERS
+       FIRST SECOND FIRST-INDEX SECOND-INDEX
+       (MATCH-TERM
+        (IF NEGATIVE-IN-FIRST (CAR (CDR FIRST-PIVOT)) FIRST-PIVOT)
+        (IF NEGATIVE-IN-FIRST SECOND-PIVOT (CAR (CDR SECOND-PIVOT)))
+        (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; Select one pivot in each premise before applying cut, or fail when a
+; position is absent (spec/formats.md, section 6, rules 4 and 10).
+(ACL2::defun CUT-AT-POSITIONS (FIRST SECOND FIRST-INDEX SECOND-INDEX NEGATIVE-IN-FIRST)
+  (IF (POSITIVE-INTEGER-P FIRST-INDEX)
+      (IF (POSITIVE-INTEGER-P SECOND-INDEX)
+          ((LAMBDA (FIRST-PIVOT SECOND-PIVOT FIRST SECOND FIRST-INDEX
+                     SECOND-INDEX NEGATIVE-IN-FIRST)
+             (IF FIRST-PIVOT
+                 (IF SECOND-PIVOT
+                     (CUT-PIVOTS FIRST-PIVOT SECOND-PIVOT FIRST SECOND
+                                 FIRST-INDEX SECOND-INDEX NEGATIVE-IN-FIRST)
+                   (QUOTE NIL))
+               (QUOTE NIL)))
+           (ELEMENT-AT-POSITION FIRST-INDEX FIRST)
+           (ELEMENT-AT-POSITION SECOND-INDEX SECOND)
+           FIRST SECOND FIRST-INDEX SECOND-INDEX NEGATIVE-IN-FIRST)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Cut at the two stated positions, both of which default to one
+; (spec/formats.md, section 6, rules 4 and 10).
+(ACL2::defun RULE-CUT (FIRST SECOND POSITIONS NEGATIVE-IN-FIRST)
+  (IF POSITIONS
+      (IF (LIST-HAS-LENGTH-P POSITIONS (QUOTE 2))
+          (CUT-AT-POSITIONS FIRST SECOND (CAR POSITIONS)
+                            (CAR (CDR POSITIONS)) NEGATIVE-IN-FIRST)
+        (QUOTE NIL))
+    (CUT-AT-POSITIONS FIRST SECOND (QUOTE 1) (QUOTE 1) NEGATIVE-IN-FIRST)))
+
+; == Rewrite ==
+
+; Use the instantiated replacement at POSITION and append the side
+; conditions. A distinct premise needs duplicate tests only for the
+; new literal and the appended literals.
+; (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun CONTRACT-REWRITE (SUBJECT POSITION LITERAL SUFFIX)
+  (IF (CDR SUBJECT)
+      (CONS (APPEND-DISTINCT-LITERALS
+             SUFFIX
+             (REPLACE-AND-CONTRACT-LITERAL (CAR SUBJECT) POSITION LITERAL
+                                           (QUOTE NIL))
+             (QUOTE NIL))
+            (QUOTE T))
+    (CONTRACTED-CONCLUSION
+     (JOIN-LISTS (REPLACE-AT-POSITION POSITION (CAR SUBJECT) LITERAL) SUFFIX))))
+
+; Build the changed literal and the instantiated side conditions before
+; contracting their clause (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun CONCLUDE-REWRITE (SUBJECT PATH REPLACEMENT REMAINDER BINDINGS)
+  (CONTRACT-REWRITE
+   SUBJECT (CAR PATH)
+   (REWRITTEN-LITERAL (CAR SUBJECT) PATH (SUBSTITUTE-TERM REPLACEMENT BINDINGS))
+   (SUBSTITUTE-CLAUSE REMAINDER BINDINGS)))
+
+; Check both temporary instance sizes separately before building either
+; (spec/formats.md, section 8).
+(ACL2::defun BOUNDED-REWRITE (SUBJECT PATH REPLACEMENT REMAINDER BINDINGS SIZES)
+  (IF (< (TERM-INSTANCE-ROOM REPLACEMENT SIZES (PROOF-LIMIT)) (QUOTE 0))
+      (QUOTE NIL)
+    (IF (< (CLAUSE-INSTANCE-ROOM REMAINDER SIZES (PROOF-LIMIT)) (QUOTE 0))
+        (QUOTE NIL)
+      (CONCLUDE-REWRITE SUBJECT PATH REPLACEMENT REMAINDER BINDINGS))))
+
+; Continue with a checked match and the side conditions of the
+; equality, or fail without substitution (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun MATCHED-REWRITE (SUBJECT PATH REPLACEMENT EQUATION-CLAUSE EQUATION-INDEX BINDINGS)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::NO-MATCH))
+      (QUOTE NIL)
+    (BOUNDED-REWRITE SUBJECT PATH REPLACEMENT
+                     (REMOVE-AT-POSITION EQUATION-INDEX EQUATION-CLAUSE)
+                     BINDINGS (BINDING-SIZES BINDINGS))))
+
+; Match the chosen side of EQUATION to TARGET, with the other side
+; supplying the replacement (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun REWRITE-MATCH (TARGET PATTERN REPLACEMENT EQUATION-CLAUSE EQUATION-INDEX SUBJECT PATH)
+  (IF TARGET
+      (MATCHED-REWRITE SUBJECT PATH REPLACEMENT EQUATION-CLAUSE EQUATION-INDEX
+                       (MATCH-TERM PATTERN TARGET (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; Select the direction of a checked equality and the subterm at PATH
+; (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun REWRITE-AT-PATH (EQUATION EQUATION-CLAUSE EQUATION-INDEX SUBJECT PATH REVERSE-DIRECTION)
+  (IF (CALL-OF-ARITY-P EQUATION (QUOTE EQUAL) (QUOTE 2))
+      (REWRITE-MATCH
+       (TERM-AT-PATH (CAR SUBJECT) PATH)
+       (ELEMENT-AT-POSITION (IF REVERSE-DIRECTION (QUOTE 3) (QUOTE 2))
+                            EQUATION)
+       (ELEMENT-AT-POSITION (IF REVERSE-DIRECTION (QUOTE 2) (QUOTE 3))
+                            EQUATION)
+       EQUATION-CLAUSE EQUATION-INDEX SUBJECT PATH)
+    (QUOTE NIL)))
+
+; Select the equation at EQUATION-INDEX and rewrite SUBJECT at PATH
+; (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun REWRITE-AT-POSITIONS (EQUATION-CLAUSE SUBJECT PATH EQUATION-INDEX REVERSE-DIRECTION)
+  (IF (POSITIVE-INTEGER-P EQUATION-INDEX)
+      (REWRITE-AT-PATH (ELEMENT-AT-POSITION EQUATION-INDEX EQUATION-CLAUSE)
+                       EQUATION-CLAUSE EQUATION-INDEX SUBJECT
+                       PATH REVERSE-DIRECTION)
+    (QUOTE NIL)))
+
+; Accept a flat path with equality index one, or a list path with an
+; optional equality index (spec/formats.md, section 6, rules 5 and 9).
+(ACL2::defun RULE-REWRITE (EQUATION-CLAUSE SUBJECT OPERANDS REVERSE-DIRECTION)
+  (IF (CONSP OPERANDS)
+      (IF (INTEGERP (CAR OPERANDS))
+          (REWRITE-AT-POSITIONS EQUATION-CLAUSE SUBJECT OPERANDS (QUOTE 1)
+                                REVERSE-DIRECTION)
+        (IF (EQUAL (CDR OPERANDS) (QUOTE NIL))
+            (REWRITE-AT-POSITIONS EQUATION-CLAUSE SUBJECT (CAR OPERANDS)
+                                  (QUOTE 1) REVERSE-DIRECTION)
+          (IF (LIST-HAS-LENGTH-P OPERANDS (QUOTE 2))
+              (REWRITE-AT-POSITIONS EQUATION-CLAUSE SUBJECT (CAR OPERANDS)
+                                    (CAR (CDR OPERANDS)) REVERSE-DIRECTION)
+            (QUOTE NIL))))
+    (QUOTE NIL)))
+
+; == Beta reduction ==
+
+; Check the prospective equality against the remaining proof room
+; before building the lambda body instance
+; (spec/logic.md, section 5 and spec/formats.md, section 8).
+(ACL2::defun BOUNDED-BETA (TERM BODY BINDINGS ROOM)
+  (IF (< (TERM-INSTANCE-ROOM
+          BODY (BINDING-SIZES BINDINGS)
+          (DATUM-ROOM TERM
+                      (BINARY-+ ROOM
+                                (UNARY-- (CALL-SKELETON-SIZE (QUOTE 2))))))
+         (QUOTE 0))
+      (QUOTE NIL)
+    (UNIT-CLAUSE-RESULT
+     (BINARY-CALL (QUOTE EQUAL) TERM (SUBSTITUTE-TERM BODY BINDINGS)))))
+
+; Reduce a checked lambda application against ROOM
+; (spec/formats.md, section 6, rule 6 and spec/logic.md, section 5).
+(ACL2::defun RULE-BETA (TERM ROOM)
+  (IF (CONSP (CAR TERM))
+      (BOUNDED-BETA TERM (LAMBDA-BODY (CAR TERM))
+                    (BIND-TERMS (LAMBDA-FORMALS (CAR TERM)) (CDR TERM))
+                    ROOM)
+    (QUOTE NIL)))
+
+; == Primitive computation ==
+;
+; Ordinary primitives operate directly on the representation of data.
+; The package operations use the input world's declarations and symbols.
+
+; Return all constant arguments as a single list of data in a wrapper.
+; An unquoted argument makes this primitive call ineligible
+; (spec/logic.md, section 5).
+(ACL2::defun UNQUOTE-COMPUTE-ARGUMENTS (ARGUMENTS REVERSED)
+  (IF (CONSP ARGUMENTS)
+      (IF (QUOTED-TERM-P (CAR ARGUMENTS))
+          (UNQUOTE-COMPUTE-ARGUMENTS
+           (CDR ARGUMENTS) (CONS (CAR (CDR (CAR ARGUMENTS))) REVERSED))
+        (QUOTE NIL))
+    (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) (QUOTE NIL))))
+
+; The declared visible package named NAME, if present
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 6).
+(ACL2::defun FIND-VISIBLE-PACKAGE (NAME WORLD)
+  ((LAMBDA (RECORD)
+     (IF (PACKAGE-HIDDEN-P RECORD) (QUOTE NIL) RECORD))
+   (FIND-PACKAGE NAME (WORLD-PACKAGES WORLD))))
+
+; The computed imports in a singleton, or NIL when a string names
+; no visible package
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-PACKAGE-IMPORTS (NAME WORLD)
+  (IF (STRINGP NAME)
+      ((LAMBDA (RECORD)
+         (IF RECORD (CONS (PACKAGE-IMPORTS RECORD) (QUOTE NIL))
+           (QUOTE NIL)))
+       (FIND-VISIBLE-PACKAGE NAME WORLD))
+    (QUOTE (NIL))))
+
+; The computed witness in a singleton, or NIL for an ineligible string
+; name (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-PACKAGE-WITNESS (NAME WORLD)
+  (IF (STRINGP NAME)
+      (IF (FIND-VISIBLE-PACKAGE NAME WORLD)
+          (CONS (MAKE-INPUT-SYMBOL NAME (PACKAGE-WITNESS-NAME))
+                (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE (ACL2::ACL2-PKG-WITNESS))))
+
+; The package of SYMBOL when visible, in a singleton. A non-symbol
+; gives the empty string
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-SYMBOL-PACKAGE (SYMBOL WORLD)
+  (IF (SYMBOLP SYMBOL)
+      ((LAMBDA (PACKAGE-NAME WORLD)
+         (IF (FIND-VISIBLE-PACKAGE PACKAGE-NAME WORLD)
+             (CONS PACKAGE-NAME (QUOTE NIL))
+           (QUOTE NIL)))
+       (INPUT-SYMBOL-PACKAGE SYMBOL) WORLD)
+    (QUOTE (""))))
+
+; Intern NAME at SYMBOL's input package, including hidden packages.
+; Invalid argument kinds give the datum NIL in its result wrapper
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-INTERN (NAME SYMBOL WORLD)
+  (IF (STRINGP NAME)
+      (IF (SYMBOLP SYMBOL)
+          (CONS (INTERN-INPUT-SYMBOL NAME (INPUT-SYMBOL-PACKAGE SYMBOL) WORLD)
+                (QUOTE NIL))
+        (QUOTE (NIL)))
+    (QUOTE (NIL))))
+
+; Compute a unary primitive that observes symbols or packages, or
+; return NIL for an unavailable result
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-SYMBOL-PRIMITIVE (FUNCTION ARGUMENT WORLD)
+  (IF (EQUAL FUNCTION (QUOTE ACL2::PKG-IMPORTS))
+      (COMPUTE-PACKAGE-IMPORTS ARGUMENT WORLD)
+    (IF (EQUAL FUNCTION (QUOTE ACL2::PKG-WITNESS))
+        (COMPUTE-PACKAGE-WITNESS ARGUMENT WORLD)
+      (IF (EQUAL FUNCTION (QUOTE ACL2::SYMBOL-PACKAGE-NAME))
+          (COMPUTE-SYMBOL-PACKAGE ARGUMENT WORLD)
+        (IF (EQUAL FUNCTION (QUOTE SYMBOL-NAME))
+            (CONS (IF (SYMBOLP ARGUMENT)
+                      (INPUT-SYMBOL-NAME ARGUMENT)
+                    (QUOTE ""))
+                  (QUOTE NIL))
+          (QUOTE NIL))))))
+
+; Compute a unary type test, or pass on a symbol or package primitive
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-PREDICATE-OR-SYMBOL (FUNCTION ARGUMENT WORLD)
+  (IF (EQUAL FUNCTION (QUOTE ACL2-NUMBERP))
+      (CONS (ACL2-NUMBERP ARGUMENT) (QUOTE NIL))
+    (IF (EQUAL FUNCTION (QUOTE COMPLEX-RATIONALP))
+        (CONS (COMPLEX-RATIONALP ARGUMENT) (QUOTE NIL))
+      (IF (EQUAL FUNCTION (QUOTE INTEGERP))
+          (CONS (INTEGERP ARGUMENT) (QUOTE NIL))
+        (IF (EQUAL FUNCTION (QUOTE RATIONALP))
+            (CONS (RATIONALP ARGUMENT) (QUOTE NIL))
+          (IF (EQUAL FUNCTION (QUOTE CHARACTERP))
+              (CONS (CHARACTERP ARGUMENT) (QUOTE NIL))
+            (IF (EQUAL FUNCTION (QUOTE STRINGP))
+                (CONS (STRINGP ARGUMENT) (QUOTE NIL))
+              (IF (EQUAL FUNCTION (QUOTE CONSP))
+                  (CONS (CONSP ARGUMENT) (QUOTE NIL))
+                (IF (EQUAL FUNCTION (QUOTE SYMBOLP))
+                    (CONS (SYMBOLP ARGUMENT) (QUOTE NIL))
+                  (COMPUTE-SYMBOL-PRIMITIVE FUNCTION ARGUMENT WORLD))))))))))
+
+; Compute a unary numeric, sequence or character operation and wrap
+; its value. Other unary primitives are passed on to their dispatcher
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-UNARY-PRIMITIVE (FUNCTION ARGUMENT WORLD)
+  (IF (EQUAL FUNCTION (QUOTE UNARY--))
+      (CONS (UNARY-- ARGUMENT) (QUOTE NIL))
+    (IF (EQUAL FUNCTION (QUOTE UNARY-/))
+        (CONS (UNARY-/ ARGUMENT) (QUOTE NIL))
+      (IF (EQUAL FUNCTION (QUOTE REALPART))
+          (CONS (REALPART ARGUMENT) (QUOTE NIL))
+        (IF (EQUAL FUNCTION (QUOTE IMAGPART))
+            (CONS (IMAGPART ARGUMENT) (QUOTE NIL))
+          (IF (EQUAL FUNCTION (QUOTE NUMERATOR))
+              (CONS (NUMERATOR ARGUMENT) (QUOTE NIL))
+            (IF (EQUAL FUNCTION (QUOTE DENOMINATOR))
+                (CONS (DENOMINATOR ARGUMENT) (QUOTE NIL))
+              (IF (EQUAL FUNCTION (QUOTE CAR))
+                  (CONS (CAR ARGUMENT) (QUOTE NIL))
+                (IF (EQUAL FUNCTION (QUOTE CDR))
+                    (CONS (CDR ARGUMENT) (QUOTE NIL))
+                  (IF (EQUAL FUNCTION (QUOTE CHAR-CODE))
+                      (CONS (CHAR-CODE ARGUMENT) (QUOTE NIL))
+                    (IF (EQUAL FUNCTION (QUOTE CODE-CHAR))
+                        (CONS (CODE-CHAR ARGUMENT) (QUOTE NIL))
+                      (COMPUTE-PREDICATE-OR-SYMBOL FUNCTION ARGUMENT
+                                                    WORLD))))))))))))
+
+; Compute a binary primitive's value in a singleton, or return NIL
+; for an unrecognized primitive
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-BINARY-PRIMITIVE (FUNCTION LEFT RIGHT WORLD)
+  (IF (EQUAL FUNCTION (QUOTE CONS))
+      (CONS (CONS LEFT RIGHT) (QUOTE NIL))
+    (IF (EQUAL FUNCTION (QUOTE EQUAL))
+        (CONS (EQUAL LEFT RIGHT) (QUOTE NIL))
+      (IF (EQUAL FUNCTION (QUOTE <))
+          (CONS (< LEFT RIGHT) (QUOTE NIL))
+        (IF (EQUAL FUNCTION (QUOTE BINARY-+))
+            (CONS (BINARY-+ LEFT RIGHT) (QUOTE NIL))
+          (IF (EQUAL FUNCTION (QUOTE BINARY-*))
+              (CONS (BINARY-* LEFT RIGHT) (QUOTE NIL))
+            (IF (EQUAL FUNCTION (QUOTE COMPLEX))
+                (CONS (COMPLEX LEFT RIGHT) (QUOTE NIL))
+              (IF (EQUAL FUNCTION (QUOTE COERCE))
+                  (CONS (COERCE LEFT RIGHT) (QUOTE NIL))
+                (IF (EQUAL FUNCTION (QUOTE ACL2::BAD-ATOM<=))
+                    (QUOTE (NIL))
+                  (IF (EQUAL FUNCTION
+                             (QUOTE ACL2::INTERN-IN-PACKAGE-OF-SYMBOL))
+                      (COMPUTE-INTERN LEFT RIGHT WORLD)
+                    (QUOTE NIL)))))))))))
+
+; Compute FUNCTION on the unquoted ARGUMENTS, returning (VALUE) or NIL
+; (spec/language.md, sections 3 and 4 and spec/logic.md, section 5).
+(ACL2::defun COMPUTE-PRIMITIVE-VALUE (FUNCTION ARGUMENTS WORLD)
+  (IF (EQUAL FUNCTION (QUOTE IF))
+      (CONS (IF (CAR ARGUMENTS) (CAR (CDR ARGUMENTS))
+              (CAR (CDR (CDR ARGUMENTS))))
+            (QUOTE NIL))
+    (IF (CONSP (CDR ARGUMENTS))
+        (COMPUTE-BINARY-PRIMITIVE FUNCTION (CAR ARGUMENTS)
+                                  (CAR (CDR ARGUMENTS)) WORLD)
+      (COMPUTE-UNARY-PRIMITIVE FUNCTION (CAR ARGUMENTS) WORLD))))
+
+; Charge the value's size before constructing the equality to its quote
+; (spec/logic.md, section 5 and spec/formats.md, section 8).
+(ACL2::defun COMPUTATION-CONCLUSION (TERM VALUE REMAINING)
+  (IF VALUE
+      (IF (< (DATUM-ROOM (CAR VALUE) REMAINING) (QUOTE 0))
+          (QUOTE NIL)
+        (UNIT-CLAUSE-RESULT
+         (BINARY-CALL (QUOTE EQUAL) TERM (QUOTE-DATUM (CAR VALUE)))))
+    (QUOTE NIL)))
+
+; Charge the input term, equality and quote before computing the value.
+; The quote contributes the size of its list, symbol and final NIL
+; (spec/logic.md, section 5 and spec/formats.md, section 8).
+(ACL2::defun BOUNDED-COMPUTATION (TERM ARGUMENTS WORLD REMAINING)
+  (IF (< REMAINING (QUOTE 0))
+      (QUOTE NIL)
+    (IF ARGUMENTS
+        (COMPUTATION-CONCLUSION
+         TERM (COMPUTE-PRIMITIVE-VALUE (CAR TERM) (CAR ARGUMENTS) WORLD)
+         REMAINING)
+      (QUOTE NIL))))
+
+; Conclude a primitive application equals its value on the given
+; constants, provided the value is defined and fits
+; (spec/formats.md, section 6, rule 7).
+(ACL2::defun RULE-COMPUTE (TERM WORLD ROOM)
+  (IF (WORLD-PRIMITIVE-P (CAR TERM) WORLD)
+      (BOUNDED-COMPUTATION
+       TERM (UNQUOTE-COMPUTE-ARGUMENTS (CDR TERM) (QUOTE NIL)) WORLD
+       (DATUM-ROOM TERM
+                   (BINARY-+ ROOM
+                             (UNARY-- (BINARY-+
+                                       (CALL-SKELETON-SIZE (QUOTE 2))
+                                       (CALL-SKELETON-SIZE (QUOTE 1)))))))
+    (QUOTE NIL)))
+
+; == Induction ==
+
+; Read a standard list of (VARIABLE TERM) pairs into BINDINGS, or
+; return KEYWORD::INVALID-SUBSTITUTION (spec/formats.md, section 6, rule 8).
+(ACL2::defun READ-INDUCTION-SUBSTITUTION (PAIRS BINDINGS WORLD)
+  (IF (EQUAL BINDINGS (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      BINDINGS
+    (IF (CONSP PAIRS)
+        (IF (LIST-HAS-LENGTH-P (CAR PAIRS) (QUOTE 2))
+            (READ-INDUCTION-SUBSTITUTION
+             (CDR PAIRS)
+             (CHECKED-BINDING (CAR (CAR PAIRS)) (CAR (CDR (CAR PAIRS)))
+                              BINDINGS WORLD)
+             WORLD)
+          (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+      (IF PAIRS (QUOTE KEYWORD::INVALID-SUBSTITUTION) BINDINGS))))
+
+; Read each substitution and preserve their order in the result wrapper.
+; An erroneous substitution or improper list returns NIL
+; (spec/formats.md, section 6, rule 8).
+(ACL2::defun READ-INDUCTION-SUBSTITUTIONS (WRITTEN REVERSED WORLD)
+  (IF (CONSP WRITTEN)
+      ((LAMBDA (SUBSTITUTION WRITTEN REVERSED WORLD)
+         (IF (EQUAL SUBSTITUTION (QUOTE KEYWORD::INVALID-SUBSTITUTION))
+             (QUOTE NIL)
+           (READ-INDUCTION-SUBSTITUTIONS (CDR WRITTEN)
+                                         (CONS SUBSTITUTION REVERSED) WORLD)))
+       (READ-INDUCTION-SUBSTITUTION (CAR WRITTEN) (QUOTE NIL) WORLD)
+       WRITTEN REVERSED WORLD)
+    (IF WRITTEN
+        (QUOTE NIL)
+      (CONS (REVERSE-ONTO REVERSED (QUOTE NIL)) (QUOTE NIL)))))
+
+; The tree size of the fixed part of an induction-case literal. It has
+; unary NOT, ternary IF, binary O< and the constant term for T
+; (spec/logic.md, section 5 and spec/formats.md, section 8).
+(ACL2::defun INDUCTION-CASE-OVERHEAD NIL
+  (QUOTE 20))
+
+; Charge a case's fixed structure and the original measure SIZE, and
+; determine the sizes of the two instances without building them
+; (spec/formats.md, section 8).
+(ACL2::defun INDUCTION-CASE-ROOM (FORMULA MEASURE SIZE BINDING-SIZES ROOM)
+  (TERM-INSTANCE-ROOM
+   FORMULA BINDING-SIZES
+   (TERM-INSTANCE-ROOM
+    MEASURE BINDING-SIZES
+    (BINARY-+ ROOM (UNARY-- (BINARY-+ (INDUCTION-CASE-OVERHEAD) SIZE))))))
+
+; Whether the sum of all case literal sizes fits ROOM
+; (spec/formats.md, section 8).
+(ACL2::defun INDUCTION-CASES-FIT-P (FORMULA MEASURE SIZE SUBSTITUTIONS ROOM)
+  (IF (< ROOM (QUOTE 0))
+      (QUOTE NIL)
+    (IF (CONSP SUBSTITUTIONS)
+        (INDUCTION-CASES-FIT-P
+         FORMULA MEASURE SIZE (CDR SUBSTITUTIONS)
+         (INDUCTION-CASE-ROOM FORMULA MEASURE SIZE
+                               (BINDING-SIZES (CAR SUBSTITUTIONS)) ROOM))
+      (QUOTE T))))
+
+; Build a case literal with the given substitution
+; (spec/logic.md, section 5).
+(ACL2::defun INDUCTION-CASE (FORMULA MEASURE BINDINGS)
+  (UNARY-CALL
+   (QUOTE NOT)
+   (CONDITIONAL-TERM
+    (BINARY-CALL (QUOTE ACL2::O<) (SUBSTITUTE-TERM MEASURE BINDINGS) MEASURE)
+    (SUBSTITUTE-TERM FORMULA BINDINGS)
+    (QUOTE (QUOTE T)))))
+
+; The case literals in written order followed by FORMULA
+; (spec/formats.md, section 6, rule 8 and spec/logic.md, section 5).
+(ACL2::defun INDUCTION-CASE-CLAUSE (FORMULA MEASURE SUBSTITUTIONS)
+  (IF (CONSP SUBSTITUTIONS)
+      (CONS (INDUCTION-CASE FORMULA MEASURE (CAR SUBSTITUTIONS))
+            (INDUCTION-CASE-CLAUSE FORMULA MEASURE (CDR SUBSTITUTIONS)))
+    (CONS FORMULA (QUOTE NIL))))
+
+; Require that each proved premise is included in its computed
+; prerequisite and conclude FORMULA (spec/formats.md, section 6, rule 8).
+(ACL2::defun INDUCTION-CONCLUSION (FIRST SECOND FORMULA MEASURE SUBSTITUTIONS)
+  (IF SUBSTITUTIONS
+      (IF (CLAUSE-INCLUDED-P FIRST
+                             (CONS (UNARY-CALL (QUOTE ACL2::O-P) MEASURE)
+                                   (QUOTE NIL)))
+          (IF (INDUCTION-CASES-FIT-P FORMULA MEASURE
+                                      (LIMITED-DATUM-SIZE MEASURE)
+                                      (CAR SUBSTITUTIONS) (PROOF-LIMIT))
+              (IF (CLAUSE-INCLUDED-P
+                   SECOND (INDUCTION-CASE-CLAUSE FORMULA MEASURE
+                                                 (CAR SUBSTITUTIONS)))
+                  (UNIT-CLAUSE-RESULT FORMULA)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Validate the induction formula, measure and substitutions
+; (spec/formats.md, section 6, rule 8).
+(ACL2::defun INDUCTION-OPERANDS (FIRST SECOND FORMULA MEASURE SUBSTITUTIONS WORLD)
+  (IF (TERM-P FORMULA (QUOTE KEYWORD::ANY) (QUOTE NIL) WORLD)
+      (IF (TERM-P MEASURE (QUOTE KEYWORD::ANY) (QUOTE NIL) WORLD)
+          (INDUCTION-CONCLUSION
+           FIRST SECOND FORMULA MEASURE
+           (READ-INDUCTION-SUBSTITUTIONS SUBSTITUTIONS (QUOTE NIL) WORLD))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; Check the three operands and charge the full substitution-list datum
+; to the resolved operand budget (spec/formats.md, sections 6 and 8).
+(ACL2::defun RULE-INDUCT (FIRST SECOND OPERANDS WORLD)
+  (IF (LIST-HAS-LENGTH-P OPERANDS (QUOTE 3))
+      (IF (OPERANDS-FIT-P OPERANDS)
+          (INDUCTION-OPERANDS FIRST SECOND
+                              (CAR OPERANDS) (CAR (CDR OPERANDS))
+                              (CAR (CDR (CDR OPERANDS))) WORLD)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; == Dispatch ==
+
+; Execute a two-premise rule. FIRST is a clause and SECOND pairs its
+; clause with a distinctness flag (spec/formats.md, section 6).
+(ACL2::defun APPLY-TWO-PREMISE-RULE (TAG FIRST SECOND OPERANDS WORLD)
+  (IF (EQUAL TAG (QUOTE 4))
+      (RULE-CUT FIRST (CAR SECOND) OPERANDS (QUOTE NIL))
+    (IF (EQUAL TAG (QUOTE 10))
+        (RULE-CUT FIRST (CAR SECOND) OPERANDS (QUOTE T))
+      (IF (EQUAL TAG (QUOTE 5))
+          (RULE-REWRITE FIRST SECOND OPERANDS (QUOTE NIL))
+        (IF (EQUAL TAG (QUOTE 9))
+            (RULE-REWRITE FIRST SECOND OPERANDS (QUOTE T))
+          (IF (EQUAL TAG (QUOTE 8))
+              (RULE-INDUCT FIRST (CAR SECOND) OPERANDS WORLD)
+            (QUOTE NIL)))))))
+
+; Apply TAG to its checked PREMISES and RESOLVED-OPERANDS. Success returns
+; (CLAUSE . DISTINCT), where DISTINCT marks a clause with no duplicates.
+; NIL is failure. ROOM is the proof room after the premises.
+(ACL2::defun APPLY-RULE (TAG PREMISES RESOLVED-OPERANDS GOAL WORLD ROOM)
+  (IF (EQUAL TAG (QUOTE 0))
+      (RULE-MATCH-CLOSE (CAR (CAR PREMISES)) RESOLVED-OPERANDS GOAL)
+    (IF (EQUAL TAG (QUOTE 1))
+        (RULE-REFLEXIVITY (SINGLE-TERM-OPERAND RESOLVED-OPERANDS WORLD))
+      (IF (EQUAL TAG (QUOTE 2))
+          (RULE-INSTANTIATE (CAR (CAR PREMISES)) RESOLVED-OPERANDS WORLD)
+        (IF (EQUAL TAG (QUOTE 3))
+            (RULE-WEAKEN (CAR (CAR PREMISES)) RESOLVED-OPERANDS WORLD)
+          (IF (EQUAL TAG (QUOTE 6))
+              (RULE-BETA (SINGLE-TERM-OPERAND RESOLVED-OPERANDS WORLD) ROOM)
+            (IF (EQUAL TAG (QUOTE 7))
+                (RULE-COMPUTE (SINGLE-TERM-OPERAND RESOLVED-OPERANDS WORLD)
+                              WORLD ROOM)
+              (IF (EQUAL TAG (QUOTE 12))
+                  (RULE-POSITIONAL-INSTANTIATION
+                   (CAR (CAR PREMISES)) RESOLVED-OPERANDS WORLD)
+                (APPLY-TWO-PREMISE-RULE
+                 TAG (CAR (CAR PREMISES)) (CAR (CDR PREMISES))
+                 RESOLVED-OPERANDS WORLD)))))))))

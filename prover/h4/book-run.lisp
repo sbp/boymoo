@@ -606,9 +606,8 @@
            (h4-book-run-book-needs-support (cdr indices) statements mode))))
 
 (defun h4-book-run-skip-certificate (statement reason)
-  (proof-with-checked-results
-      ((source (proof-form "skip" (list (h4-book-run-statement-name statement)))))
-    (h4-book-run-make-certificate source 0 nil reason)))
+  (declare (ignore statement))
+  (h4-book-run-make-certificate *proof-skip-text* 0 nil reason))
 
 (defun h4-book-run-attempt-certificate (p statement options conversions book-functions)
   (let ((result (h4-book-run-prove-statement-with-context

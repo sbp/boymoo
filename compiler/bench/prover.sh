@@ -17,7 +17,8 @@ if [ ! -x "$compiler" ]; then
     printf 'No executable compiler %s.\n' "$compiler" >&2
     exit 2
 fi
-for path in "$prover_input" "$export_dir/library.statements"; do
+case $compiler in */*) ;; *) compiler=./$compiler ;; esac
+for path in "$prover_input" "$export_dir/library.statements" spec/ground.txt; do
     if [ ! -s "$path" ]; then
         printf 'Missing input %s.\n' "$path" >&2
         exit 2
@@ -45,6 +46,7 @@ trap cleanup EXIT
 trap 'exit 2' HUP INT TERM
 
 : > "$dir/empty"
+printf '%s' unchecked > "$dir/mode"
 printf 'benchmark\telapsed_seconds\tpeak_resident_bytes\n' > "$dir/results.tsv"
 . compiler/frame.sh
 
@@ -59,12 +61,13 @@ test -s "$dir/prover"
 chmod +x "$dir/prover"
 
 frame_book() {
-    frame_field "$dir/empty" &&
+    frame_field spec/ground.txt &&
     frame_field "$export_dir/library.statements" &&
     frame_field "$export_dir/books/$1.statements" &&
     frame_field "$export_dir/books/$1.aids" &&
     frame_field "$dir/empty" &&
-    frame_field "$dir/empty"
+    frame_field "$dir/empty" &&
+    frame_field "$dir/mode"
 }
 
 run_book() {

@@ -11,8 +11,7 @@
 # the macOS executable.  Its Linux run needs docker, which the suite never
 # runs, so the suite leaves that run out.
 
-import os
-import re
+import subprocess
 
 RUNNER = 'build/runner/boymoo-run'
 
@@ -50,7 +49,7 @@ COMPILER_BUILD = sorted(set(
 
 # What compiler/compile.sh reads, besides the outputs of compiler.build.
 COMPILE = ['compiler/compile.sh', 'compiler/decode.sh', 'compiler/target.sh',
-           'checker/quote.sh', 'spec/ground.txt', 'bootstrap/startup-library.lisp']
+           'spec/ground.txt', 'bootstrap/startup-library.lisp']
 
 
 # The outputs of compiler/build.sh in DIR that the jobs after it read: the
@@ -64,15 +63,10 @@ def compiler_texts(directory):
 
 
 def compiler_books(root):
-    """The books that sh compiler/build.sh certifies with no BOOK: the
-    words after "set --" in compiler/build.sh."""
-    with open(os.path.join(root, 'compiler', 'build.sh')) as f:
-        text = f.read()
-    found = re.search(r'\n\s*set -- ((?:[^\n]*\\\n)*[^\n]*)', text)
-    if not found:
-        raise ValueError('compiler/build.sh: no "set --" list of books')
-    books = found.group(1).replace('\\\n', ' ').split()
-    return ['compiler/%s.lisp' % b for b in books]
+    """The books certified by the compiler build."""
+    books = subprocess.check_output(
+        ['sh', 'compiler/build.sh', '--books'], cwd=root, text=True)
+    return ['compiler/%s.lisp' % b for b in books.splitlines()]
 
 
 def export_files(name):
@@ -162,6 +156,7 @@ def jobs(ctx):
         ['sh', 'checks/run.sh', 'admission-books', 'compiler'],
         'check',
         inputs=books + ['checks/run.sh', 'checks/admission.py', 'bootstrap/test/light-text.sh',
+                         'compiler/build.sh',
                          'checks/version.lsp', 'compiler/*.lisp', 'build/compiler/acl2'],
         deps=['compiler.build'], tools=['acl2', 'python3'],
         cpu=1, mem=1500, est=15, timeout=900))
@@ -260,7 +255,7 @@ def jobs(ctx):
         ['sh', 'compiler/test-a64.sh'],
         'check',
         inputs=['compiler/test-a64.sh', 'compiler/decode.sh',
-                'checker/quote.sh', 'spec/ground.txt', 'bootstrap/startup-library.lisp'],
+                'compiler/target.sh', 'spec/ground.txt', 'bootstrap/startup-library.lisp'],
         deps=['runner.build', 'compiler.a64'],
         tools=['cc'],
         cpu=1, mem=300, est=3, timeout=300))

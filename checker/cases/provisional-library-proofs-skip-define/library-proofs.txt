@@ -1,5 +1,3 @@
 (define COMMON-LISP::NIL (ACL2::LOCAL-LOOP (ACL2::X) (ACL2::LOCAL-LOOP ACL2::X)))
-(skip ACL2::LOCAL-LOOP)
-(theorem ACL2::PROVED-FACT)
-(compute (COMMON-LISP::CAR (COMMON-LISP::QUOTE 42)))
-(qed)
+(skip)
+(by (7 (0 1 1)))

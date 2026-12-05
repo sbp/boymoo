@@ -1,3 +1,1 @@
-(theorem ACL2::STRING-ESCAPES)
-(compute (COMMON-LISP::COERCE (COMMON-LISP::QUOTE "a\"b\\c") (COMMON-LISP::QUOTE COMMON-LISP::LIST)))
-(qed)
+(by (7 (0 1 1)))

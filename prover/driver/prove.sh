@@ -9,9 +9,9 @@
 # to build/compiler/prover on standard input. The fields give the ground
 # theory, library, statements, aids, comma-separated sets and rank limit.
 # Without --checked the last field selects unchecked proof generation.
-# An absent option is empty (prover/README.md, "Executable driver"). The exit status is that
-# of the driver: 0 when it wrote the proof text.  Its working files go to
-# build/prover/driver/, or to BOYMOO_SCRATCH when that is set.
+# An absent option is empty (prover/README.md, "Executable driver"). The
+# exit status is that of the driver: 0 when it wrote the proof text.
+# Working files go to build/prover/driver/, or to BOYMOO_SCRATCH.
 
 set -eu
 export LC_ALL=C
@@ -87,7 +87,8 @@ for file do
     exit 2
   fi
 done
-if [ ! -x build/compiler/prover ]
+driver=build/compiler/prover
+if [ ! -x "$driver" ]
 then
   printf '%s\n' 'Run sh compiler/build-prover.sh to build the compiled prover.' >&2
   exit 2
@@ -135,4 +136,4 @@ printf 'unchecked' > "$scratch/mode"
     frame_field "$scratch/mode"
   fi
 } > "$scratch/frame"
-build/compiler/prover < "$scratch/frame"
+"$driver" < "$scratch/frame"

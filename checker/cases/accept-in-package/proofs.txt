@@ -1,4 +1,2 @@
 (in-package "ACL2")
-(theorem CONSP-OF-X)
-(compute (CONSP (QUOTE (X))))
-(qed)
+(by (7 (CONSP (QUOTE (X)))))

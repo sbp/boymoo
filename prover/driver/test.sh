@@ -1,7 +1,6 @@
 #!/bin/sh
-# Judge the prover's proof files with both checkers.  From the root of the
-# repository, after sh compiler/build-prover.sh and
-# sh compiler/build-checker.sh:
+# Check the prover's certificates with the compiled checker, the reference
+# runner and the JavaScript checker. Run from the repository root.
 #
 #     sh prover/driver/test.sh [--sets A,B] [--record] [--row N] [TABLE]
 #
@@ -13,14 +12,12 @@
 # startup event with its preceding startup declarations in startup audit
 # mode. They install the full startup library before an exported book.
 # For each input the compiled driver (prover/driver/prove.sh), with the sets
-# named by --sets (all eleven if none are), writes a proof file; the checker in
-# ACL2 Core, compiled (compiler/check.sh), and the JavaScript checker
-# (checker-js/check.sh) judge it; and the two must give the same verdict, which
-# with the two counts must be the table's. The number of obligations is the
-# number the compiled checker counts in the proof file that the driver
-# writes with no rank tried (--ranks 0), after accounting for the preceding
-# startup obligations in audit mode. With --record nothing is compared with the
-# table: its first column is read, and the table that was observed is printed.
+# named by --sets (all eleven if none are), writes a certificate. The three
+# commands must agree on the verdict, and the verdict and counts must match
+# the table. The certificate from --ranks 0 supplies the obligation count.
+# Audit cases account for the preceding library obligations separately.
+# With --record, read the input column and print the observed counts and
+# verdicts.
 # With --row N only the Nth input of the table is tested, the inputs being
 # independent of each other, so that the rows of one table can be tested at
 # once by separate runs.
@@ -76,7 +73,8 @@ done
 [ "$#" -eq 0 ] || expected=$1
 [ -f "$expected" ] || fail "no table $expected"
 [ -x build/compiler/prover ] || fail 'no build/compiler/prover: run sh compiler/build-prover.sh first'
-[ -x build/compiler/checker ] || fail 'no build/compiler/checker: run sh compiler/build-checker.sh first'
+[ -x build/compiler/checker ] || fail 'no compiled checker at build/compiler/checker'
+[ -f checker/reference.sh ] || fail 'no checker/reference.sh'
 
 if [ -n "${BOYMOO_SCRATCH-}" ]
 then
@@ -89,6 +87,9 @@ trap 'rm -rf "$scratch"' 0
 trap 'exit 1' HUP INT TERM
 
 : > "$scratch/empty"
+. compiler/frame.sh
+BOYMOO_GROUND=spec/ground.txt
+export BOYMOO_GROUND
 # The measures of the startup library, as aids (measure F M REL "default").
 measures=build/termination/library.measures
 if grep -q "^library form " "$expected"
@@ -98,7 +99,7 @@ then
 fi
 
 case_inputs() {
-  audit_library=
+  startup_target=
   case $1 in
     spec/example)
       library=$scratch/empty
@@ -108,7 +109,7 @@ case_inputs() {
       target=${1#library form }
       library=$scratch/prefix
       statements=$scratch/statement
-      audit_library=$scratch/audit-library
+      startup_target=$scratch/audit-library
       aids=$measures
       python3 -B - "$target" "$exported/library.statements" \
         "$library" "$statements" <<'PY' ||
@@ -140,13 +141,13 @@ for i, form in enumerate(forms, 1):
     if declared and (i == number or any(reader.write(name) == target for name in declared)):
         break
 else:
-    raise SystemExit(f"No startup event declares {target.decode('ascii')}.")
+    raise SystemExit("No startup event declares {}.".format(target.decode("ascii")))
 
 prefix.write_bytes(reader.canonical(forms[:i - 1]))
 statement.write_bytes(reader.canonical([form]))
 PY
         fail "could not prepare startup proof case $target"
-      cat "$library" "$statements" > "$audit_library" ;;
+      cat "$library" "$statements" > "$startup_target" ;;
     *)
       library=$exported/library.statements
       statements=$exported/books/$1.statements
@@ -154,22 +155,58 @@ PY
   esac
 }
 
+check_inputs() {
+  result=$1
+  shift
+  if [ "$1" = --startup-audit ]
+  then
+    audit=1
+    shift
+  else
+    audit=
+  fi
+  {
+    if [ -n "$audit" ]; then frame_startup_audit; fi
+    frame_field spec/ground.txt
+    for field do frame_field "$field"; done
+  } > "$scratch/check.frame"
+  build/compiler/checker < "$scratch/check.frame" > "$scratch/core" \
+    && sh checker/reference.sh "$scratch/check.frame" > "$scratch/reference" \
+    && sh checker-js/check.sh ${audit:+--startup-audit} "$@" node > "$scratch/javascript" \
+    || fail "checker command failed on $input"
+  for path in core reference javascript
+  do
+    if ! IFS= read -r line < "$scratch/$path" || [ -z "$line" ]; then
+      fail "the $path checker did not write a complete verdict on $input"
+    fi
+    printf '%s\n' "$line" > "$scratch/$path.line"
+  done
+  if ! cmp -s "$scratch/core.line" "$scratch/reference.line" ||
+     ! cmp -s "$scratch/core.line" "$scratch/javascript.line"
+  then
+    cat "$scratch/core" "$scratch/reference" "$scratch/javascript" >&2
+    fail "checkers disagreed on $input"
+  fi
+  cp "$scratch/core.line" "$result"
+}
+
 check_case() {
-  checker=$1
-  certificate=$2
-  shift 2
-  if [ -n "$audit_library" ]
+  certificate=$1
+  verdict_file=$2
+  if [ -n "$startup_target" ]
   then
     cat "$scratch/prefix.skips" "$certificate" > "$scratch/audit.proofs"
-    sh "$checker" --startup-audit "$audit_library" "$scratch/empty" \
-      "$scratch/empty" "$scratch/audit.proofs" "$@"
+    check_inputs "$verdict_file" --startup-audit "$startup_target" "$scratch/empty" \
+      "$scratch/empty" "$scratch/audit.proofs"
+  elif [ -s "$library" ]
+  then
+    check_inputs "$verdict_file" --startup-audit "$library" "$statements" "$certificate" "$scratch/empty"
   else
-    sh "$checker" "$scratch/empty" "$statements" "$certificate" "$@"
+    check_inputs "$verdict_file" "$library" "$statements" "$certificate" "$scratch/empty"
   fi
 }
 
-# Count the newly skipped or given obligations in the compiled checker
-# verdicts. Both checkers must give the same verdict on the generated proof.
+# Count how many of the target's obligations were skipped or given.
 observed_result() {
   awk -v prefix="$prefix_verdict" '
     function unproved(verdict, words) {
@@ -185,7 +222,7 @@ observed_result() {
       line[++files] = $0
     }
     END {
-      if (files != 3 || line[2] != line[3])
+      if (files != 2)
         exit 1
       before = unproved(prefix)
       obligations = unproved(line[1]) - before
@@ -193,7 +230,7 @@ observed_result() {
       if (before < 0 || obligations < 0 || left < 0 || left > obligations)
         exit 1
       printf "%d\t%d\t%s\n", obligations - left, obligations, line[2]
-    }' "$scratch/count" "$scratch/core" "$scratch/second"
+    }' "$scratch/count" "$scratch/verdict"
 }
 
 {
@@ -208,36 +245,38 @@ observed_result() {
       continue
     fi
     case_inputs "$input"
-    BOYMOO_GROUND=spec/ground.txt
-    export BOYMOO_GROUND
     prefix_verdict=accepted
-    if [ -n "$audit_library" ]
+    if [ -n "$startup_target" ]
     then
-      sh forms/forms.sh skips "$library" > "$scratch/prefix.skips" ||
+      sh prover/driver/prove.sh --ranks 0 "$scratch/empty" "$library" > "$scratch/prefix.skips" ||
         fail "could not list the preceding obligations of $input"
-      sh compiler/check.sh --startup-audit "$library" "$scratch/empty" \
-        "$scratch/empty" "$scratch/prefix.skips" > "$scratch/prefix.verdict" ||
-        fail "compiled checker failed on the preceding obligations of $input"
-      prefix_verdict=$(sed -n 1p "$scratch/prefix.verdict")
+      check_inputs "$scratch/prefix.verdict" --startup-audit "$library" "$scratch/empty" \
+        "$scratch/empty" "$scratch/prefix.skips"
+      prefix_verdict=$(cat "$scratch/prefix.verdict")
     elif [ -s "$library" ]
     then
-      { cat spec/ground.txt && printf '\n' && cat "$library"; } > "$scratch/startup"
-      BOYMOO_GROUND=$scratch/startup
+      if [ ! -s "$scratch/startup.verdict" ]
+      then
+        check_inputs "$scratch/startup.verdict" --startup-audit "$library" "$scratch/empty" \
+          "$scratch/empty" "$scratch/empty"
+      fi
+      prefix_verdict=$(cat "$scratch/startup.verdict")
     fi
-    sh prover/driver/prove.sh --sets "$sets" "$library" "$statements" "$aids" > "$scratch/proofs" ||
-      fail "could not prove $input"
+    if [ "$input" = spec/example ]
+    then
+      sh prover/driver/prove.sh --checked --sets "$sets" "$library" "$statements" "$aids" > "$scratch/proofs" ||
+        fail "could not prove and check $input"
+    else
+      sh prover/driver/prove.sh --sets "$sets" "$library" "$statements" "$aids" > "$scratch/proofs" ||
+        fail "could not prove $input"
+    fi
     sh prover/driver/prove.sh --sets "$sets" --ranks 0 "$library" "$statements" "$aids" > "$scratch/skips" ||
       fail "could not write the skip entries of $input"
-    check_case compiler/check.sh "$scratch/skips" > "$scratch/count" ||
-      fail "compiled checker failed on the skip entries of $input"
-    check_case compiler/check.sh "$scratch/proofs" > "$scratch/core" ||
-      fail "compiled checker failed on $input"
-    NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=704" \
-      check_case checker-js/check.sh "$scratch/proofs" node > "$scratch/second" ||
-      fail "JavaScript checker failed on $input"
+    check_case "$scratch/skips" "$scratch/count"
+    check_case "$scratch/proofs" "$scratch/verdict"
     if ! observed=$(observed_result)
     then
-      cat "$scratch/count" "$scratch/core" "$scratch/second" >&2
+      cat "$scratch/count" "$scratch/verdict" >&2
       fail "could not confirm the verdict for $input"
     fi
     [ "$record" -eq 1 ] || [ "$observed" = "$proved$tab$obligations$tab$verdict" ] ||

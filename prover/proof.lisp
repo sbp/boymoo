@@ -244,69 +244,215 @@
 (defun proof-unique (items)
   (proof-unique-items items nil))
 
-; The result of a visit carries its number, the dictionaries of steps and of
-; written steps, and the next free number. The dictionary of written steps
-; has the newest entry first.
+; An emitted step records its absolute number, the clause the checker
+; will see, and whether that clause is the contraction of its step clause.
+; The traversal holds the step table, the reversed forms, and the
+; next absolute number. References in a form count back from that number.
+(defun proof-deduction-next (traversal)
+  (caddr traversal))
+
+(defun proof-deduction-add-form (form traversal)
+  (list (car traversal) (cons form (cadr traversal)) (1+ (proof-deduction-next traversal))))
+
+(defun proof-deduction-reference (entry traversal)
+  (- (proof-deduction-next traversal) (car entry)))
+
+; The datum writer spells both representations of 1 and NIL alike.
+; Compare the printed data without constructing text for each comparison.
+(defun proof-deduction-datum-equal (left right)
+  (declare (xargs :measure (acl2-count left)))
+  (cond ((eq left t) (or (eq right t) (equal right 1)))
+        ((eq right t) (equal left 1))
+        ((null left) (or (null right) (equal right *proof-nil*)))
+        ((null right) (equal left *proof-nil*))
+        ((consp left)
+         (and (consp right)
+              (proof-deduction-datum-equal (car left) (car right))
+              (proof-deduction-datum-equal (cdr left) (cdr right))))
+        (t (equal left right))))
+
+(defun proof-deduction-literal-position (literal clause index)
+  (cond ((endp clause) 0)
+        ((or (equal literal (car clause))
+             (proof-deduction-datum-equal literal (car clause))) index)
+        (t (proof-deduction-literal-position literal (cdr clause) (1+ index)))))
+
+(defun proof-deduction-new-literals (clause seen)
+  (if (endp clause)
+      nil
+    (let ((literal (car clause)))
+      (if (posp (proof-deduction-literal-position literal seen 1))
+          (proof-deduction-new-literals (cdr clause) seen)
+        (cons literal (proof-deduction-new-literals (cdr clause) (cons literal seen)))))))
+
+; If a rule removes or replaces one occurrence of a repeated pivot, the
+; other occurrences belong to its conclusion. Restore the premise before
+; applying the rule when contraction removed any of those occurrences.
+(defun proof-deduction-restore (original entry position traversal)
+  (let ((literal (nth (1- position) original)))
+    (if (and (caddr entry)
+             (or (posp (proof-deduction-literal-position literal (nthcdr position original) 1))
+                 (< (proof-deduction-literal-position literal original 1) position)))
+        (let ((form (proof-form "subsume"
+                               (cons (proof-deduction-reference entry traversal) original))))
+          (if (failure-p form)
+              form
+            (cons (list (proof-deduction-next traversal) original nil)
+                  (proof-deduction-add-form form traversal))))
+      (cons entry traversal))))
+
+(defun proof-deduction-remove-literal (clause position)
+  (declare (xargs :measure (acl2-count clause)))
+  (cond ((endp clause) nil)
+        ((equal position 1) (cdr clause))
+        (t (cons (car clause) (proof-deduction-remove-literal (cdr clause) (1- position))))))
+
+(defun proof-deduction-replace-literal (clause position literal duplicate)
+  (declare (xargs :measure (acl2-count clause)))
+  (cond ((endp clause) nil)
+        ((< 1 position)
+         (cons (car clause) (proof-deduction-replace-literal
+                             (cdr clause) (1- position) literal (1- duplicate))))
+        ((< 1 duplicate)
+         (cons literal (proof-deduction-remove-literal (cdr clause) (1- duplicate))))
+        (t (cons literal (cdr clause)))))
+
+; A distinct subject requires only a search for the new literal. Keep
+; the earlier copy, then append each side condition at its first position.
+(defun proof-deduction-rewrite-clause (clause position literal sides)
+  (let* ((duplicate (proof-deduction-literal-position literal clause 1))
+         (rewritten (if (and (posp duplicate) (< duplicate position))
+                        (proof-deduction-remove-literal clause position)
+                      (proof-deduction-replace-literal
+                       clause position literal (if (zp duplicate) position duplicate)))))
+    (if (endp sides)
+        rewritten
+      (append rewritten (proof-deduction-new-literals sides rewritten)))))
+
+(defun proof-deduction-cut (step premises traversal)
+  (let* ((data (proof-step-data step))
+         (first (proof-deduction-restore (proof-step-clause (car data)) (car premises) 1 traversal))
+         (second (and (not (failure-p first))
+                      (proof-deduction-restore (proof-step-clause (cadr data))
+                                               (cadr premises) 1 (cdr first)))))
+    (cond ((failure-p first) first)
+          ((failure-p second) second)
+          (t (let ((traversal (cdr second)))
+               (list (list (proof-deduction-reference (car first) traversal)
+                           (proof-deduction-reference (car second) traversal))
+                     (proof-deduction-new-literals (proof-step-clause step) nil) t traversal))))))
+
+(defun proof-deduction-rewrite (step premises traversal)
+  (let* ((data (proof-step-data step))
+         (path (cddr data))
+         (position (car path))
+         (original (proof-step-clause (cadr data))))
+    (if (not (and (posp position) (<= position (len original))))
+        (proof-index-failure)
+      (let* ((equation (proof-deduction-restore (proof-step-clause (car data))
+                                                (car premises) 1 traversal))
+             (subject (and (not (failure-p equation))
+                           (proof-deduction-restore original (cadr premises)
+                                                    position (cdr equation)))))
+        (cond ((failure-p equation) equation)
+              ((failure-p subject) subject)
+              (t (let* ((traversal (cdr subject))
+                        (subject-entry (car subject))
+                        (subject-clause (cadr subject-entry))
+                        (clause (proof-step-clause step))
+                        (new-position (if (caddr subject-entry)
+                                          (proof-deduction-literal-position
+                                           (nth (1- position) original) subject-clause 1)
+                                        position)))
+                   (list (list* (proof-deduction-reference (car equation) traversal)
+                                (proof-deduction-reference subject-entry traversal)
+                                new-position (cdr path))
+                         (if (caddr subject-entry)
+                             (proof-deduction-rewrite-clause
+                              subject-clause new-position (nth (1- position) clause)
+                              (cdr (cadar equation)))
+                           (proof-deduction-new-literals clause nil))
+                         t traversal))))))))
+
+(defun proof-deduction-operands (step operands traversal)
+  (let ((word (proof-step-word step))
+        (clause (proof-step-clause step)))
+    (cond ((equal word "cut") (proof-deduction-cut step operands traversal))
+          ((equal word "substitute") (proof-deduction-rewrite step operands traversal))
+          ((equal word "instantiate")
+           (list (cons (proof-deduction-reference (car operands) traversal) (cdr operands))
+                 (proof-deduction-new-literals clause nil) t traversal))
+          ((equal word "subsume")
+           (list (cons (proof-deduction-reference (car operands) traversal) (cdr operands))
+                 clause nil traversal))
+          ((equal word "induct")
+           (list (list* (proof-deduction-reference (car operands) traversal)
+                        (proof-deduction-reference (cadr operands) traversal) (cddr operands))
+                 clause nil traversal))
+          ((member-equal word '("fact" "beta" "compute"))
+           (list operands clause nil traversal))
+          (t '(:failure "deduction" "unknown proof step")))))
+
+(defun proof-deduction-emit (step operands traversal)
+  (let ((parts (proof-deduction-operands step operands traversal)))
+    (if (failure-p parts)
+        parts
+      (let ((form (proof-form (proof-step-word step) (car parts)))
+            (traversal (cadddr parts)))
+        (if (failure-p form)
+            form
+          (let* ((entry (list (proof-deduction-next traversal) (cadr parts) (caddr parts)))
+                 (written (proof-deduction-add-form form traversal)))
+            (cons entry (cons (acons step entry (car written)) (cdr written)))))))))
+
 (mutual-recursion
- (defun proof-serialize-visit (step numbers emitted next)
+ (defun proof-deduction-visit (step traversal)
    (declare (xargs :measure (acl2-count step)))
    (if (not (proof-step-p step))
        '(:failure "attribute" "")
-     (let ((number (assoc-equal step numbers)))
-       (if number
-           (list (cdr number) numbers emitted next)
-         (let ((args (proof-serialize-visit-args (proof-step-data step)
-                                                numbers emitted next)))
-           (if (failure-p args)
-               args
-             (let ((source (proof-form (proof-step-word step) (car args))))
-               (if (failure-p source)
-                   source
-                 (let* ((numbers (cadr args))
-                        (emitted (caddr args))
-                        (next (cadddr args))
-                        (old (assoc-equal source emitted)))
-                   (if old
-                       (list (cdr old) (acons step (cdr old) numbers) emitted next)
-                     (list next (acons step next numbers) (acons source next emitted)
-                           (1+ next))))))))))))
- (defun proof-serialize-visit-args (data numbers emitted next)
+     (let ((previous (assoc-equal step (car traversal))))
+       (if previous
+           (cons (cdr previous) traversal)
+         (let ((operands (proof-deduction-visit-operands (proof-step-data step) traversal)))
+           (if (failure-p operands)
+               operands
+             (proof-deduction-emit step (car operands) (cdr operands))))))))
+ (defun proof-deduction-visit-operands (data traversal)
    (declare (xargs :measure (acl2-count data)))
    (if (endp data)
-       (list nil numbers emitted next)
+       (cons nil traversal)
      (let ((first (if (proof-step-p (car data))
-                      (proof-serialize-visit (car data) numbers emitted next)
-                    (list (car data) numbers emitted next))))
+                      (proof-deduction-visit (car data) traversal)
+                    (cons (car data) traversal))))
        (if (failure-p first)
            first
-         (let ((rest (proof-serialize-visit-args (cdr data) (cadr first)
-                                               (caddr first) (cadddr first))))
+         (let ((rest (proof-deduction-visit-operands (cdr data) (cdr first))))
            (if (failure-p rest)
                rest
              (cons (cons (car first) (car rest)) (cdr rest)))))))))
 
-(defun proof-emitted-forms (emitted forms)
-  (if (endp emitted)
-      forms
-    (proof-emitted-forms (cdr emitted) (cons (caar emitted) forms))))
-
-(defun proof-serialize (last)
-  (let ((visited (proof-serialize-visit last nil nil 1)))
+(defun proof-serialize-deductions (last)
+  (let ((visited (proof-deduction-visit last '(nil nil 1))))
     (if (failure-p visited)
         visited
-      (proof-emitted-forms (caddr visited) nil))))
+      (reverse (caddr visited)))))
+
+; Tactics resolve their local names in these blocks. The driver then
+; encloses each sequence of deductions in its certificate entry.
+(defconst *proof-end-deduction* "(end-deduction)")
+(defconst *proof-skip-text* (proof-form "skip" nil))
 
 (defun proof-entry-proofs (proofs)
   (if (endp proofs)
       (list nil nil)
-    (let ((steps (proof-serialize (car proofs))))
+    (let ((steps (proof-serialize-deductions (car proofs))))
       (if (failure-p steps)
           steps
         (let ((rest (proof-entry-proofs (cdr proofs))))
           (if (failure-p rest)
               rest
             (list (cons (len steps) (car rest))
-                  (append steps (cons (proof-form "qed" nil) (cadr rest))))))))))
+                  (append steps (cons (string-append *proof-end-deduction* (string #\Newline)) (cadr rest))))))))))
 
 (defun proof-proof-entry (kind name fields proofs)
   (let ((header (proof-form kind fields)))

@@ -1,3 +1,1 @@
-(witness ACL2::C-FN COMMON-LISP::CAR)
-(fact ACL2::C-A)
-(qed)
+(by COMMON-LISP::CAR ACL2::C-A)

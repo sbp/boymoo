@@ -1,0 +1,1 @@
+(by ((1 ACL2::X) (3 (2 1) (COMMON-LISP::EQUAL ACL2::X ACL2::X))))

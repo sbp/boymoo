@@ -1,4 +1,3 @@
-#!/bin/sh
 # Whether the two readers of the text of spec/formats.md give the same
 # canonical text: the canonicaliser, which canonicaliser/canonicalise.sh
 # runs, and checks/reader.py, written apart from it in Python for tests.
@@ -11,11 +10,11 @@
 # the same canonical text, or reject it at the same form of the same file.
 # The texts are every file of the repository in the format: spec/ground.txt,
 # spec/example/, checks/expected/, compiler/bench/*.program,
-# compiler/test-symbols.txt, the sources of the canonicaliser and the forms
-# tool and their test texts, bootstrap/light-to-core.core, and the inputs
-# of every case of checker/cases
-# and checker-js/cases, where a case's library, library's proofs,
-# statements and proofs are given together, in that order.  It prints a
+# compiler/test-symbols.txt, the sources of the canonicaliser, forms tool
+# and checker, the canonicaliser and forms test texts,
+# bootstrap/light-to-core.core, and the inputs of each checker case. A
+# case's library, library proofs, statements and proofs are given together,
+# in that order. It prints a
 # line for each text on which the two differ, and a last line with the
 # counts; it exits with status 0 only if they agree on every text.  Given
 # K and N, with 0 < K <= N, it compares only the texts numbered I, counting
@@ -43,7 +42,7 @@ then
   RUNNER=build/runner/boymoo-run
   if [ -z "$BOYMOO_SUITE" ]
   then
-    make -s -f runner/Makefile > /dev/null || exit 2
+    make -s -j 1 -f runner/Makefile || exit 2
   fi
 fi
 export RUNNER
@@ -113,6 +112,14 @@ done
 both -p spec/example/statements.txt spec/example/proofs.txt
 both -p canonicaliser/package.core canonicaliser/canonicaliser.core
 both -p canonicaliser/package.core forms/forms.core
+sources=$(sh checker/build.sh --sources) || exit 2
+set -- $sources
+checker_package=$1
+shift
+both "$checker_package"
+for f do
+  both -p "$checker_package" "$f"
+done
 for f in forms/test/*.txt
 do
   both "$f"

@@ -85,10 +85,7 @@ accepted and provisional checker cases. It compares compiled and reference
 results on the reader fixtures and the startup source, including errors and
 exit statuses. The output goes to `build/canonicaliser/test/` or to
 `BOYMOO_SCRATCH/test/` if set. `-s I/N` limits each group to positions
-`I`, `I + N`, `I + 2N` and so on. On 2026-12-03, `sh canonicaliser/test.sh`
-passed 28 accepted files, 85 rejected files, 10 fixed-point files and
-170 checker case inputs. The compiled and reference versions agreed on
-all 114 comparison inputs.
+`I`, `I + N`, `I + 2N` and so on.
 
 On 2026-12-03, `python3 -B checks/admission.py FILE...` admitted all 24
 native layout, macro, package-prelude and reach fixtures selected for the

@@ -402,8 +402,7 @@
 
 (defun t3-books-generate-result (result name)
   (if (t3-books-failure-kind-p result '("unproved" "unsupported" "value"))
-      (proof-with-checked-results ((source (proof-form "skip" (list name))))
-        (t3-books-fragment-init (list (list "skip" name nil source)) nil nil "unproved"))
+      (t3-books-fragment-init (list (list "skip" name nil *proof-skip-text*)) nil nil "unproved")
     result))
 
 (defun t3-books-generate (lib search kind name data measures)

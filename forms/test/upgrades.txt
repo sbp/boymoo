@@ -1,0 +1,3 @@
+(verify-termination ACL2::BODY)
+(verify-termination ACL2::SIGNATURE-FNS)
+(verify-termination ACL2::CANCEL-DOT-DOTS (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::VERIFY-GUARDS COMMON-LISP::NIL)))

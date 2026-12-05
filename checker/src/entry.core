@@ -1,0 +1,108 @@
+; The native entry for the checker. MAIN receives the frame on
+; standard input as one string and returns the verdict with one line
+; feed. check.core reads the five fields in their logical check order.
+
+(ACL2::in-package "BOYMOO-CHECKER")
+
+; == Frame fields ==
+
+; Return the fixed number of inputs in compiler/frame.sh order,
+; including the ground theory (spec/formats.md, section 6).
+(ACL2::defun FRAME-FIELD-COUNT NIL (QUOTE 5))
+
+; Return the fields inside TEXT in order, or NIL for a bad frame.
+; At POSITION, LEFT fields remain and REVERSED holds those found so
+; far. Every recursive call consumes one length prefix and decreases
+; LEFT. Fields retain their byte bounds in TEXT
+; (compiler/frame.sh and spec/formats.md, section 6).
+(ACL2::defun READ-FRAME-FIELDS (TEXT POSITION END LEFT REVERSED)
+  (COMMON-LISP::DECLARE
+   (ACL2::XARGS KEYWORD::MEASURE (ACL2::NFIX LEFT)
+                KEYWORD::HINTS
+                (("Goal" KEYWORD::IN-THEORY (ACL2::DISABLE READ-LENGTH-PREFIX)))))
+  (IF (POSITIVE-INTEGER-P LEFT)
+      ((LAMBDA (START TEXT POSITION END LEFT REVERSED)
+         (IF (< END START)
+             (QUOTE NIL)
+           ((LAMBDA (STOP TEXT START END LEFT REVERSED)
+              (IF (< END STOP)
+                  (QUOTE NIL)
+                (READ-FRAME-FIELDS
+                 TEXT STOP END (BINARY-+ LEFT (QUOTE -1))
+                 (CONS (CONS TEXT (CONS START STOP)) REVERSED))))
+            (BINARY-+ START (READ-LENGTH-PREFIX TEXT POSITION))
+            TEXT START END LEFT REVERSED)))
+       (BINARY-+ POSITION (LENGTH-PREFIX-SIZE)) TEXT POSITION END
+       LEFT REVERSED)
+    (IF (IF (EQUAL LEFT (QUOTE 0)) (EQUAL POSITION END) (QUOTE NIL))
+        (REVERSE-ONTO REVERSED (QUOTE NIL))
+      (QUOTE NIL))))
+
+; == Verdict line ==
+
+; Return a decimal summary from COUNTS, each with its corresponding
+; prefix from LABELS. Each call consumes one count
+; (spec/formats.md, section 9).
+(ACL2::defun FORMAT-COUNTS (COUNTS LABELS)
+  (IF (CONSP LABELS)
+      (JOIN-TEXT (CAR LABELS)
+                 (JOIN-TEXT (DECIMAL-TEXT (CAR COUNTS))
+                            (FORMAT-COUNTS (CDR COUNTS) (CDR LABELS))))
+    (QUOTE "")))
+
+; Return the accepted or provisional verdict for COUNTS
+; (spec/formats.md, section 9).
+(ACL2::defun VERDICT-FROM-COUNTS (COUNTS)
+  (IF (EQUAL COUNTS (QUOTE (0 0 0 0)))
+      (QUOTE "accepted")
+    (FORMAT-COUNTS COUNTS
+                   (QUOTE ("provisional skipped " " assumed "
+                           " given-definitions " " given-facts ")))))
+
+; Return the verdict for a checked WORLD or a diagnostic string
+; (spec/formats.md, section 9).
+(ACL2::defun FORMAT-CHECK-RESULT (RESULT)
+  (IF (CONSP RESULT)
+      (VERDICT-FROM-COUNTS (WORLD-COUNTS RESULT))
+    RESULT))
+
+; Return the verdict for the five parsed fields.
+(ACL2::defun VERDICT-FOR-FIELDS (FIELDS LIBRARY-ORIGIN)
+  (FORMAT-CHECK-RESULT
+   (CHECK-FIVE-FIELDS (CAR FIELDS) (CAR (CDR FIELDS))
+                      (CAR (CDR (CDR FIELDS)))
+                      (CAR (CDR (CDR (CDR FIELDS))))
+                      (CAR (CDR (CDR (CDR (CDR FIELDS)))))
+                      LIBRARY-ORIGIN)))
+
+; The initial-library audit has a sixth field before the ground theory
+; (spec/formats.md, section 6).
+(ACL2::defun STARTUP-AUDIT-HEADER-P (FIELD)
+  (IF FIELD
+      (EQUAL (SUBSEQ (CAR FIELD) (FIELD-START FIELD) (FIELD-END FIELD))
+             (QUOTE "initial-library-audit"))
+    (QUOTE NIL)))
+
+(ACL2::defun VERDICT-FOR-STARTUP-FRAME (FRAME)
+  ((LAMBDA (FIELDS)
+     (IF (STARTUP-AUDIT-HEADER-P (CAR FIELDS))
+         (VERDICT-FOR-FIELDS (CDR FIELDS) (QUOTE KEYWORD::INITIAL-LIBRARY))
+       (QUOTE "invalid checker input frame")))
+   (READ-FRAME-FIELDS FRAME (QUOTE 0) (LENGTH FRAME)
+                      (BINARY-+ (FRAME-FIELD-COUNT) (QUOTE 1)) (QUOTE NIL))))
+
+(ACL2::defun VERDICT-FOR-FRAME (FRAME)
+  ((LAMBDA (FIELDS FRAME)
+     (IF FIELDS
+         (VERDICT-FOR-FIELDS FIELDS (QUOTE KEYWORD::LIBRARY))
+       (VERDICT-FOR-STARTUP-FRAME FRAME)))
+   (READ-FRAME-FIELDS FRAME (QUOTE 0) (LENGTH FRAME)
+                      (FRAME-FIELD-COUNT) (QUOTE NIL))
+   FRAME))
+
+; Return the newline-terminated verdict for FRAME
+; (spec/formats.md, sections 6 and 9).
+(ACL2::defun MAIN (FRAME)
+  (JOIN-TEXT (VERDICT-FOR-FRAME FRAME)
+             (COERCE (CONS (CODE-CHAR (LINE-FEED-BYTE)) (QUOTE NIL))
+                     (QUOTE STRING))))

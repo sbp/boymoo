@@ -86,7 +86,8 @@ for book in $books; do
         cp "$source" "$lock/source" && rm -f "$cert" && mv "$lock/source" "$copy" || exit 2
     fi
     if [ -n "$pending" ] || [ ! -s "$cert" ] || [ "$copy" -nt "$cert" ] ||
-       [ "$l1_package" -nt "$cert" ] || [ "$dependency.cert" -nt "$cert" ]; then
+       [ "$l1_package" -nt "$cert" ] || [ "$l1_source/ORDER" -nt "$cert" ] ||
+       [ "$dependency.cert" -nt "$cert" ]; then
         rm -f "$cert" "$l1_acl2/$book.fasl" || exit 2
         pending="${pending:+$pending }$book"
     else

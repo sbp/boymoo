@@ -1,9 +1,9 @@
 ; light-to-core.core: a compiler from ACL2 Light to ACL2 Core, written in
 ; ACL2 Core.
 ;
-; ACL2 Light is the dialect of ACL2 in which Boymoo's components are
-; written: the books of checker/, of compiler/ and of prover/, each with its
-; package.lsp. ACL2 8.7 admits every ACL2 Light document as written, with
+; ACL2 Light is the dialect of ACL2 used by the compiler and prover
+; books. The checker is written in ACL2 Core. ACL2 8.7 admits every ACL2
+; Light document as written, with
 ; its native package declarations and book dependencies. This compiler
 ; writes ACL2 Core program events from those definitions. It writes the
 ; translated body ACL2 stores for a logic-mode function and the executable

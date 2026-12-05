@@ -17,7 +17,7 @@ The last book of each set is `open`: `prover/SET/open.lisp`, and `prover/open.li
 (SET-api-prove-all library cases)                    the list of the answers
 ```
 
-`library`, `earlier` and `aids` are lists of forms and `statement` is a form, each in canonical text followed by a line feed (`spec/formats.md`, section 2), as the driver gives them (`prover/driver/forms.lisp`); a string or a character in a form may hold a line feed. `cases` is a list of `(statement earlier aids)`. An answer is the lemmas and definitions that the proof brings and the entry of the statement, or `nil` when the set has no proof, or a failure (`prover/FAILURES.md`).
+`library`, `earlier` and `aids` are lists of forms and `statement` is a form, each in canonical text followed by a line feed (`spec/formats.md`, section 2), as the driver gives them (`prover/driver/forms.lisp`). A string or a character in a form may hold a line feed. `cases` is a list of `(statement earlier aids)`. An answer supplies the local lemmas and definitions and the deductions that the driver assembles into the statement's certificate entry. A set without a proof returns `nil` or a failure (`prover/FAILURES.md`).
 
 1. **The answer is the same object.** `answer` is exactly the value of `(SET-api-prove statement earlier library aids)` for the library the session was opened with, character for character.
 2. **A session only saves work.** `session2` is a session of the same library; it may hold more finished work than `session`. Any session of a library gives the same answers as any other. Only the time differs.
@@ -29,4 +29,4 @@ The last book of each set is `open`: `prover/SET/open.lisp`, and `prover/open.li
 
 ## The test
 
-The driver opens a session for each set with `SET-api-open` and gives it each statement with `SET-api-prove-open`. The test of a set (`prover/CONVENTIONS.md`, "Building and testing") therefore runs those two functions over whole books, one session a book, and has both checkers judge every proof that comes back. `SET-api-prove` and `SET-api-prove-all` are defined from the same two, by rules 1 and 3 above.
+The driver opens a session for each set with `SET-api-open` and gives it each statement with `SET-api-prove-open`. The tests use one session per book and check its resulting certificate with both checker implementations. `SET-api-prove` and `SET-api-prove-all` use the two session functions.

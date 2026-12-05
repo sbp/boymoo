@@ -3,8 +3,8 @@
 # checker in ACL2 Core, compiled (compiler/check.sh), and the JavaScript
 # checker (checker-js/check.sh) judge them.  From the root of the
 # repository, after sh compiler/build-prover.sh and
-# sh compiler/build-checker.sh (prover/README.md, "Library and books").
-# The results are under build/prover/books-compiled/.
+# sh checker/build.sh (prover/README.md, "Library and books").
+# The results are under build/prover/book-certificates/.
 
 set -u
 export LC_ALL=C
@@ -23,7 +23,7 @@ fail() {
 }
 
 library=build/export/library.statements
-work=build/prover/books-compiled
+work=build/prover/book-certificates
 default_proofs=build/prover/library-compiled.proofs
 
 run_bounded() {
@@ -36,6 +36,12 @@ stop_reason() {
         124) printf 'reached its time limit (status 124)' ;;
         *) printf 'stopped with status %s' "$1" ;;
     esac
+}
+
+verdict_text() {
+    IFS= read -r verdict < "$1" &&
+        [ -n "$verdict" ] &&
+        printf '%s\n' "$verdict"
 }
 
 record_book() {
@@ -67,14 +73,14 @@ record_book() {
     status=$?
     core=
     if [ "$status" -ne 0 ]; then core_report=$(stop_reason "$status")
-    elif IFS= read -r core < "$base.core"; then core_report="gave $core"
-    else core=; core_report='wrote no verdict'; fi
+    elif core=$(verdict_text "$base.core"); then core_report="gave $core"
+    else core=; core_report='wrote an invalid verdict'; fi
     BOYMOO_GROUND=spec/ground.txt run_bounded sh checker-js/check.sh "$@" node > "$base.second" 2> "$base.second-errors"
     status=$?
     second=
     if [ "$status" -ne 0 ]; then second_report=$(stop_reason "$status")
-    elif IFS= read -r second < "$base.second"; then second_report="gave $second"
-    else second=; second_report='wrote no verdict'; fi
+    elif second=$(verdict_text "$base.second"); then second_report="gave $second"
+    else second=; second_report='wrote an invalid verdict'; fi
 
     if [ "$core" = accepted ] && [ "$second" = accepted ]; then
         printf 'accepted\n'
@@ -82,13 +88,12 @@ record_book() {
         printf 'unresolved\n'
     fi
     printf 'The ACL2 Core checker %s. The JavaScript checker %s.\n' "$core_report" "$second_report"
-    # The skip entries of the proofs, each read as a form by checks/reader.py.
-    sh canonicaliser/canonicalise.sh -p "$library" -p "$statements" -w skip "$base.proofs" \
-      | python3 -B -c 'import sys; sys.path.insert(0, "checks"); import reader
-packages = reader.packages_of(*(open(name, "rb").read() for name in sys.argv[1:]))
-for word, data in reader.forms(sys.stdin.buffer.read(), packages):
-    print("Unproved obligation " + reader.write(data[0]).decode("latin-1") + ".")' \
-      spec/ground.txt "$library" "$statements"
+    sh forms/forms.sh -p "$library" obligations -k "$library" "$statements" > "$base.obligations" &&
+      python3 -B prover/tools/certificates.py "$base.proofs" spec/ground.txt "$library" "$statements" > "$base.skips" &&
+      awk 'FILENAME == ARGV[1] { statement[FNR] = $1; next }
+           $1 in statement { printf "Unproved obligation at statement %s.\n", statement[$1] }' \
+          "$base.obligations" "$base.skips"
+    rm -f "$base.obligations" "$base.skips"
 }
 
 prove_book() {
@@ -193,7 +198,7 @@ if [ "$summary" -eq 1 ]; then
 fi
 
 [ -x build/compiler/prover ] || fail 'Run sh compiler/build-prover.sh first.'
-[ -x build/compiler/checker ] || fail 'Run sh compiler/build-checker.sh first.'
+[ -x build/compiler/checker ] || fail 'Run sh checker/build.sh first.'
 mkdir -p "$work" || exit 2
 mkdir "$work/lock" || fail "another run holds $work/lock"
 trap 'rmdir "$work/lock"' 0
@@ -213,8 +218,14 @@ fi
 
 for book do rm -f "$work/$book.result"; done
 start=$(date +%s)
-printf '%s\000' "$@" |
+if [ "$jobs" -eq 1 ]; then
+    for book do
+        sh prover/books.sh --prove-book "$all" "$library_proofs" "$seconds" "$book" || exit 2
+    done
+else
+    printf '%s\000' "$@" |
     xargs -0 -P "$jobs" -n 1 sh prover/books.sh --prove-book "$all" "$library_proofs" "$seconds" || exit 2
+fi
 
 if [ "$all" -eq 1 ]; then
     printf 'Book attempts took %s seconds.\n' "$(($(date +%s) - start))"

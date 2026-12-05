@@ -179,7 +179,15 @@ then
     | timeout 600 acl2 > build/choice.log 2>&1
 fi
 
-xargs -n 1 -P "$jobs" sh export/book.sh < "$dir/books.list"
+if [ "$jobs" -eq 1 ]
+then
+  while IFS= read -r book <&3
+  do
+    sh export/book.sh "$book" 3<&-
+  done 3< "$dir/books.list"
+else
+  xargs -n 1 -P "$jobs" sh export/book.sh < "$dir/books.list"
+fi
 end=$(date +%s)
 
 if [ "$mode" = books ]

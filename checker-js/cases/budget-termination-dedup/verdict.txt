@@ -1,1 +1,1 @@
-rejected proofs 2
+provisional skipped 0 assumed 0 given-definitions 0 given-facts 2

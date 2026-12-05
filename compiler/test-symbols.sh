@@ -48,7 +48,6 @@ if [ -z "$compiler" ] && [ -z "${BOYMOO_SUITE-}" ]; then
 fi
 compile_input "$dir/input" > "$dir/executable"
 chmod +x "$dir/executable"
-. checker/quote.sh
 
 check() {
     name=$1

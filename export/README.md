@@ -28,11 +28,11 @@ For `std/strings/strsplit`, the same commands on 2026-12-03 confirmed 40 stateme
 
 Use `sh export/book.sh :library` for the built-in library. On 2026-12-03 its `library.readback` confirmed 4,147 statements and 5,879 program records against ACL2's initial world. These files supply the startup declarations and the library certificate's audit input.
 
-On 2026-12-03, `sh export/run.sh -b -j 1 -o OUTPUT` exported all 460 ordinary books in 467 seconds. Every book's `.readback` file records agreement for both its statements and its program. Fresh ACL2 8.7 admitted 388 of the 460 matching program files with proofs enabled. It admitted 117 statements files with proofs enabled and 331 on recorded statements retries. The admission ledgers record the remaining 72 program and 12 statements refusals. `sh checks/run.sh admission-exports` runs the admission scope on the exports in `build/export/`.
+`sh export/run.sh -b -j 1` exports the 460 ordinary books in `export/books.txt`. Each `.readback` gives the agreement counts with ACL2's world. Check native admission with `sh checks/run.sh admission-exports K 5` for each `K` from 1 to 5. On 2026-12-05, `sh test.sh --jobs 1 --only checks.admission.exports` ran those five shares and admitted all 920 documents. ACL2 admitted all 460 programs and 117 statements with proofs enabled. The remaining 343 statements admitted on the recorded retry.
 
-On the same date, `sh export/run.sh -b -j 1 -o OUTPUT BOOK...` and `python3 -B checks/admission.py --timeout 12 PROGRAM...` verified the 30 ordinary programs that carry the scoped arithmetic lemmas for `POWER-OF-2-HELPER`. ACL2 admitted that definition in all 30 and admitted 21 complete programs with proofs enabled. The other nine reached the `PRIME-FACTORS-2` measure. Fresh exports of the nine books using the guarded Cowles witnesses or the well-founded relation theorem admitted their statements on recorded retries with `python3 -B checks/admission.py --timeout 12 --allow-skipped-proofs STATEMENTS...`. These results, applied to the corresponding rows of the complete scan, give 409 admitted programs and 453 admitted statements. The remaining refusals number 51 programs and seven statements.
-
-On 2026-12-03, `sh export/proofs/round-trip.sh` certified 21 books and passed its 20 tests. It compared the 4,147 startup statements and the actual `std/strings/pretty` statements with their native package context.
+Run `sh export/proofs/round-trip.sh` to certify the round-trip
+proofs against the checker reader. The script checks the library and
+`std/strings/pretty` statements when their exports are present.
 
 ## The files
 
@@ -129,7 +129,13 @@ For the library, `bx-export-library` takes the world from the session, asks the 
 
 ## What the proofs rest on
 
-- **The round trip.** `checker/read.lisp` does not give back an ACL2 symbol as it is: it holds the symbol whose text is `P::N` as the symbol of the package `BOYMOO` whose name is that text, and `COMMON-LISP::NIL` and `COMMON-LISP::T` as `NIL` and `T`; and it reads a form against the packages declared before it, refusing a symbol whose package is not declared or that its package imports. So the theorems relate the printer's text of a datum to the reader's form of that datum, given packages that declare every symbol in it, rather than to the datum itself; that form determines the datum (`rt-datum-form-injective`). The text with bare symbols is read with a current package, so its theorem also needs the reader's record of that package to agree with the names that ACL2 imports into it (`rt-parse-printed-form-in`); and the theorem about a whole text, `(in-package "ACL2")` and then each form by `bm-form-in`, as the exporter writes it, is about the checker's functions that find the forms of a text and carry its current package (`rt-read-printed-acl2-text`).
+- **The round trip.** The reader in `checker/src/reader.core` resolves
+  printed symbols against the declared packages and their imports. A
+  package with a native anchor supplies native ACL2 symbols. For other
+  packages the reader interns a name that encodes the package length, the
+  package bytes and the symbol name. The printer's canonical spellings
+  and spellings with bare symbols are checked in their corresponding
+  package contexts. [Round-trip theorems and tests](proofs/round-trip.md)
 - **What the world is.** Faithfulness is stated against ACL2's properties as the core reads them: `getprop` on the world, a list of triples, and the event tuples, whose shape (section 0) is ACL2's convention and no theorem of ACL2's. Completeness rests on the same: the names an event introduces are its `namex`. The theorems take the shapes they need as hypotheses, which their scripts test on ACL2's worlds.
 - **The bounds.** The bound of the walk of the library is proved to be large enough (`structure-walk-library-fuel-suffices`). The theorems have no hypothesis about the other three bounds: what those functions give is compared with the world, or checked for order, or, for `bx-fresh-name`, gives a note when the bound is reached.
 - **The guards.** The core takes the world and data read from it; verifying its guards needs that these have the shapes ACL2 gives them (true lists, symbols, terms), which ACL2 keeps as invariants of its world and does not state. The guards of the entries state them, with the predicates named above, and ACL2 proves that every call the core makes from there meets the guard of the function called; whether a world meets the guards of the entries is tested, not proved.
