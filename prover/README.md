@@ -28,7 +28,7 @@ driver's entry in `compiler/prover-entry.lisp` to
 compiles the prover. `PROVER_HEAP_LIMIT` sets the size of each copying
 space at build time in MiB, with a default of 1024.
 
-On 2026-12-05 from 11:14:57 to 11:16:51 at UTC+02:00, the two
+On 2026-12-06 between 15:17:23 and 15:28:27 at UTC+02:00, the two
 commands above certified and exported the books and built the
 executable with the default heap limit.
 
@@ -47,14 +47,28 @@ of an ordinary library and can replace unverified obligations with
 `(skip)`. The script exits with status 1 on a malformed frame, a driver
 failure or a rejected checked certificate.
 
-The writer visits the premises of each step in order and emits
-relative references. It tracks the literals that survive contraction.
-A rewrite uses the corresponding surviving position. When a cut or
-rewrite removes or replaces one of several copies of its pivot,
-weakening restores the copies the deduction needs. The driver encloses
-these deductions in `by` and `lemma` entries after the tactic sets have
-resolved the names of local facts. A termination entry gives the
-measure and the proofs of its obligations in order.
+The writer visits each step's premises, the subject of a rewrite before
+its equation, and emits relative references. It records the conclusion
+that the checker computes for each deduction, and cuts and rewrites name
+their literals by position in it, so a weakening that only reorders or
+repeats literals, or drops `'NIL`, is not written. A rewrite with a
+symmetric equality is written right to left with rule 9 and the equality
+itself. A cut or rewrite whose premise is an instantiation, directly or
+through a cut, cites the uninstantiated premise when the rules' own
+matches give the same conclusion; a cut that matches its negative
+premise is written with rule 10. A model of the checker's match, cut and
+rewrite decides, so an instantiation stays when it binds a variable that
+no match can. A term operand, or an argument of it at any depth, that
+stands in one of the last eight conclusions or in the goal (the written
+literals of a lemma, or the formula of a theorem) is written as a term
+reference when that has fewer tokens. When a cut or rewrite removes or
+replaces one of several copies of its pivot, a weakening restores the
+copies the deduction needs. The driver encloses these deductions in `by`
+and `lemma` entries after the tactic sets have resolved the names of
+local facts. A termination entry gives the measure and the proofs of its
+obligations in order. The certificate begins with `(in-package "ACL2")`,
+and a symbol whose name, read alone in package `ACL2`, gives that symbol
+is written by its name alone (`spec/formats.md`, section 2).
 
 [Driver interface](driver/OUTSIDE.md)
 
@@ -85,18 +99,20 @@ uses its preceding declarations as the context for both generation and
 the startup audit. For an exported book, the checker audits the native
 initial library and then checks the book. The example uses the driver's
 checked generation. The deduction fixtures exercise contraction,
-repeated pivots, equivalent datum spellings, local entries, constraints
-and induction.
+repeated pivots, equivalent datum spellings, local entries, constraints,
+induction, rule-9 rewrites, cuts that cite an uninstantiated fact
+under rules 4 and 10, a rewrite through such a cut, and instantiations
+that a rewrite's match cannot make.
 
 For a tactic set, use `sh prover/driver/test.sh --record --sets SET TABLE`.
 T1 uses `prover/expected.tsv` and the other sets use their own
 `expected.tsv`.
 
-On 2026-12-05 at 11:19 +0200, `sh prover/driver/test.sh --row 1`
+On 2026-12-06 at 15:37 +0200, `sh prover/driver/test.sh --row 1`
 matched the example's one proved obligation and its `accepted` verdict
 on all three execution paths.
 
-On 2026-12-05 from 12:30:54 to 12:39:47 at UTC+02:00,
+On 2026-12-06 from 15:28:37 to 15:37:08 at UTC+02:00,
 `PROVER_TEST_JOBS=1 sh prover/test-all.sh` passed all 52 rows of the
 driver and eleven tactic tables.
 

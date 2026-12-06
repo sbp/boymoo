@@ -244,18 +244,36 @@
 (defun proof-unique (items)
   (proof-unique-items items nil))
 
-; An emitted step records its absolute number, the clause the checker
-; will see, and whether that clause is the contraction of its step clause.
-; The traversal holds the step table, the reversed forms, and the
-; next absolute number. References in a form count back from that number.
+(defun proof-bindings-table (pairs bindings)
+  (if (endp pairs)
+      bindings
+    (proof-bindings-table (cdr pairs)
+                         (table-put bindings (caar pairs) (cadar pairs)))))
+
+; The serializer writes the deductions of a Step as the checker reads
+; them. An emitted step records its absolute number and the clause that
+; the checker concludes for it, which has the literals of the step's
+; clause, perhaps in another order and with 'NIL. The traversal holds the
+; step table, the reversed forms, and the next absolute number.
+; References in a form count back from that number.
 (defun proof-deduction-next (traversal)
   (caddr traversal))
 
 (defun proof-deduction-add-form (form traversal)
-  (list (car traversal) (cons form (cadr traversal)) (1+ (proof-deduction-next traversal))))
+  (list* (car traversal) (cons form (cadr traversal)) (1+ (proof-deduction-next traversal))
+         (cdddr traversal)))
 
 (defun proof-deduction-reference (entry traversal)
   (- (proof-deduction-next traversal) (car entry)))
+
+; Add FORM, the deduction of STEP whose conclusion is CLAUSE, and give
+; (entry . traversal).
+(defun proof-deduction-record (step form clause traversal)
+  (if (failure-p form)
+      form
+    (let ((entry (list (proof-deduction-next traversal) clause))
+          (written (proof-deduction-add-form form traversal)))
+      (cons entry (cons (acons step entry (car written)) (cdr written))))))
 
 ; The datum writer spells both representations of 1 and NIL alike.
 ; Compare the printed data without constructing text for each comparison.
@@ -277,6 +295,14 @@
              (proof-deduction-datum-equal literal (car clause))) index)
         (t (proof-deduction-literal-position literal (cdr clause) (1+ index)))))
 
+(defun proof-deduction-count (literal clause)
+  (cond ((endp clause) 0)
+        ((or (equal literal (car clause))
+             (proof-deduction-datum-equal literal (car clause)))
+         (1+ (proof-deduction-count literal (cdr clause))))
+        (t (proof-deduction-count literal (cdr clause)))))
+
+; The contraction of a clause: the first occurrence of each literal.
 (defun proof-deduction-new-literals (clause seen)
   (if (endp clause)
       nil
@@ -285,21 +311,18 @@
           (proof-deduction-new-literals (cdr clause) seen)
         (cons literal (proof-deduction-new-literals (cdr clause) (cons literal seen)))))))
 
-; If a rule removes or replaces one occurrence of a repeated pivot, the
-; other occurrences belong to its conclusion. Restore the premise before
-; applying the rule when contraction removed any of those occurrences.
-(defun proof-deduction-restore (original entry position traversal)
-  (let ((literal (nth (1- position) original)))
-    (if (and (caddr entry)
-             (or (posp (proof-deduction-literal-position literal (nthcdr position original) 1))
-                 (< (proof-deduction-literal-position literal original 1) position)))
-        (let ((form (proof-form "subsume"
-                               (cons (proof-deduction-reference entry traversal) original))))
-          (if (failure-p form)
-              form
-            (cons (list (proof-deduction-next traversal) original nil)
-                  (proof-deduction-add-form form traversal))))
-      (cons entry traversal))))
+; Whether every literal of CLAUSE other than 'NIL is in CONCLUSION.
+(defun proof-deduction-covered-p (clause conclusion)
+  (cond ((endp clause) t)
+        ((or (proof-deduction-datum-equal (car clause) *proof-false*)
+             (posp (proof-deduction-literal-position (car clause) conclusion 1)))
+         (proof-deduction-covered-p (cdr clause) conclusion))
+        (t nil)))
+
+(defun proof-deduction-repeats-p (clause)
+  (and (consp clause)
+       (or (posp (proof-deduction-literal-position (car clause) (cdr clause) 1))
+           (proof-deduction-repeats-p (cdr clause)))))
 
 (defun proof-deduction-remove-literal (clause position)
   (declare (xargs :measure (acl2-count clause)))
@@ -307,118 +330,779 @@
         ((equal position 1) (cdr clause))
         (t (cons (car clause) (proof-deduction-remove-literal (cdr clause) (1- position))))))
 
-(defun proof-deduction-replace-literal (clause position literal duplicate)
+(defun proof-deduction-put-literal (clause position literal)
   (declare (xargs :measure (acl2-count clause)))
   (cond ((endp clause) nil)
-        ((< 1 position)
-         (cons (car clause) (proof-deduction-replace-literal
-                             (cdr clause) (1- position) literal (1- duplicate))))
-        ((< 1 duplicate)
-         (cons literal (proof-deduction-remove-literal (cdr clause) (1- duplicate))))
-        (t (cons literal (cdr clause)))))
+        ((equal position 1) (cons literal (cdr clause)))
+        (t (cons (car clause) (proof-deduction-put-literal (cdr clause) (1- position) literal)))))
 
-; A distinct subject requires only a search for the new literal. Keep
-; the earlier copy, then append each side condition at its first position.
-(defun proof-deduction-rewrite-clause (clause position literal sides)
-  (let* ((duplicate (proof-deduction-literal-position literal clause 1))
-         (rewritten (if (and (posp duplicate) (< duplicate position))
-                        (proof-deduction-remove-literal clause position)
-                      (proof-deduction-replace-literal
-                       clause position literal (if (zp duplicate) position duplicate)))))
-    (if (endp sides)
-        rewritten
-      (append rewritten (proof-deduction-new-literals sides rewritten)))))
+; The number of tokens, atoms and lists, of the text of TERM, or BOUND
+; when it has at least that many.
+(mutual-recursion
+ (defun proof-deduction-tokens (term bound)
+   (declare (xargs :measure (1+ (* 2 (acl2-count term)))))
+   (cond ((zp bound) 0)
+         ((and (consp term) (proof-compound term))
+          (min bound (1+ (proof-deduction-tokens-list term (1- bound)))))
+         (t 1)))
+ (defun proof-deduction-tokens-list (terms bound)
+   (declare (xargs :measure (* 2 (acl2-count terms))))
+   (if (or (atom terms) (zp bound))
+       0
+     (let ((first (proof-deduction-tokens (car terms) bound)))
+       (+ first (proof-deduction-tokens-list (cdr terms) (- bound first)))))))
+
+; Whether the term reference REFERENCE has fewer tokens than TERM, which
+; has TOKENS of them: a reference (P L J...) is a list of integers.
+(defun proof-deduction-shorter-p (reference tokens)
+  (< (1+ (len reference)) tokens))
+
+; A term operand that stands at PATH in the conclusion of ENTRY is written
+; as the term reference (P . PATH) when that is the shorter
+; (spec/formats.md, section 6, "Term references").
+(defun proof-deduction-term-or-reference (term entry path traversal)
+  (let ((reference (cons (proof-deduction-reference entry traversal) path)))
+    (if (and (consp term)
+             (proof-compound term)
+             (proof-deduction-shorter-p reference (proof-deduction-tokens term 64)))
+        reference
+      term)))
+
+; The argument positions that lead to the first occurrence of TERM in
+; SUBJECT, outside quotations and lambda bodies, or :none.
+(mutual-recursion
+ (defun proof-deduction-find (term subject)
+   (declare (xargs :measure (acl2-count subject)))
+   (cond ((proof-deduction-datum-equal term subject) nil)
+         ((or (not (consp subject))
+              (not (proof-compound subject))
+              (equal (car subject) *proof-quote*))
+          :none)
+         (t (proof-deduction-find-list term (cdr subject) 1))))
+ (defun proof-deduction-find-list (term subjects index)
+   (declare (xargs :measure (acl2-count subjects)))
+   (if (endp subjects)
+       :none
+     (let ((found (proof-deduction-find term (car subjects))))
+       (if (eq found :none)
+           (proof-deduction-find-list term (cdr subjects) (1+ index))
+         (cons index found))))))
+
+; The path (L J...) of the first occurrence of TERM in CLAUSE, or nil.
+(defun proof-deduction-find-clause (term clause index)
+  (if (endp clause)
+      nil
+    (let ((found (proof-deduction-find term (car clause))))
+      (if (eq found :none)
+          (proof-deduction-find-clause term (cdr clause) (1+ index))
+        (cons index found)))))
+
+; (entry . path) for TERM in one of the conclusions of the COUNT steps
+; recorded last, or nil.
+(defun proof-deduction-find-recent (term table count)
+  (if (or (zp count) (endp table))
+      nil
+    (let ((found (proof-deduction-find-clause term (cadr (cdar table)) 1)))
+      (if found
+          (cons (cdar table) found)
+        (proof-deduction-find-recent term (cdr table) (1- count))))))
+
+; A term reference to an occurrence of TERM in the goal or in one of the
+; conclusions of the last eight steps recorded, or nil.
+(defun proof-deduction-locate (term traversal)
+  (let ((in-goal (proof-deduction-find-clause term (cadddr traversal) 1)))
+    (if in-goal
+        (cons 0 in-goal)
+      (let ((recent (proof-deduction-find-recent term (car traversal) 8)))
+        (and recent
+             (cons (proof-deduction-reference (car recent) traversal) (cdr recent)))))))
+
+; A term of 5 tokens or more that stands in the goal or in a recent
+; conclusion is written as a term reference to it, when that is the
+; shorter.
+(defun proof-deduction-whole-reference (term traversal)
+  (if (not (and (consp term) (proof-compound term)))
+      term
+    (let* ((tokens (proof-deduction-tokens term 64))
+           (reference (and (< 4 tokens) (proof-deduction-locate term traversal))))
+      (if (and reference (proof-deduction-shorter-p reference tokens))
+          reference
+        term))))
+
+; A term operand is a reference as a whole, or else each of its
+; arguments, at any depth, may be one.
+(mutual-recursion
+ (defun proof-deduction-shared-term (term traversal)
+   (declare (xargs :measure (acl2-count term)))
+   (let ((whole (proof-deduction-whole-reference term traversal)))
+     (if (or (not (equal whole term))
+             (not (and (consp term) (proof-compound term)))
+             (equal (car term) *proof-quote*)
+             (< (proof-deduction-tokens term 6) 6))
+         whole
+       (cons (car term) (proof-deduction-shared-arguments (cdr term) traversal)))))
+ (defun proof-deduction-shared-arguments (terms traversal)
+   (declare (xargs :measure (acl2-count terms)))
+   (if (atom terms)
+       terms
+     (cons (proof-deduction-shared-term (car terms) traversal)
+           (proof-deduction-shared-arguments (cdr terms) traversal)))))
+
+(defun proof-deduction-shared-pairs (pairs traversal)
+  (if (endp pairs)
+      nil
+    (cons (list (caar pairs) (proof-deduction-shared-term (cadar pairs) traversal))
+          (proof-deduction-shared-pairs (cdr pairs) traversal))))
+
+(defun proof-deduction-weaken-operands (clause entry traversal)
+  (if (endp clause)
+      nil
+    (let ((position (proof-deduction-literal-position (car clause) (cadr entry) 1)))
+      (cons (if (posp position)
+                (proof-deduction-term-or-reference (car clause) entry (list position) traversal)
+              (proof-deduction-shared-term (car clause) traversal))
+            (proof-deduction-weaken-operands (cdr clause) entry traversal)))))
+
+; A rule-3 weakening of the conclusion of ENTRY to CLAUSE. A literal of
+; CLAUSE that the premise has is a reference to it.
+(defun proof-deduction-weaken-form (entry clause traversal)
+  (proof-form "subsume" (cons (proof-deduction-reference entry traversal)
+                              (proof-deduction-weaken-operands clause entry traversal))))
+
+; A cut or rewrite removes or replaces one occurrence of its pivot, and
+; the Step keeps the other occurrences. When the premise's conclusion has
+; fewer of them, weaken it to the Step's clause first.
+(defun proof-deduction-restore (original entry position traversal)
+  (let ((literal (nth (1- position) original)))
+    (if (and (< 1 (proof-deduction-count literal original))
+             (< (proof-deduction-count literal (cadr entry)) 2))
+        (let ((form (proof-deduction-weaken-form entry original traversal)))
+          (if (failure-p form)
+              form
+            (cons (list (proof-deduction-next traversal) original)
+                  (proof-deduction-add-form form traversal))))
+      (cons entry traversal))))
+
+(defun proof-deduction-instance (clause pairs)
+  (let ((literals (proof-subst-arguments clause (proof-bindings-table pairs nil))))
+    (if (failure-p literals) literals (proof-deduction-new-literals literals nil))))
+
+; The variables of a term, outside quotations and lambda bodies.
+(mutual-recursion
+ (defun proof-deduction-variables (term found)
+   (declare (xargs :measure (acl2-count term)))
+   (cond ((not (proof-compound term))
+          (if (member-equal term found) found (cons term found)))
+         ((endp term) found)
+         ((equal (car term) *proof-quote*) found)
+         (t (proof-deduction-variables-list (cdr term) found))))
+ (defun proof-deduction-variables-list (terms found)
+   (declare (xargs :measure (acl2-count terms)))
+   (if (endp terms)
+       found
+     (proof-deduction-variables-list (cdr terms)
+                                     (proof-deduction-variables (car terms) found)))))
+
+; The argument positions that lead to the first occurrence of VARIABLE in
+; TERM, or :none.
+(mutual-recursion
+ (defun proof-deduction-variable-path (term variable)
+   (declare (xargs :measure (acl2-count term)))
+   (cond ((not (proof-compound term)) (if (equal term variable) nil :none))
+         ((endp term) :none)
+         ((equal (car term) *proof-quote*) :none)
+         (t (proof-deduction-variable-path-list (cdr term) variable 1))))
+ (defun proof-deduction-variable-path-list (terms variable index)
+   (declare (xargs :measure (acl2-count terms)))
+   (if (endp terms)
+       :none
+     (let ((path (proof-deduction-variable-path (car terms) variable)))
+       (if (eq path :none)
+           (proof-deduction-variable-path-list (cdr terms) variable (1+ index))
+         (cons index path))))))
+
+(defun proof-deduction-pair-values (pairs)
+  (if (endp pairs)
+      nil
+    (cons (cadar pairs) (proof-deduction-pair-values (cdr pairs)))))
+
+(defun proof-deduction-equation-p (literal)
+  (and (proof-is-call literal *proof-equal*)
+       (equal (len literal) 3)))
+
+; Whether a rewrite whose equation is STEP, an instantiation, concludes
+; the same with the instantiated Step in its place. Rules 5 and 9 match
+; the side SIDE of the equation, 1 the left and 2 the right, and bind its
+; variables as the instantiation does when the instantiation binds only
+; those variables, puts none of the others into them, and makes no other
+; literal equal to the equation.
+(defun proof-deduction-matched-instance-p (step side)
+  (let* ((data (proof-step-data step))
+         (premise (car data))
+         (pairs (cadr data)))
+    (and (consp data)
+         (proof-step-p premise)
+         (consp (proof-step-clause premise))
+         (consp (proof-step-clause step))
+         (let* ((clause (proof-step-clause premise))
+                (equation (car clause)))
+           (and (proof-deduction-equation-p equation)
+                (let* ((inside (proof-deduction-variables (nth side equation) nil))
+                       (outside (set-difference-equal
+                                 (proof-deduction-variables-list clause nil) inside)))
+                  (and (subsetp-equal (strip-cars pairs) inside)
+                       (not (intersectp-equal
+                             outside
+                             (proof-deduction-variables-list
+                              (proof-deduction-pair-values pairs) nil)))
+                       (let ((instance (proof-step-clause step)))
+                         (zp (proof-deduction-literal-position
+                              (car instance) (cdr instance) 1))))))))))
+
+; Whether EQUALITY is the symmetric equality of proof-proof-symmetric: a
+; rewrite at (1 1) of a reflexive equality (EQUAL A A) with a Step whose
+; first literal is (EQUAL A B). Rule 9 rewrites with that Step itself.
+(defun proof-deduction-symmetric-p (equality)
+  (and (proof-step-p equality)
+       (equal (proof-step-word equality) "substitute")
+       (let ((data (proof-step-data equality)))
+         (and (consp data)
+              (consp (cdr data))
+              (proof-step-p (car data))
+              (proof-step-p (cadr data))
+              (equal (cddr data) '(1 1))
+              (let ((reflexive (proof-step-clause (cadr data)))
+                    (equation (car (proof-step-clause (car data)))))
+                (and (consp reflexive)
+                     (endp (cdr reflexive))
+                     (proof-deduction-equation-p (car reflexive))
+                     (equal (cadr (car reflexive)) (caddr (car reflexive)))
+                     (proof-deduction-equation-p equation)
+                     (equal (cadr equation) (cadr (car reflexive)))))))))
 
 (defun proof-deduction-cut (step premises traversal)
   (let* ((data (proof-step-data step))
-         (first (proof-deduction-restore (proof-step-clause (car data)) (car premises) 1 traversal))
+         (positive (proof-step-clause (car data)))
+         (negative (proof-step-clause (cadr data)))
+         (first (proof-deduction-restore positive (car premises) 1 traversal))
          (second (and (not (failure-p first))
-                      (proof-deduction-restore (proof-step-clause (cadr data))
-                                               (cadr premises) 1 (cdr first)))))
+                      (proof-deduction-restore negative (cadr premises) 1 (cdr first)))))
     (cond ((failure-p first) first)
           ((failure-p second) second)
-          (t (let ((traversal (cdr second)))
-               (list (list (proof-deduction-reference (car first) traversal)
-                           (proof-deduction-reference (car second) traversal))
-                     (proof-deduction-new-literals (proof-step-clause step) nil) t traversal))))))
+          (t (let* ((traversal (cdr second))
+                    (left (car first))
+                    (right (car second))
+                    (i (proof-deduction-literal-position (car positive) (cadr left) 1))
+                    (j (proof-deduction-literal-position (car negative) (cadr right) 1))
+                    (references (list (proof-deduction-reference left traversal)
+                                      (proof-deduction-reference right traversal))))
+               (if (or (zp i) (zp j))
+                   '(:failure "deduction" "cut literal")
+                 (proof-deduction-record
+                  step
+                  (proof-form "cut" (if (and (equal i 1) (equal j 1))
+                                        references
+                                      (append references (list i j))))
+                  (proof-deduction-new-literals
+                   (append (proof-deduction-remove-literal (cadr left) i)
+                           (proof-deduction-remove-literal (cadr right) j))
+                   nil)
+                  traversal)))))))
 
-(defun proof-deduction-rewrite (step premises traversal)
-  (let* ((data (proof-step-data step))
-         (path (cddr data))
-         (position (car path))
-         (original (proof-step-clause (cadr data))))
-    (if (not (and (posp position) (<= position (len original))))
-        (proof-index-failure)
-      (let* ((equation (proof-deduction-restore (proof-step-clause (car data))
-                                                (car premises) 1 traversal))
-             (subject (and (not (failure-p equation))
-                           (proof-deduction-restore original (cadr premises)
-                                                    position (cdr equation)))))
-        (cond ((failure-p equation) equation)
-              ((failure-p subject) subject)
-              (t (let* ((traversal (cdr subject))
-                        (subject-entry (car subject))
-                        (subject-clause (cadr subject-entry))
-                        (clause (proof-step-clause step))
-                        (new-position (if (caddr subject-entry)
-                                          (proof-deduction-literal-position
-                                           (nth (1- position) original) subject-clause 1)
-                                        position)))
-                   (list (list* (proof-deduction-reference (car equation) traversal)
-                                (proof-deduction-reference subject-entry traversal)
-                                new-position (cdr path))
-                         (if (caddr subject-entry)
-                             (proof-deduction-rewrite-clause
-                              subject-clause new-position (nth (1- position) clause)
-                              (cdr (cadar equation)))
-                           (proof-deduction-new-literals clause nil))
-                         t traversal))))))))
-
-(defun proof-deduction-operands (step operands traversal)
+; A weakening whose clause has no literal outside its premise's
+; conclusion is written as nothing: the deductions that use it take the
+; positions of the literals in that conclusion.
+(defun proof-deduction-emit (step operands traversal)
   (let ((word (proof-step-word step))
         (clause (proof-step-clause step)))
     (cond ((equal word "cut") (proof-deduction-cut step operands traversal))
-          ((equal word "substitute") (proof-deduction-rewrite step operands traversal))
           ((equal word "instantiate")
-           (list (cons (proof-deduction-reference (car operands) traversal) (cdr operands))
-                 (proof-deduction-new-literals clause nil) t traversal))
+           (let ((premise (car operands)))
+             (proof-deduction-record
+              step
+              (proof-form word (list (proof-deduction-reference premise traversal)
+                                     (proof-deduction-shared-pairs (cadr operands) traversal)))
+              (proof-deduction-instance (cadr premise) (cadr operands))
+              traversal)))
           ((equal word "subsume")
-           (list (cons (proof-deduction-reference (car operands) traversal) (cdr operands))
-                 clause nil traversal))
+           (let ((premise (car operands)))
+             (if (and (proof-deduction-covered-p clause (cadr premise))
+                      (not (proof-deduction-repeats-p (cadr premise))))
+                 (cons premise (cons (acons step premise (car traversal)) (cdr traversal)))
+               (proof-deduction-record
+                step (proof-deduction-weaken-form premise clause traversal) clause traversal))))
           ((equal word "induct")
-           (list (list* (proof-deduction-reference (car operands) traversal)
-                        (proof-deduction-reference (cadr operands) traversal) (cddr operands))
-                 clause nil traversal))
-          ((member-equal word '("fact" "beta" "compute"))
-           (list operands clause nil traversal))
+           (proof-deduction-record
+            step
+            (proof-form word (list* (proof-deduction-reference (car operands) traversal)
+                                    (proof-deduction-reference (cadr operands) traversal)
+                                    (cddr operands)))
+            clause traversal))
+          ((equal word "fact")
+           (proof-deduction-record step (proof-form word operands) clause traversal))
+          ((member-equal word '("beta" "compute"))
+           (proof-deduction-record
+            step (proof-form word (list (proof-deduction-shared-term (car operands) traversal)))
+            clause traversal))
           (t '(:failure "deduction" "unknown proof step")))))
 
-(defun proof-deduction-emit (step operands traversal)
-  (let ((parts (proof-deduction-operands step operands traversal)))
-    (if (failure-p parts)
-        parts
-      (let ((form (proof-form (proof-step-word step) (car parts)))
-            (traversal (cadddr parts)))
-        (if (failure-p form)
-            form
-          (let* ((entry (list (proof-deduction-next traversal) (cadr parts) (caddr parts)))
-                 (written (proof-deduction-add-form form traversal)))
-            (cons entry (cons (acons step entry (car written)) (cdr written)))))))))
+; The pairs of an instantiation whose equation is matched at PATH in the
+; conclusion of ENTRY: a value that stands there is a term reference.
+(defun proof-deduction-matched-pairs (pairs matched entry path traversal)
+  (if (endp pairs)
+      nil
+    (let* ((pair (car pairs))
+           (inner (proof-deduction-variable-path matched (car pair))))
+      (cons (if (eq inner :none)
+                (list (car pair) (proof-deduction-shared-term (cadr pair) traversal))
+              (list (car pair)
+                    (proof-deduction-term-or-reference
+                     (cadr pair) entry (append path inner) traversal)))
+            (proof-deduction-matched-pairs (cdr pairs) matched entry path traversal)))))
 
+; The rewrite's conclusion: the subject's conclusion with LITERAL at
+; POSITION, then the rest of the equation's conclusion, instantiated by
+; PAIRS when the rewrite's match stands for an instantiation.
+(defun proof-deduction-rewritten (subject position literal equation index pairs)
+  (let* ((rest (proof-deduction-remove-literal equation index))
+         (sides (if (endp pairs)
+                    rest
+                  (proof-subst-arguments rest (proof-bindings-table pairs nil)))))
+    (if (failure-p sides)
+        sides
+      (proof-deduction-new-literals
+       (append (proof-deduction-put-literal subject position literal) sides)
+       nil))))
+
+(defun proof-deduction-rewrite-shape-p (step)
+  (let ((data (proof-step-data step)))
+    (and (proof-step-p step)
+         (consp data)
+         (consp (cdr data))
+         (proof-step-p (car data))
+         (proof-step-p (cadr data))
+         (posp (car (cddr data)))
+         (<= (car (cddr data)) (len (proof-step-clause (cadr data)))))))
+
+; After the subject of a rewrite is visited: (target path . traversal),
+; where target is the subject's entry and path the place of the rewrite
+; in its conclusion.
+(defun proof-deduction-prepare-subject (step visited)
+  (if (failure-p visited)
+      visited
+    (let* ((data (proof-step-data step))
+           (original (proof-step-clause (cadr data)))
+           (place (cddr data))
+           (position (car place))
+           (restored (proof-deduction-restore original (car visited) position (cdr visited))))
+      (if (failure-p restored)
+          restored
+        (let ((literal (proof-deduction-literal-position
+                        (nth (1- position) original) (cadr (car restored)) 1)))
+          (if (zp literal)
+              '(:failure "deduction" "rewrite literal")
+            (list* (car restored) (cons literal (cdr place)) (cdr restored))))))))
+
+(defun proof-deduction-matched-p (source side)
+  (and (proof-step-p source)
+       (equal (proof-step-word source) "instantiate")
+       (proof-deduction-matched-instance-p source side)))
+
+; How the equation CITED of a rewrite is written: :term for a beta or
+; computation step whose term is the rewritten subterm, :pairs for an
+; instantiation whose matched side is it, and :plain otherwise.
+(defun proof-deduction-cited-mode (cited side matched table)
+  (let ((word (proof-step-word cited))
+        (data (proof-step-data cited)))
+    (cond ((or matched (not (proof-step-p cited)) (not (consp data))
+               (assoc-equal cited table))
+           :plain)
+          ((and (equal side 1) (member-equal word '("beta" "compute"))) :term)
+          ((and (equal word "instantiate") (proof-step-p (car data))) :pairs)
+          (t :plain))))
+
+(defun proof-deduction-emit-term (cited prepared)
+  (let ((target (car prepared))
+        (path (cadr prepared))
+        (traversal (cddr prepared)))
+    (proof-deduction-record
+     cited
+     (proof-form (proof-step-word cited)
+                 (list (proof-deduction-term-or-reference
+                        (car (proof-step-data cited)) target path traversal)))
+     (proof-step-clause cited)
+     traversal)))
+
+(defun proof-deduction-emit-pairs (cited side prepared premise)
+  (if (failure-p premise)
+      premise
+    (let* ((traversal (cdr premise))
+           (data (proof-step-data cited))
+           (pairs (cadr data)))
+      (proof-deduction-record
+       cited
+       (proof-form "instantiate"
+                   (list (proof-deduction-reference (car premise) traversal)
+                         (proof-deduction-matched-pairs
+                          pairs (nth side (car (proof-step-clause (car data))))
+                          (car prepared) (cadr prepared) traversal)))
+       (proof-deduction-instance (cadr (car premise)) pairs)
+       traversal))))
+
+; The rewrite STEP with the equation CITED, written by EQUATION.
+(defun proof-deduction-rewrite-finish (step cited backward matched source prepared equation)
+  (if (failure-p equation)
+      equation
+    (let ((restored (proof-deduction-restore (proof-step-clause cited) (car equation) 1
+                                             (cdr equation))))
+      (if (failure-p restored)
+          restored
+        (let* ((traversal (cdr restored))
+               (entry (car restored))
+               (target (car prepared))
+               (path (cadr prepared))
+               (position (car (cddr (proof-step-data step))))
+               (index (proof-deduction-literal-position
+                       (car (proof-step-clause cited)) (cadr entry) 1))
+               (clause (proof-deduction-rewritten
+                        (cadr target) (car path) (nth (1- position) (proof-step-clause step))
+                        (cadr entry) index (and matched (cadr (proof-step-data source)))))
+               (references (list (proof-deduction-reference entry traversal)
+                                 (proof-deduction-reference target traversal))))
+          (cond ((zp index) '(:failure "deduction" "rewrite equation"))
+                ((failure-p clause) clause)
+                (t (proof-deduction-record
+                    step
+                    (proof-form (if backward "reverse" "substitute")
+                                (if (equal index 1)
+                                    (append references path)
+                                  (append references (list path index))))
+                    clause traversal))))))))
+
+; The one-way match of rules 4, 5, 9 and 10 (spec/formats.md, section 6):
+; PAIRS (VARIABLE TERM) extended so that PATTERN, instantiated, is TARGET,
+; or :none.
+(mutual-recursion
+ (defun proof-deduction-match (pattern target pairs)
+   (declare (xargs :measure (acl2-count pattern)))
+   (cond ((eq pairs :none) :none)
+         ((not (proof-compound pattern))
+          (let ((previous (assoc-equal pattern pairs)))
+            (cond ((not previous) (cons (list pattern target) pairs))
+                  ((proof-deduction-datum-equal (cadr previous) target) pairs)
+                  (t :none))))
+         ((or (endp pattern) (equal (car pattern) *proof-quote*))
+          (if (proof-deduction-datum-equal pattern target) pairs :none))
+         ((and (consp target)
+               (proof-compound target)
+               (proof-deduction-datum-equal (car pattern) (car target))
+               (equal (len pattern) (len target)))
+          (proof-deduction-match-list (cdr pattern) (cdr target) pairs))
+         (t :none)))
+ (defun proof-deduction-match-list (patterns targets pairs)
+   (declare (xargs :measure (acl2-count patterns)))
+   (if (endp patterns)
+       pairs
+     (proof-deduction-match-list
+      (cdr patterns) (cdr targets)
+      (proof-deduction-match (car patterns) (car targets) pairs)))))
+
+; The subterm of TERM at the argument positions PATH, or :none.
+(defun proof-deduction-subterm (term path)
+  (declare (xargs :measure (acl2-count path)))
+  (cond ((endp path) term)
+        ((and (consp term)
+              (proof-compound term)
+              (not (equal (car term) *proof-quote*))
+              (posp (car path))
+              (< (car path) (len term)))
+         (proof-deduction-subterm (nth (car path) term) (cdr path)))
+        (t :none)))
+
+; The checker's cut of the conclusions FIRST, at its literal I, and SECOND,
+; at its literal J: rule 10 when NEGATIVE, where the literal of FIRST is
+; the negation, and rule 4 otherwise. The pattern comes from FIRST, and
+; the match instantiates its remainder. Gives (conclusion . pairs) or
+; :none.
+(defun proof-deduction-cut-model (first i second j negative)
+  (let* ((first-pivot (nth (1- i) first))
+         (second-pivot (nth (1- j) second))
+         (negation (if negative first-pivot second-pivot))
+         (pairs (cond ((not (and (proof-is-call negation *proof-not*)
+                                 (equal (len negation) 2)))
+                       :none)
+                      (negative (proof-deduction-match (cadr first-pivot) second-pivot nil))
+                      (t (proof-deduction-match first-pivot (cadr second-pivot) nil))))
+         (rest (if (eq pairs :none)
+                   pairs
+                 (proof-subst-arguments (proof-deduction-remove-literal first i)
+                                        (proof-bindings-table pairs nil)))))
+    (if (or (eq rest :none) (failure-p rest))
+        :none
+      (cons (proof-deduction-new-literals
+             (append rest (proof-deduction-remove-literal second j)) nil)
+            pairs))))
+
+; The checker's rewrite of the literal (car PATH) of SUBJECT at the
+; argument positions (cdr PATH) with the equality at INDEX of EQUATION,
+; whose side SIDE is matched: 1 for rule 5 and 2 for rule 9. Gives the
+; conclusion or :none.
+(defun proof-deduction-rewrite-model (subject path equation index side)
+  (let* ((literal (nth (1- (car path)) subject))
+         (target (proof-deduction-subterm literal (cdr path)))
+         (equality (nth (1- index) equation))
+         (pairs (if (or (eq target :none) (not (proof-deduction-equation-p equality)))
+                    :none
+                  (proof-deduction-match (nth side equality) target nil))))
+    (if (eq pairs :none)
+        :none
+      (let* ((table (proof-bindings-table pairs nil))
+             (replacement (proof-subst (nth (- 3 side) equality) table))
+             (changed (if (failure-p replacement)
+                          replacement
+                        (proof-change literal (cdr path) target replacement)))
+             (rest (proof-subst-arguments (proof-deduction-remove-literal equation index) table)))
+        (if (or (failure-p changed) (failure-p rest))
+            :none
+          (proof-deduction-new-literals
+           (append (proof-deduction-put-literal subject (car path) changed) rest) nil))))))
+
+(defun proof-deduction-same-literals-p (left right)
+  (and (proof-deduction-covered-p left right)
+       (proof-deduction-covered-p right left)))
+
+; The cut CUT whose premise on the side NEGATIVE (the negative premise
+; when true) stands for the instantiation INSTANCE, and whose other
+; premise concludes SECOND, written with the instantiated Step, which
+; concludes FIRST. CONTEXT is nil for the cut alone and
+; (rewrite target path backward equality) for the equation of a rewrite.
+; Gives (I J conclusion) for the cut alone, (I J conclusion INDEX clause)
+; for the rewrite, where INDEX selects the equality in the cut's
+; conclusion and clause is the rewrite's conclusion, or :none when the
+; conclusion lacks or adds a literal of the Step's clause.
+(defun proof-deduction-general-result (instance first second negative cut context)
+  (let* ((data (proof-step-data cut))
+         (top (if negative (cadr data) (car data)))
+         (other (if negative (car data) (cadr data)))
+         (source (proof-step-clause (car (proof-step-data instance))))
+         (literals (proof-step-clause instance))
+         (k (proof-deduction-literal-position (car (proof-step-clause top)) literals 1))
+         (i (if (zp k) 0 (proof-deduction-literal-position (nth (1- k) source) first 1)))
+         (j (proof-deduction-literal-position (car (proof-step-clause other)) second 1))
+         (model (if (or (zp i) (zp j))
+                    :none
+                  (proof-deduction-cut-model first i second j negative))))
+    (cond ((eq model :none) :none)
+          ((not context)
+           (if (proof-deduction-same-literals-p (car model) (proof-step-clause cut))
+               (list i j (car model))
+             :none))
+          (t
+           (let* ((place (proof-deduction-literal-position (nth 4 context) literals 1))
+                  (equality (if (zp place)
+                                (proof-index-failure)
+                              (proof-subst (nth (1- place) source)
+                                           (proof-bindings-table (cdr model) nil))))
+                  (index (if (failure-p equality)
+                             0
+                           (proof-deduction-literal-position equality (car model) 1)))
+                  (clause (if (zp index)
+                              :none
+                            (proof-deduction-rewrite-model
+                             (cadr (cadr context)) (caddr context) (car model) index
+                             (if (cadddr context) 2 1)))))
+             (if (and (not (eq clause :none))
+                      (proof-deduction-same-literals-p clause (proof-step-clause (car context))))
+                 (list i j (car model) index clause)
+               :none))))))
+
+; Write the cut of the general result after the instantiated Step FIRST and
+; the other premise SECOND are visited, then, for a rewrite, the rewrite
+; with it as its equation.
+(defun proof-deduction-general-finish (instance first second negative cut context traversal)
+  (let ((result (proof-deduction-general-result
+                 instance (cadr first) (cadr second) negative cut context)))
+    (if (eq result :none)
+        :none
+      (let* ((i (car result))
+             (j (cadr result))
+             (conclusion (caddr result))
+             (form (proof-form (if negative "negative-cut" "cut")
+                               (append (list (proof-deduction-reference first traversal)
+                                             (proof-deduction-reference second traversal))
+                                       (if (and (equal i 1) (equal j 1)) nil (list i j))))))
+        (cond ((failure-p form) form)
+              ((not context) (proof-deduction-record cut form conclusion traversal))
+              (t
+               (let* ((entry (list (proof-deduction-next traversal) conclusion))
+                      (written (proof-deduction-add-form form traversal))
+                      (index (cadddr result))
+                      (path (caddr context))
+                      (references (list (proof-deduction-reference entry written)
+                                        (proof-deduction-reference (cadr context) written))))
+                 (proof-deduction-record
+                  (car context)
+                  (proof-form (if (cadddr context) "reverse" "substitute")
+                              (if (equal index 1)
+                                  (append references path)
+                                (append references (list path index))))
+                  (car (cddddr result))
+                  written))))))))
+
+; The visit of a rewrite goes down from the rewrite to its equation, from
+; a symmetric equality to the equality it reverses, from a matched
+; instantiation to its premise, and from an instantiation to its premise.
+; The measures order these calls.
 (mutual-recursion
  (defun proof-deduction-visit (step traversal)
-   (declare (xargs :measure (acl2-count step)))
+   (declare (xargs :measure (+ 4 (* 10 (acl2-count step)))))
    (if (not (proof-step-p step))
        '(:failure "attribute" "")
      (let ((previous (assoc-equal step (car traversal))))
-       (if previous
-           (cons (cdr previous) traversal)
-         (let ((operands (proof-deduction-visit-operands (proof-step-data step) traversal)))
-           (if (failure-p operands)
-               operands
-             (proof-deduction-emit step (car operands) (cdr operands))))))))
+       (cond (previous (cons (cdr previous) traversal))
+             ((equal (proof-step-word step) "substitute")
+              (proof-deduction-visit-rewrite step traversal))
+             ((equal (proof-step-word step) "cut")
+              (proof-deduction-visit-cut step traversal))
+             (t (let ((operands (proof-deduction-visit-operands (proof-step-data step) traversal)))
+                  (if (failure-p operands)
+                      operands
+                    (proof-deduction-emit step (car operands) (cdr operands)))))))))
+
+ ; A cut whose premise is an instantiation, under weakenings written as
+ ; nothing, cites the instantiated Step when the cut's own match gives a
+ ; conclusion with the literals of the Step: rule 4 matches the positive
+ ; premise's literal and rule 10 the negative premise's.
+ (defun proof-deduction-visit-cut (step traversal)
+   (declare (xargs :measure (+ 3 (* 10 (acl2-count step)))))
+   (let ((data (proof-step-data step)))
+     (if (not (and (proof-step-p step) (consp data) (consp (cdr data))))
+         (proof-index-failure)
+       (let ((positive (proof-deduction-general-side (car data) (cadr data) nil step nil traversal)))
+         (if (not (eq positive :none))
+             positive
+           (let ((negative (proof-deduction-general-side (cadr data) (car data) t step nil traversal)))
+             (if (not (eq negative :none))
+                 negative
+               (let ((operands (proof-deduction-visit-operands data traversal)))
+                 (if (failure-p operands)
+                     operands
+                   (proof-deduction-emit step (car operands) (cdr operands)))))))))))
+
+ ; The premise G of the cut CUT, whose other premise is OTHER, looked at
+ ; through the weakenings written as nothing above an instantiation. The
+ ; instantiated Step and the other premise are visited only when the
+ ; model, on the Steps' clauses, gives the Step's literals. Gives :none
+ ; when the instantiation stays.
+ (defun proof-deduction-general-side (g other negative cut context traversal)
+   (declare (xargs :measure (+ 2 (* 10 (+ (acl2-count g) (acl2-count other))))))
+   (let ((data (proof-step-data g)))
+     (cond ((or (not (proof-step-p g))
+                (not (consp data))
+                (not (proof-step-p (car data)))
+                (not (proof-step-p other))
+                (assoc-equal g (car traversal)))
+            :none)
+           ((and (equal (proof-step-word g) "subsume")
+                 (proof-deduction-covered-p (proof-step-clause g) (proof-step-clause (car data))))
+            (proof-deduction-general-side (car data) other negative cut context traversal))
+           ((equal (proof-step-word g) "instantiate")
+            (proof-deduction-general-visit
+             g other
+             (proof-deduction-general-result
+              g (proof-step-clause (car data)) (proof-step-clause other) negative cut context)
+             negative cut context traversal))
+           (t :none))))
+
+ ; PLAN is the model's result on the Steps' clauses.
+ (defun proof-deduction-general-visit (instance other plan negative cut context traversal)
+   (declare (xargs :measure (+ 1 (* 10 (+ (acl2-count instance) (acl2-count other))))))
+   (if (or (eq plan :none)
+           (not (proof-step-p instance))
+           (not (consp (proof-step-data instance))))
+       :none
+     (let ((first (proof-deduction-visit (car (proof-step-data instance)) traversal)))
+       (if (failure-p first)
+           first
+         (let ((second (proof-deduction-visit other (cdr first))))
+           (if (failure-p second)
+               second
+             (proof-deduction-general-finish
+              instance (car first) (car second) negative cut context (cdr second))))))))
+
+ ; The equation E of the rewrite STEP looked at through the weakenings
+ ; written as nothing above a cut. When the premise of the cut that holds
+ ; the equality is an instantiation, the rewrite's match may make it.
+ (defun proof-deduction-general-equation (e source backward step prepared)
+   (declare (xargs :measure (+ 6 (* 10 (acl2-count e)))))
+   (let ((data (proof-step-data e))
+         (equality (car (proof-step-clause source))))
+     (cond ((or (not (proof-step-p e))
+                (not (consp data))
+                (not (proof-step-p (car data)))
+                (assoc-equal e (car (cddr prepared))))
+            :none)
+           ((and (equal (proof-step-word e) "subsume")
+                 (proof-deduction-covered-p (proof-step-clause e) (proof-step-clause (car data))))
+            (proof-deduction-general-equation (car data) source backward step prepared))
+           ((and (equal (proof-step-word e) "cut") (consp (cdr data)))
+            (let ((context (list step (car prepared) (cadr prepared) backward equality)))
+              (cond ((posp (proof-deduction-literal-position
+                            equality (cdr (proof-step-clause (car data))) 1))
+                     (proof-deduction-general-side (car data) (cadr data) nil e context
+                                                   (cddr prepared)))
+                    ((posp (proof-deduction-literal-position
+                            equality (cdr (proof-step-clause (cadr data))) 1))
+                     (proof-deduction-general-side (cadr data) (car data) t e context
+                                                   (cddr prepared)))
+                    (t :none))))
+           (t :none))))
+
+ ; The subject comes first, so that the equation's terms can refer to
+ ; it. A symmetric equality gives rule 9 with the equality it reverses,
+ ; and an instantiation that the rewrite's match makes gives the
+ ; uninstantiated equation.
+ (defun proof-deduction-visit-rewrite (step traversal)
+   (declare (xargs :measure (+ 3 (* 10 (acl2-count step)))))
+   (if (not (proof-deduction-rewrite-shape-p step))
+       (proof-index-failure)
+     (let* ((equality (car (proof-step-data step)))
+            (backward (proof-deduction-symmetric-p equality)))
+       (proof-deduction-visit-equation
+        equality backward
+        (proof-deduction-matched-p (if backward (car (proof-step-data equality)) equality)
+                                   (if backward 2 1))
+        step
+        (proof-deduction-prepare-subject
+         step (proof-deduction-visit (cadr (proof-step-data step)) traversal))))))
+
+ (defun proof-deduction-visit-equation (equality backward matched step prepared)
+   (declare (xargs :measure (+ 7 (* 10 (acl2-count equality)))))
+   (let ((source (if backward (car (proof-step-data equality)) equality))
+         (side (if backward 2 1)))
+     (cond ((failure-p prepared) prepared)
+           (matched (proof-deduction-visit-cited (car (proof-step-data source))
+                                                 side backward matched source step prepared))
+           (t (let ((general (proof-deduction-general-equation
+                              source source backward step prepared)))
+                (if (eq general :none)
+                    (proof-deduction-visit-cited source side backward matched source step prepared)
+                  general))))))
+
+ (defun proof-deduction-visit-cited (cited side backward matched source step prepared)
+   (declare (xargs :measure (+ 5 (* 10 (acl2-count cited)))))
+   (let ((mode (proof-deduction-cited-mode cited side matched (car (cddr prepared)))))
+     (proof-deduction-rewrite-finish
+      step cited backward matched source prepared
+      (cond ((eq mode :term) (proof-deduction-emit-term cited prepared))
+            ((eq mode :pairs)
+             (proof-deduction-emit-pairs
+              cited side prepared
+              (proof-deduction-visit (car (proof-step-data cited)) (cddr prepared))))
+            (t (proof-deduction-visit cited (cddr prepared)))))))
+
  (defun proof-deduction-visit-operands (data traversal)
-   (declare (xargs :measure (acl2-count data)))
+   (declare (xargs :measure (+ 4 (* 10 (acl2-count data)))))
    (if (endp data)
        (cons nil traversal)
      (let ((first (if (proof-step-p (car data))
@@ -431,24 +1115,54 @@
                rest
              (cons (cons (car first) (car rest)) (cdr rest)))))))))
 
-(defun proof-serialize-deductions (last)
-  (let ((visited (proof-deduction-visit last '(nil nil 1))))
+; The checker takes the last outer deduction's conclusion as the proof's.
+; When the last Step is a weakening that is written as nothing and its
+; premise is not the last deduction, write the weakening.
+(defun proof-serialize-goal-deductions (last goal)
+  (let ((visited (proof-deduction-visit last (list nil nil 1 goal))))
     (if (failure-p visited)
         visited
-      (reverse (caddr visited)))))
+      (let ((entry (car visited))
+            (traversal (cdr visited)))
+        (if (equal (car entry) (1- (proof-deduction-next traversal)))
+            (reverse (cadr traversal))
+          (let ((form (proof-deduction-weaken-form entry (proof-step-clause last) traversal)))
+            (if (failure-p form)
+                form
+              (reverse (cons form (cadr traversal))))))))))
+
+(defun proof-serialize-deductions (last)
+  (proof-serialize-goal-deductions last nil))
 
 ; Tactics resolve their local names in these blocks. The driver then
 ; encloses each sequence of deductions in its certificate entry.
 (defconst *proof-end-deduction* "(end-deduction)")
 (defconst *proof-skip-text* (proof-form "skip" nil))
 
-(defun proof-entry-proofs (proofs)
+; The first literal of CLAUSE other than 'NIL, as a clause, or nil.
+(defun proof-entry-formula-goal (clause)
+  (cond ((endp clause) nil)
+        ((proof-deduction-datum-equal (car clause) *proof-false*)
+         (proof-entry-formula-goal (cdr clause)))
+        (t (list (car clause)))))
+
+; The goal of a lemma's proof is its written literals. The goal of a
+; theorem's proof is the clause of its formula alone, whose literal is
+; the one that the proof concludes when the checker accepts it. The goals
+; of other obligations are not known here.
+(defun proof-entry-goal (kind fields proofs)
+  (cond ((equal kind "lemma") (cdr fields))
+        ((and (equal kind "theorem") (consp proofs) (proof-step-p (car proofs)))
+         (proof-entry-formula-goal (proof-step-clause (car proofs))))
+        (t nil)))
+
+(defun proof-entry-proofs (proofs goal)
   (if (endp proofs)
       (list nil nil)
-    (let ((steps (proof-serialize-deductions (car proofs))))
+    (let ((steps (proof-serialize-goal-deductions (car proofs) goal)))
       (if (failure-p steps)
           steps
-        (let ((rest (proof-entry-proofs (cdr proofs))))
+        (let ((rest (proof-entry-proofs (cdr proofs) goal)))
           (if (failure-p rest)
               rest
             (list (cons (len steps) (car rest))
@@ -458,7 +1172,7 @@
   (let ((header (proof-form kind fields)))
     (if (failure-p header)
         header
-      (let ((body (proof-entry-proofs proofs)))
+      (let ((body (proof-entry-proofs proofs (proof-entry-goal kind fields proofs))))
         (if (failure-p body)
             body
           (list kind name (car body) (text-join "" (cons header (cadr body)))))))))
@@ -515,12 +1229,6 @@
                   ((equal (car pair) (cadr pair)) rest)
                   (t (cons pair rest))))
         (proof-length-failure 2 size)))))
-
-(defun proof-bindings-table (pairs bindings)
-  (if (endp pairs)
-      bindings
-    (proof-bindings-table (cdr pairs)
-                         (table-put bindings (caar pairs) (cadar pairs)))))
 
 (defun proof-proof-instantiate (proof step bindings)
   (declare (ignore proof))

@@ -25,12 +25,25 @@ def thaw(datum):
     return datum
 
 
+# Proofs documents are written in package ACL2: reader.IN_ACL2 heads each,
+# and each symbol whose name, read in ACL2, gives that symbol is written by
+# its name alone (spec/formats.md, section 2).
+with open("spec/ground.txt", "rb") as _ground:
+    SPELLING = reader.bare_test(reader.packages_of(_ground.read()))
+
+
 def write(datum):
+    """The canonical text of a datum, for messages and sort keys."""
     return reader.write(thaw(datum))
 
 
+def spell(datum):
+    """The text of a datum in a proofs document."""
+    return reader.write(thaw(datum), SPELLING)
+
+
 def line(word, *data):
-    return b"(" + b" ".join([word.encode("ascii")] + [write(x) for x in data]) + b")\n"
+    return b"(" + b" ".join([word.encode("ascii")] + [spell(x) for x in data]) + b")\n"
 
 
 def read_forms(path, *earlier):
@@ -102,36 +115,205 @@ def change(term, place, old, new):
     return term[:index] + (change(term[index], place[1:], old, new),) + term[index + 1:]
 
 
+def term_at(term, place):
+    for index in place:
+        assert compound(term) and term[0] != QUOTE and 0 < index < len(term)
+        term = term[index]
+    return term
+
+
+def variables(term, found=None):
+    """The variables of a term; a lambda's actuals hold its free ones."""
+    found = set() if found is None else found
+    if not compound(term):
+        if isinstance(term, tuple) and term[0] == "sym":
+            found.add(term)
+    elif term[0] != QUOTE:
+        for part in term[1:]:
+            variables(part, found)
+    return found
+
+
+def unbound(pairs, matched):
+    """The pairs of an instantiation that a match of the variables MATCHED
+    does not make. A variable that a kept value contains stays in the pairs,
+    or the match would replace it there too."""
+    matched = set(matched)
+    while True:
+        kept = tuple(pair for pair in pairs if pair[0] not in matched)
+        captured = matched & set().union(*(variables(t) for _, t in kept))
+        if not captured:
+            return kept
+        matched -= captured
+
+
+def match(pattern, term, bindings):
+    """Extend BINDINGS so that PATTERN becomes TERM, as rules 4, 5, 9 and 10
+    match, or return None."""
+    if not compound(pattern):
+        if bindings.setdefault(pattern, term) != term:
+            return None
+        return bindings
+    if pattern[0] == QUOTE or not compound(term) or term[0] == QUOTE:
+        return bindings if pattern == term else None
+    if pattern[0] != term[0] or len(pattern) != len(term):
+        return None
+    for part, value in zip(pattern[1:], term[1:]):
+        if match(part, value, bindings) is None:
+            return None
+    return bindings
+
+
+def position(clause, literal):
+    """The position of LITERAL in a clause as the checker orders it."""
+    return clause.index(literal) + 1
+
+
+def without(clause, place):
+    return clause[:place - 1] + clause[place:]
+
+
 class Step:
-    """One inference and the clause it will produce."""
+    """One inference and the clause it will produce.
 
-    __slots__ = ("rule", "data", "clause")
+    The builders read `clause`, whose first literal is the one the next
+    inference acts on. `actual` holds the same literals, apart from
+    `'NIL`, in the order in which the checker concludes them; the literal
+    positions of rules 4, 5, 9 and 10 and the term references count in it. A
+    view, which `front`, `tidy` and a reordering `subsume` return, gives the
+    builders another order of the same deduction, its `node`, and adds no
+    deduction to the proof. `origin` marks a symmetric equality with the
+    equality it reverses.
+    """
 
-    def __init__(self, rule, data, clause):
+    __slots__ = ("rule", "data", "clause", "actual", "node", "origin")
+
+    def __init__(self, rule, data, clause, actual=None):
         self.rule = rule
         self.data = data
         self.clause = clause
+        self.actual = clause if actual is None else actual
+        self.node = self
+        self.origin = None
+
+    def view(self, clause):
+        step = Step(self.rule, self.data, clause, self.actual)
+        step.node = self.node
+        return step
 
     @property
     def first(self):
         return self.clause[0]
 
 
-def serialize(last):
-    """Write the proof in dependency order, using backward references."""
-    numbers, output = {}, []
+class References:
+    """The subterms of the goal and of the earlier outer conclusions, and
+    where a term reference finds each of them."""
+
+    def __init__(self, goal):
+        self.goal = {}
+        self.outer = {}
+        self.lengths = {}
+        self.record(goal, self.goal)
+
+    def length(self, term):
+        size = self.lengths.get(term)
+        if size is None:
+            if compound(term) and term and term[0] != QUOTE:
+                size = 1 + sum(self.length(part) + 1 for part in term)
+            else:
+                size = len(spell(term))
+            self.lengths[term] = size
+        return size
+
+    def record(self, clause, table, number=None):
+        def walk(term, place):
+            if not compound(term) or not term:
+                return
+            known = table.get(term)
+            if known is None or known[0] != number or len(known[1]) > len(place):
+                table[term] = (number, place)
+            if term[0] != QUOTE:
+                for index, part in enumerate(term[1:], 1):
+                    walk(part, place + (index,))
+
+        for index, literal in enumerate(clause, 1):
+            walk(literal, (index,))
+
+    def add(self, clause, number):
+        self.record(clause, self.outer, number)
+
+    def reference(self, term, number):
+        """The shortest reference to TERM, when it is shorter than TERM's text."""
+        size = self.length(term)
+        candidates = []
+        if term in self.goal:
+            candidates.append((0,) + self.goal[term][1])
+        if term in self.outer:
+            source, place = self.outer[term]
+            candidates.append((number - source,) + place)
+        best = min(candidates, key=lambda ref: len(spell(ref)), default=None)
+        return best if best is not None and len(spell(best)) < size else None
+
+    def shorten(self, term, number):
+        """Write TERM, as an operand of outer deduction NUMBER, with references."""
+        found = self.reference(term, number) if compound(term) and term else None
+        if found is not None:
+            return found
+        if compound(term) and term and term[0] != QUOTE:
+            return (term[0],) + tuple(self.shorten(part, number) for part in term[1:])
+        return term
+
+    def operands(self, rule, args, number):
+        """Shorten the term operands of a deduction of RULE (spec/formats.md, section 6)."""
+        if rule in (1, 6, 7):
+            return (self.shorten(args[0], number),)
+        if rule == 2:
+            return args[:1] + tuple(item if index % 2 else self.shorten(item, number)
+                                    for index, item in enumerate(args[1:], 1))
+        if rule == 3:
+            return args[:1] + tuple(self.shorten(item, number) for item in args[1:])
+        if rule == 8:
+            first, second, formula, measure, substitutions = args
+            substitutions = tuple(tuple((variable, self.shorten(term, number))
+                                        for variable, term in pairs)
+                                  for pairs in substitutions)
+            return (first, second, self.shorten(formula, number),
+                    self.shorten(measure, number), substitutions)
+        return args
+
+
+def serialize(last, goal=()):
+    """Write the proof in dependency order, using backward references to
+    earlier deductions and term references to the goal and to earlier
+    conclusions."""
+    numbers, written, output = {}, {}, []
+    references = References(goal)
 
     def visit(step):
-        if step not in numbers:
-            for operand in step.data:
-                if isinstance(operand, Step):
-                    visit(operand)
+        node = step.node
+        if node not in numbers:
+            # A rewrite's subject goes before its equation, whose terms can
+            # then refer to the subject's conclusion.
+            premises = [operand for operand in node.data if isinstance(operand, Step)]
+            for premise in reversed(premises) if node.rule in (5, 9) else premises:
+                visit(premise)
+            # A deduction equal to an earlier one is written once.
+            key = (node.rule,) + tuple(("premise", numbers[arg.node]) if isinstance(arg, Step)
+                                       else arg for arg in node.data)
+            if key in written:
+                numbers[node] = written[key]
+                return
             n = len(output) + 1
-            args = tuple(n - numbers[arg] if isinstance(arg, Step) else arg for arg in step.data)
-            output.append(args[0] if step.rule is None else (step.rule, *args))
-            numbers[step] = n
+            args = tuple(n - numbers[arg.node] if isinstance(arg, Step) else arg
+                         for arg in node.data)
+            args = references.operands(node.rule, args, n)
+            output.append(args[0] if node.rule is None else (node.rule, *args))
+            numbers[node] = written[key] = n
+            references.add(node.actual, n)
 
     visit(last)
+    assert numbers[last.node] == len(output)
     return output[0] if len(output) == 1 else tuple(output)
 
 
@@ -180,22 +362,66 @@ class Proof:
         mapping = dict(pairs)
         assert len(mapping) == len(pairs)
         return Step(2, (step, *(item for pair in pairs for item in pair)),
-                    unique(subst(lit, mapping) for lit in step.clause))
+                    unique(subst(lit, mapping) for lit in step.clause),
+                    unique(subst(lit, mapping) for lit in step.actual))
 
     def use(self, name, bindings=(), evidence=()):
-        step = self.fact(name, bindings)
-        used = set()
+        general, bindings = self.fact(name), tuple(bindings)
+        step = self.instantiate(general, bindings)
+        used, cuts = set(), []
         for premise in evidence:
             if premise.first not in used:
-                step = self.discharge(step, premise)
+                before, step = step, self.discharge(step, premise)
                 used.add(premise.first)
-        return step
+                if step is not before:
+                    cuts.append(premise)
+        return self.bound(general, bindings, cuts, step) or step
+
+    def bound(self, general, bindings, evidence, result):
+        """Rules 4 and 10 bind the variables of the literal that they remove,
+        so a fact whose literals EVIDENCE removes in turn needs an
+        instantiation of only its other variables. RESULT's deduction written
+        that way, or None when the model of the cuts does not give RESULT's
+        literals."""
+        pairs = tuple((v, t) for v, t in bindings if v != t)
+        mapping = dict(pairs)
+        removed = {neg(premise.first) for premise in evidence}
+        removed |= {premise.first[1] for premise in evidence if is_call(premise.first, NOT)}
+        kept = unbound(pairs, set().union(*(variables(x) for x in general.actual
+                                            if subst(x, mapping) in removed)))
+        if len(kept) == len(pairs):
+            return None
+        chain = self.instantiate(general, kept)
+        for premise in evidence:
+            literal = premise.first
+            j = position(premise.actual, literal)
+            for i, candidate in enumerate(chain.actual, 1):
+                instance = subst(candidate, mapping)
+                rule = 10 if instance == neg(literal) else 4 if neg(instance) == literal else None
+                if rule is not None:
+                    actual = self.resolved(rule, chain.actual, i, premise.actual, j)
+                    if actual is None:
+                        return None
+                    places = (i, j) if (i, j) != (1, 1) else ()
+                    chain = Step(rule, (chain, premise) + places, actual)
+                    break
+            else:
+                return None
+        if set(chain.actual) - {FALSE} != set(result.clause) - {FALSE}:
+            return None
+        return Step(chain.rule, chain.data, result.clause, chain.actual)
 
     def subsume(self, step, clause):
+        """Weaken with rule 3 only to add a literal. A clause with the same
+        literals in another order is a view, since rules 4, 5, 9 and 10 take
+        literal positions and inclusion ignores order."""
         clause = tuple(clause)
         if step.clause == clause:
             return step
         assert set(step.clause) - {FALSE} <= set(clause), (step.clause, clause)
+        if set(clause) - {FALSE} <= set(step.actual):
+            return step.view(clause)
+        assert len(set(clause)) == len(clause)
         return Step(3, (step,) + clause, clause)
 
     def tidy(self, step):
@@ -205,10 +431,130 @@ class Proof:
         assert literal in step.clause
         return self.subsume(step, (literal,) + tuple(x for x in step.clause if x != literal))
 
+    @staticmethod
+    def resolved(rule, first, i, second, j):
+        """The checker's conclusion of a cut of the clause FIRST at position I
+        with the clause SECOND at position J, or None. The negated literal is
+        in SECOND for rule 4 and in FIRST for rule 10; either way the pattern
+        comes from FIRST (spec/formats.md, section 6)."""
+        bindings = Proof.cut_bindings(rule, first, i, second, j)
+        if bindings is None:
+            return None
+        return unique(tuple(subst(x, bindings) for x in without(first, i)) + without(second, j))
+
+    @staticmethod
+    def cut_bindings(rule, first, i, second, j):
+        """The substitution that a cut's match makes, or None."""
+        pivot, other = first[i - 1], second[j - 1]
+        negative = other if rule == 4 else pivot
+        if not is_call(negative, NOT) or len(negative) != 2:
+            return None
+        pattern, target = (pivot, other[1]) if rule == 4 else (pivot[1], other)
+        return match(pattern, target, {})
+
+    def lighter(self, premise, place, side=None):
+        """What a cut or rewrite can match in place of PREMISE, whose literal at
+        PLACE of its conclusion is selected, when PREMISE is an instantiation:
+        its uninstantiated premise when the pattern contains every variable
+        that it binds, and otherwise an instantiation of only the variables
+        that the pattern does not contain. The pattern is the selected
+        literal, or its argument SIDE for a rewrite. The rule's own match
+        binds the rest (spec/formats.md, section 6). Each comes with the
+        selected literal's position and the bytes of the pairs it saves. A
+        rewrite's equation can also be a cut of an instantiation."""
+        if premise.rule in (4, 10) and side is not None:
+            return self.lighter_cut(premise, place, side)
+        if premise.rule != 2:
+            return []
+        general, *flat = premise.data
+        pairs = tuple(zip(flat[0::2], flat[1::2]))
+        selected = premise.actual[place - 1]
+        mapping = dict(pairs)
+        originals = [x for x in general.actual if subst(x, mapping) == selected]
+        if not originals:
+            return []
+        kept = unbound(pairs, variables(originals[0] if side is None else originals[0][side]))
+        saved = sum(len(spell(v)) + len(spell(t)) + 2 for v, t in pairs if (v, t) not in kept)
+        if not saved:
+            return []
+        lighter = self.instantiate(general, kept)
+        return [(lighter, position(lighter.actual, subst(originals[0], dict(kept))), saved)]
+
+    def lighter_cut(self, premise, place, side):
+        """What a rewrite can match in place of the cut PREMISE, whose equality
+        at PLACE is selected, when the cut's first premise is an
+        instantiation: the same cut of an instantiation of only the variables
+        that neither the cut's pattern nor the rewrite's pattern contains."""
+        first, second = premise.data[:2]
+        if first.rule != 2:
+            return []
+        i, j = premise.data[2:] or (1, 1)
+        general, *flat = first.data
+        pairs = tuple(zip(flat[0::2], flat[1::2]))
+        mapping = dict(pairs)
+        bindings = self.cut_bindings(premise.rule, first.actual, i, second.actual, j)
+        if bindings is None:
+            return []
+        selected = premise.actual[place - 1]
+        pivots = [x for x in general.actual if subst(x, mapping) == first.actual[i - 1]]
+        originals = [x for x in general.actual
+                     if is_call(x, EQUAL) and subst(subst(x, mapping), bindings) == selected]
+        if not pivots or not originals:
+            return []
+        kept = unbound(pairs, variables(pivots[0]) | variables(originals[0][side]))
+        dropped = dict(pair for pair in pairs if pair not in kept)
+        if not dropped:
+            return []
+        lighter = self.instantiate(general, kept)
+        i = position(lighter.actual, subst(pivots[0], dict(kept)))
+        actual = self.resolved(premise.rule, lighter.actual, i, second.actual, j)
+        equations = [k for k, x in enumerate(actual or (), 1) if subst(x, dropped) == selected]
+        if not equations:
+            return []
+        places = (i, j) if (i, j) != (1, 1) else ()
+        saved = sum(len(spell(v)) + len(spell(t)) + 2 for v, t in dropped.items())
+        return [(Step(premise.rule, (lighter, second) + places, actual), equations[0], saved)]
+
     def cut(self, positive, negative):
         assert negative.first == neg(positive.first)
-        return self.tidy(Step(4, (positive, negative),
-                              unique(positive.clause[1:] + negative.clause[1:])))
+        clause = unique(positive.clause[1:] + negative.clause[1:])
+        p, n = position(positive.actual, positive.first), position(negative.actual, negative.first)
+        # Rules 4 and 10 match their first premise by themselves, so an
+        # instantiation there is lightened when the match gives the same
+        # literals: the one that saves most, of either premise.
+        choices = [(saved, rule, first, i, second, j)
+                   for rule, premise, place, second, j in ((4, positive, p, negative, n),
+                                                           (10, negative, n, positive, p))
+                   for first, i, saved in self.lighter(premise, place)]
+        choices.sort(key=lambda choice: -choice[0])
+        choices.append((0, 4, positive, p, negative, n))
+        for _, rule, first, i, second, j in choices:
+            actual = self.resolved(rule, first.actual, i, second.actual, j)
+            if actual is not None and set(actual) - {FALSE} == set(clause) - {FALSE}:
+                break
+        else:
+            raise AssertionError("The cut does not give its clause", clause)
+        places = (i, j) if (i, j) != (1, 1) else ()
+        return self.tidy(Step(rule, (first, second) + places, clause, actual))
+
+    def rewritten(self, rule, equation, place, subject, path):
+        """The checker's conclusion of rewriting SUBJECT at PATH with the
+        equality at PLACE in the clause EQUATION, left to right for rule 5
+        and right to left for rule 9 (spec/formats.md, section 6), or None."""
+        selected = equation[place - 1]
+        if not is_call(selected, EQUAL) or len(selected) != 3:
+            return None
+        _, left, right = selected
+        pattern, replacement = (left, right) if rule == 5 else (right, left)
+        literal = subject.actual[path[0] - 1]
+        target = term_at(literal, path[1:])
+        bindings = match(pattern, target, {})
+        if bindings is None:
+            return None
+        changed = change(literal, path[1:], target, subst(replacement, bindings))
+        remainder = tuple(subst(x, bindings) for x in without(equation, place))
+        return unique(subject.actual[:path[0] - 1] + (changed,) + subject.actual[path[0]:]
+                      + remainder)
 
     def rewrite(self, step, equality, place=(1,)):
         head, a, b = equality.first
@@ -217,7 +563,27 @@ class Proof:
         clause = (step.clause[:index]
                   + (change(step.clause[index], place[1:], a, b),)
                   + step.clause[index + 1:] + equality.clause[1:])
-        return Step(5, (equality, step) + place, unique(clause))
+        path = (position(step.actual, step.clause[index]),) + place[1:]
+        rule, premise = 5, equality
+        origin = equality.node.origin
+        if origin is not None and equality.first == (EQUAL, origin.first[2], origin.first[1]):
+            # Rule 9 rewrites with the equality that the symmetric one reverses.
+            rule, premise = 9, origin
+        equation = position(premise.actual, premise.first)
+        # Rules 5 and 9 match by themselves, so an instantiation is lightened
+        # when the match gives the same literals.
+        side = 1 if rule == 5 else 2
+        choices = [(lighter, at) for lighter, at, _ in self.lighter(premise, equation, side)]
+        choices.append((premise, equation))
+        clause = unique(clause)
+        for premise, equation in choices:
+            actual = self.rewritten(rule, premise.actual, equation, step, path)
+            if actual is not None and set(actual) - {FALSE} == set(clause) - {FALSE}:
+                break
+        else:
+            raise AssertionError("The rewrite does not give its clause", clause)
+        operands = path if equation == 1 else (path, equation)
+        return Step(rule, (premise, step) + operands, clause, actual)
 
     def rewrite_first(self, step, equality):
         """Replace every occurrence of the left side in the first literal."""
@@ -250,8 +616,10 @@ class Proof:
             smaller = ORDINAL_LESS, subst(measure, bindings), measure
             return neg(ite(smaller, subst(formula, bindings), TRUE))
 
-        assert ordinal.clause == ((ORDINALP, measure),)
-        case = self.subsume(case, tuple(map(hypothesis, substitutions)) + (formula,))
+        # Rule 8 asks only that each premise be included in its prerequisite.
+        assert set(ordinal.actual) - {FALSE} <= {(ORDINALP, measure)}
+        cases = set(map(hypothesis, substitutions)) | {formula}
+        assert set(case.actual) - {FALSE} <= cases, (case.actual, cases)
         return Step(8, (ordinal, case, formula, measure, substitutions), (formula,))
 
     # Derived rules.
@@ -265,7 +633,12 @@ class Proof:
         return Step(1, (term,), (eq(term, term),))
 
     def symmetric(self, equality):
-        return self.rewrite(self.reflexive(equality.first[1]), equality, (1, 1))
+        """Reverse an equality. A rewrite with the result uses rule 9 with
+        EQUALITY instead, so the reversed equality is written only where a
+        deduction other than a rewrite uses it."""
+        step = self.rewrite(self.reflexive(equality.first[1]), equality, (1, 1))
+        step.origin = equality
+        return step
 
     def chain(self, first, *rest):
         for equality in rest:

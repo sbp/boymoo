@@ -116,6 +116,66 @@
          (entry (proof-proof-entry "witness" constrained (list constrained witness) (list step))))
     (list statement (list definition (cadddr entry)))))
 
+(defun writer-test-sum ()
+  (list *proof-plus* (proof-quote 1) (proof-quote 2)))
+
+; A rewrite with a symmetric equality, written with rule 9.
+(defun writer-test-reverse ()
+  (let* ((proof (proof-proof-init))
+         (sum (writer-test-sum))
+         (equation (proof-proof-compute proof sum 3))
+         (base (proof-proof-reflexive proof (proof-quote 3)))
+         (reversed (proof-proof-symmetric proof equation)))
+    (proof-proof-rewrite proof base reversed '(1 1))))
+
+; A rewrite with an instantiation that binds variables outside the side
+; that the rewrite matches.
+(defun writer-test-pairs-lemma ()
+  (let* ((proof (proof-proof-init))
+         (name (proof-sym "WRITER-PAIRS" "ACL2"))
+         (sum (writer-test-sum))
+         (instance (proof-proof-fact proof "if-non-nil"
+                                     (list (list (proof-sym "X" "ACL2") sum)
+                                           (list (proof-sym "Y" "ACL2") (proof-quote 5))
+                                           (list (proof-sym "Z" "ACL2") (proof-quote 6)))))
+         (base (proof-proof-reflexive proof sum))
+         (step (proof-proof-rewrite proof base instance '(1 1)))
+         (clause (proof-step-clause step)))
+    (proof-proof-entry "lemma" name (cons name clause) (list step))))
+
+; A cut whose negative premise is an instantiation that the cut's own
+; match makes, written with rule 10 and the instantiated Step.
+(defun writer-test-negative-cut ()
+  (let* ((proof (proof-proof-init))
+         (x (proof-sym "X" "ACL2"))
+         (pair (list *proof-cons* x (proof-sym "Y" "ACL2")))
+         (base (proof-proof-reflexive proof x))
+         (weak (proof-proof-subsume proof base (list (proof-neg (list *proof-consp* x))
+                                                     (proof-eq x x))))
+         (instance (proof-proof-instantiate proof weak (list (list x pair))))
+         (evidence (proof-proof-fact proof "consp-cons" nil)))
+    (proof-proof-cut proof evidence instance)))
+
+; A rewrite whose equation is a cut of an instantiation: the cut's match
+; binds X and the rewrite's match binds Y.
+(defun writer-test-general-rewrite ()
+  (let* ((proof (proof-proof-init))
+         (x (proof-sym "X" "ACL2"))
+         (y (proof-sym "Y" "ACL2"))
+         (pair (list *proof-cons* (proof-quote 1) (proof-quote 2)))
+         (term (list *proof-cons* (list (proof-cl "CAR") x) y))
+         (base (proof-proof-reflexive proof term))
+         (weak (proof-proof-subsume proof base (list (proof-neg (list *proof-consp* x))
+                                                     (proof-eq term term))))
+         (instance (proof-proof-instantiate proof weak (list (list x pair)
+                                                             (list y (proof-quote 3)))))
+         (evidence (proof-proof-fact proof "consp-cons" (list (list x (proof-quote 1))
+                                                              (list y (proof-quote 2)))))
+         (equation (proof-proof-cut proof evidence instance))
+         (subject (proof-proof-reflexive
+                   proof (list *proof-cons* (list (proof-cl "CAR") pair) (proof-quote 3)))))
+    (proof-proof-rewrite proof subject equation '(1 1))))
+
 (defun writer-test-records ()
   (let ((beta (writer-test-beta-lemma)))
     (list (writer-test-record (proof-sym "WRITER-BETA" "ACL2") (car beta) (list (cdr beta)))
@@ -126,7 +186,12 @@
                               (writer-test-canonical-literals) nil)
           (writer-test-record (proof-sym "WRITER-INDUCTION" "ACL2") (writer-test-induction)
                               (writer-test-local-measure))
-          (writer-test-witness-record))))
+          (writer-test-witness-record)
+          (writer-test-record (proof-sym "WRITER-REVERSE" "ACL2") (writer-test-reverse)
+                              (list (cadddr (writer-test-pairs-lemma))))
+          (writer-test-record (proof-sym "WRITER-NEGATIVE-CUT" "ACL2") (writer-test-negative-cut) nil)
+          (writer-test-record (proof-sym "WRITER-GENERAL-REWRITE" "ACL2")
+                              (writer-test-general-rewrite) nil))))
 
 (defun writer-test-entries (records index)
   (if (endp records)

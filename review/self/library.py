@@ -59,7 +59,9 @@ class Library(Proof):
     def lemma(self, name, claim, proof, *conditions):
         name = sym("SELF-" + name)
         clause = (claim,) + conditions
-        self.entries.append(line("lemma", name, serialize(self.subsume(proof, clause)), *clause))
+        # The checker accepts a last conclusion included in the goal.
+        assert set(proof.actual) - {FALSE} <= set(clause), (proof.actual, clause)
+        self.entries.append(line("lemma", name, serialize(proof, clause), *clause))
         assert name not in self.facts
         self.facts[name] = clause
 

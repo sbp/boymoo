@@ -43,7 +43,8 @@
   (mv-let (result records)
     (steps-deduction (car forms) (list* goal history symbols) outer world room records)
     (if (consp (cdr forms))
-        (steps-sequence (cdr forms) goal (cons (car result) history)
+        (steps-sequence (cdr forms) goal
+                        (boymoo-checker::random-access-cons (car result) history)
                         (cons (caar records) outer) symbols world (cdr result) records)
       (assert$ (boymoo-checker::deduction-proves-goal-p result goal)
                (list goal (reverse records))))))

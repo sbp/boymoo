@@ -232,7 +232,8 @@
 
 (defconst *prove-deduction-heads*
   '(("(subsume " . "(3 ") ("(cut " . "(4 ") ("(substitute " . "(5 ")
-    ("(beta " . "(6 ") ("(compute " . "(7 ") ("(induct " . "(8 ")))
+    ("(beta " . "(6 ") ("(compute " . "(7 ") ("(induct " . "(8 ") ("(reverse " . "(9 ")
+    ("(negative-cut " . "(10 ")))
 
 (defun prove-deduction-retag (form heads)
   (cond ((endp heads) '(:failure "deduction" "unknown deduction form"))
@@ -308,8 +309,10 @@
             (prove-deduction-pack-forms (cdr forms) header proofs
                                         (cons deduction deductions) reversed)))))))
 
+; The entries of a block, in package ACL2 (forms.lisp).
 (defun prove-output-block (block)
-  (prove-deduction-pack-forms (text-split-forms block nil) nil nil nil nil))
+  (let ((text (prove-deduction-pack-forms (text-split-forms block nil) nil nil nil nil)))
+    (if (failure-p text) text (forms-acl2-text text))))
 
 (defun prove-assemble-blocks (blocks seen count reversed-text)
   (let ((block (car blocks)))
@@ -342,8 +345,13 @@
               (prove-assemble-entries (cdr entries) all-skips (first written) next (third written)
                                       (cons next reversed-ends)))))))))
 
+; The certificate, which begins with (in-package "ACL2"), and the number of
+; forms after each entry, a package switch having no number.
 (defun prove-prover-assemble (entries all-skips)
-  (prove-assemble-entries entries all-skips nil 0 nil nil))
+  (let ((assembled (prove-assemble-entries entries all-skips nil 0 nil nil)))
+    (if (failure-p assembled)
+        assembled
+      (cons (string-append *forms-in-acl2* (car assembled)) (cdr assembled)))))
 
 (defun prove-decimal-string-p (text)
   (and (not (equal text "")) (reader-all-digits-p (coerce text 'list))))

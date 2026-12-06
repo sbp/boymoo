@@ -500,3 +500,84 @@
        ((eql c #\))
         (forms-count (cdr chars) :code (1- depth) (if (equal depth 1) (1+ count) count)))
        (t (forms-count (cdr chars) :code depth count))))))
+
+; The text of a proofs document in package ACL2 (spec/formats.md, section
+; 2). The driver assembles its certificate in canonical text, in which every
+; symbol is written with its package, and gives it in package ACL2: the
+; form *FORMS-IN-ACL2* first, and then each symbol whose name, read alone in
+; ACL2, gives that same symbol written by its name alone. Read alone in
+; ACL2, a name gives the symbol of that name that ACL2 imports, or else
+; ACL2's own symbol of that name, as INTERN-IN-PACKAGE-OF-SYMBOL finds it.
+; A name written as itself must also read as no number and not be refused
+; as one, as FORMS-ATOM-TEXT reads it.
+(defconst *forms-in-acl2*
+  (concatenate 'string "(in-package \"ACL2\")" *forms-line-feed*))
+
+; Whether the part NAME, as written, reads alone as a symbol: it is written
+; between bars, or it cannot begin a number or a refused run, or it is
+; neither.
+(defun forms-bare-name-p (name)
+  (or (eql (car name) #\|)
+      (not (member (car name) '(#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9
+                                #\+ #\- #\. #\^ #\_)))
+      (not (or (forms-number-text-p name) (forms-refused-run-p name)))))
+
+; Whether the symbol written with the parts PACKAGE and NAME, as written, is
+; written NAME alone in package ACL2.
+(defun forms-acl2-bare-p (package name)
+  (and (forms-bare-name-p name)
+       (let ((package-text (forms-part-name package))
+             (name-text (forms-part-name name)))
+         (and (stringp package-text)
+              (stringp name-text)
+              (equal (symbol-package-name
+                      (intern-in-package-of-symbol name-text 'acl2::len))
+                     package-text)))))
+
+; CHARS follow the opening quotation mark of a string, and REVERSED is the
+; text before them, reversed: the text through the closing quotation mark
+; added to REVERSED, and the characters after it; nil if the text ends
+; first. A backslash stands before a quotation mark or a backslash.
+(defun forms-copy-string (chars reversed)
+  (cond ((endp chars) nil)
+        ((eql (car chars) #\") (cons (cons #\" reversed) (cdr chars)))
+        ((and (eql (car chars) #\\) (consp (cdr chars)))
+         (forms-copy-string (cddr chars) (list* (cadr chars) #\\ reversed)))
+        (t (forms-copy-string (cdr chars) (cons (car chars) reversed)))))
+
+; The characters CHARS of a canonical text, in package ACL2, added to
+; REVERSED in reverse order. Each step takes at least one character, so N,
+; one more than their number, bounds the steps.
+(defun forms-acl2-chars (n chars reversed)
+  (declare (xargs :measure (nfix n)))
+  (if (or (zp n) (endp chars))
+      (revappend chars reversed)
+    (let ((c (car chars)))
+      (cond
+       ((eql c #\")
+        (let ((quoted (forms-copy-string (cdr chars) (cons c reversed))))
+          (if quoted
+              (forms-acl2-chars (1- n) (cdr quoted) (car quoted))
+            (revappend chars reversed))))
+       ((and (eql c #\#) (eql (cadr chars) #\\) (consp (cddr chars)))
+        ; A character: the byte after #\ is the character, whatever it is.
+        (forms-acl2-chars (1- n) (cdddr chars) (list* (caddr chars) #\\ c reversed)))
+       ((or (eql c #\|) (reader-plain-code-p (char-code c)))
+        (let* ((first (forms-part chars))
+               (rest (cdr first))
+               (second (and first (eql (car rest) #\:) (eql (cadr rest) #\:)
+                            (forms-part (cddr rest)))))
+          (cond ((null first) (revappend chars reversed))
+                ((null second)
+                 (forms-acl2-chars (1- n) rest (revappend (car first) reversed)))
+                ((forms-acl2-bare-p (car first) (car second))
+                 (forms-acl2-chars (1- n) (cdr second) (revappend (car second) reversed)))
+                (t (forms-acl2-chars (1- n) (cdr second)
+                                     (revappend (car second)
+                                                (list* #\: #\: (revappend (car first) reversed))))))))
+       (t (forms-acl2-chars (1- n) (cdr chars) (cons c reversed)))))))
+
+; The canonical text TEXT, its symbols written in package ACL2.
+(defun forms-acl2-text (text)
+  (let ((chars (coerce text 'list)))
+    (coerce (reverse (forms-acl2-chars (1+ (len chars)) chars nil)) 'string)))

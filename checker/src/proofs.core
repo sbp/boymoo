@@ -3,12 +3,69 @@
 ; resulting clause proves its goal. rules.core implements the rule
 ; conclusions. admission.core prepares the goals and publishes facts.
 ;
-; A deduction context is (GOAL EARLIER . SYMBOLS). EARLIER holds wrapped
-; outer conclusions in reverse proof order. A conclusion is
-; (CLAUSE . DISTINCT), where DISTINCT marks a clause with no duplicates.
-; Each deduction returns (CONCLUSION . ROOM), or NIL on failure.
+; A deduction context is (GOAL EARLIER . SYMBOLS). EARLIER holds the
+; wrapped outer conclusions in a random-access list, the most recent at
+; position 1. A conclusion is (CLAUSE . DISTINCT), where DISTINCT marks a
+; clause with no duplicates. Each deduction returns (CONCLUSION . ROOM),
+; or NIL on failure.
 
 (ACL2::in-package "BOYMOO-CHECKER")
+
+; == Earlier outer conclusions ==
+
+; A random-access list is a skew-binary random-access list (Okasaki,
+; Purely Functional Data Structures, 1998, section 9.3.1): a list of
+; (WEIGHT . TREE), whose first TREE holds the first elements. A tree of
+; weight 1 is (ELEMENT). A tree of weight 2 x HALF + 1 is
+; (ELEMENT HALF LEFT . RIGHT), whose ELEMENT comes first, then the HALF
+; elements of LEFT, then the HALF elements of RIGHT. Every weight is
+; 2^k - 1 for some k. Only the first two trees may have equal weights,
+; and the weights increase from the second tree on. Adding an element
+; takes constant time, and finding an element takes time logarithmic in
+; the length of the list.
+
+; Return LIST with ELEMENT added at position 1. ELEMENT joins two
+; leading trees of equal weight, or forms a tree of weight 1.
+(ACL2::defun RANDOM-ACCESS-CONS (ELEMENT LIST)
+  (IF (IF (CONSP LIST)
+          (IF (CONSP (CDR LIST))
+              (EQUAL (CAR (CAR LIST)) (CAR (CAR (CDR LIST))))
+            (QUOTE NIL))
+        (QUOTE NIL))
+      ((LAMBDA (HALF LEFT RIGHT ELEMENT REST)
+         (CONS (CONS (BINARY-+ (QUOTE 1) (BINARY-+ HALF HALF))
+                     (CONS ELEMENT (CONS HALF (CONS LEFT RIGHT))))
+               REST))
+       (CAR (CAR LIST)) (CDR (CAR LIST)) (CDR (CAR (CDR LIST)))
+       ELEMENT (CDR (CDR LIST)))
+    (CONS (CONS (QUOTE 1) (CONS ELEMENT (QUOTE NIL))) LIST)))
+
+; Return the element at one-based INDEX in TREE, or NIL when INDEX is
+; not a position in TREE. Each recursive call descends to a subtree.
+(ACL2::defun RANDOM-ACCESS-TREE-ELEMENT (INDEX TREE)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT TREE)))
+  (IF (EQUAL INDEX (QUOTE 1))
+      (CAR TREE)
+    (IF (CONSP (CDR TREE))
+        (IF (< (BINARY-+ (QUOTE 1) (CAR (CDR TREE))) INDEX)
+            (RANDOM-ACCESS-TREE-ELEMENT
+             (BINARY-+ INDEX (UNARY-- (BINARY-+ (QUOTE 1) (CAR (CDR TREE)))))
+             (CDR (CDR (CDR TREE))))
+          (RANDOM-ACCESS-TREE-ELEMENT (BINARY-+ INDEX (QUOTE -1))
+                                      (CAR (CDR (CDR TREE)))))
+      (QUOTE NIL))))
+
+; Return the element at one-based INDEX in the random-access LIST, or
+; NIL when INDEX is not a position in LIST. Each recursive call passes
+; over one tree.
+(ACL2::defun RANDOM-ACCESS-ELEMENT (INDEX LIST)
+  (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MEASURE (ACL2::ACL2-COUNT LIST)))
+  (IF (CONSP LIST)
+      (IF (< (CAR (CAR LIST)) INDEX)
+          (RANDOM-ACCESS-ELEMENT (BINARY-+ INDEX (UNARY-- (CAR (CAR LIST))))
+                                 (CDR LIST))
+        (RANDOM-ACCESS-TREE-ELEMENT INDEX (CDR (CAR LIST))))
+    (QUOTE NIL)))
 
 ; == References in operands ==
 
@@ -43,7 +100,7 @@
    (TERM-AT-PATH
     (IF (EQUAL SOURCE (QUOTE 0))
         (CAR CONTEXT)
-      (CAR (ELEMENT-AT-POSITION SOURCE (CAR (CDR CONTEXT)))))
+      (CAR (RANDOM-ACCESS-ELEMENT SOURCE (CAR (CDR CONTEXT)))))
     PATH)))
 
 ; Resolve term references and aliases through term positions. Each
@@ -234,9 +291,9 @@
 ; without a charge (spec/formats.md, sections 6 and 8).
 (ACL2::defun CHECK-ATOMIC-DEDUCTION (REFERENCE CONTEXT WORLD ROOM)
   (IF (POSITIVE-INTEGER-P REFERENCE)
-      ((LAMBDA (ENTRY ROOM)
-         (IF ENTRY (CONS (CAR ENTRY) ROOM) (QUOTE NIL)))
-       (TAIL-AT-POSITION REFERENCE (CAR (CDR CONTEXT))) ROOM)
+      ((LAMBDA (CONCLUSION ROOM)
+         (IF CONCLUSION (CONS CONCLUSION ROOM) (QUOTE NIL)))
+       (RANDOM-ACCESS-ELEMENT REFERENCE (CAR (CDR CONTEXT))) ROOM)
     (IF (NEGATIVE-INTEGER-P REFERENCE)
         (CHARGE-PROOF-CLAUSE (LOOKUP-GROUND-CLAUSE (UNARY-- REFERENCE) WORLD)
                              ROOM)
@@ -312,7 +369,7 @@
          (IF RESULT
              (IF (CONSP (CDR DEDUCTIONS))
                  (CHECK-DEDUCTION-SEQUENCE
-                  (CDR DEDUCTIONS) GOAL (CONS (CAR RESULT) EARLIER)
+                  (CDR DEDUCTIONS) GOAL (RANDOM-ACCESS-CONS (CAR RESULT) EARLIER)
                   SYMBOLS WORLD (CDR RESULT))
                (IF (CDR DEDUCTIONS)
                    (QUOTE NIL)

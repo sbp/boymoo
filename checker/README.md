@@ -22,6 +22,16 @@ The files in `checker/src` form one program. The command
 | `check.core` | Checks the library and statements in order and tracks verdict counts. |
 | `entry.core` | Reads the input frame and returns the verdict line. |
 
+A positive integer in a deduction or premise position, or at the head of
+a term reference, names an earlier outer deduction of the current proof,
+counting back from 1
+([spec/formats.md](../spec/formats.md#6-the-proofs)). `proofs.core`
+keeps the conclusions of the earlier outer deductions in a skew-binary
+random-access list (Okasaki, *Purely Functional Data Structures*, 1998,
+section 9.3.1). Adding a conclusion takes constant time, and finding the
+conclusion at a position takes time logarithmic in the number of
+conclusions. The JavaScript checker keeps them in an array.
+
 ## Build and run
 
 Run these commands from the repository root.
@@ -77,7 +87,10 @@ The admission command uses fresh ACL2 8.7 sessions to check each source
 with its native prerequisites and the complete compiler input. The
 [commit suite](../suite/README.md) runs these checks in jobs.
 
-On 2026-12-05, `sh checks/agree.sh node` matched the expected verdicts
-for 875 cases and 460 exported books on all three paths.
+On 2026-12-06, `sh checker/test-cases.sh` gave the expected verdicts for
+all 875 cases on all three paths. From 16:17 to 17:07 at UTC+02:00 that
+day, the commit suite (`sh test.sh`) passed its runs of
+`sh checker/test-books.sh` on the 460 books of `export/books.txt`, and
+with `-r` on the 30 books of `checker/runner-books.txt`. In the same run,
 `python3 -B checks/admission.py --scope checker` admitted all nine source
-files and the complete compiler input with proofs enabled that day.
+files and the complete compiler input with proofs enabled.

@@ -24,6 +24,13 @@ first use. It writes a skip entry for each uncertified entry and returns the
 proof text with cumulative counts of its forms (`forms-count`), which is how
 a checker numbers the forms of the proofs.
 
+The blocks keep canonical text, in which the tactic sets find and rename
+names and from which the driver reads entries back. The proof text is in
+package `ACL2` (`spec/formats.md`, section 2): it begins with
+`(in-package "ACL2")`, which has no form number, and `forms-acl2-text` of
+`prover/driver/forms.lisp` writes each symbol of a block's entries whose
+name, read alone in `ACL2`, gives that symbol by its name alone.
+
 `prove-prover-checked` returns the zero-based position of the certificate
 to drop. A rejection of the proofs uses the first cumulative count of
 proof forms at or beyond the location. A rejection of the statements uses the last

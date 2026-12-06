@@ -5,8 +5,8 @@ import sys
 from entries import groups, obligations
 from prepare import measures, reader
 from proof import (CONS, CONSP, EQUAL, FALSE, IF, LESS, NOT, ORDINALP, ORDINAL_LESS, PLUS, TRUE, ONE,
-                   RESULT, TIMES, ZERO, compound, freeze, is_call, ite, line, neg, quote, read_forms,
-                   serialize, sym, write)
+                   RESULT, SPELLING, TIMES, ZERO, compound, freeze, is_call, ite, line, neg, quote,
+                   read_forms, serialize, sym, write)
 from library import (CAR, CDR, COUNT, GAP, NATP, NFIX, RATIONALP, X, Y, Z, Library, diff,
                      integer, le, lt, minus, plus, positive)
 from termination import obligations as goals, recursive_calls
@@ -715,7 +715,7 @@ def complete(output):
     names = list(obligations(statements))
     entries = dict(zip(names, groups(proofs, len(names))))
     prepared = False
-    output_forms = []
+    output_forms = [reader.IN_ACL2]
     established = 0
 
     for word, data in map(lambda event: reader.semantic(event, packages), library):
@@ -741,16 +741,16 @@ def complete(output):
                 proofs = []
                 for clause in clauses:
                     step = lib.prove_goal(clause, name)
-                    if not set(step.clause) <= set(clause):
+                    if not set(step.actual) - {FALSE} <= set(clause):
                         raise ValueError(f"The derivation for {write(name).decode('ascii')} "
                                          "requires a hypothesis outside its obligation.")
-                    proofs.append(serialize(step))
+                    proofs.append(serialize(step, clause))
                 output_forms.extend(lib.entries[first_helper:])
-                output_forms.append(reader.canonical(forms[:-1]))
+                output_forms.append(reader.canonical(forms[:-1], SPELLING))
                 output_forms.append(line('by', *(measured[fn] for fn, _, _ in definitions), *proofs))
                 established += 1
             else:
-                output_forms.append(reader.canonical(forms))
+                output_forms.append(reader.canonical(forms, SPELLING))
         for definition in definitions:
             lib.add_definition(*definition)
 

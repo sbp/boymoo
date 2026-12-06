@@ -24,8 +24,9 @@
 ;     canonical text is that of a form of a KNOWN text.
 ;   "reach": the canonical text of the define and attach forms of the
 ;     SUBJECT texts that the roots reach (READ-REACH, below).
-;   "repeats": the canonical text of the SUBJECT texts without the entries
-;     that repeat a helper entry (REPEATS, below).
+;   "repeats": the SUBJECT texts without the entries that repeat a helper
+;     entry (REPEATS, below), as a proofs document in package ACL2
+;     (ACL2-SPELLING, below).
 ;   "obligations": a list of the numbers of the forms of the SUBJECT texts
 ;     that are statements with obligations and repeat no form of a KNOWN
 ;     text or an earlier form (OBLIGATIONS, below).
@@ -375,7 +376,8 @@
 
 ; The inputs INPUTS, of which the first is input I, read with the table
 ; PKGS, after ACC, the pairs (ROLE . RECORDS) of the inputs before,
-; reversed. Gives the list of the pairs of all the inputs, or (I N MESSAGE).
+; reversed. Gives the list of the pairs of all the inputs and last the pair
+; (PACKAGE-TABLE . PKGS) of the table after them, or (I N MESSAGE).
 (ACL2::mutual-recursion
   (COMMON-LISP::DEFUN READ-INPUTS (INPUTS I PKGS K ACC UPGRADES)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
@@ -384,7 +386,7 @@
                                         (QUOTE 1) PKGS (QUOTE NIL) K (QUOTE NIL)
                                         (CAR (CAR INPUTS)) UPGRADES)
                           INPUTS I K ACC)
-      (REV ACC (QUOTE NIL))))
+      (REV (CONS (CONS (QUOTE PACKAGE-TABLE) PKGS) ACC) (QUOTE NIL))))
 
   (COMMON-LISP::DEFUN READ-INPUTS-NEXT (R INPUTS I K ACC)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
@@ -703,6 +705,118 @@
          (CAR RECORDS) (RECORD-WORD (CAR RECORDS)) (CDR RECORDS) SEEN WAITING OUT)
       OUT))
 
+; -- the ACL2 spelling --
+
+; The proofs that "repeats" writes are in package ACL2 (spec/formats.md,
+; section 2): the form (in-package "ACL2") first, and then each symbol
+; whose name, read alone in ACL2, gives that same symbol written by its name
+; alone. Read alone in ACL2, a name gives the symbol of that name that ACL2
+; imports, or else ACL2's own symbol of that name (RESOLVE); a run of plain
+; characters must also read as no number and not be like one (READ-RUN).
+
+; The table of packages after the inputs PAIRS (READ-INPUTS).
+(ACL2::defun PACKAGE-TABLE-OF (PAIRS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP PAIRS)
+        (IF (EQUAL (CAR (CAR PAIRS)) (QUOTE PACKAGE-TABLE))
+            (CDR (CAR PAIRS))
+          (PACKAGE-TABLE-OF (CDR PAIRS)))
+      (QUOTE NIL)))
+
+; Whether the symbol whose package and name have the part texts PKG and
+; NAME is written NAME alone in package ACL2. BARRED says that NAME is a
+; part between bars.
+(ACL2::defun ACL2-BAREP (PKG NAME BARRED PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (IF BARRED
+            (QUOTE T)
+          ((LAMBDA (TEXT)
+             (IF (NUMBER-TEXTP TEXT)
+                 (QUOTE NIL)
+               (IF (NUMBER-LIKEP TEXT) (QUOTE NIL) (QUOTE T))))
+           (REV NAME (QUOTE NIL))))
+        (EQUAL (RESOLVE NAME PKGS (REV-CHARS (QUOTE "ACL2")))
+               (CONS (QUOTE SYM) (CONS PKG NAME)))
+      (QUOTE NIL)))
+
+; CS, the characters after the opening quotation mark of a string, onto
+; OUT, reversed, through the closing quotation mark: (CS . OUT) for the
+; characters after it, or NIL if the text ends first.
+(ACL2::defun COPY-STRING (CS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL))
+    (IF (CONSP CS)
+        (IF (EQUAL (PEEK CS) (QUOTE 34))
+            (CONS (CDR CS) (CONS (CAR CS) OUT))
+          (IF (IF (EQUAL (PEEK CS) (QUOTE 92)) (CONSP (CDR CS)) (QUOTE NIL))
+              (COPY-STRING (CDR (CDR CS)) (CONS (CAR (CDR CS)) (CONS (CAR CS) OUT)))
+            (COPY-STRING (CDR CS) (CONS (CAR CS) OUT))))
+      (QUOTE NIL)))
+
+; The characters CS of canonical text, onto OUT, reversed, in package
+; ACL2. A string and a character are copied whole; a part, and a symbol
+; written with its package, go to ACL2-SPELLING-PART.
+(ACL2::mutual-recursion
+  (COMMON-LISP::DEFUN ACL2-SPELLING (CS PKGS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    ((LAMBDA (C CS PKGS OUT)
+       (IF (EQUAL C (QUOTE 34))
+           (ACL2-SPELLING-REST (COPY-STRING (CDR CS) (CONS (CAR CS) OUT)) CS PKGS OUT)
+         (IF (IF (EQUAL C (QUOTE 35))
+                 (IF (EQUAL (PEEK (CDR CS)) (QUOTE 92)) (CONSP (CDR (CDR CS))) (QUOTE NIL))
+               (QUOTE NIL))
+             (ACL2-SPELLING (CDR (CDR (CDR CS))) PKGS
+                            (CONS (CAR (CDR (CDR CS)))
+                                  (CONS (CAR (CDR CS)) (CONS (CAR CS) OUT))))
+           (IF (EQUAL C (QUOTE 124))
+               (ACL2-SPELLING-PART (READ-BARS (CDR CS) (CONS (CAR CS) (QUOTE NIL)) (QUOTE 0) (QUOTE T))
+                                   CS PKGS OUT)
+             (IF (PLAINP C)
+                 (ACL2-SPELLING-PART (CONS (SKIP-RUN CS) (RUN-CHARS CS (QUOTE NIL))) CS PKGS OUT)
+               (IF (EQUAL C (QUOTE -1))
+                   OUT
+                 (ACL2-SPELLING (CDR CS) PKGS (CONS (CAR CS) OUT))))))))
+     (PEEK CS) CS PKGS OUT))
+
+; R is (CS . OUT) after an atom copied whole, or NIL: then the rest of CS,
+; from where the atom began, is copied as it stands.
+  (COMMON-LISP::DEFUN ACL2-SPELLING-REST (R CS PKGS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (CONSP R)
+        (ACL2-SPELLING (CAR R) PKGS (CDR R))
+      (REV CS OUT)))
+
+; P is (CS . RP), a part and the characters after it, or a message. A part
+; with :: after it is the package of a symbol; any other part is copied.
+  (COMMON-LISP::DEFUN ACL2-SPELLING-PART (P CS PKGS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (STRINGP P)
+        (REV CS OUT)
+      (IF (IF (EQUAL (PEEK (CAR P)) (QUOTE 58))
+              (EQUAL (PEEK (CDR (CAR P))) (QUOTE 58))
+            (QUOTE NIL))
+          (ACL2-SPELLING-SYMBOL (READ-PART (CDR (CDR (CAR P)))) (CDR P)
+                                (EQUAL (PEEK (CDR (CDR (CAR P)))) (QUOTE 124))
+                                CS PKGS OUT)
+        (ACL2-SPELLING (CAR P) PKGS (PREPEND (CDR P) OUT)))))
+
+; N is (CS . NAME), the name part of a symbol whose package has the part
+; text PKG and the characters after it, or a message.
+  (COMMON-LISP::DEFUN ACL2-SPELLING-SYMBOL (N PKG BARRED CS PKGS OUT)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (IF (STRINGP N)
+        (REV CS OUT)
+      (ACL2-SPELLING (CAR N) PKGS
+                     (IF (ACL2-BAREP PKG (CDR N) BARRED PKGS)
+                         (PREPEND (CDR N) OUT)
+                       (WRITE-SYMBOL (CONS (QUOTE SYM) (CONS PKG (CDR N))) OUT))))))
+
+; The text OUT, reversed, as a proofs document in package ACL2.
+(ACL2::defun ACL2-DOCUMENT (OUT PKGS)
+    (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::RULER-EXTENDERS COMMON-LISP::NIL KEYWORD::MODE KEYWORD::PROGRAM))
+    (OUT-STRING (ACL2-SPELLING (REV OUT (QUOTE NIL)) PKGS
+                               (CONS (CODE-CHAR (QUOTE 10))
+                                     (REV-CHARS (QUOTE "(in-package \"ACL2\")"))))))
+
 ; -- obligations --
 
 ; The RECORDS that are statements with obligations and whose texts are
@@ -748,9 +862,10 @@
           (IF (EQUAL OPERATION (QUOTE "reach"))
               (READ-REACH PAIRS)
             (IF (EQUAL OPERATION (QUOTE "repeats"))
-                (OUT-STRING (REPEATS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
-                                     (PUT-HELPERS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))
-                                     (QUOTE NIL) (QUOTE NIL)))
+                (ACL2-DOCUMENT (REPEATS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
+                                        (PUT-HELPERS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))
+                                        (QUOTE NIL) (QUOTE NIL))
+                               (PACKAGE-TABLE-OF PAIRS))
               (IF (EQUAL OPERATION (QUOTE "obligations"))
                   (NUMBERS (OBLIGATIONS (RECORDS-OF (QUOTE SUBJECT) PAIRS)
                                         (PUT-TEXTS (RECORDS-OF (QUOTE KNOWN) PAIRS) (QUOTE NIL))))

@@ -9,10 +9,11 @@ sys.path.insert(0, "checks")
 import reader
 
 
-# The writer emits explicit symbol packages and separates its entries with
-# line feeds. Strings, barred symbol parts and characters can hold parentheses.
+# Strings, barred symbol parts and characters can hold parentheses. A form
+# (in-package "NAME") sets the current package of the forms after it and has
+# no form number (spec/formats.md, sections 1 and 2).
 TOKENS = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"|\|[^|\\]*(?:\\.[^|\\]*)*\||#\\.|;[^\n]*|[()]', re.S)
-HEAD = re.compile(rb"\(([a-z]+)(?=[ )])")
+HEAD = re.compile(rb"\(([a-z][a-z-]*)(?=[ )])")
 QUOTE = reader.symbol(reader.CL, b"QUOTE")
 MBE = [QUOTE, reader.symbol(reader.ACL2, b"MBE1-RAW")]
 RETURN_LAST = reader.symbol(reader.ACL2, b"RETURN-LAST")
@@ -66,15 +67,21 @@ def groups(data, package_sources):
     local_pending = False
     number = 0
     packages = None
-    for number, (start, end, head) in enumerate(forms(data), 1):
-        if local_pending and head not in (b"by", b"skip"):
-            raise ValueError("recursive local definition has no certificate")
-        if head == b"define":
+    current = None
+    for start, end, head in forms(data):
+        if head in (b"define", b"in-package"):
             if packages is None:
                 packages = reader.packages_of(*(source.read_bytes() for source in package_sources))
             cursor = reader.Text(data, packages)
-            cursor.i = start
+            cursor.i, cursor.current = start, current
             _, args = cursor.form()
+        if head == b"in-package":
+            current = reader.in_package(args, packages)
+            continue
+        number += 1
+        if local_pending and head not in (b"by", b"skip"):
+            raise ValueError("recursive local definition has no certificate")
+        if head == b"define":
             local_pending = recursive(args[1:])
         elif head in (b"by", b"skip"):
             if local_pending:

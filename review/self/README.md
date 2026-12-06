@@ -42,6 +42,21 @@ side literal. A cut discharges a side literal when another deduction
 establishes its complement. The final clause for a recursive call
 contains only literals from its termination obligation.
 
+The derivations are written in the format of `spec/formats.md`,
+section 6. A cut or a rewrite names the literal it acts on by its
+position (rules 4, 5, 9 and 10), so a weakening (rule 3) appears only
+where it adds a literal. A rewrite with the reverse of an equality is a
+right-to-left rewrite (rule 9) with the equality itself. When cuts or a
+rewrite match an instance of a fact, directly or through a cut, the
+instance binds only the variables that their own matches cannot bind,
+and the fact is cited uninstantiated when the matches bind them all. An
+operand subterm that occurs in the goal or in an earlier outer
+conclusion is written as a term reference when that is shorter, and a
+deduction equal to an earlier one is written once. Both proofs
+documents, `library.proofs` and `checker.proofs`, begin with
+`(in-package "ACL2")` and write a symbol by its name alone when reading
+that name in package `ACL2` gives the symbol.
+
 The files go to `build/self/`, or to the directory named by
 `BOYMOO_SCRATCH`. Check `library.proofs` against `library.statements` and
 `checker.proofs` against `checker.statements`. The startup audit supplies
@@ -50,10 +65,15 @@ startup definitions in the library. The compiled checker, the checker
 source on the reference runner and the JavaScript checker must each
 give `accepted`. Their verdict files are in the output directory.
 
-On 2026-12-05 from 11:27:26 to 11:28:29 at UTC+02:00,
-`sh review/self/run.sh` produced the certificate for 479 checker
+On 2026-12-06 from 15:38:28 to 15:39:26 at UTC+02:00,
+`sh review/self/run.sh` produced the certificate for 482 checker
 statements and 24 startup definitions. The
 compiled prover supplied the proofs of eight recursive startup entries
-and 106 recursive checker entries. The source-specific derivations
+and 108 recursive checker entries. The source-specific derivations
 proved the remaining 24 recursive checker entries. All three execution
-paths gave `accepted`.
+paths gave `accepted`. `wc -c build/self/library.proofs
+build/self/checker.proofs` gave 82,082 and 329,099 bytes. Five runs of
+`time -p sh compiler/check.sh --startup-audit build/self/library.statements
+build/self/checker.statements build/self/checker.proofs
+build/self/library.proofs` at 15:43 each printed `accepted` with 0.05
+seconds of user time and 0.01 of system time.

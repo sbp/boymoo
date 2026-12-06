@@ -88,17 +88,18 @@ to ACL2. Hidden package data use a witness exported through a local book.
 
 ## Results
 
-On 2026-12-05 the commands below generated the certificate from 19:29:07
-to 19:30:06 at UTC+02:00 and replayed it from 19:30:06 to 19:30:33.
-ACL2 8.7 certified all 608 proofs and 90,380 deductions for the checker
-and its startup dependencies, in a book of 16,322 `defthm` events.
+On 2026-12-06 the commands below generated the certificate from 15:38:28
+to 15:39:26 at UTC+02:00 and replayed it from 15:42:16 to 15:42:37.
+ACL2 8.7 certified all 612 proofs and 43,855 deductions for the checker
+and its startup dependencies, in a book of 9,954 `defthm` events
+(`grep -o '(defthm' build/steps/self/book.lisp | wc -l`).
 
 ```sh
 sh review/self/run.sh
 sh review/steps/run.sh --self
 ```
 
-On 2026-12-05 from 19:24:40 to 19:28:48 at UTC+02:00,
+On 2026-12-06 from 13:27:20 to 13:34:25 at UTC+02:00,
 `sh review/steps/run.sh --cases`
 checked the specification example and 160 cases on all three execution
 paths. ACL2 certified 283 of 293 proofs and 784 of 801 deductions. Ten

@@ -6,9 +6,28 @@ The signatures are in `prover/sig/proof.md`.
 
 A Step holds its premises and conclusion. Two Steps with the same rule,
 operands and clause are the same value. The deduction serializer visits
-each distinct Step once and refers to it by its distance from a later
-deduction. It tracks the contractions performed by the checker so a
-later rewrite can select the right literal. The sharing pass in
+each distinct Step once, the subject of a rewrite before its equation,
+and refers to it by its distance from a later deduction. It records the
+conclusion that the checker computes for each deduction it writes, and
+cuts and rewrites name their literals by position in that conclusion, so
+a weakening that only reorders, repeats or drops `'NIL` literals is not
+written. A rewrite with the symmetric equality of
+`proof-proof-symmetric` is written with rule 9 and the equality itself,
+and a rewrite with an instantiation that the rewrite's own match makes
+cites the uninstantiated equation. A cut whose premise is an
+instantiation cites the instantiated Step instead, with rule 4 or rule
+10, when the cut's own match gives a conclusion with the same literals,
+and so does a cut that is a rewrite's equation when the rewrite's match
+binds the variables that the cut's match leaves. The serializer decides
+both with a model of the checker's match, cut and rewrite; otherwise,
+as when the instantiation binds a variable that no match can, the
+instantiation stays. A term operand, or any argument of it at any
+depth, that stands in the rewritten subject, in a premise, in one of the
+last eight conclusions or in the goal is written as a term reference
+when that has fewer tokens. The goal of a lemma is its written literals,
+and the goal of a theorem is the clause of its formula, the one literal
+that its proof concludes when the checker accepts it; the serializer does
+not know the goals of other obligations. The sharing pass in
 `prover/lemmas.lisp` can put a proof needed by several obligations in
 one lemma.
 

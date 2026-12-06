@@ -144,7 +144,7 @@ counts the forms of a text, writes a range of them, finds the forms equal to tho
 sh forms/test.sh
 ```
 
-The command compares the compiled tool with the tool on the reference runner. On 2026-12-05 at 10:48 +0200 it printed `all forms tests passed`. The guide lists each operation. [Forms tool guide](forms/README.md)
+The command compares the compiled tool with the tool on the reference runner. On 2026-12-06 at 17:15 +0200 it printed `all forms tests passed`. The guide lists each operation. [Forms tool guide](forms/README.md)
 
 ## The exporter
 
@@ -239,7 +239,7 @@ sh prover/driver/prove.sh [--sets A,B] LIBRARY STATEMENTS [AIDS]
 sh prover/test-all.sh
 ```
 
-The driver tries the selected tactic sets and writes the certificate to standard output. The tests compare certificate verdicts with the driver and tactic test tables. The prover can write and check a certificate for the native startup library and then check books with that certificate.
+The driver tries the selected tactic sets and writes the certificate to standard output, in package `ACL2` (`spec/formats.md`, section 2). The tests compare certificate verdicts with the driver and tactic test tables. The prover can write and check a certificate for the native startup library and then check books with that certificate.
 
 ```sh
 sh prover/library.sh -j 1 build/prover/library-compiled.proofs
@@ -247,7 +247,7 @@ sh prover/library.sh --check build/prover/library-compiled.proofs
 sh prover/books.sh -j 1 -l build/prover/library-compiled.proofs BOOK ...
 ```
 
-Each proved startup declaration is available to subsequent obligations. The book command checks the book's proofs in the same audit as the startup certificate. It uses `forms/forms.sh repeats` when assembling certificates with shared helpers. See the [prover guide](prover/README.md).
+Each proved startup declaration is available to subsequent obligations. The book command checks the book's proofs in the same audit as the startup certificate. It uses `forms/forms.sh repeats`, which also writes in package `ACL2`, when assembling certificates with shared helpers. See the [prover guide](prover/README.md).
 
 ## Licence
 

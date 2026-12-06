@@ -14,8 +14,9 @@
 # after spec/ground.txt, in the order of the command line, and the package
 # statements of each are in force in the files after it; a file named by -p
 # is read for them only.  Forms are numbered from 1 in each file, without
-# its in-package statements.  Texts are written as canonical text, and
-# numbers one to a line.  If a file breaks the rules of the format, it
+# its in-package statements.  Texts are written as canonical text, but
+# for the certificate that repeats writes in package ACL2, and numbers are
+# written one to a line.  If a file breaks the rules of the format, it
 # writes the file, the number of the form that fails and the reason to
 # standard error, writes nothing to standard output, and exits with status
 # 1; if the runner stops, it exits with the runner's status.

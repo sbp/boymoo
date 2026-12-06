@@ -34,8 +34,17 @@ As a module it offers:
     ground_records(forms)        the package, definition, primitive and
                                  clause records of the initialization source.
     packages_of(*datas)          the table of packages of the texts DATAS.
-    write(datum)                 the canonical text of a datum.
-    canonical(forms)             the canonical text of a list of forms.
+    write(datum, bare=None)      the canonical text of a datum; with BARE,
+                                 a test from bare_test, each symbol that
+                                 passes it is written by its name alone.
+    canonical(forms, bare=None)  the canonical text of a list of forms; with
+                                 BARE, as write.
+    bare_test(packages, current=b"ACL2")
+                                 the test whether a symbol is written bare in
+                                 the current package CURRENT.
+    IN_ACL2                      the text (in-package "ACL2") and a line
+                                 feed, the head of each proofs document that
+                                 is written with bare_test(packages).
 
 A datum is represented as: an int for an integer; ("ratio", N, D) for a
 fraction; ("complex", RE, IM); ("char", CODE); ("str", BYTES);
@@ -713,7 +722,32 @@ def rational(x):
     return b"%d" % x if isinstance(x, int) else b"%d/%d" % x[1:]
 
 
-def atom(x):
+def bare_test(packages, current=ACL2):
+    """The test whether a symbol is written bare in the current package
+    CURRENT (spec/formats.md, section 2): reading its name alone in CURRENT
+    gives the symbol itself, which is the symbol of that name that CURRENT
+    imports, or else CURRENT's own symbol of that name; and the name, if it
+    is written as itself, reads as no number and is not refused as one."""
+    if current not in packages:
+        raise ValueError("bare_test: the package %s is not declared" % current.decode("latin-1"))
+    imports, known = imports_of(packages, current), {}
+
+    def test(x):
+        answer = known.get(x)
+        if answer is None:
+            name = x[2]
+            answer = (imports.get(name, symbol(current, name)) == x
+                      and not (name and all(c in PLAIN for c in name)
+                               and (number(name) is not None or number_like(name))))
+            known[x] = answer
+        return answer
+    return test
+
+
+IN_ACL2 = b'(in-package "ACL2")\n'
+
+
+def atom(x, bare=None):
     if isinstance(x, int) or x[0] == "ratio":
         return rational(x)
     if x[0] == "str":
@@ -722,12 +756,16 @@ def atom(x):
         return b"#\\" + bytes([x[1]])
     if x[0] == "complex":
         return b"#C(" + rational(x[1]) + b" " + rational(x[2]) + b")"
+    if bare is not None and bare(x):
+        return part(x[2])
     return part(x[1]) + b"::" + part(x[2])
 
 
-def write(x):
-    """The canonical text of the datum X. It keeps its own stack, so that a
-    datum nested any number of levels deep is written."""
+def write(x, bare=None):
+    """The canonical text of the datum X, or with BARE, a test from
+    bare_test, its text with each symbol that passes the test written by its
+    name alone. It keeps its own stack, so that a datum nested any number of
+    levels deep is written."""
     out, todo = [], [x]
     while todo:
         y = todo.pop()
@@ -742,12 +780,12 @@ def write(x):
                 seq += [b" ", item] if k else [item]
             todo.extend(reversed(seq + tail + [b")"]))
         else:
-            out.append(atom(y))
+            out.append(atom(y, bare))
     return b"".join(out)
 
 
-def canonical(fs):
-    return b"".join(b"(" + b" ".join([word] + [write(a) for a in args]) + b")\n"
+def canonical(fs, bare=None):
+    return b"".join(b"(" + b" ".join([word] + [write(a, bare) for a in args]) + b")\n"
                     for word, args in fs)
 
 

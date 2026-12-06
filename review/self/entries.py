@@ -65,6 +65,8 @@ def split(output):
     ground = GROUND.read_bytes()
     texts = [(output / (name + ".statements")).read_bytes() for name in ("library", "checker")]
     packages = reader.packages_of(ground)
+    # Each proofs document is written in package ACL2, with bare symbols.
+    spelling = reader.bare_test(packages)
     names = [list(obligations(reader.forms(data, packages))) for data in texts]
     proof_forms = reader.forms((output / "combined.proofs").read_bytes(), packages)
     fixed = list(chain.from_iterable(names))
@@ -76,7 +78,7 @@ def split(output):
     for label, statements in zip(("library", "checker"), names):
         last = first + len(statements)
         forms = list(chain.from_iterable(entries[first:last]))
-        (output / (label + ".proofs")).write_bytes(reader.canonical(forms))
+        (output / (label + ".proofs")).write_bytes(reader.IN_ACL2 + reader.canonical(forms, spelling))
         print(f"{label}: {len(statements)} recursive statements")
         first = last
 
