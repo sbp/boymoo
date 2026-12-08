@@ -1,0 +1,20 @@
+;; A local definition and a local lemma, the lemma used before the form
+;; that proves it (SPEC.md, section 5).
+
+(in-package "ACL2")
+
+(proof car-of-pair
+  (calc (car (cons (cons a b) c))
+        = car-cons
+        (cons a b)
+        = pair-is-cons
+        (pair a b)
+        = pair-is-cons
+        (cons a b)))
+
+(define pair (x y)
+  (cons x y))
+
+(lemma pair-is-cons
+  (equal (pair x y) (cons x y))
+  :by pair)

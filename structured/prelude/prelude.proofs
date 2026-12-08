@@ -1,0 +1,81 @@
+; Kernel proofs of prelude.statements. A lemma entry before a theorem's
+; proof states the clause form that compiled proofs cite: SP-XM, SP-IFT,
+; SP-IFF, SP-AND-L, SP-AND-R, SP-AND-I, SP-IMPL-1, SP-IMPL-2 and SP-MP. Each
+; theorem then follows from its clause by the introduction bridge of
+; structured/SPEC.md, section 11.3.
+
+(in-package "ACL2")
+
+; SP-TRUE: 'T, rewriting (EQUAL X X) by equal-same.
+(by (5 -3 (1 X) 1))
+
+; SP-NOT-NIL: (NOT 'NIL), from the definition of NOT and if-nil.
+(by (9 (5 -1 (12 NOT (QUOTE NIL)) 1 2) SP-TRUE 1))
+
+; SP-IF-SAME: the case merge of if-non-nil and if-nil.
+(by (9 (12 -2 0 0 Y) (12 -1 0 Y) 1 1 1))
+
+; Clause forms used by the introduction bridge and by case merges.
+(lemma SP-XM (9 -5 SP-NOT-NIL 1 1)
+  (NOT X) X)
+(lemma SP-IMPL-1 (9 -5 (9 (5 -1 (12 IMPLIES (QUOTE NIL)) 1 2) SP-TRUE 1) 1 1)
+  (IMPLIES X Q) X)
+(lemma SP-IMPL-2
+  (9 (9 (5 SP-IF-SAME (5 -2 IMPLIES (1 2 2) 2) 1 2) SP-TRUE 1) SP-NOT-NIL (1 1) 2)
+  (IMPLIES P Q) (NOT Q))
+
+; SP-EXCLUDED-MIDDLE from SP-XM.
+(by ((10 (12 SP-IMPL-2 X X) SP-XM 2 2)
+     (4 (12 SP-IMPL-1 X X) 1 2 2)))
+
+(lemma SP-IFT (9 -2 SP-NOT-NIL 1 1)
+  (EQUAL (IF X Y Z) Y) (NOT X))
+; SP-IF-TRUE from SP-IFT.
+(by ((10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) SP-IFT 2 1)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+(lemma SP-IFF (9 -5 -1 1 1 1)
+  (EQUAL (IF X Y Z) Z) X)
+; SP-IF-FALSE from SP-IFF: the literal X becomes (NOT (NOT X)) first.
+(by ((10 (12 SP-XM (NOT X)) SP-IFF 2 2)
+     (10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) 1 2 2)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+(lemma SP-AND-L (9 -5 (9 (12 -1 0 (QUOTE NIL)) SP-NOT-NIL 1 1) 1 1 1)
+  (NOT (IF X Y (QUOTE NIL))) X)
+; SP-AND-ELIM-LEFT from SP-AND-L.
+(by ((10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) SP-AND-L 2 2)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+(lemma SP-AND-R (9 (12 -5 Y) (9 (12 SP-IF-SAME 0 (QUOTE NIL)) SP-NOT-NIL 1 1) 1 1 2)
+  (NOT (IF X Y (QUOTE NIL))) Y)
+; SP-AND-ELIM-RIGHT from SP-AND-R.
+(by ((10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) SP-AND-R 2 2)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+; SP-IMPLIES-WHEN-NOT from SP-IMPL-1.
+(by ((10 (12 SP-XM (NOT X)) SP-IMPL-1 2 2)
+     (10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) 1 2 2)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+; SP-IMPLIES-WHEN-TRUE from SP-IMPL-2.
+(by ((10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) SP-IMPL-2 2 1)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+(lemma SP-MP (9 (5 SP-IFF (5 SP-IFT IMPLIES 1 2) 1 2) SP-NOT-NIL 1 1)
+  (NOT (IMPLIES P Q)) (NOT P) Q)
+; SP-MODUS-PONENS from SP-MP: merge the two hypotheses, then the bridge.
+(by ((4 (12 SP-AND-L (0 1 1 1) (0 1 1 2)) SP-MP 2 1)
+     (4 (12 SP-AND-R (0 1 1 1) (0 1 1 2)) 1 2 2)
+     (10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) 1 2 2)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))
+
+; SP-AND-I splits a conjunctive hypothesis in the elimination bridge.
+(lemma SP-AND-I
+  (9 (9 (12 SP-IFT X Y (QUOTE NIL)) (12 -5 Y) 2) SP-NOT-NIL 1 1)
+  (IF X Y (QUOTE NIL)) (NOT X) (NOT Y))
+; SP-AND-INTRO from SP-AND-I.
+(by ((4 (12 SP-AND-L (0 1 1 1) (0 1 1 2)) SP-AND-I 2 2)
+     (4 (12 SP-AND-R (0 1 1 1) (0 1 1 2)) 1 2 3)
+     (10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) 1 2 2)
+     (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))

@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm IF-WITH-EQUAL-BRANCHES
+  (EQUAL (IF A B B) B)
+  KEYWORD::RULE-CLASSES NIL)

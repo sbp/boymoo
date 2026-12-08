@@ -1,0 +1,10 @@
+;; A hypothesis used as an equation, at a place found by comparing the
+;; two sides (SPEC.md, sections 7.1 and 7.2).
+
+(in-package "ACL2")
+
+(proof equal-heads
+  (assume h (equal a b))
+  (calc (cons a c)
+        = h
+        (cons b c)))

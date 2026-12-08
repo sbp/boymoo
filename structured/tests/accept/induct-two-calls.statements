@@ -1,0 +1,8 @@
+(in-package "ACL2")
+
+(defun TCOPY (X)
+  (IF (CONSP X) (CONS (TCOPY (CAR X)) (TCOPY (CDR X))) X))
+
+(defthm TCOPY-IS-IDENTITY
+  (EQUAL (TCOPY X) X)
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,9 @@
+;; expect: justification car-of-cons-pair 1/1
+;; A chain link whose reference cannot join its two terms.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (car (cons a b))
+        = cdr-cons
+        a))

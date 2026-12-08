@@ -1,0 +1,11 @@
+; The statements of the induction example: concatenation of lists and its
+; associativity. Checked after the prelude book (structured/prelude/).
+
+(in-package "ACL2")
+
+(defun APP (X Y)
+  (IF (CONSP X) (CONS (CAR X) (APP (CDR X) Y)) Y))
+
+(defthm APP-ASSOC
+  (EQUAL (APP (APP X Y) Z) (APP X (APP Y Z)))
+  KEYWORD::RULE-CLASSES NIL)

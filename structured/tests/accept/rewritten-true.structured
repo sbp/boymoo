@@ -1,0 +1,20 @@
+;; A formula proved as the fact SP-TRUE, (QUOTE T), rewritten: the stated
+;; formula opens, by a definition or a lemma, to a term that a label
+;; equates with t (SPEC.md, sections 7.4 and 7.7).
+
+(in-package "ACL2")
+
+(proof two-or-zero-of-atom
+  (assume h (not (consp x)))
+  (have z (equal (integerp 0) t) :by (:eval))
+  (show (integerp (two-or-zero x)) :by (sp-true two-or-zero z)))
+
+(lemma tail-or-nil-of-atom
+  (implies (not (consp x)) (equal (tail-or-nil x) nil))
+  (assume h (not (consp x)))
+  (calc (tail-or-nil x) = (:open tail-or-nil) nil))
+
+(proof tail-or-nil-of-atom-is-nil
+  (assume h (not (consp x)))
+  (have n (equal (is-nil nil) t) :by (:eval))
+  (show (is-nil (tail-or-nil x)) :by (sp-true tail-or-nil-of-atom n)))

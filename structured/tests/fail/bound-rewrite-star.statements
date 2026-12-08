@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm SUM-OF-THREE
+  (EQUAL (BINARY-+ A (BINARY-+ B C)) (BINARY-+ C (BINARY-+ B A)))
+  KEYWORD::RULE-CLASSES NIL)

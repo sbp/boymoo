@@ -1,0 +1,14 @@
+;; A choice theorem: the SUFF theorem that ACL2's defun-sk introduces for
+;;   (defun-sk has-square-root (n) (exists r (equal (* r r) n)))
+;;
+;; Input: witness.statements, with no library. witness.proofs is a kernel
+;; proof of the same theorem written by hand, in the form that
+;; structured/SPEC.md prescribes for compiled proofs; the compiled checker
+;; accepts it. The proof starts from the choice axiom of
+;; SQUARE-ROOT-WITNESS and opens HAS-SQUARE-ROOT where the two formulas
+;; differ (SPEC.md, section 7.4, a rewritten fact).
+
+(in-package "ACL2")
+
+(proof has-square-root-suff
+  :by (square-root-witness has-square-root))

@@ -1,0 +1,186 @@
+;; The reciprocal of a product is the product of the reciprocals:
+;;   (equal (/ (* x y)) (* (/ x) (/ y)))
+;; for all x and y, with ACL2's completions: the reciprocal of 0 or of a
+;; non-number is 0, and a product with a non-number is 0.
+;;
+;; Input: reciprocal.statements, with no library. Every fact cited other
+;; than the lemmas below is an axiom of the ground theory.
+
+(in-package "ACL2")
+
+(lemma fix-when-number
+  (implies (acl2-numberp x) (equal (fix x) x))
+  (assume h (acl2-numberp x))
+  (show (equal (fix x) x) :by fix))
+
+; Zero times anything is zero: for a number, 0 * x is its own double.
+(lemma times-zero
+  (equal (* 0 x) 0)
+  (cases
+    (case (acl2-numberp x)
+      (have dbl (equal (* x 0) (+ (* x 0) (* x 0)))
+        :by (calc (* x 0)
+                  = ()
+                  (* x (+ 0 0))
+                  = distributivity
+                  (+ (* x 0) (* x 0))))
+      (calc (* 0 x)
+            = commutativity-of-*
+            (* x 0)
+            = (fix-when-number closure)
+            (fix (* x 0))
+            = unicity-of-0
+            (+ 0 (* x 0))
+            = commutativity-of-+
+            (+ (* x 0) 0)
+            = inverse-of-+
+            (+ (* x 0) (+ (* x 0) (- (* x 0))))
+            = associativity-of-+
+            (+ (+ (* x 0) (* x 0)) (- (* x 0)))
+            = dbl
+            (+ (* x 0) (- (* x 0)))
+            = inverse-of-+
+            0))
+    (case (not (acl2-numberp x))
+      (calc (* 0 x)
+            = completion-of-*
+            (if (acl2-numberp 0) (if (acl2-numberp x) (* 0 x) 0) 0)
+            = ()
+            0))))
+
+; The reciprocal of 0 or of a non-number is 0.
+(lemma reciprocal-of-bad
+  (implies (not (and (acl2-numberp x) (not (equal x 0))))
+           (equal (/ x) 0))
+  (assume h (not (and (acl2-numberp x) (not (equal x 0)))))
+  (calc (/ x)
+        = completion-of-unary-/
+        (if (and (acl2-numberp x) (not (equal x 0))) (/ x) 0)
+        = ()
+        0))
+
+; A product with 0 or with a non-number as its first factor is 0.
+(lemma product-of-bad
+  (implies (not (and (acl2-numberp x) (not (equal x 0))))
+           (equal (* x y) 0))
+  (assume h (not (and (acl2-numberp x) (not (equal x 0)))))
+  (cases
+    (case (acl2-numberp x)
+      (have x0 (equal x 0))
+      (calc (* x y)
+            = x0
+            (* 0 y)
+            = times-zero
+            0))
+    (case (not (acl2-numberp x))
+      (calc (* x y)
+            = completion-of-*
+            (if (acl2-numberp x) (if (acl2-numberp y) (* x y) 0) 0)
+            = ()
+            0))))
+
+; A product of two nonzero numbers is not zero: otherwise x would be
+; x * (y * (/ y)) = (x * y) * (/ y) = 0.
+(lemma nonzero-product
+  (implies (and (acl2-numberp x) (not (equal x 0))
+                (acl2-numberp y) (not (equal y 0)))
+           (not (equal (* x y) 0)))
+  (assume hx (acl2-numberp x)
+          hy (acl2-numberp y)
+          hy0 (not (equal y 0))
+          hxy (equal (* x y) 0))
+  (calc x
+        = fix-when-number
+        (fix x)
+        = unicity-of-1
+        (* 1 x)
+        = inverse-of-*
+        (* (* y (/ y)) x)
+        = commutativity-of-*
+        (* x (* y (/ y)))
+        = associativity-of-*
+        (* (* x y) (/ y))
+        = hxy
+        (* 0 (/ y))
+        = times-zero
+        0))
+
+; The reciprocal is unique: a number whose product with a is 1 is (/ a).
+(lemma inverse-unique
+  (implies (and (acl2-numberp a) (not (equal a 0))
+                (acl2-numberp b) (equal (* a b) 1))
+           (equal (/ a) b))
+  (assume ha (acl2-numberp a)
+          hz (not (equal a 0))
+          hb (acl2-numberp b)
+          hab (equal (* a b) 1))
+  (calc (/ a)
+        = (fix-when-number closure)
+        (fix (/ a))
+        = unicity-of-1
+        (* 1 (/ a))
+        = hab
+        (* (* a b) (/ a))
+        = commutativity-of-*
+        (* (* b a) (/ a))
+        = associativity-of-*
+        (* b (* a (/ a)))
+        = inverse-of-*
+        (* b 1)
+        = commutativity-of-*
+        (* 1 b)
+        = unicity-of-1
+        (fix b)
+        = fix-when-number
+        b))
+
+(proof reciprocal-of-product
+  (cases
+    (case (not (and (acl2-numberp x) (not (equal x 0))))
+      (calc (/ (* x y))
+            = product-of-bad
+            (/ 0)
+            = ()
+            0
+            = times-zero
+            (* 0 (/ y))
+            = reciprocal-of-bad
+            (* (/ x) (/ y))))
+    (case (and (acl2-numberp x) (not (equal x 0)))
+      (cases
+        (case (not (and (acl2-numberp y) (not (equal y 0))))
+          (calc (/ (* x y))
+                = commutativity-of-*
+                (/ (* y x))
+                = product-of-bad
+                (/ 0)
+                = ()
+                0
+                = times-zero
+                (* 0 (/ x))
+                = commutativity-of-*
+                (* (/ x) 0)
+                = reciprocal-of-bad
+                (* (/ x) (/ y))))
+        (case (and (acl2-numberp y) (not (equal y 0)))
+          (have nz (not (equal (* x y) 0)) :by nonzero-product)
+          (have pinv (equal (* (* x y) (* (/ x) (/ y))) 1)
+            :by (calc (* (* x y) (* (/ x) (/ y)))
+                      = associativity-of-*
+                      (* x (* y (* (/ x) (/ y))))
+                      = associativity-of-*
+                      (* x (* (* y (/ x)) (/ y)))
+                      = commutativity-of-*
+                      (* x (* (* (/ x) y) (/ y)))
+                      = associativity-of-*
+                      (* x (* (/ x) (* y (/ y))))
+                      = inverse-of-*
+                      (* x (* (/ x) 1))
+                      = associativity-of-*
+                      (* (* x (/ x)) 1)
+                      = inverse-of-*
+                      (* 1 1)
+                      = ()
+                      1))
+          (show (equal (/ (* x y)) (* (/ x) (/ y)))
+            :by (inverse-unique closure nz pinv)))))))

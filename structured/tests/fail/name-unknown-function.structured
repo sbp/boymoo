@@ -1,0 +1,9 @@
+;; expect: name car-of-cons-pair 1/1
+;; A term that calls a function the world does not have.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (car (cons a b))
+        = car-cons
+        (head-of a)))

@@ -1,0 +1,7 @@
+;; expect: syntax car-of-cons-pair 1
+;; A step whose head is no step of the language.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (conclude (equal (car (cons a b)) a) :by car-cons))

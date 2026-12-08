@@ -1,0 +1,27 @@
+;; expect: induction all-true-of-clone 1.2.1
+;; An induction hypothesis that drops the hypothesis of the implication:
+;; it must be the theorem at (cdr x), (implies (all-true (cdr x)) ...).
+
+(in-package "ACL2")
+
+(termination all-true
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination clone
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof all-true-of-clone
+  (induct (clone x)
+    (case (not (consp x))
+      (assume h (all-true x))
+      (show (all-true (clone x))
+        :by (calc (all-true (clone x))
+                  = (:open clone all-true)
+                  t)))
+    (case (consp x)
+      (assume ih (all-true (clone (cdr x)))
+              h (all-true x))
+      (show (all-true (clone x))
+        :by (ih clone all-true car-cons cdr-cons "consp-cons")))))

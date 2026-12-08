@@ -1,0 +1,9 @@
+;; expect: name car-of-cons-pair 1/1
+;; A chain link that cites no fact of the world.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (car (cons a b))
+        = car-of-cons-axiom
+        a))

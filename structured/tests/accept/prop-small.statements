@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm AND-COMMUTES
+  (IMPLIES (IF A B (QUOTE NIL)) (IF B A (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

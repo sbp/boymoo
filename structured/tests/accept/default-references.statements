@@ -1,0 +1,12 @@
+(in-package "ACL2")
+
+(defun SWAP (P)
+  ((LAMBDA (A B) (CONS B A)) (CAR P) (CDR P)))
+
+(defthm SWAP-OF-PAIR
+  (EQUAL (SWAP (CONS X Y)) (CONS Y X))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm NATURAL-IS-INTEGER
+  (IMPLIES (NATP X) (INTEGERP X))
+  KEYWORD::RULE-CLASSES NIL)

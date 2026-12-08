@@ -18,8 +18,10 @@ The seed interprets Alpha. Beta adds notation for assembly rows, hexadecimal wor
 
 `sh compiler/build.sh --books` lists the compiler books in their inclusion
 order. `sh bootstrap/test/light-text.sh --files . COMPONENT` lists the
-assembly inputs for `compiler` or `prover`. The prover assembly contains the
-checker Core sources before the driver that uses them. The admission
+assembly inputs for `compiler`, `prover` or `structured`. The prover assembly
+contains the checker Core sources before the driver that uses them, and the
+structured proof compiler's assembly contains them between its package and
+its books. The admission
 commands in `checks/run.sh` load the assembled sources and independently
 check the certified Light books. For the standalone checker program,
 `sh checker/build.sh --program` writes the source together with its entry

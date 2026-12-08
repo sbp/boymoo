@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm THIRD-OF-LIST
+  (EQUAL (CAR (CDR (CDR (CONS A (CONS B (CONS C D)))))) C)
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,6 @@
+;; Propositional closure over two atoms (SPEC.md, section 7.5).
+
+(in-package "ACL2")
+
+(proof and-commutes
+  :by (:prop))

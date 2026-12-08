@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm NATP-FIX
+  (IMPLIES (NATP X) (EQUAL (FIX X) X))
+  KEYWORD::RULE-CLASSES NIL)

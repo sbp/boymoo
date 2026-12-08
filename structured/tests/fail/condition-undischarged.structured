@@ -1,0 +1,11 @@
+;; expect: condition cancel-reciprocal-always 1/1
+;; A conditional axiom used by :rewrite where its conditions are not
+;; hypotheses (the theorem is false for x = 0). Under the default
+;; justification the same step fails with class justification.
+
+(in-package "ACL2")
+
+(proof cancel-reciprocal-always
+  (calc (* (* x (/ x)) y)
+        = (:rewrite inverse-of-*)
+        (* 1 y)))

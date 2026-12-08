@@ -1,0 +1,1 @@
+!form 2 (COMMON-LISP::DEFUN ACL2::KEEPS-STATE): the formals must not include STATE, which ACL2 takes as a formal only for its state in ACL2::KEEPS-STATE

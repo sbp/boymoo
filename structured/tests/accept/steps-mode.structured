@@ -1,0 +1,13 @@
+;; options: --steps
+;; The step mode: each step is its own lemma entry (SPEC.md, section 12.2).
+
+(in-package "ACL2")
+
+(proof steps-heads
+  (assume h (equal a b))
+  (have e (equal (car (cons a c)) a) :by car-cons)
+  (calc (car (cons a c))
+        = e
+        a
+        = h
+        b))

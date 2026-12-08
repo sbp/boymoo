@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm EQUAL-CARS
+  (IMPLIES (EQUAL X Y) (EQUAL (CAR X) (CAR Y)))
+  KEYWORD::RULE-CLASSES NIL)

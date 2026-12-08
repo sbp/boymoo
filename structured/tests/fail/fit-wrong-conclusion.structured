@@ -1,0 +1,9 @@
+;; expect: fit car-of-cons-pair 1
+;; The block concludes a formula whose clause is not the theorem's.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (cdr (cons a b))
+        = cdr-cons
+        b))

@@ -1,0 +1,11 @@
+;; Steps with no :by: a conjunct of a hypothesis, and the evaluation of
+;; a primitive on constants (SPEC.md, section 7.7).
+
+(in-package "ACL2")
+
+(proof second-conjunct
+  (assume h (and a b))
+  (show b))
+
+(proof two-plus-three
+  (show (equal (+ 2 3) 5)))

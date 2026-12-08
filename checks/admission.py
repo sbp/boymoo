@@ -23,6 +23,10 @@ from uuid import uuid4
 
 VERSION_FILE = Path("checks/version.lsp")
 COMPONENTS = ("compiler", "prover")
+# The programs of ACL2 Light that bootstrap/test/light-text.sh assembles.
+# The structured proof compiler has no certified books of its own.
+LIGHT_PROGRAMS = COMPONENTS + ("structured",)
+STRUCTURED_PRELUDE = Path("structured/prelude/prelude.statements")
 CORE_PROGRAMS = (
     ("canonicaliser/package.core", "canonicaliser/canonicaliser.core",
      "canonicaliser/entry.core"),
@@ -80,7 +84,7 @@ def repository_files():
     output = subprocess.check_output([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
         "--", "bootstrap", "canonicaliser", "checker", "checker-js", "compiler",
-        "forms", "prover", "spec",
+        "forms", "prover", "spec", "structured",
     ])
     paths = (Path(os.fsdecode(name)) for name in output.split(b"\0") if name)
     return {path for path in paths if path.is_file()}
@@ -109,6 +113,41 @@ def case_document(path, prior, fixture):
         return Document(path, prior=prior, role="fixture", label=label)
     return Document(path, prior=prior, statements=True, label=label,
                     timeout=900, proof_timeout=90)
+
+
+def startup_audit(source):
+    """Whether the structured proofs text SOURCE is compiled with
+    --startup-audit, by its header line "; options:" (structured/tests/run.sh)."""
+    if not source.is_file():
+        return False
+    for line in source.read_text().splitlines():
+        match = re.match(r";+ *options: *(.*)", line)
+        if match:
+            return "--startup-audit" in match.group(1).split()
+    return False
+
+
+def structured_documents(files):
+    """The statements of the structured proof language: the prelude book,
+    and the statements of each example and test, after its library when
+    it has one (NAME.library.statements). The library of a text compiled
+    with --startup-audit is ACL2's own initialization, which every ACL2
+    session already holds, so it is not loaded and its statements are
+    loaded alone."""
+    if STRUCTURED_PRELUDE in files:
+        yield Document(STRUCTURED_PRELUDE, statements=True, timeout=900, proof_timeout=90)
+    for path in sorted(files):
+        if (path.parts[0] != "structured" or path.suffix != ".statements"
+                or path == STRUCTURED_PRELUDE or path.name.endswith(".library.statements")):
+            continue
+        stem = path.name[:-len(".statements")]
+        library = path.with_name(stem + ".library.statements")
+        prior = ()
+        if library in files and not startup_audit(path.with_name(stem + ".structured")):
+            yield Document(library, statements=True, timeout=900, proof_timeout=90)
+            prior = (library,)
+        yield Document(path, prior=prior, statements=True, timeout=900, proof_timeout=90,
+                       label=f"{path} with its library" if prior else "")
 
 
 def checker_sources():
@@ -151,7 +190,7 @@ def certified_books(component):
 
 
 def native_assemblies(scratch):
-    for component in COMPONENTS:
+    for component in LIGHT_PROGRAMS:
         path = scratch / (component + ".light")
         yield Document(path, label=f"{component} assembled Light", timeout=900,
                        assembly=component)
@@ -163,6 +202,7 @@ def checked_texts(scratch):
     yield Document(Path("spec/example/statements.txt"), statements=True)
     yield Document(Path("compiler/test-symbols.txt"))
     yield from checker_case_documents(files)
+    yield from structured_documents(files)
     yield from checked_checker(scratch, checker)
 
     for path in sorted(files):
@@ -192,6 +232,7 @@ def checked_texts(scratch):
 
     for component in COMPONENTS:
         yield Document(Path(component) / "package.lsp")
+    yield Document(Path("structured/src/package.lsp"))
     for name in ("natives.input", "small.input", "numbers.txt"):
         yield Document(Path("bootstrap/test/cases") / name)
     yield from native_assemblies(scratch)

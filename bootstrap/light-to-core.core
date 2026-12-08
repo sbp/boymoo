@@ -63,10 +63,12 @@
 ; theorem and theory events. As ACL2 does, it refuses a
 ; formal that the body does not use unless it is declared IGNORE or
 ; IGNORABLE, a formal declared IGNORE that is used, an irrelevant formal
-; (one passed only to the same place in recursive calls), a function in
-; logic mode that calls a function in program mode, and a function of a
-; mutual-recursion that calls none of its functions when
-; set-bogus-mutual-recursion-ok is NIL. ACL2 checks
+; (one passed only to the same place in recursive calls), a formal that
+; is ACL2's STATE (ACL2 allows one only with set-state-ok or a stobjs
+; declaration, which ACL2 Light does not have; a LET may bind STATE as an
+; ordinary variable), a function in logic mode that calls a function in
+; program mode, and a function of a mutual-recursion that calls none of its
+; functions when set-bogus-mutual-recursion-ok is NIL. ACL2 checks
 ; termination and guards when it admits the program.
 ;
 ; Its terms are those of ACL2 made from:
@@ -2487,6 +2489,21 @@
               (TR-ARGLISTP (CDR VARS) PKGS))
           (QUOTE NIL))
       (EQ VARS (QUOTE NIL))))
+
+; Whether some element of VARS is ACL2's STATE, the represented symbol
+; whose home is ACL2 and whose name is STATE. ACL2 refuses STATE as a
+; formal of a defun unless state is allowed (set-state-ok, or a stobjs
+; declaration), and ACL2 Light has neither. A LET may still bind STATE as
+; an ordinary variable, and a symbol STATE of a package that does not
+; import ACL2's is an ordinary variable everywhere.
+(defun TR-STATE-AMONG-P (VARS)
+    (IF (CONSP VARS)
+        (IF (IF (EQUAL (SY-HOME (CAR VARS)) (QUOTE "ACL2"))
+                (EQUAL (SY-NAME (CAR VARS)) (QUOTE "STATE"))
+              (QUOTE NIL))
+            (QUOTE T)
+          (TR-STATE-AMONG-P (CDR VARS)))
+      (QUOTE NIL)))
 
 ; The elements of X that are not in Y, in the order of X.
 (defun TR-SET-DIFFERENCE (X Y)
@@ -10010,7 +10027,9 @@
 ; are among them.
 (defun TR-BODY (NAME FORMALS BODY GROUP W)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MODE KEYWORD::PROGRAM))
-    (IF (TR-ARGLISTP FORMALS (TR-W-PKGS W))
+    (IF (IF (TR-ARGLISTP FORMALS (TR-W-PKGS W))
+            (NOT (TR-STATE-AMONG-P FORMALS))
+          (QUOTE NIL))
         ((LAMBDA (R NAME FORMALS)
            (IF (CAR R)
                ((LAMBDA (FREE NAME R)
@@ -10021,7 +10040,9 @@
                 (TR-SET-DIFFERENCE (TR-ALL-VARS (TR-R-TERM R)) FORMALS) NAME R)
              R))
          (TR-TERM-V BODY GROUP W) NAME FORMALS)
-      (TR-FAIL NAME (QUOTE "the formals must be a true list of distinct legal variables"))))
+      (IF (TR-ARGLISTP FORMALS (TR-W-PKGS W))
+          (TR-FAIL NAME (QUOTE "the formals must not include STATE, which ACL2 takes as a formal only for its state"))
+        (TR-FAIL NAME (QUOTE "the formals must be a true list of distinct legal variables")))))
 
 ; The translations of the bodies of DEFS, as (T . RESULTS), each result
 ; (T TERM V . NEEDS); or the first failure. GROUP holds their names.

@@ -1,0 +1,9 @@
+;; Opening a definition whose body is a LAMBDA application (a LET), then
+;; rewriting the result (SPEC.md, section 7.5).
+
+(in-package "ACL2")
+
+(proof swap-of-cons
+  (calc (swap (cons x y))
+        = (:open swap :then car-cons cdr-cons)
+        (cons y x)))

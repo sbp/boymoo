@@ -1,0 +1,10 @@
+;; expect: pairing car-of-cons-pair 0
+;; Two proofs of one statement; the second is the error.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  :by car-cons)
+
+(proof car-of-cons-pair
+  (calc (car (cons a b)) = car-cons a))

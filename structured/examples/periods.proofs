@@ -1,0 +1,82 @@
+; A kernel proof of the theorem of periods.structured, written by hand
+; in the form that structured/SPEC.md prescribes for compiled proofs.
+; The library is periods.library.statements; the prelude
+; (structured/prelude/) precedes periods.statements.
+
+(in-package "ACL2")
+
+; (define periods-to-seconds (periods) ...)
+(define NIL
+  (PERIODS-TO-SECONDS (PERIODS)
+   (BINARY-+ (BINARY-* (CAR PERIODS) (QUOTE 31536000))
+    (BINARY-+ (BINARY-* (CAR (CDR PERIODS)) (QUOTE 86400))
+     (BINARY-+ (BINARY-* (CAR (CDR (CDR PERIODS))) (QUOTE 3600))
+      (BINARY-+ (BINARY-* (CAR (CDR (CDR (CDR PERIODS)))) (QUOTE 60))
+       (FIX (CAR (CDR (CDR (CDR (CDR PERIODS))))))))))))
+
+; (lemma fix-of-sum ... :by (fix closure))
+(lemma FIX-OF-SUM
+  ((5 SP-IFT (12 FIX (BINARY-+ X Y)) 1 2)
+   (4 (10 SP-AND-L -70) 1 1 2))
+  (EQUAL (FIX (BINARY-+ X Y)) (BINARY-+ X Y)))
+
+; (lemma division-identity ... (calc ...))
+(lemma DIVISION-IDENTITY
+  ((1 (0 1 1))
+   (5 MOD 1 1 2 2 1)
+   (5 FIX-OF-SUM 1 1 2 2)
+   (5 -72 1 1 2 2)
+   (9 -71 1 1 2)
+   (5 -74 1 1 2 1)
+   (5 -73 1 1 2))
+  (EQUAL (BINARY-+ (BINARY-* (FLOOR X Y) Y) (FIX (MOD X Y))) (FIX X)))
+
+; (lemma natp-fix ...): have, hence, hence, thus.
+(lemma NATP-FIX
+  ((9 NATP (12 SP-AND-L (INTEGERP X) (NOT (< X (QUOTE 0)))) 1 1)
+   (4 1 (10 SP-MP -86) 2 1)
+   (4 1 (10 SP-MP -24) 2 1)
+   (4 1 (5 SP-IFT FIX 1 2) 2 2))
+  (EQUAL (FIX X) X) (NOT (NATP X)))
+
+; (lemma periods-to-seconds-inverts ...): one calc of three links.
+; :open seconds-to-periods is its definition and eight beta reductions.
+(lemma PERIODS-TO-SECONDS-INVERTS
+  (SECONDS-TO-PERIODS
+   (5 (6 (1 1 2)) 1 1 2) (5 (6 (1 1 2)) 1 1 2) (5 (6 (1 1 2)) 1 1 2)
+   (5 (6 (1 1 2)) 1 1 2) (5 (6 (1 1 2)) 1 1 2) (5 (6 (1 1 2)) 1 1 2)
+   (5 (6 (1 1 2)) 1 1 2) (5 (6 (1 1 2)) 1 1 2)
+   ; The chain starts from reflexivity on its first term.
+   (1 (0 1 1))
+   (5 2 1 1 2 1)
+   (5 PERIODS-TO-SECONDS 1 1 2)
+   ; :then car-cons cdr-cons, innermost first, field by field.
+   (5 -66 1 1 2 1 1)
+   (5 -67 1 1 2 2 1 1 1) (5 -66 1 1 2 2 1 1)
+   (5 -67 1 1 2 2 2 1 1 1 1) (5 -67 1 1 2 2 2 1 1 1) (5 -66 1 1 2 2 2 1 1)
+   (5 -67 1 1 2 2 2 2 1 1 1 1 1) (5 -67 1 1 2 2 2 2 1 1 1 1)
+   (5 -67 1 1 2 2 2 2 1 1 1) (5 -66 1 1 2 2 2 2 1 1)
+   (5 -67 1 1 2 2 2 2 2 1 1 1 1 1) (5 -67 1 1 2 2 2 2 2 1 1 1 1)
+   (5 -67 1 1 2 2 2 2 2 1 1 1) (5 -67 1 1 2 2 2 2 2 1 1)
+   (5 -66 1 1 2 2 2 2 2 1)
+   ; :rewrite* division-identity, innermost first.
+   (5 DIVISION-IDENTITY 1 1 2 2 2 2) (5 DIVISION-IDENTITY 1 1 2 2 2)
+   (5 DIVISION-IDENTITY 1 1 2 2) (5 DIVISION-IDENTITY 1 1 2)
+   ; natp-fix, whose condition is the hypothesis hs.
+   (5 NATP-FIX 1 1 2))
+  (EQUAL (PERIODS-TO-SECONDS (SECONDS-TO-PERIODS S)) S) (NOT (NATP S)))
+
+; (proof distinct-seconds-give-distinct-periods ...): the calc, then the
+; introduction bridge.
+(by
+ ((1 A)
+  (9 PERIODS-TO-SECONDS-INVERTS 1 1 2)
+  (5 (12 SP-XM (0 1 2 1)) 1 (1 2 1) 2)
+  (5 PERIODS-TO-SECONDS-INVERTS 1 1 2)
+  (10 (12 SP-XM (0 1 1 2 2)) 1 2 1)
+  (4 (12 SP-AND-L (0 1 1 2 1) (0 1 1 2 2)) 1 2 4)
+  (4 (12 SP-AND-R (0 1 1 2 1) (0 1 1 2 2)) 1 2 2)
+  (4 (12 SP-AND-L (0 1 1 1) (0 1 1 2)) 1 2 2)
+  (4 (12 SP-AND-R (0 1 1 1) (0 1 1 2)) 1 2 2)
+  (10 (12 SP-IMPL-2 (0 1 1) (0 1 2)) 1 2 2)
+  (4 (12 SP-IMPL-1 (0 1 1) (0 1 2)) 1 2 2)))

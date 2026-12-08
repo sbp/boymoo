@@ -1,0 +1,10 @@
+;; expect: fit car-of-cons-pair 1
+;; A step whose stated formula differs from what its chain states.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (show (equal (car (cons a b)) a)
+    :by (calc (cdr (cons a b))
+              = cdr-cons
+              b)))

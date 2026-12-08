@@ -1,0 +1,11 @@
+;; A case split on a test, each case deciding the IF by its hypothesis
+;; (SPEC.md, sections 6.1 and 7.5).
+
+(in-package "ACL2")
+
+(proof if-with-equal-branches
+  (cases
+    (case a
+      (calc (if a b b) = (:open) b))
+    (case (not a)
+      (calc (if a b b) = (:open) b))))

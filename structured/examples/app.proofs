@@ -1,0 +1,41 @@
+; A kernel proof of the theorem of app.structured, written by hand in
+; the form that structured/SPEC.md prescribes for compiled proofs. With
+; D for (O< (ACL2-COUNT (CDR X)) (ACL2-COUNT X)), IH for the induction
+; hypothesis (EQUAL (APP (APP (CDR X) Y) Z) (APP (CDR X) (APP Y Z))) and
+; IC for (IF D IH 'T), whose negation is rule 8's case literal.
+
+(in-package "ACL2")
+
+; (termination app :measure (acl2-count x)
+;              :by (bm-clause-built-in-clause-1 bm-clause-built-in-clause-3))
+(c -42 -44 1)
+
+; (proof app-assoc (induct (app x y) ...))
+; Base case, under (not (consp x)); its clause is (PHI (CONSP X)).
+(by
+ ((1 (0 1 1))
+  (5 APP 1 1 2 1)
+  (5 SP-IFF 1 1 2 1)
+  (9 (12 SP-IFF (CONSP X) (CONS (CAR X) (APP (CDR X) (APP Y Z))) (APP Y Z)) 1 1 2)
+  (9 APP 1 1 2)
+  ; The induction hypothesis as an equation: ((NOT IC) IH (NOT (CONSP X))).
+  (4 -44 (12 SP-IFT (O< (ACL2-COUNT (CDR X)) (ACL2-COUNT X))
+                    (EQUAL (APP (APP (CDR X) Y) Z) (APP (CDR X) (APP Y Z)))
+                    (QUOTE T))
+     1 2)
+  (5 1 (12 SP-XM (1 2 1)) (2) 2)
+  ; Step case, under (consp x) and ih: the calc.
+  (1 (0 1 1))
+  (5 APP 1 1 2 1)
+  (5 SP-IFT 1 1 2 1)
+  (5 APP 1 1 2)
+  (5 SP-IFT 1 1 2)
+  (4 -37 1 1 3)
+  (5 -66 1 1 2 1)
+  (5 -67 1 1 2 2 1)
+  (5 9 1 (1 2 2) 2)
+  (9 (12 SP-IFT (CONSP X) (1 1 2) (APP Y Z)) 1 1 2)
+  (9 APP 1 1 2)
+  ; Merge the cases on (CONSP X), then induct.
+  (4 14 1 2 2)
+  (8 -42 1 (0 1) (ACL2-COUNT X) (((X (CDR X)))))))

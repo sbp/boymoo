@@ -1,0 +1,14 @@
+;; The default justification with references only: opening a definition
+;; and rewriting its result, and a conjunct of a hypothesis opened with a
+;; definition (SPEC.md, section 7.7).
+
+(in-package "ACL2")
+
+(proof swap-of-pair
+  (calc (swap (cons x y))
+        = (swap car-cons cdr-cons)
+        (cons y x)))
+
+(proof natural-is-integer
+  (assume h (natp x))
+  (show (integerp x) :by natp))

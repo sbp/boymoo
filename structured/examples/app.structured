@@ -1,0 +1,34 @@
+;; Induction: concatenation of lists is associative.
+;;
+;; Input: app.statements (the definition of APP and the theorem), with no
+;; library. app.proofs is a kernel proof of the same theorem written by
+;; hand, in the form that structured/SPEC.md prescribes for compiled
+;; proofs; the compiled checker accepts it.
+
+(in-package "ACL2")
+
+; The measure conjecture of APP from two ground clauses: ACL2-COUNT is an
+; ordinal, and that of a CDR is smaller under CONSP.
+(termination app
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof app-assoc
+  (induct (app x y)
+    (case (not (consp x))
+      (calc (app (app x y) z)
+            = app
+            (app y z)
+            = app
+            (app x (app y z))))
+    (case (consp x)
+      (assume ih (equal (app (app (cdr x) y) z) (app (cdr x) (app y z))))
+      (calc (app (app x y) z)
+            = app
+            (app (cons (car x) (app (cdr x) y)) z)
+            = (app car-cons cdr-cons "consp-cons")
+            (cons (car x) (app (app (cdr x) y) z))
+            = ih
+            (cons (car x) (app (cdr x) (app y z)))
+            = app
+            (app x (app y z))))))

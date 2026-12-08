@@ -1,0 +1,10 @@
+;; The block assumes the negation of the conclusion and concludes the
+;; negation of the hypothesis (SPEC.md, section 6.2).
+
+(in-package "ACL2")
+
+(proof different-cars
+  (assume same (equal x y))
+  (calc (car x)
+        = same
+        (car y)))

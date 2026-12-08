@@ -1,0 +1,22 @@
+;; Induction on one recursive call, with a conditional axiom in the step
+;; case (SPEC.md, section 9).
+
+(in-package "ACL2")
+
+(termination dup
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof dup-is-identity
+  (induct (dup x)
+    (case (not (consp x))
+      (calc (dup x) = (:open dup) x))
+    (case (consp x)
+      (assume ih (equal (dup (cdr x)) (cdr x)))
+      (calc (dup x)
+            = (:open dup)
+            (cons (car x) (dup (cdr x)))
+            = ih
+            (cons (car x) (cdr x))
+            = car-cdr-elim
+            x))))

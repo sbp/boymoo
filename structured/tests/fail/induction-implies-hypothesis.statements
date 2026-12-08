@@ -1,0 +1,13 @@
+(in-package "ACL2")
+
+(defun ALL-TRUE (X)
+  (IF (CONSP X)
+      (IF (EQUAL (CAR X) (QUOTE T)) (ALL-TRUE (CDR X)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun CLONE (X)
+  (IF (CONSP X) (CONS (CAR X) (CLONE (CDR X))) (QUOTE NIL)))
+
+(defthm ALL-TRUE-OF-CLONE
+  (IMPLIES (ALL-TRUE X) (ALL-TRUE (CLONE X)))
+  KEYWORD::RULE-CLASSES NIL)

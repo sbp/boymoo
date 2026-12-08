@@ -1,0 +1,18 @@
+; The statements of the test rewritten-true: a fact whose formula
+; rewrites to 'T, proved from SP-TRUE.
+
+(in-package "ACL2")
+
+(defun TWO-OR-ZERO (X) (IF (CONSP X) (QUOTE 2) (QUOTE 0)))
+
+(defun TAIL-OR-NIL (X) (IF (CONSP X) (CDR X) (QUOTE NIL)))
+
+(defun IS-NIL (X) (EQUAL X (QUOTE NIL)))
+
+(defthm TWO-OR-ZERO-OF-ATOM
+  (IMPLIES (NOT (CONSP X)) (INTEGERP (TWO-OR-ZERO X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm TAIL-OR-NIL-OF-ATOM-IS-NIL
+  (IMPLIES (NOT (CONSP X)) (IS-NIL (TAIL-OR-NIL X)))
+  KEYWORD::RULE-CLASSES NIL)

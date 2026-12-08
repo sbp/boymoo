@@ -1,0 +1,12 @@
+;; A conjunct of an opened hypothesis, two steps of modus ponens with the
+;; previous fact, and an IF decided by the previous fact (SPEC.md,
+;; sections 7.4 and 7.5).
+
+(in-package "ACL2")
+
+(proof natp-fix
+  (assume h (natp x))
+  (have (integerp x) :by (h natp))
+  (hence (rationalp x) :by integer-implies-rational)
+  (hence (acl2-numberp x) :by "rationalp-acl2-numberp")
+  (thus (equal (fix x) x) :by (:open fix)))

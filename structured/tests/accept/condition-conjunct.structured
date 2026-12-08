@@ -1,0 +1,10 @@
+;; The conditions of a conditional axiom, discharged by the conjuncts of
+;; a hypothesis (SPEC.md, sections 2 and 7.1).
+
+(in-package "ACL2")
+
+(proof cancel-reciprocal
+  (assume h (and (acl2-numberp x) (not (equal x 0))))
+  (calc (* (* x (/ x)) y)
+        = inverse-of-*
+        (* 1 y)))

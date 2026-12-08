@@ -1,0 +1,8 @@
+(in-package "ACL2")
+
+(defun DUP (X)
+  (IF (CONSP X) (CONS (CAR X) (DUP (CDR X))) X))
+
+(defthm DUP-IS-IDENTITY
+  (EQUAL (DUP X) X)
+  KEYWORD::RULE-CLASSES NIL)

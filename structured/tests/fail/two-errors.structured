@@ -1,0 +1,15 @@
+;; expect: justification car-of-cons-pair 1/1
+;; expect: name cdr-of-cons-pair 1/1
+;; Two independent errors, both reported in one run, in source order.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (car (cons a b))
+        = cdr-cons
+        a))
+
+(proof cdr-of-cons-pair
+  (calc (cdr (cons a b))
+        = cdr-of-cons-axiom
+        b))

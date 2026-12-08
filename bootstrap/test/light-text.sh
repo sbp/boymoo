@@ -1,15 +1,17 @@
 #!/bin/sh
 # Writes an assembled ACL2 source document from the repository root.
 #
-#   sh bootstrap/test/light-text.sh [--files] ROOT compiler|prover
+#   sh bootstrap/test/light-text.sh [--files] ROOT compiler|prover|structured
 #
-# ROOT holds compiler/, checker/ and prover/. With --files, print the
+# ROOT holds compiler/, checker/, prover/ and structured/. With --files, print the
 # source paths relative to ROOT, one per line, in assembly order. The
 # compiler's package and books follow compiler/build.sh --books. Set
 # COMPILER_SOURCES to assemble the compiler from another book directory.
 # The prover uses its package, the shared books, each tactic's books and
 # the driver books. The checker Core sources precede the driver that
-# includes them. Each file is followed by a line feed. Inclusions of
+# includes them. The structured proof compiler uses its package
+# (structured/src/package.lsp), the checker Core sources, and the books of
+# structured/src/ORDER, as structured/build.sh assembles them. Each file is followed by a line feed. Inclusions of
 # books already in the document are omitted.
 
 set -eu
@@ -23,7 +25,7 @@ fi
 
 if [ $# -ne 2 ]
 then
-  echo "usage: sh bootstrap/test/light-text.sh [--files] ROOT compiler|prover" >&2
+  echo "usage: sh bootstrap/test/light-text.sh [--files] ROOT compiler|prover|structured" >&2
   exit 2
 fi
 root=$1
@@ -61,6 +63,11 @@ files() {
         printf '%s\n' "$book"
       done
       echo compiler/prover-entry.lisp
+      ;;
+    structured)
+      echo structured/src/package.lsp
+      (cd "$root" && sh checker/build.sh --sources) || return
+      sed 's|^|structured/src/|' "$root/structured/src/ORDER" || return
       ;;
     *)
       echo "light-text.sh: no component $component" >&2

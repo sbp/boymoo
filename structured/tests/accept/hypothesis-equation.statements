@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm EQUAL-HEADS
+  (IMPLIES (EQUAL A B) (EQUAL (CONS A C) (CONS B C)))
+  KEYWORD::RULE-CLASSES NIL)

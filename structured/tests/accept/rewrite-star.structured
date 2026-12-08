@@ -1,0 +1,8 @@
+;; Rewriting to a normal form with two equations (SPEC.md, section 7.5).
+
+(in-package "ACL2")
+
+(proof third-of-list
+  (calc (third (cons a (cons b (cons c d))))
+        = (:rewrite* car-cons cdr-cons)
+        c))

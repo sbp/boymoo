@@ -1,0 +1,14 @@
+;; verdict: provisional skipped 1 assumed 0 given-definitions 0 given-facts 0
+;; A hole: the steps after it are still checked, the theorem is skipped
+;; (SPEC.md, section 12.3).
+
+(in-package "ACL2")
+
+(proof hole-heads
+  (assume h (equal a b))
+  (have e (equal (car (cons a c)) a) :by :gap)
+  (calc (car (cons a c))
+        = e
+        a
+        = h
+        b))

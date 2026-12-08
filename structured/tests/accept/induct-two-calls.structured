@@ -1,0 +1,24 @@
+;; Induction on two recursive calls under one ruler: one step case with
+;; two induction hypotheses (SPEC.md, section 9).
+
+(in-package "ACL2")
+
+(termination tcopy
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2"
+       "built-in-clause-3"))
+
+(proof tcopy-is-identity
+  (induct (tcopy x)
+    (case (not (consp x))
+      (calc (tcopy x) = (:open tcopy) x))
+    (case (consp x)
+      (assume ih1 (equal (tcopy (car x)) (car x))
+              ih2 (equal (tcopy (cdr x)) (cdr x)))
+      (calc (tcopy x)
+            = (:open tcopy)
+            (cons (tcopy (car x)) (tcopy (cdr x)))
+            = (ih1 ih2)
+            (cons (car x) (cdr x))
+            = car-cdr-elim
+            x))))

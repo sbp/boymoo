@@ -1,0 +1,22 @@
+;; expect: induction dup-is-identity 1.2.1
+;; An induction hypothesis that is not the theorem at (cdr x).
+
+(in-package "ACL2")
+
+(termination dup
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof dup-is-identity
+  (induct (dup x)
+    (case (not (consp x))
+      (calc (dup x) = (:open dup) x))
+    (case (consp x)
+      (assume ih (equal (dup (car x)) (car x)))
+      (calc (dup x)
+            = (:open dup)
+            (cons (car x) (dup (cdr x)))
+            = ih
+            (cons (car x) (cdr x))
+            = car-cdr-elim
+            x))))

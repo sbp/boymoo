@@ -1,0 +1,9 @@
+;; expect: syntax - 0
+;; A form whose closing parenthesis is missing.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (car (cons a b))
+        = car-cons
+        a)

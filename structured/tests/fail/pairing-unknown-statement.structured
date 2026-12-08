@@ -1,0 +1,10 @@
+;; expect: pairing cdr-of-cons-pair 0
+;; A proof of a statement the book does not have.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  :by car-cons)
+
+(proof cdr-of-cons-pair
+  :by cdr-cons)

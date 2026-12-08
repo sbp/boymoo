@@ -1,0 +1,9 @@
+; The statement of the reciprocal example: ACL2's axiom-derived theorem
+; DISTRIBUTIVITY-OF-/-OVER-*, under another name. Its proof needs only
+; the facts of the ground theory.
+
+(in-package "ACL2")
+
+(defthm RECIPROCAL-OF-PRODUCT
+  (EQUAL (UNARY-/ (BINARY-* X Y)) (BINARY-* (UNARY-/ X) (UNARY-/ Y)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,11 @@
+;; A fact instantiated with :instance, and a theorem that is an instance
+;; of a ground fact, found by matching (SPEC.md, sections 7.1, 7.3 and
+;; 7.4).
+
+(in-package "ACL2")
+
+(proof car-of-cons-five
+  :by (:instance car-cons (x 5)))
+
+(proof consp-of-cons-six
+  :by "consp-cons")

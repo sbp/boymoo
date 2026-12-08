@@ -1,0 +1,11 @@
+;; Abbreviations, expanded before any comparison (SPEC.md, sections 4
+;; and 6.1).
+
+(in-package "ACL2")
+
+(proof car-of-abbreviated-pair
+  (abbrev ?s (+ a b)
+          ?p (* a b))
+  (calc (car (cons ?s ?p))
+        = car-cons
+        ?s))

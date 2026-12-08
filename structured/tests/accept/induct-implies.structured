@@ -1,0 +1,30 @@
+;; Induction on an implication: the formula of the induction is the
+;; theorem itself; each case assumes its hypothesis, and the step case
+;; uses the induction hypothesis by modus ponens (SPEC.md, section 9).
+
+(in-package "ACL2")
+
+(termination all-true
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination clone
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof all-true-of-clone
+  (induct (clone x)
+    (case (not (consp x))
+      (assume h (all-true x))
+      (show (all-true (clone x))
+        :by (calc (all-true (clone x))
+                  = (:open clone all-true)
+                  t)))
+    (case (consp x)
+      (assume h (all-true x)
+              ih (implies (all-true (cdr x)) (all-true (clone (cdr x)))))
+      (have head (equal (car x) t) :by (h all-true))
+      (have tail (all-true (cdr x)) :by (h all-true))
+      (have rest (all-true (clone (cdr x))) :by (ih tail))
+      (show (all-true (clone x))
+        :by (rest clone all-true car-cons cdr-cons "consp-cons" head)))))

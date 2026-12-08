@@ -1,0 +1,8 @@
+;; expect: justification car-of-cons-pair 1
+;; A step whose default justification lacks the fact it needs: with no
+;; reference, car-cons is not used.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (show (equal (car (cons a b)) a)))

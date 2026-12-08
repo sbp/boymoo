@@ -1,0 +1,16 @@
+; The statements of the witness example: the events that ACL2's
+; (defun-sk has-square-root (n) (exists r (equal (* r r) n))) introduces,
+; as ACL2 translates them: the choice function, the predicate defined
+; through it, and the SUFF theorem.
+
+(in-package "ACL2")
+
+(defchoose SQUARE-ROOT-WITNESS (R) (N)
+  (EQUAL (BINARY-* R R) N))
+
+(defun HAS-SQUARE-ROOT (N)
+  ((LAMBDA (R N) (EQUAL (BINARY-* R R) N)) (SQUARE-ROOT-WITNESS N) N))
+
+(defthm HAS-SQUARE-ROOT-SUFF
+  (IMPLIES (EQUAL (BINARY-* R R) N) (HAS-SQUARE-ROOT N))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,9 @@
+;; expect: ambiguous car-of-cons-pair 1/1
+;; A draft link whose equation matches two places of the term before it.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (calc (car (cons (car (cons a b)) (car (cons a b))))
+        = car-cons
+        ?))

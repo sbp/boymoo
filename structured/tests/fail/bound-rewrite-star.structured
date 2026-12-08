@@ -1,0 +1,10 @@
+;; expect: bound sum-of-three 1/1
+;; Rewriting to a normal form with commutativity never ends; the count
+;; of match attempts stops it.
+
+(in-package "ACL2")
+
+(proof sum-of-three
+  (calc (+ a (+ b c))
+        = (:rewrite* commutativity-of-+)
+        (+ c (+ b a))))

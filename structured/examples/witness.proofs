@@ -1,0 +1,12 @@
+; A kernel proof of the theorem of witness.structured, written by hand
+; in the form that structured/SPEC.md prescribes for compiled proofs:
+; the choice axiom of SQUARE-ROOT-WITNESS, rewritten where it differs
+; from the stated formula with the opened HAS-SQUARE-ROOT.
+
+(in-package "ACL2")
+
+(by
+ (HAS-SQUARE-ROOT
+  (6 (1 1 2))
+  (9 1 SQUARE-ROOT-WITNESS 1 2)
+  (9 3 1 1 2)))

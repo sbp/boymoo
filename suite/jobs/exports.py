@@ -52,7 +52,7 @@ TEXTS = [
 ADMISSION = ['checks/admission.py', 'checks/version.lsp']
 ADMISSION_TEXTS = [
     'bootstrap', 'canonicaliser', 'checker', 'checker-js', 'compiler',
-    'forms', 'prover', 'spec',
+    'forms', 'prover', 'spec', 'structured',
 ]
 ADMISSION_PRODUCTS = [
     'build/export/library.statements', 'build/export/library.program',

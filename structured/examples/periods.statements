@@ -1,0 +1,44 @@
+; The statements of the periods example: SECONDS-TO-PERIODS splits a
+; number of seconds into years, days, hours, minutes and seconds (a year
+; has 365 days), and the theorem says that different numbers of seconds
+; give different periods. The definition is ACL2's translation of a LET*
+; of eight bindings: each binding is a LAMBDA applied to its value.
+
+(in-package "ACL2")
+
+(defun SECONDS-TO-PERIODS (SECONDS)
+  (DECLARE (XARGS KEYWORD::GUARD (NATP SECONDS)))
+  ((LAMBDA (YEARS SECONDS)
+     ((LAMBDA (SECONDS YEARS)
+        ((LAMBDA (DAYS YEARS SECONDS)
+           ((LAMBDA (SECONDS DAYS YEARS)
+              ((LAMBDA (HOURS YEARS DAYS SECONDS)
+                 ((LAMBDA (SECONDS HOURS DAYS YEARS)
+                    ((LAMBDA (MINUTES YEARS DAYS HOURS SECONDS)
+                       ((LAMBDA (SECONDS MINUTES HOURS DAYS YEARS)
+                          (CONS YEARS
+                                (CONS DAYS
+                                      (CONS HOURS
+                                            (CONS MINUTES
+                                                  (CONS SECONDS
+                                                        (QUOTE NIL)))))))
+                        (MOD SECONDS (QUOTE 60)) MINUTES HOURS DAYS YEARS))
+                     (FLOOR SECONDS (QUOTE 60)) YEARS DAYS HOURS SECONDS))
+                  (MOD SECONDS (QUOTE 3600)) HOURS DAYS YEARS))
+               (FLOOR SECONDS (QUOTE 3600)) YEARS DAYS SECONDS))
+            (MOD SECONDS (QUOTE 86400)) DAYS YEARS))
+         (FLOOR SECONDS (QUOTE 86400)) YEARS SECONDS))
+      (MOD SECONDS (QUOTE 31536000)) YEARS))
+   (FLOOR SECONDS (QUOTE 31536000)) SECONDS))
+
+(in-package "ACL2")
+
+(defthm DISTINCT-SECONDS-GIVE-DISTINCT-PERIODS
+  (IMPLIES (IF (NATP A)
+               (IF (NATP B)
+                   (NOT (EQUAL A B))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (NOT (EQUAL (SECONDS-TO-PERIODS A)
+                       (SECONDS-TO-PERIODS B))))
+  KEYWORD::RULE-CLASSES NIL)

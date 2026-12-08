@@ -1,0 +1,8 @@
+;; expect: name car-of-cons-pair 1
+;; A label that is the name of a fact.
+
+(in-package "ACL2")
+
+(proof car-of-cons-pair
+  (have car-cons (equal (car (cons a b)) a) :by car-cons)
+  (show (equal (car (cons a b)) a) :by car-cons))

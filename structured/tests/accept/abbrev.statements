@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm CAR-OF-ABBREVIATED-PAIR
+  (EQUAL (CAR (CONS (BINARY-+ A B) (BINARY-* A B))) (BINARY-+ A B))
+  KEYWORD::RULE-CLASSES NIL)

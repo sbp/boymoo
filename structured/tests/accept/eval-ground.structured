@@ -1,0 +1,10 @@
+;; Evaluation of ground terms: a primitive, and a defined function
+;; (SPEC.md, section 7.5).
+
+(in-package "ACL2")
+
+(proof two-and-three
+  :by (:eval))
+
+(proof not-of-nil
+  :by (:eval))

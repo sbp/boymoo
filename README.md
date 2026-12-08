@@ -27,6 +27,7 @@ Completed:
 * Prover (**ACL2 Light**): assists with building proofs of ACL2 Light conjectures.
 * Compiler (**ACL2 Light**): compiles an ACL2 Light program into machine code, supporting Linux and macOS, through many passes over intermediate languages. Supports arm64 Linux and macOS, and x64 Linux.
 * Bootstrap (**Α/Β/Γ, ACL2 Light**): creates an ACL2 Light compiler to native code from a small binary seed with around 500 bytes of machine code excluding headers, and a set of _ad hoc_ bootstrap programs. Supports arm64 Linux and macOS, and x64 Linux.
+* Structured proofs (**ACL2 Light**): compiles readable proofs to efficient proofs.
 
 Yet to do:
 

@@ -1,0 +1,92 @@
+;; options: --startup-audit
+;; Two different numbers of seconds never give the same periods.
+;;
+;; Inputs: periods.library.statements and periods.library.proofs (ACL2's
+;; FLOOR and MOD, with a startup audit), periods.statements (the
+;; definition of SECONDS-TO-PERIODS and the theorem). periods.proofs is
+;; a kernel proof of the same theorem written by hand, in the form that
+;; structured/SPEC.md prescribes for compiled proofs; the compiled checker
+;; accepts it.
+
+(in-package "ACL2")
+
+; The number of seconds in PERIODS: the inverse of seconds-to-periods.
+(define periods-to-seconds (periods)
+  (+ (* (first periods) 31536000)
+     (+ (* (second periods) 86400)
+        (+ (* (third periods) 3600)
+           (+ (* (fourth periods) 60)
+              (fix (fifth periods)))))))
+
+; Open FIX; its IF is decided by the first conjunct of the axiom CLOSURE.
+(lemma fix-of-sum
+  (equal (fix (+ x y)) (+ x y))
+  :by (fix closure))
+
+(lemma division-identity
+  (equal (+ (* (floor x y) y) (fix (mod x y))) (fix x))
+  (calc (+ (* (floor x y) y) (fix (mod x y)))
+        = mod
+        (+ (* (floor x y) y) (fix (+ x (- (* (floor x y) y)))))
+        = fix-of-sum
+        (+ (* (floor x y) y) (+ x (- (* (floor x y) y))))
+        = commutativity-of-+
+        (+ (* (floor x y) y) (+ (- (* (floor x y) y)) x))
+        = associativity-of-+
+        (+ (+ (* (floor x y) y) (- (* (floor x y) y))) x)
+        = inverse-of-+
+        (+ 0 x)
+        = unicity-of-0
+        (fix x)))
+
+(lemma natp-fix
+  (implies (natp x) (equal (fix x) x))
+  (assume h (natp x))
+  (have (integerp x) :by natp)
+  (hence (rationalp x) :by integer-implies-rational)
+  (hence (acl2-numberp x) :by "rationalp-acl2-numberp")
+  (thus (equal (fix x) x) :by fix))
+
+; The step with large intermediate terms. The chain states its middle
+; term once, with abbreviations; the variant in the comment below states
+; only the two ends.
+(lemma periods-to-seconds-inverts
+  (implies (natp s)
+           (equal (periods-to-seconds (seconds-to-periods s)) s))
+  (assume hs (natp s))
+  (abbrev ?s1 (mod s 31536000)
+          ?s2 (mod ?s1 86400)
+          ?s3 (mod ?s2 3600))
+  (calc (periods-to-seconds (seconds-to-periods s))
+        = (seconds-to-periods periods-to-seconds car-cons cdr-cons)
+        (+ (* (floor s 31536000) 31536000)
+           (+ (* (floor ?s1 86400) 86400)
+              (+ (* (floor ?s2 3600) 3600)
+                 (+ (* (floor ?s3 60) 60)
+                    (fix (mod ?s3 60))))))
+        = division-identity
+        (fix s)
+        = natp-fix
+        s))
+
+; Variant with the ends only (the same rewrites, in another order):
+;   (calc (periods-to-seconds (seconds-to-periods s))
+;         = (seconds-to-periods periods-to-seconds car-cons cdr-cons
+;            division-identity)
+;         (fix s)
+;         = natp-fix
+;         s)
+
+; The block takes the negation of the theorem's conclusion as the
+; hypothesis SAME and concludes the negation of its third hypothesis.
+(proof distinct-seconds-give-distinct-periods
+  (assume ha (natp a)
+          hb (natp b)
+          same (equal (seconds-to-periods a) (seconds-to-periods b)))
+  (calc a
+        = periods-to-seconds-inverts
+        (periods-to-seconds (seconds-to-periods a))
+        = same
+        (periods-to-seconds (seconds-to-periods b))
+        = periods-to-seconds-inverts
+        b))

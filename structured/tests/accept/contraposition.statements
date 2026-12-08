@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm DIFFERENT-CARS
+  (IMPLIES (NOT (EQUAL (CAR X) (CAR Y))) (NOT (EQUAL X Y)))
+  KEYWORD::RULE-CLASSES NIL)

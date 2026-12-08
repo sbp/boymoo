@@ -1,0 +1,38 @@
+; The prelude of structured proofs: propositional facts that compiled
+; proofs cite by name. Each theorem is an ACL2 event; its proof in
+; prelude.proofs introduces the fact's clause form as a lemma entry, which
+; is what compiled proofs cite.
+
+(in-package "ACL2")
+
+(defthm SP-TRUE (QUOTE T) KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-NOT-NIL (NOT (QUOTE NIL)) KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-IF-SAME (EQUAL (IF X Y Y) Y) KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-EXCLUDED-MIDDLE (IMPLIES X X) KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-IF-TRUE (IMPLIES X (EQUAL (IF X Y Z) Y))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-IF-FALSE (IMPLIES (NOT X) (EQUAL (IF X Y Z) Z))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-AND-ELIM-LEFT (IMPLIES (IF X Y (QUOTE NIL)) X)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-AND-ELIM-RIGHT (IMPLIES (IF X Y (QUOTE NIL)) Y)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-IMPLIES-WHEN-NOT (IMPLIES (NOT X) (IMPLIES X Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-IMPLIES-WHEN-TRUE (IMPLIES Q (IMPLIES P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-MODUS-PONENS (IMPLIES (IF (IMPLIES P Q) P (QUOTE NIL)) Q)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm SP-AND-INTRO (IMPLIES (IF X Y (QUOTE NIL)) (IF X Y (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

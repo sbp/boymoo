@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm CAR-OF-CONS-PAIR
+  (EQUAL (CAR (CONS A B)) A)
+  KEYWORD::RULE-CLASSES NIL)

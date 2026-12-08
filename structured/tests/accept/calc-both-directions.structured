@@ -1,0 +1,16 @@
+;; A chain whose links rewrite forward, and one whose link rewrites
+;; backward (SPEC.md, section 7.2).
+
+(in-package "ACL2")
+
+(proof chain-goes-forward
+  (calc (car (cons (cdr (cons a b)) c))
+        = car-cons
+        (cdr (cons a b))
+        = cdr-cons
+        b))
+
+(proof chain-goes-backward
+  (calc b
+        = cdr-cons
+        (cdr (cons a b))))

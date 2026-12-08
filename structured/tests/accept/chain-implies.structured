@@ -1,0 +1,9 @@
+;; A chain of formulas with an implication justified by congruence
+;; (SPEC.md, sections 7.5 and 8).
+
+(in-package "ACL2")
+
+(proof equal-cars
+  (calc (equal x y)
+        ==> (:congruence)
+        (equal (car x) (car y))))
