@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defun FOO (X) (IF (CONSP X) (CONSP (CDR X)) (QUOTE NIL)))
+(defthm PTEST (IMPLIES (FOO X) (CONSP (CDR X))) KEYWORD::RULE-CLASSES NIL)

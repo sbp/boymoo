@@ -31,7 +31,7 @@ On 2026-12-05, `sh test.sh --jobs 1 --list --only forms.test` listed the forms t
 | Prover and review | The prover jobs certify its books, compile the driver and run its proof tables. The review jobs check the self certificate, replay deductions in ACL2 and compare termination obligations with ACL2's conjectures. |
 | Runner, compiler and tools | The jobs build the reference runner, the compiler, the canonicaliser and the forms tool. They compare the compiled tools with the reference runner, exercise the compiler's targets and ACL2 models and certify compiler proof books. |
 | Bootstrap | The jobs build the seed chain and test the native Core runner, Light-to-Core translation and compiler self-compilation. |
-| Structured proof language | `structured.build` builds the structured proof compiler with `structured/build.sh`. `structured.test` runs `structured/tests/run.sh`: the prelude, the hand-written kernel proofs of the examples, and every example and test source compiled, with the compiled checker's verdict or the expected error. |
+| Structured proof language | `structured.build` builds the structured proof compiler with `structured/build.sh`. `structured.test` runs `structured/tests/run.sh`: the prelude, the hand-written kernel proofs of the examples, every example and test source compiled, with the compiled checker's verdict or the expected error, and the same kernel proofs compiled with `--trace`. |
 
 `sh test.sh --only suite.` selects the suite scheduler's own tests, described below.
 

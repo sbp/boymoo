@@ -1,0 +1,9 @@
+(in-package "ACL2")
+
+(defthm NINE-ATOMS
+  (IMPLIES (IF (CONSP X1) (IF (CONSP X2) (IF (CONSP X3) (IF (CONSP X4)
+           (IF (CONSP X5) (IF (CONSP X6) (IF (CONSP X7) (IF (CONSP X8) (CONSP Y)
+           (QUOTE NIL)) (QUOTE NIL)) (QUOTE NIL)) (QUOTE NIL)) (QUOTE NIL)) (QUOTE NIL))
+           (QUOTE NIL)) (QUOTE NIL))
+           (CONSP Y))
+  KEYWORD::RULE-CLASSES NIL)

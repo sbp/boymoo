@@ -1,0 +1,17 @@
+;; A recursion ruled by a conjunction: the ground clause whose clause
+;; negates one of its conjuncts gives the measure's decrease (SPEC.md,
+;; section 9.2).
+
+(in-package "ACL2")
+
+(termination walk2
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof walk2-same
+  (induct (walk2 x)
+    (case (not (and (consp x) (consp (cdr x))))
+      (show (equal (walk2 x) (walk2 x))))
+    (case (and (consp x) (consp (cdr x)))
+      (assume ih (equal (walk2 (cdr x)) (walk2 (cdr x))))
+      (show (equal (walk2 x) (walk2 x))))))

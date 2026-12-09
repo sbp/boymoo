@@ -1,0 +1,14 @@
+;; Quoted data in a definition that mentions :ruler-extenders declares no
+;; ruler-extenders: they are read from the XARGS alone (SPEC.md, section
+;; 9.1).
+
+(in-package "ACL2")
+
+(termination fg :measure (acl2-count x) :by ("built-in-clause-1" "built-in-clause-3"))
+(proof ptest
+  (induct (fg x p)
+    (case (not (consp x))
+      (show (equal (fg x p) (fg x p))))
+    (case (consp x)
+      (assume h (equal (fg (cdr x) p) (fg (cdr x) p)))
+      (show (equal (fg x p) (fg x p))))))

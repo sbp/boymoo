@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm LET-GOAL
+  (IMPLIES (CONSP X) ((LAMBDA (Y) (CONSP Y)) X))
+  KEYWORD::RULE-CLASSES NIL)

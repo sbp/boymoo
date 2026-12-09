@@ -1,0 +1,8 @@
+;; verdict: provisional skipped 1 assumed 0 given-definitions 0 given-facts 0
+;; A draft chain whose term is ?: the theorem is skipped (SPEC.md,
+;; section 12.3).
+
+(in-package "ACL2")
+
+(proof ptest
+  (calc (car (cons x y)) = (:rewrite car-cons) ? = () x))

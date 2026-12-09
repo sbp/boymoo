@@ -97,9 +97,11 @@ Anything else is an error of class `syntax`.
 `abbrev`, `obtain`, `have`, `hence`, `show`, `thus`, `calc`, `cases`,
 `case`, `induct`), the relations of a chain (`=`, `==>`, `<==`, `<`,
 `<=`) where a relation stands, and keywords. A **label** is a symbol
-that is not a reserved word, not the name of a fact in the world
-(section 7.1) and not the label of another step in scope; otherwise the
-error class is `name`. An **abbreviation** is a symbol whose name begins
+that is not a reserved word and not the label of another step in
+scope; otherwise the error class is `name`. A label may also be the
+name of a fact of the world (section 7.1): in its scope the name
+denotes the label, so that a fact added to the world later cannot
+change the meaning of a proof. An **abbreviation** is a symbol whose name begins
 with `?` and has more characters; the symbol `?` alone is the
 placeholder of a draft (section 12.3).
 
@@ -129,6 +131,29 @@ translates them, before any comparison:
 
 `not`, `implies`, `equal`, `if`, `natp` and the other functions of the
 ground theory are calls, not macros.
+
+### 4.1 Macros of the books
+
+The books whose statements a text proves may define macros of their
+own, which their translated statements do not show. The
+compiler may be given the books' macro definitions in ACL2 syntax
+(`--macros`, section 12.1), and a term of the text may call each
+**template macro** among them. A definition
+`(defmacro NAME (V1 ... Vk) BODY)` or
+`(defmacro NAME (V1 ... Vk) DOC BODY)`, with `DOC` a string, is a
+template macro when the `Vi` are distinct symbols that are not
+lambda-list keywords such as `&optional`, and `BODY` is a backquoted
+template `` `T `` in which every comma stands before one of the `Vi`
+and no `,@` occurs. The call `(NAME A1 ... Ak)` is `T` with each `,Vi`
+replaced by `Ai`, untranslated; the result is then translated. Other
+definitions are not used, and a call of their macros is an unknown
+function (class `name`); a definition that the language cannot read is
+passed over, to the next line that begins with an open parenthesis.
+Backquote and comma are read only in the macro definitions, never in
+the text. A template macro whose templates call it again, directly or
+through other template macros, would expand without end: a call of it
+is an error of class `name`. An expansion of more than 100,000 conses
+is an error of class `bound`.
 
 ## 5. Top-level forms
 
@@ -197,7 +222,7 @@ hypotheses than are in scope, never other literals.
 
 | Step | Meaning |
 |---|---|
-| `(assume L F ...)` | Adds each `F`, labelled `L`, to the hypotheses in scope of the following steps of the block. States nothing. |
+| `(assume L F ...)` | Adds each `F`, labelled `L`, to the hypotheses in scope of the following steps of the block; an `F` that is already a hypothesis in scope, such as a case's formula, or a conjunction of hypotheses in scope, is only labelled, after the induction hypothesis that an `induct` case assumes next. States nothing. |
 | `(abbrev ?A T ...)` | `?A` stands for the translated `T` in the following steps of the block. States nothing. |
 | `(obtain ?W T)` | As `abbrev`; by convention `T` is a witness term `(NAME-WITNESS ...)`. |
 | `(have L F :by J)` | States `F`; `L` names its clause for later steps. |
@@ -224,11 +249,18 @@ the formula's clause form, which the compiler then bridges to the
 formula (section 11.3).
 
 The last step's sequent, with the hypotheses that the block's own
-`assume` steps introduced, must have the block's goal as its clause, as
-a set of literals once each literal `(NOT (IF A B 'NIL))` is replaced by
-the negations of the conjuncts of `(IF A B 'NIL)`; or the last step must
-state the statement's formula itself, with no hypotheses. Otherwise the
-error class is `fit`. Any literal of the goal may be the stated
+`assume` steps introduced, must have a clause included in the block's
+goal, once each literal `(NOT (IF A B 'NIL))` is replaced by the
+negations of the conjuncts of `(IF A B 'NIL)`: a hypothesis of the goal
+that the block does not use need not be assumed. Or the last step must
+state the statement's formula itself, with no hypotheses. When the last
+`show` or `thus` states a formula `F` that does not conclude the block
+so, but a literal `G` of the goal, or the statement's formula, has the
+same **beta normal form** as `F`, with every lambda application
+reduced, and concludes it, the step's proof is carried from `F` to `G`
+by those reductions, or kept as it stands when its clause does not
+hold `F`: a conclusion may write a `LET`'s bindings in place. Otherwise
+the error class is `fit`. Any literal of the goal may be the stated
 conclusion, the negations of the others being assumed: the proof of
 `distinct-seconds-give-distinct-periods` in
 `examples/periods.structured` assumes that the periods are equal and
@@ -279,7 +311,8 @@ denotes a clause:
   `(C ¬A1 ... ¬Ak ¬H)` for `H = (implies (and A1 ... Ak) C)`, which
   modus ponens can use (`¬H` is covered);
 - `(:instance NAME (V T) ...)`: the clause of `NAME` with each `V`
-  replaced by the translated `T`, simultaneously.
+  replaced by the translated `T`, simultaneously; `(:instance NAME)`,
+  with no binding, is `NAME` itself, as in ACL2.
 
 The variables of a label's clause are the statement's own variables:
 a label's clause is used as it is, never instantiated, and in matching
@@ -376,7 +409,7 @@ the hypotheses in scope in these ways.
 |---|---|
 | `(:rewrite R ... [:all])` | Join the two sides with one-step rewrites by the equations of the references. |
 | `(:rewrite* R ...)` | The two sides have equal **rewrite normal forms** with the equations of `R ...`. |
-| `(:open D ... [:then R ...])` | The two sides have equal **opening normal forms** with the definitions `D ...` and the references `R ...`. |
+| `(:open D ... [:then R ...] [:repeat])` | The two sides have equal **opening normal forms** with the definitions `D ...` and the references `R ...`; with `:repeat`, a call of one of `D ...` is opened wherever it arises. |
 | `(:eval)` | The two sides have equal **evaluation normal forms**: every subterm with no variables is replaced by its value. |
 | `(:prop R ...)` | The step's clause follows propositionally from the clauses of `R ...` and the hypotheses in scope. |
 | `(:congruence)` | In a `==>` link, `Ti` is an equation `(EQUAL a b)` and `Ti+1` is an equation whose two sides are joined by the rewrite of `a` into `b` at some places. |
@@ -399,9 +432,9 @@ arguments, in this order:
    branches' normal forms are equal (by `SP-IF-SAME`);
 3. a call of a listed definition is replaced by the definition's body
    and normalized, when the call occurs in the original term or arose
-   from opening a nonrecursive definition; the opening is kept only if
-   every `IF` it brought in is decided; each call is opened at most
-   once;
+   from opening a nonrecursive definition, or wherever it arose with
+   `:repeat`; the opening is kept only if every `IF` it brought in is
+   decided; each call is opened at most once;
 4. the first of `R ...` whose equation's left side matches is applied,
    with its conditions discharged, and the result normalized; within the
    part of the result that came from the equation's right side, the same
@@ -440,8 +473,14 @@ opened and its `IF` tests are evaluated.
 not calls of `IF`, `NOT` or `IMPLIES`, nor quoted constants; with at
 most 8 distinct atoms, it decides by case splits on the atoms, in order
 of first occurrence, whether the step's clause follows from the clauses
-of `R ...` and the hypotheses. More than 8 atoms is an error of class
-`bound`.
+of `R ...` and the hypotheses. With more than 8, in the second attempt
+at a step (section 7.9), it decides the same for the part of the
+problem that the stated formula **reaches**: the
+literals of the clause and the references whose atoms are joined to
+the formula's by a chain of shared atoms, the formula being replaced by
+its clause form when it is an implication, and its conclusion being
+where the chain starts. That part's clause is included in the step's
+clause. More than 8 atoms in that part is an error of class `bound`.
 
 **Ambiguity.** When the term after a step is written `?` (section 12.3),
 the places of a `:rewrite` are the subterms of the term before that
@@ -525,6 +564,36 @@ the bound at work from both sides.
   compiler stops at the bound and reports the class `bound` at that
   step.
 
+### 7.9 The second attempt
+
+A step, a chain step or a chain link whose justification fails, with
+errors of class `justification`, `condition`, `bound` or `fit` only, is
+justified once more in the **extended** way (a chain step as a whole,
+with each of its links), and the second attempt's proof stands if it
+succeeds; otherwise the first attempt's reports do. A step that the first attempt
+proves is never attempted again, so the extended way never changes the
+proof of such a step. In the extended way:
+
+1. the opening and rewrite normal forms also rewrite a variable, with
+   the equations of the hypotheses and labels listed, and of the
+   previous fact, whose left side is that variable, so that a
+   hypothesis `(EQUAL A B)` carries `(P A)` to `(P B)`;
+2. the opening normal form opens every **equality test**, a function
+   of two formals whose body is the `EQUAL` of them, such as `EQ`, `EQL`
+   and `=`, so that a test `(EQ X 'K)` is decided by evidence for
+   `(EQUAL X 'K)`, and takes `(EQUAL X X)` to `'T` by the ground clause
+   `equal-same`;
+3. a one-step rewrite whose result differs from the stated term only by
+   lambda applications, and two terms that cannot otherwise be joined,
+   such as two applications of one `LAMBDA` whose arguments do not
+   join, are compared by their beta normal forms (section 6.2), with the
+   equations' sides reduced too, so that a `LET` may bind other names
+   than a definition's, in either direction;
+4. a condition that is a negation `(NOT X)`, whose literal stands as
+   `(NOT (NOT X))`, is cut away by the evidence `(NOT X)`;
+5. propositional closure decides the part of a problem of more than 8
+   atoms that its formula reaches (section 7.5).
+
 ## 8. Chains
 
 A chain `(calc T0 R1 J1 T1 ... Rn Jn Tn)` states `(R T0 Tn)`:
@@ -562,14 +631,24 @@ itself, whether or not it is an implication: for a theorem
 though the block's goal, its clause form, has several. The `Vi` are distinct variables,
 the actuals of the formals of `FN`. The compiler takes from `FN`'s
 definition its recursive calls and the rulers of each (the tests that
-govern it, as the checker's termination walk records them), and
-replaces the formals by the `Vi`.
+govern it, as the checker's termination walk records them, under the
+ruler-extenders that the definition declares, none when it declares
+none: `spec/logic.md`, section 6), and replaces the formals by the
+`Vi`. So a call in the test of an `IF` is ruled by the tests of the
+`IF`s around it inside that test when `IF` extends the rulers, and a
+call in a `LAMBDA`'s actual is recorded once, from the actual, however
+often its formal occurs in the body.
 
 - The **measure** is `M` if given, otherwise the measure of the
   `termination` form of `FN` in this text, otherwise
   `(acl2-count V1)`.
 - Each recursive call gives a **substitution** of its actuals for the
-  `Vi`; the calls are taken in the order of the walk.
+  `Vi`; the calls are taken in the order of the walk, a call before the
+  calls in its arguments, and a call that a case governs is taken once
+  however often it occurs.
+- A case never repeats a test or holds a test and its negation: where
+  the walk meets a test already decided on the way to a call, the call
+  stands in the branch that the test takes there.
 - The **cases** are the distinct conjunctions of rulers, in order of
   first occurrence, each with the calls it governs, and a **base case**
   whose formula is the negation of the disjunction of all of them.
@@ -609,7 +688,12 @@ under the ruler `(consp V)`, the ground clauses `"built-in-clause-2"`
 and `"built-in-clause-3"` give it. Otherwise the `:by J`
 of the `induct` must give, for each call, a fact whose clause is the
 decrease `(O< M/s M)` with negated rulers; else the error class is
-`induction`.
+`induction`. The facts are tried as cited, then the ground clauses,
+then, for a theorem stated as an implication, its clause form (section
+7.1). Failing all of these, a ruler that is a conjunction may be
+negated in the fact's clause by the negations of some of its
+conjuncts, each ruler whole or so, from which the compiler makes the
+ruler's negation.
 
 ### 9.3 Termination
 
@@ -755,14 +839,15 @@ From the root of the repository:
 
 ```sh
 sh structured/build.sh
-sh structured/compile.sh [--startup-audit] [--steps] [--trace] [--check] LIBRARY STATEMENTS SOURCE [LIBRARY-PROOFS]
+sh structured/compile.sh [--startup-audit] [--steps] [--trace] [--check] [--macros MACROS] LIBRARY STATEMENTS SOURCE [LIBRARY-PROOFS]
 ```
 
 `build.sh` builds the compiler under `build/structured/`. In
 `compile.sh`, `LIBRARY` and `LIBRARY-PROOFS` are the checker's library
 inputs, `STATEMENTS` the book's own statements (the prelude is always
-included before them, and they must not repeat it), and `SOURCE` the
-structured proofs text.
+included before them, and they must not repeat it), `SOURCE` the
+structured proofs text, and `MACROS` the books' macro definitions
+(section 4.1).
 
 - **Standard output** is the kernel proofs text of `STATEMENTS`, not of
   the prelude.
@@ -774,7 +859,11 @@ structured proofs text.
   `LIBRARY-PROOFS`, with `--startup-audit` passed on.
 - **Exit status** 0 when no error was reported and, with `--check`, the
   verdict is `accepted` or `provisional ...`; 1 otherwise; 2 for a
-  misuse of the command.
+  misuse of the command, or when the compiler cannot run at all, as
+  when it cannot be started. The
+  working files are made in `build/structured/`, or in `BOYMOO_SCRATCH`
+  when it is set, or, when that folder cannot be written, in the
+  system's temporary space.
 
 When errors are reported, the output is still a complete proofs text,
 so that the checker can check the rest: a statement whose proof has an
@@ -798,12 +887,20 @@ stated formula, proved from `SP-XM`; every later step of the proof
 carries `(NOT C)` as one more literal; and the statement's entry is
 `(skip)`. The checker then checks every finished step, the verdict is
 `provisional skipped 1 ...` for each such statement, and a hole cannot
-pass as a fact. The compiler reports each hole, with class `hole` and
-the clause still to prove written as a step of the language.
+pass as a fact. In an `induct`, whose rule cannot carry the holes'
+literals, the cases are bridged and merged on their rulers as section
+11.4 says, each first given its ruler literal so that none is dropped,
+and rule 8 is not applied: the statement is skipped, and the finished
+steps of every case are checked. The compiler reports each hole, with
+class `hole` and the clause still to prove written as a step of the
+language.
 
 In a draft, the term after a `calc` relation may be written `?`; the
 compiler reports, with class `hole`, the term its justification
-reaches, to be pasted into the text, and treats the link as a hole.
+reaches, to be pasted into the text, and treats the link as a hole;
+the statement is skipped. Every finished step of a proof with holes is
+written as a lemma and checked, whether or not a later step uses it,
+as in the step mode.
 
 Committed texts contain no holes; a theorem not yet proved is skipped
 whole, as the kernel format allows.
@@ -815,7 +912,7 @@ whole, as the kernel format allows.
 | Class | When |
 |---|---|
 | `syntax` | A form or token the language does not have; a malformed construct |
-| `name` | An unknown function, fact or label; a label that is reserved, names a fact or repeats one in scope; a missing prelude fact |
+| `name` | An unknown function, fact or label; a label that is reserved or repeats one in scope; a missing prelude fact |
 | `pairing` | A `proof` or `termination` for no statement, twice for one, or missing for a statement with obligations |
 | `fit` | A step's computed clause is not included in its meaning; a block's last sequent is not its goal |
 | `justification` | Neither the default justification nor the named procedure proves the step; two terms cannot be joined |
@@ -824,6 +921,7 @@ whole, as the kernel format allows.
 | `induction` | The cases or hypotheses are not those of the scheme; a measure decrease is missing |
 | `bound` | A step exceeded 100,000 units of work (section 7.5), or propositional closure has more than 8 atoms |
 | `budget` | A compiled entry would exceed the checker's room of 2^26 (`spec/formats.md`, section 8) and cannot be split |
+| `fault` | The compiler's own proof does not reach the goal of its entry: a fault of the compiler, not of the text |
 
 `hole` is reported like an error but is not one: a text whose only
 reports are holes compiles, with exit status 0.

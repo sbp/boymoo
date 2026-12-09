@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defun FG (X P) (IF (CONSP X) (CONS (IF P (FG (CDR X) P) (QUOTE NIL)) (QUOTE
+        (KEYWORD::RULER-EXTENDERS (CONS)))) X))
+(defthm PTEST (EQUAL (FG X P) (FG X P)) KEYWORD::RULE-CLASSES NIL)

@@ -17,13 +17,16 @@
 # - accept: each source of structured/tests/accept/ compiles with the
 #   options of its line "; options:", and the checker gives the verdict
 #   of its line "; verdict:" (accepted when there is none);
+# - trace: each example and accept source compiles to the same kernel
+#   proofs with --trace as without it;
 # - fail: each source of structured/tests/fail/ makes the compiler exit
 #   with status 1 and report exactly the errors of its lines
 #   "; expect: CLASS PROOF PATH", in that order (reports of class hole
 #   are not counted).
 #
 # A case with NAME.library.statements (and NAME.library.proofs) uses
-# them as the library; otherwise the library is empty. Outputs go to
+# them as the library; otherwise the library is empty. A case with
+# NAME.macros gives the compiler those macro definitions. Outputs go to
 # build/structured/tests/, or to BOYMOO_SCRATCH/tests/ if BOYMOO_SCRATCH
 # is set. The script prints one line per case and a
 # total, and exits with status 0 when every case passes.
@@ -76,6 +79,14 @@ library() {
     echo "$1.library.statements"
   else
     echo "$empty"
+  fi
+}
+
+# The macro definitions BASE.macros, when there are any, else nothing.
+macros() {
+  if [ -f "$1.macros" ]
+  then
+    echo "$1.macros"
   fi
 }
 
@@ -176,7 +187,8 @@ do
   options=$(header "$source" options)
   expected=$(header "$source" verdict)
   expected=${expected:-accepted}
-  sh structured/compile.sh --check $options "$(library "$base")" "$base.statements" "$source" "$(library_proofs "$base")" \
+  macro_file=$(macros "$base")
+  sh structured/compile.sh --check $options ${macro_file:+--macros "$macro_file"} "$(library "$base")" "$base.statements" "$source" "$(library_proofs "$base")" \
     > "$out/$name.proofs" 2> "$out/$name.report"
   status=$?
   verdict=$(sed -n 's/^check: //p' "$out/$name.report" | tail -n 1)
@@ -188,6 +200,26 @@ do
   fi
 done
 
+# Tracing changes no kernel proof.
+for source in "$examples"/*.structured structured/tests/accept/*.structured
+do
+  base=${source%.structured}
+  name=trace-$(basename "$base")
+  selected "$name" || continue
+  options=$(header "$source" options)
+  macro_file=$(macros "$base")
+  sh structured/compile.sh $options ${macro_file:+--macros "$macro_file"} "$(library "$base")" "$base.statements" "$source" "$(library_proofs "$base")" \
+    > "$out/$name.plain" 2> /dev/null
+  sh structured/compile.sh --trace $options ${macro_file:+--macros "$macro_file"} "$(library "$base")" "$base.statements" "$source" "$(library_proofs "$base")" \
+    > "$out/$name.traced" 2> /dev/null
+  if cmp -s "$out/$name.plain" "$out/$name.traced"
+  then
+    pass "$name"
+  else
+    fail "$name" "the kernel proofs differ with --trace (see $out/$name.plain and $out/$name.traced)"
+  fi
+done
+
 # Sources that must fail with the expected errors.
 for source in structured/tests/fail/*.structured
 do
@@ -196,7 +228,8 @@ do
   selected "$name" || continue
   sed -n 's/^;;* *expect: *//p' "$source" \
     | tr 'A-Z' 'a-z' > "$out/$name.expected"
-  sh structured/compile.sh "$(library "$base")" "$base.statements" "$source" "$(library_proofs "$base")" \
+  macro_file=$(macros "$base")
+  sh structured/compile.sh ${macro_file:+--macros "$macro_file"} "$(library "$base")" "$base.statements" "$source" "$(library_proofs "$base")" \
     > "$out/$name.proofs" 2> "$out/$name.report"
   status=$?
   sed -n 's/^[^ ]*:[0-9][0-9]*: \([a-z]*\): \([^ ]*\) \([^ :]*\)[^:]*: .*/\1 \2 \3/p' "$out/$name.report" \

@@ -1,0 +1,7 @@
+;; A macro definition that the language cannot read hides no proof
+;; (SPEC.md, section 4.1).
+
+(in-package "ACL2")
+
+(proof ptest
+  (show (equal x x)))

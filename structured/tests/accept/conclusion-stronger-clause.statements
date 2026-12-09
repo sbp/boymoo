@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defthm PTEST (IMPLIES (IF P (NOT P) (QUOTE NIL)) ((LAMBDA (X) (CONSP X)) Z))
+  KEYWORD::RULE-CLASSES NIL)

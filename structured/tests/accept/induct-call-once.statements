@@ -1,0 +1,8 @@
+(in-package "ACL2")
+
+(defun TWICE (X)
+  (IF (CONSP X) ((LAMBDA (R) (CONS R R)) (TWICE (CDR X))) (QUOTE NIL)))
+
+(defthm TRUE-LISTP-OF-TWICE
+  (TRUE-LISTP (TWICE X))
+  KEYWORD::RULE-CLASSES NIL)

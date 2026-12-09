@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defun FC (X) (DECLARE (XARGS KEYWORD::RULER-EXTENDERS (CONS))) (CONS (IF (CONSP X) (FC (CDR
+          X)) (QUOTE NIL)) (IF (CONSP X) (FC (CAR X)) (QUOTE NIL))))
+(defthm PTEST (EQUAL (FC X) (FC X)) KEYWORD::RULE-CLASSES NIL)

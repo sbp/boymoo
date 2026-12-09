@@ -75,14 +75,16 @@
 
 ; == The context of a step ==
 ;
-; A context is (WORLD HYPS PREV COVERED RIGID). HYPS are the hypotheses
+; A context is (WORLD HYPS PREV COVERED RIGID EXTENDED). HYPS are the hypotheses
 ; in scope, as formulas; PREV is the proof of the previous fact or NIL;
 ; COVERED are the literals that may stay in a step's clause: the
 ; negation of each hypothesis and of each of its conjuncts (SPEC.md,
 ; section 2). RIGID are the proofs whose variables are the step's own,
 ; not variables of a general fact: the previous fact and the proofs of
 ; labels and hypotheses. A rigid proof matches only as it stands, so
-; that a hypothesis (EQUAL A B) rewrites A and not every term.
+; that a hypothesis (EQUAL A B) rewrites A and not every term. EXTENDED
+; is true in the second attempt at a step that failed (SPEC.md, section
+; 7.9): its normal forms also rewrite variables and open equality tests.
 
 (defun proc-covered-literals (hyps)
   (if (consp hyps)
@@ -91,14 +93,15 @@
                     (proc-covered-literals (cdr hyps))))
     nil))
 
-(defun proc-ctx (world hyps prev rigid)
-  (list world hyps prev (proc-covered-literals hyps) (cons prev rigid)))
+(defun proc-ctx (world hyps prev rigid extended)
+  (list world hyps prev (proc-covered-literals hyps) (cons prev rigid) extended))
 
 (defun proc-ctx-world (ctx) (car ctx))
 (defun proc-ctx-hyps (ctx) (cadr ctx))
 (defun proc-ctx-prev (ctx) (caddr ctx))
 (defun proc-ctx-covered (ctx) (cadddr ctx))
 (defun proc-ctx-rigid (ctx) (car (cddddr ctx)))
+(defun proc-ctx-extended (ctx) (nth 5 ctx))
 
 (defun proc-identity-bindings (vars)
   (if (consp vars)
@@ -354,8 +357,9 @@
 ; equation's own. Each other literal, instantiated, must be covered (a
 ; condition that is a hypothesis in scope), or be cut away by evidence
 ; for its negation from SOURCES. Return (MV BINDINGS EVIDENCES COUNT),
-; EVIDENCES a list of (C . PROOF), BINDINGS :NO-MATCH when a condition
-; is not discharged.
+; EVIDENCES a list of ((C . LITERAL) . PROOF), LITERAL the instantiated
+; condition literal and C its negation, BINDINGS :NO-MATCH when a
+; condition is not discharged.
 (defun proc-discharge-plan (others bindings sources ctx evidences count)
   (cond ((equal bindings :no-match) (mv bindings nil count))
         ((atom others) (mv bindings (reverse evidences) count))
@@ -371,29 +375,113 @@
                    (mv-let (evidence count) (proc-evidence c sources ctx count)
                      (if evidence
                          (proc-discharge-plan (cdr others) bindings sources ctx
-                                              (cons (cons c evidence) evidences)
+                                              (cons (cons (cons c literal) evidence)
+                                                    evidences)
                                               count)
                        (mv :no-match nil count)))))))))))
 
-; SUBJECT with each condition literal whose evidence is in EVIDENCES cut
-; away; the subject's literals keep their order.
-(defun proc-cut-evidences (subject evidences world)
+; The literal that the evidence for the condition C cuts away, for the
+; condition literal LITERAL of the rewrite: the negation of C, as the
+; first attempt at a step takes it; in an extended context (SPEC.md,
+; section 7.9), LITERAL itself, which differs from it when C is a
+; negation (NOT X) whose literal stands as (NOT (NOT X)).
+(defun proc-cut-literal (c literal extended)
+  (if extended literal (k-negate c)))
+
+; SUBJECT with each condition literal whose evidence is in EVIDENCES, a
+; list of ((C . LITERAL) . PROOF), cut away; the subject's literals keep
+; their order. EXTENDED is the context's (PROC-CUT-LITERAL).
+(defun proc-cut-evidences (subject evidences world extended)
   (if (consp evidences)
-      (proc-cut-evidences
-       (b-resolve subject (k-negate (car (car evidences)))
-                  (cdr (car evidences)) (car (car evidences)) world)
-       (cdr evidences) world)
+      (let ((c (car (car (car evidences))))
+            (literal (cdr (car (car evidences)))))
+        (proc-cut-evidences
+         (b-resolve subject (proc-cut-literal c literal extended)
+                    (cdr (car evidences)) c world)
+         (cdr evidences) world extended))
     subject))
 
 ; SUBJECT rewritten at PATH with the equality literal I of REF, under
 ; BINDINGS, in the direction REVERSE, its conditions then cut away by
 ; EVIDENCES.
-(defun proc-apply-equation (ref i reverse bindings evidences subject path world)
+(defun proc-apply-equation (ref i reverse bindings evidences subject path world extended)
   (proc-cut-evidences
    (b-rewrite (b-instance ref bindings world) i subject path reverse world)
-   evidences world))
+   evidences world extended))
 
 ; == Joining two terms (:rewrite) ==
+
+; PF with every lambda application in the term at PATH reduced, the
+; arguments first (rule 6): its beta normal form. Each reduction is
+; charged to COUNT, as a rewrite is (PROC-CHARGE); past the bound the
+; result is the bound's error. Return (MV PROOF COUNT).
+(mutual-recursion
+ (defun proc-beta-norm (pf path world count)
+   (let ((term (if (pf-p pf) (k-at (pf-clause pf) path) nil)))
+     (cond ((or (not (pf-p pf)) (atom term) (k-quoted-p term)) (mv pf count))
+           ((proc-over-bound-p count) (mv (proc-bound-error) count))
+           (t (mv-let (pf count) (proc-beta-args pf path 1 (len (cdr term)) world count)
+                (if (and (pf-p pf) (proc-lambda-application-p (k-at (pf-clause pf) path)))
+                    (let ((reduced (b-beta-at pf path world)))
+                      (if (pf-p reduced)
+                          (proc-beta-norm reduced path world (proc-charge reduced path count))
+                        (mv reduced count)))
+                  (mv pf count)))))))
+ (defun proc-beta-args (pf path i n world count)
+   (if (or (< n i) (not (pf-p pf)))
+       (mv pf count)
+     (mv-let (pf count) (proc-beta-norm pf (proc-path path i) world count)
+       (proc-beta-args pf path (+ i 1) n world count)))))
+
+; PROC-BETA-NORM with a count of its own.
+(defun proc-beta-all (pf path world)
+  (mv-let (pf count) (proc-beta-norm pf path world 0)
+    (declare (ignore count))
+    pf))
+
+; The references REFS with the two sides of each one's equation in beta
+; normal form.
+(defun proc-beta-refs (refs world)
+  (if (consp refs)
+      (cons (let ((i (and (pf-p (car refs)) (proc-equation-index (pf-clause (car refs)) 1))))
+              (if i
+                  (let ((pf (proc-beta-all (proc-beta-all (car refs) (list i 1) world)
+                                           (list i 2) world)))
+                    (if (pf-p pf) pf (car refs)))
+                (car refs)))
+            (proc-beta-refs (cdr refs) world))
+    nil))
+
+; The reduced references of REFS2 whose originals in REFS are rigid in
+; CTX: they stay rigid.
+(defun proc-beta-rigid (refs refs2 ctx)
+  (cond ((atom refs) nil)
+        ((and (member-equal (car refs) (proc-ctx-rigid ctx))
+              (not (equal (car refs) (car refs2))))
+         (cons (car refs2) (proc-beta-rigid (cdr refs) (cdr refs2) ctx)))
+        (t (proc-beta-rigid (cdr refs) (cdr refs2) ctx))))
+
+; CTX with the proofs RIGID rigid too.
+(defun proc-ctx-with-rigid (rigid ctx)
+  (list (proc-ctx-world ctx) (proc-ctx-hyps ctx) (proc-ctx-prev ctx)
+        (proc-ctx-covered ctx) (append rigid (proc-ctx-rigid ctx))
+        (proc-ctx-extended ctx)))
+
+; In an extended context (SPEC.md, section 7.9): SUBJECT, whose term at
+; PATH is X, with B in its place when X and B have the same beta normal
+; form: X is reduced, and the reductions of B, reversed, put B there.
+; Return (MV RESULT COUNT), RESULT NIL when the normal forms differ.
+(defun proc-beta-join (subject path b ctx count)
+  (let ((world (proc-ctx-world ctx)))
+    (mv-let (left count) (proc-beta-norm subject path world count)
+      (mv-let (right count) (proc-beta-norm (b-refl b world) '(1 2) world count)
+        (if (and (pf-p left) (pf-p right)
+                 (equal (k-at (pf-clause left) path) (k-at (pf-clause right) '(1 2))))
+            (mv (if (equal (k-at (pf-clause right) '(1 2)) b)
+                    left
+                  (proc-checked (b-rewrite right 1 left path t world)))
+                count)
+          (mv nil (+ count 1)))))))
 
 ; The first one-step rewrite by the equations of REFS that turns A, the
 ; term at PATH of SUBJECT, into B (SPEC.md, section 7.2, step 2):
@@ -409,7 +497,23 @@
         (mv nil (+ count 1))
       (let ((second (k-match target b first)))
         (if (equal second :no-match)
-            (mv nil (+ count 2))
+            (if (and (proc-ctx-extended ctx)
+                     (proc-bound-vars-p (k-variables target) first))
+                ; An extended context compares the instance of the
+                ; equation's other side with B by their beta normal forms.
+                (mv-let (bindings evidences count)
+                  (proc-discharge-plan (proc-remove-at i (pf-clause ref)) first
+                                       (cons (proc-ctx-prev ctx) refs-after)
+                                       ctx nil (+ count 2))
+                  (if (equal bindings :no-match)
+                      (mv nil count)
+                    (let ((applied (proc-apply-equation ref i reverse bindings evidences
+                                                        subject path (proc-ctx-world ctx)
+                                                        (proc-ctx-extended ctx))))
+                      (if (pf-p applied)
+                          (proc-beta-join applied path b ctx count)
+                        (mv nil count)))))
+              (mv nil (+ count 2)))
           (mv-let (bindings evidences count)
             (proc-discharge-plan (proc-remove-at i (pf-clause ref)) second
                                  (cons (proc-ctx-prev ctx) refs-after)
@@ -423,7 +527,8 @@
                     count)
               (mv (proc-checked
                    (proc-apply-equation ref i reverse bindings evidences
-                                        subject path (proc-ctx-world ctx)))
+                                        subject path (proc-ctx-world ctx)
+                                        (proc-ctx-extended ctx)))
                   count))))))))
 
 (defun proc-one-step (refs subject path a b ctx count)
@@ -455,11 +560,47 @@
             (mv-let (result count) (proc-one-step refs subject path a b ctx count)
               (cond (result (mv result count))
                     ((proc-same-call-p a b)
-                     (proc-join-arguments subject path (cdr b) 1 refs ctx count))
+                     (mv-let (joined count2)
+                       (proc-join-arguments subject path (cdr b) 1 refs ctx count)
+                       (if (and (proc-ctx-extended ctx)
+                                (err-p joined)
+                                (equal (err-class joined) :justification)
+                                (proc-lambda-application-p a))
+                           ; Lambda applications whose arguments do not
+                           ; join may still have equal reductions.
+                           (proc-join-beta subject path a b refs ctx count)
+                         (mv joined count2))))
+                    ((proc-ctx-extended ctx)
+                     (proc-join-beta subject path a b refs ctx count))
                     (t (mv (proc-error :justification
                                        "the rewrites do not join the two terms"
                                        (list (cons "before" a) (cons "after" b)))
                            count))))))))
+ ; In an extended context, A and B joined through their beta normal
+ ; forms: A is reduced, the reduced terms are joined with the equations of
+ ; REFS whose sides are reduced too, and the reductions of B, reversed,
+ ; put B in place.
+ (defun proc-join-beta (subject path a b refs ctx count)
+   (mv-let (left count) (proc-beta-norm subject path (proc-ctx-world ctx) count)
+     (mv-let (right count) (proc-beta-norm (b-refl b (proc-ctx-world ctx)) '(1 2)
+                                           (proc-ctx-world ctx) count)
+       (proc-join-beta-reduced path a b left right refs ctx count))))
+ (defun proc-join-beta-reduced (path a b left right refs ctx count)
+   (let* ((world (proc-ctx-world ctx))
+          (an (if (pf-p left) (k-at (pf-clause left) path) a))
+          (bn (if (pf-p right) (k-at (pf-clause right) '(1 2)) b))
+          (refs2 (proc-beta-refs refs world))
+          (ctx2 (proc-ctx-with-rigid (proc-beta-rigid refs refs2 ctx) ctx)))
+     (if (and (pf-p left) (pf-p right) (or (not (equal an a)) (not (equal bn b))))
+         (mv-let (joined count)
+           (proc-join left path bn refs2 ctx2 count)
+           (cond ((proc-stop-p joined) (mv joined count))
+                 ((equal bn b) (mv joined count))
+                 (t (mv (proc-checked (b-rewrite right 1 joined path t world)) count))))
+       (mv (proc-error :justification
+                       "the rewrites do not join the two terms"
+                       (list (cons "before" a) (cons "after" b)))
+           count))))
  (defun proc-join-arguments (subject path bs n refs ctx count)
    (if (consp bs)
        (mv-let (subject count)
@@ -521,9 +662,54 @@
 ; Whether MODE keeps every opening, decided or not.
 (defun proc-mode-unconditional-p (mode) (cadddr mode))
 
+; Whether MODE is extended (SPEC.md, section 7.9): its opening and
+; rewrite normal forms also rewrite a variable with the equations of
+; rigid references whose left side is that variable, and open equality
+; tests.
+(defun proc-mode-extended-p (mode) (nth 4 mode))
+
+; Whether MODE opens again (:OPEN with :REPEAT, SPEC.md, section 7.5):
+; a call of a listed definition is opened wherever it arises.
+(defun proc-mode-repeat-p (mode) (nth 5 mode))
+
+; MODE with its element N, counted from 0, set to VALUE.
+(defun proc-mode-set (mode n value)
+  (if (zp n)
+      (cons value (cdr mode))
+    (cons (if (consp mode) (car mode) nil)
+          (proc-mode-set (if (consp mode) (cdr mode) nil) (- n 1) value))))
+
 ; MODE with every opening kept.
 (defun proc-unconditional (mode)
-  (list (car mode) (cadr mode) (caddr mode) t))
+  (proc-mode-set mode 3 t))
+
+; MODE, extended.
+(defun proc-extended (mode)
+  (proc-mode-set mode 4 t))
+
+; Whether the variable TERM is rewritten in MODE.
+(defun proc-variable-rewrite-p (term mode)
+  (and term
+       (symbolp term)
+       (proc-mode-extended-p mode)
+       (or (equal (proc-mode-kind mode) :open)
+           (equal (proc-mode-kind mode) :rewrite*))))
+
+; The references whose equations rewrite TERM in MODE: the mode's, and
+; for a variable in an extended mode the previous fact's too, after them.
+(defun proc-variable-refs (term mode ctx)
+  (if (and (atom term) (proc-mode-extended-p mode) (proc-ctx-prev ctx)
+           (not (member-equal (proc-ctx-prev ctx) (proc-mode-refs mode))))
+      (append (proc-mode-refs mode) (list (proc-ctx-prev ctx)))
+    (proc-mode-refs mode)))
+
+; Whether F is an equality test: a defined function of two formals whose
+; body is the EQUAL of them, such as EQ, EQL and =.
+(defun proc-equality-test-p (f world)
+  (let ((definition (and (symbolp f) (k-definition f world))))
+    (and definition
+         (equal (len (car definition)) 2)
+         (equal (cadr definition) (cons 'equal (car definition))))))
 
 ; The equation of the definition of F with the lambda applications at
 ; the top of its body reduced: ((EQUAL (F X ...) BODY)).
@@ -537,7 +723,9 @@
 ; the position of REF.
 (defun proc-find-equation (refs n excluded term ctx count)
   (if (consp refs)
-      (let ((i (if (member n excluded)
+      (let ((i (if (or (member n excluded)
+                       (and (atom term)
+                            (not (member-equal (car refs) (proc-ctx-rigid ctx)))))
                    nil
                  (proc-equation-index (pf-clause (car refs)) 1))))
         (if (not i)
@@ -566,7 +754,10 @@
           (let ((term (k-at (pf-clause pf) path))
                 (s (car skel))
                 (kind (proc-mode-kind mode)))
-            (cond ((atom term) (mv pf nil count))
+            (cond ((atom term)
+                   (if (proc-variable-rewrite-p term mode)
+                       (proc-nf-equations pf path skel mode ctx count)
+                     (mv pf nil count)))
                   ((k-quoted-p term) (mv pf nil count))
                   ((if (equal s :orig) nil (atom s)) (mv pf nil count))
                   ((if (equal kind :prop) (not (proc-connective-p term)) nil)
@@ -661,6 +852,18 @@
           (world (proc-ctx-world ctx))
           (kind (proc-mode-kind mode)))
      (cond ((and (equal kind :open)
+                 (proc-mode-extended-p mode)
+                 (k-call-p term 'equal 2)
+                 (equal (cadr term) (caddr term))
+                 (not (k-quoted-p (cadr term))))
+            ; An extended context decides a reflexive equation, which
+            ; rewriting variables can make (SPEC.md, section 7.9).
+            (mv (proc-checked
+                 (b-rewrite (b-instance (b-cite "equal-same" world)
+                                        (list (cons 'acl2::x (cadr term))) world)
+                            1 pf path nil world))
+                nil (+ count 1)))
+           ((and (equal kind :open)
                  (symbolp (car term))
                  (proc-all-quoted-p (cdr term))
                  (k-primitive-p (car term) world))
@@ -688,8 +891,13 @@
                   (t (mv pf nil count))))
            ((and (if (equal kind :open) t (equal kind :prop))
                  (symbolp (car term))
-                 (member-equal (car term) (proc-mode-defs mode))
-                 (if (equal (car skel) :orig) t (cadr skel)))
+                 (or (and (member-equal (car term) (proc-mode-defs mode))
+                          (if (equal (car skel) :orig)
+                              t
+                            (if (cadr skel) t (proc-mode-repeat-p mode))))
+                     (and (equal kind :open)
+                          (proc-mode-extended-p mode)
+                          (proc-equality-test-p (car term) world))))
             (mv-let (opened kept count)
               (proc-nf-open pf path (car term) (proc-skel-excluded skel) mode ctx count)
               (if kept
@@ -719,14 +927,16 @@
  ; whose skeleton is the equation's right side, which excludes it.
  (defun proc-nf-equations (pf path skel mode ctx count)
    (mv-let (ref i bindings evidences n count)
-     (proc-find-equation (proc-mode-refs mode) 1 (proc-skel-excluded skel)
+     (proc-find-equation (proc-variable-refs (k-at (pf-clause pf) path) mode ctx)
+                         1 (proc-skel-excluded skel)
                          (k-at (pf-clause pf) path) ctx count)
      (if (not ref)
          (mv pf nil count)
        (mv-let (pf flag count)
          (let ((rewritten (proc-checked
                            (proc-apply-equation ref i nil bindings evidences pf path
-                                                (proc-ctx-world ctx)))))
+                                                (proc-ctx-world ctx)
+                                                (proc-ctx-extended ctx)))))
            (proc-nf rewritten
                     path
                     (proc-skel (caddr (nth (- i 1) (pf-clause ref))) nil nil
@@ -861,13 +1071,17 @@
 ; place. The result's clause is SUBJECT's with B at PATH and covered
 ; literals added. Return (MV RESULT COUNT); RESULT is a proof or an
 ; error of class :JUSTIFICATION, :CONDITION or :BOUND.
-(defun proc-transform (subject path b kind defs refs ctx count)
+(defun proc-transform-mode (subject path b mode ctx count)
   (let ((a (k-at (pf-clause subject) path)))
-    (cond ((equal kind :rewrite)
-           (proc-join subject path b refs ctx count))
+    (cond ((equal (proc-mode-kind mode) :rewrite)
+           (proc-join subject path b (proc-mode-refs mode) ctx count))
           ((equal a b) (mv subject count))
           (t (proc-transform-at subject path b (k-common-path a b)
-                                (proc-mode kind defs refs) ctx count)))))
+                                (if (proc-ctx-extended ctx) (proc-extended mode) mode)
+                                ctx count)))))
+
+(defun proc-transform (subject path b kind defs refs ctx count)
+  (proc-transform-mode subject path b (proc-mode kind defs refs) ctx count))
 
 ; == Opening a fact at its top (SPEC.md, section 7.4, way 3) ==
 
@@ -941,7 +1155,8 @@
            (cdr places)
            (if ref
                (proc-checked (proc-apply-equation ref i nil bindings evidences
-                                                  subject at (proc-ctx-world ctx)))
+                                                  subject at (proc-ctx-world ctx)
+                                                  (proc-ctx-extended ctx)))
              subject)
            path refs ctx count)))
     (mv subject count)))
@@ -1137,16 +1352,99 @@
                           (mv pf count)
                         (mv (proc-checked (b-case-merge pt pf a world)) count)))))))))))))
 
-; A proof whose clause is included in CLAUSE, the step's meaning, by
-; propositional closure with the clauses of REFS (SPEC.md, section 7.5).
+; Whether the lists of atoms XS and YS share an atom.
+(defun proc-prop-share-p (xs ys)
+  (if (consp xs)
+      (if (member-equal (car xs) ys) t (proc-prop-share-p (cdr xs) ys))
+    nil))
+
+; The literals of LITERALS whose atoms meet ATOMS, and ATOMS with theirs
+; added: (MV KEPT ATOMS).
+(defun proc-prop-meet-literals (literals atoms kept)
+  (if (consp literals)
+      (let ((own (proc-prop-atoms (car literals) nil)))
+        (if (or (member-equal (car literals) kept) (not (proc-prop-share-p own atoms)))
+            (proc-prop-meet-literals (cdr literals) atoms kept)
+          (proc-prop-meet-literals (cdr literals) (proc-prop-atoms-list own atoms)
+                                   (append kept (list (car literals))))))
+    (mv kept atoms)))
+
+; The references of REFS whose clauses' atoms meet ATOMS, in the same way.
+(defun proc-prop-meet-refs (refs atoms kept)
+  (if (consp refs)
+      (let ((own (proc-prop-atoms-list (pf-clause (car refs)) nil)))
+        (if (or (member-equal (car refs) kept) (not (proc-prop-share-p own atoms)))
+            (proc-prop-meet-refs (cdr refs) atoms kept)
+          (proc-prop-meet-refs (cdr refs) (proc-prop-atoms-list own atoms)
+                               (append kept (list (car refs))))))
+    (mv kept atoms)))
+
+; The part of the problem that the stated formula, the first literal of
+; CLAUSE, reaches through shared atoms: the literals of CLAUSE and the
+; references of REFS connected to it, (MV LITERALS REFS ATOMS), found
+; again until nothing is added.
+(defun proc-prop-reach (clause refs lits krefs atoms n)
+  (mv-let (lits2 atoms2) (proc-prop-meet-literals clause atoms lits)
+    (mv-let (krefs2 atoms3) (proc-prop-meet-refs refs atoms2 krefs)
+      (if (or (zp n) (< 8 (len atoms3)) (and (equal lits2 lits) (equal krefs2 krefs)))
+          (mv lits2 krefs2 atoms3)
+        (proc-prop-reach clause refs lits2 krefs2 atoms3 (- n 1))))))
+
+; The members of XS that are members of KEPT, in the order of XS.
+(defun proc-prop-in-order (xs kept)
+  (cond ((atom xs) nil)
+        ((member-equal (car xs) kept) (cons (car xs) (proc-prop-in-order (cdr xs) kept)))
+        (t (proc-prop-in-order (cdr xs) kept))))
+
+; For a problem of more than 8 atoms: the closure on the part of it that
+; the stated formula, the first literal of CLAUSE, reaches through shared
+; atoms, from the formula's conclusion when it is an implication, whose
+; clause form then stands in its place and is bridged back to it.
 ; Return (MV RESULT COUNT).
-(defun proc-prop (clause refs ctx count)
-  (let ((atoms (proc-prop-atoms-refs refs (proc-prop-atoms-list clause nil))))
-    (if (< 8 (len atoms))
+(defun proc-prop-reached (clause refs ctx count)
+  (let* ((world (proc-ctx-world ctx))
+         (f (car clause))
+         (implies-p (k-call-p f 'acl2::implies 2))
+         (expanded (if implies-p (append (k-clause-form f) (cdr clause)) clause)))
+    (mv-let (lits krefs reached)
+      (proc-prop-reach expanded refs (list (car expanded)) nil
+                       (proc-prop-atoms (car expanded) nil)
+                       (+ (len expanded) (len refs)))
+      (if (and (consp clause) (<= (len reached) 8))
+          (mv-let (pf count)
+            (let* ((lits (proc-prop-in-order expanded lits))
+                   (krefs (proc-prop-in-order refs krefs))
+                   (atoms (proc-prop-atoms-refs krefs (proc-prop-atoms-list lits nil))))
+              (proc-prop-split lits krefs atoms nil world
+                               (+ count (len expanded) (len refs))))
+            (let ((pf (if (and implies-p pf (not (proc-stop-p pf)))
+                          (bridge-literal pf f world)
+                        pf)))
+              (if (and pf (pf-p pf) (k-included-p (pf-clause pf) clause))
+                  (mv pf count)
+                (mv (proc-error :bound
+                                "propositional closure takes at most 8 atoms; split the step"
+                                nil)
+                    count))))
         (mv (proc-error :bound
                         "propositional closure takes at most 8 atoms; split the step"
                         nil)
-            count)
+            count)))))
+
+; A proof whose clause is included in CLAUSE, the step's meaning, by
+; propositional closure with the clauses of REFS (SPEC.md, section 7.5).
+; With more than 8 atoms, the closure is tried, in an extended context
+; (SPEC.md, section 7.9), on the part of the problem that the stated
+; formula reaches through shared atoms. Return (MV RESULT COUNT).
+(defun proc-prop (clause refs ctx count)
+  (let ((atoms (proc-prop-atoms-refs refs (proc-prop-atoms-list clause nil))))
+    (if (< 8 (len atoms))
+        (if (proc-ctx-extended ctx)
+            (proc-prop-reached clause refs ctx count)
+          (mv (proc-error :bound
+                          "propositional closure takes at most 8 atoms; split the step"
+                          nil)
+              count))
       (mv-let (pf count)
         (proc-prop-split clause refs atoms nil (proc-ctx-world ctx) count)
         (if pf
@@ -1167,7 +1465,8 @@
              (equation (b-hyp-equation ti world)))
         (proc-join (b-refl (cadr ti1) world) '(1 2) (caddr ti1) (list equation)
                    (proc-ctx world (cons ti (proc-ctx-hyps ctx)) (proc-ctx-prev ctx)
-                             (cons equation (proc-ctx-rigid ctx)))
+                             (cons equation (proc-ctx-rigid ctx))
+                             (proc-ctx-extended ctx))
                    count))
     (mv (proc-error :justification ":congruence joins two equations"
                     (list (cons "before" ti) (cons "after" ti1)))

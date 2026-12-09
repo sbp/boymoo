@@ -1,0 +1,14 @@
+;; An assumption of a case's own formula labels the hypothesis already
+;; in scope (SPEC.md, section 6.1).
+
+(in-package "ACL2")
+
+(proof case-label
+  (cases
+    (case (consp x)
+      (assume c (consp x))
+      (show (equal (if (consp x) (car (cons x y)) x) x)
+            :by (calc (if (consp x) (car (cons x y)) x) = (c car-cons) x)))
+    (case (not (consp x))
+      (show (equal (if (consp x) (car (cons x y)) x) x)
+            :by (calc (if (consp x) (car (cons x y)) x) = () x)))))

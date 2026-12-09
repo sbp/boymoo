@@ -12,7 +12,9 @@
 ; these macros of ACL2 are expanded as ACL2's definitions expand them,
 ; following the expanders of bootstrap/light-to-core.core: AND, OR, COND,
 ; LIST, LIST*, APPEND, +, -, *, /, 1+, 1-, <=, >, >=, CAAR to CDDDDR,
-; FIRST to NINTH, REST and LET*. LET and a LAMBDA application give ACL2's
+; FIRST to NINTH, REST and LET*. A macro of the books given to the
+; compiler (structured/SPEC.md, section 4.1) is expanded by its template.
+; LET and a LAMBDA application give ACL2's
 ; closed LAMBDA: its formals are the bound variables followed by the other
 ; variables of the body, in the order of ACL2's ALL-VARS. A symbol whose
 ; name begins with ? and that names an abbreviation in scope stands for
@@ -48,8 +50,8 @@
 ;   (:REFS REF...)              references; () gives (:REFS)
 ;   (:PROC NAME REFS OPTIONS)   a named procedure: NAME is :OPEN, :REWRITE,
 ;                               :REWRITE*, :EVAL, :PROP or :CONGRUENCE;
-;                               OPTIONS is an alist with (:THEN . REFS)
-;                               and (:ALL . T)
+;                               OPTIONS is an alist with (:THEN . REFS),
+;                               (:ALL . T) and (:REPEAT . T)
 ;   (:GAP)                      a hole
 ;   (:CALC . CALC)              a chain given as a step's justification
 ;
@@ -394,6 +396,33 @@
                        (mv t (tr-bad-args x w) nil))
                    (mv nil nil nil)))))))))
 
+; Whether X is the reader's node (HEAD X . :END) for a backquote, comma
+; or ,@ (read.lisp).
+(defun tr-reader-node-p (x head)
+  (and (consp x) (equal (car x) head) (consp (cdr x)) (equal (cddr x) :end)))
+
+; Whether X is a template of FORMALS: no ,@, no backquote inside, and
+; every comma before one of FORMALS.
+(defun tr-template-p (x formals)
+  (cond ((atom x) t)
+        ((or (tr-reader-node-p x :backquote) (tr-reader-node-p x :comma-at)) nil)
+        ((tr-reader-node-p x :comma) (if (member-eq (cadr x) formals) t nil))
+        (t (and (tr-template-p (car x) formals) (tr-template-p (cdr x) formals)))))
+
+; TEMPLATE with each comma node before a formal replaced by the formal's
+; value in BINDINGS.
+(defun tr-fill-template (x bindings)
+  (cond ((atom x) x)
+        ((tr-reader-node-p x :comma) (cdr (assoc-eq (cadr x) bindings)))
+        (t (cons (tr-fill-template (car x) bindings)
+                 (tr-fill-template (cdr x) bindings)))))
+
+; The number of conses of X, counted up to LIMIT.
+(defun tr-size (x acc limit)
+  (cond ((< limit acc) acc)
+        ((atom x) acc)
+        (t (tr-size (cdr x) (tr-size (car x) (+ acc 1) limit) limit))))
+
 ; == Translation ==
 
 ; The translation of the symbol X in term position.
@@ -481,9 +510,33 @@
             (if err
                 (mv err nil)
               (tr-term expansion (tr-pos w) abbrevs extra world))
-          (let ((arity (let ((local (assoc-equal f extra)))
-                         (if local (cdr local) (k-arity f world)))))
-            (cond ((null arity)
+          (let* ((local (assoc-equal f extra))
+                 (arity (if local (cdr local) (k-arity f world))))
+            (cond ((and (consp arity) (equal (car arity) :cyclic))
+                   (mv (err-make :name (tr-pos w)
+                                 (concatenate 'string "the macro " (tr-symbol-text f)
+                                              " expands, through its templates, into a call of itself")
+                                 nil)
+                       nil))
+                  ((and (consp arity) (equal (car arity) :macro))
+                   (if (equal (len (cadr arity)) (len (cdr x)))
+                       (let ((expansion (tr-fill-template (caddr arity)
+                                                          (pairlis$ (cadr arity) (cdr x)))))
+                         (if (< 100000 (tr-size expansion 0 100000))
+                             (mv (err-make :bound (tr-pos w)
+                                           (concatenate 'string "the expansion of the macro "
+                                                        (tr-symbol-text f)
+                                                        " exceeds 100,000 conses")
+                                           nil)
+                                 nil)
+                           (tr-term expansion (tr-pos w) abbrevs extra world)))
+                     (mv (tr-syntax w (concatenate
+                                       'string "the macro " (tr-symbol-text f) " takes "
+                                       (err-integer-text (len (cadr arity)))
+                                       " arguments, not "
+                                       (err-integer-text (len (cdr x)))))
+                         nil)))
+                  ((null arity)
                    (mv (err-make :name (tr-pos w)
                                  (concatenate 'string "no function is named "
                                               (tr-symbol-text f))
@@ -599,18 +652,20 @@
           (mv (tr-syntax w "a binding of an instance is (variable term)") nil)))
     (mv nil nil)))
 
-; The instance (:INSTANCE NAME ((VAR . TERM) ...)) of the form X.
+; The instance (:INSTANCE NAME ((VAR . TERM) ...)) of the form X. With
+; no binding, (:INSTANCE NAME) is NAME itself, as in ACL2.
 (defun tr-instance (x w abbrevs extra world)
   (if (and (true-listp x)
            (consp (cdr x))
-           (or (tr-name-p (car (cdr x))) (stringp (car (cdr x))))
-           (consp (cdr (cdr x))))
+           (or (tr-name-p (car (cdr x))) (stringp (car (cdr x)))))
+      (if (atom (cdr (cdr x)))
+          (mv nil (car (cdr x)))
       (mv-let (err bindings)
         (tr-bindings (cdr (cdr x)) (tr-wheres-from 2 w) (tr-pos w)
                      abbrevs extra world)
         (if err
             (mv err nil)
-          (mv nil (list :instance (car (cdr x)) bindings))))
+          (mv nil (list :instance (car (cdr x)) bindings)))))
     (mv (tr-syntax w "the form of an instance is (:instance name (variable term) ...)")
         nil)))
 
@@ -637,29 +692,29 @@
 ; The arguments XS of a named procedure: references, then after :THEN
 ; the references of the then-list; :ALL may appear anywhere.
 ; (MV ERROR REFS OPTIONS).
-(defun tr-proc-args (xs ws pos in-then refs thens all abbrevs extra world)
+(defun tr-proc-args (xs ws pos in-then refs thens flags abbrevs extra world)
   (if (consp xs)
       (let ((x (car xs)))
         (cond ((eq x :then)
-               (tr-proc-args (cdr xs) (cdr ws) pos t refs thens all
+               (tr-proc-args (cdr xs) (cdr ws) pos t refs thens flags
                              abbrevs extra world))
-              ((eq x :all)
-               (tr-proc-args (cdr xs) (cdr ws) pos in-then refs thens t
-                             abbrevs extra world))
+              ((member-eq x '(:all :repeat))
+               (tr-proc-args (cdr xs) (cdr ws) pos in-then refs thens
+                             (cons (cons x t) flags) abbrevs extra world))
               (t (mv-let (err ref)
                    (tr-ref x (tr-ws-nth 0 ws pos) abbrevs extra world)
                    (cond (err (mv err nil nil))
                          (in-then
                           (tr-proc-args (cdr xs) (cdr ws) pos in-then refs
-                                        (cons ref thens) all abbrevs extra world))
+                                        (cons ref thens) flags abbrevs extra world))
                          (t
                           (tr-proc-args (cdr xs) (cdr ws) pos in-then
-                                        (cons ref refs) thens all
+                                        (cons ref refs) thens flags
                                         abbrevs extra world)))))))
     (mv nil
         (revappend refs nil)
         (append (if thens (list (cons :then (revappend thens nil))) nil)
-                (if all (list (cons :all t)) nil)))))
+                (revappend flags nil)))))
 
 (mutual-recursion
 
@@ -680,9 +735,10 @@
          (mv-let (err refs options)
            (tr-proc-args (cdr x) (tr-wheres-from 1 w) (tr-pos w) nil nil nil nil
                          abbrevs extra world)
-           (if err
-               (mv err nil)
-             (mv nil (list :proc (car x) refs options)))))
+           (cond (err (mv err nil))
+                 ((and (assoc-eq :repeat options) (not (eq (car x) :open)))
+                  (mv (tr-syntax w ":repeat belongs only to :open") nil))
+                 (t (mv nil (list :proc (car x) refs options))))))
         ((tr-keywordp (car x))
          (mv (tr-syntax w (concatenate 'string "no procedure is named "
                                        (tr-symbol-text (car x))))
@@ -1101,8 +1157,91 @@
           (mv (append errs1 errs2) (if item (cons item rest) rest))))
     (mv nil nil)))
 
+; == Macros of the books ==
+;
+; A macro definition (DEFMACRO NAME (FORMAL ...) [DOC] BODY), read with
+; backquote and comma, is a template macro when its formals are symbols
+; other than the lambda-list keywords and BODY is `TEMPLATE in which
+; every comma stands before a formal: its call is TEMPLATE with the
+; arguments, untranslated, in place of the formals. Other definitions are
+; not used (structured/SPEC.md, section 4.1).
+
+; Whether FORMALS are symbols, none a lambda-list keyword such as
+; &OPTIONAL, and none repeated.
+(defun tr-macro-formals-p (formals)
+  (cond ((atom formals) (null formals))
+        ((not (tr-name-p (car formals))) nil)
+        ((equal (char (k-symbol-name (car formals)) 0) #\&) nil)
+        ((member-eq (car formals) (cdr formals)) nil)
+        (t (tr-macro-formals-p (cdr formals)))))
+
+; The body of the macro definition D, (DEFMACRO NAME FORMALS BODY) or
+; (DEFMACRO NAME FORMALS DOC BODY) with DOC a string, or NIL.
+(defun tr-macro-body (d)
+  (cond ((not (true-listp d)) nil)
+        ((equal (len d) 4) (cadddr d))
+        ((and (equal (len d) 5) (stringp (cadddr d))) (car (cddddr d)))
+        (t nil)))
+
+; The template macros of the macro definitions ENTRIES: (NAME :MACRO
+; FORMALS TEMPLATE) for each.
+(defun tr-template-macros (entries)
+  (if (consp entries)
+      (let* ((d (car (car entries)))
+             (body (tr-macro-body d)))
+        (if (and (equal (tr-head d) "DEFMACRO")
+                 (tr-name-p (cadr d))
+                 (tr-macro-formals-p (caddr d))
+                 (tr-reader-node-p body :backquote)
+                 (tr-template-p (cadr body) (caddr d)))
+            (cons (list (cadr d) :macro (caddr d) (cadr body))
+                  (tr-template-macros (cdr entries)))
+          (tr-template-macros (cdr entries))))
+    nil))
+
+; The names of TABLE's macros that the template X calls: those in the
+; head of one of its lists outside quotations.
+(defun tr-template-calls (x table)
+  (cond ((atom x) nil)
+        ((eq (car x) 'quote) nil)
+        (t (append (if (and (symbolp (car x)) (assoc-eq (car x) table)) (list (car x)) nil)
+                   (tr-template-calls (car x) table)
+                   (tr-template-calls (cdr x) table)))))
+
+; Whether the macro NAME of TABLE reaches the macro GOAL through the
+; calls of the templates, without passing the macros SEEN again.
+(mutual-recursion
+ (defun tr-reaches-p (name goal table seen)
+   (let ((calls (tr-template-calls (cadddr (assoc-eq name table)) table)))
+     (if (member-eq goal calls)
+         t
+       (tr-reaches-any-p calls goal table (cons name seen)))))
+ (defun tr-reaches-any-p (names goal table seen)
+   (cond ((atom names) nil)
+         ((member-eq (car names) seen) (tr-reaches-any-p (cdr names) goal table seen))
+         ((tr-reaches-p (car names) goal table seen) t)
+         (t (tr-reaches-any-p (cdr names) goal table seen)))))
+
+; TABLE with each macro whose templates call it again marked (NAME
+; :CYCLIC): its expansion would not end, and a call of it is an error.
+(defun tr-mark-cycles (entries table)
+  (if (consp entries)
+      (cons (if (tr-reaches-p (car (car entries)) (car (car entries)) table nil)
+                (list (car (car entries)) :cyclic)
+              (car entries))
+            (tr-mark-cycles (cdr entries) table))
+    nil))
+
+; The macro table of the macro definitions ENTRIES.
+(defun tr-macro-table (entries)
+  (let ((table (tr-template-macros entries)))
+    (tr-mark-cycles table table)))
+
 ; The items of the entries that read.lisp gives, with the errors of every
 ; form: (MV ERRORS ITEMS). A form with an error gives no item. Local
-; definitions may be called anywhere in the text.
-(defun tr-text (entries world)
-  (tr-items entries (tr-define-arities entries) world))
+; definitions may be called anywhere in the text; the macros of the macro
+; definitions MACRO-ENTRIES are expanded.
+(defun tr-text (entries macro-entries world)
+  (tr-items entries
+            (append (tr-define-arities entries) (tr-macro-table macro-entries))
+            world))

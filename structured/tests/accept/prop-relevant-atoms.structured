@@ -1,0 +1,6 @@
+;; Propositional closure on more than 8 atoms: the part of the problem
+;; that the conclusion reaches has one (SPEC.md, section 7.5).
+
+(in-package "ACL2")
+
+(proof nine-atoms :by (:prop))

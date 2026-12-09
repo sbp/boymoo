@@ -1,0 +1,9 @@
+;; A local lemma that is an implication proved by one justification:
+;; the proof of its formula is carried to its clause form (SPEC.md,
+;; section 11.3).
+
+(in-package "ACL2")
+
+(lemma one-line/negated (implies (not (consp x)) (not (consp x))) :by (:prop))
+
+(proof not-consp-is-not-consp :by one-line/negated)

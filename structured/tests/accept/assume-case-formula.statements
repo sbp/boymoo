@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm CASE-LABEL
+  (EQUAL (IF (CONSP X) (CAR (CONS X Y)) X) X)
+  KEYWORD::RULE-CLASSES NIL)

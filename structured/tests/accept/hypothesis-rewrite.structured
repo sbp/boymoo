@@ -1,0 +1,9 @@
+;; A hypothesis rewritten by an equation hypothesis whose left side is
+;; a variable, in the second attempt at the step (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof transfer
+  (assume same (equal a b)
+          pa (p a))
+  (show (p b) :by (pa same)))

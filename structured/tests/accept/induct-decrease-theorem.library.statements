@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+(defun G (X) (IF (CONSP (CDR X)) (G (CDR (CDR X))) X))
+
+(defthm G-DECREASE
+  (IMPLIES (CONSP (CDR X)) (O< (ACL2-COUNT (CDR (CDR X))) (ACL2-COUNT X)))
+  KEYWORD::RULE-CLASSES NIL)

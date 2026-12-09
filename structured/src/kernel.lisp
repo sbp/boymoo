@@ -424,7 +424,7 @@
 ; the book's statements that have obligations, with the missing prelude
 ; facts: a check of the world that the compiler builds.
 (defun kernel-main (text)
-  (let ((fields (k-frame-fields text 8)))
+  (let ((fields (k-frame-fields text 9)))
     (if (not fields)
         (k-join-lines (list "invalid input frame"))
       (let ((world (k-input-world

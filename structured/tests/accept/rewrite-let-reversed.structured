@@ -1,0 +1,7 @@
+;; A rewrite by a definition from a LET that binds other names, toward
+;; the call (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof ptest
+  (calc (let ((w (car b))) (cons a w)) = (:rewrite pair-with) (pair-with a b)))

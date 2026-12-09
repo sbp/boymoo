@@ -1,0 +1,8 @@
+;; A test of EQ decided by a hypothesis about EQUAL: the second attempt
+;; at the step opens the equality test (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof eq-test-decided
+  (assume h (equal x :k))
+  (show (equal (if (eq x :k) 1 2) 1) :by (calc (if (eq x :k) 1 2) = (h) 1)))

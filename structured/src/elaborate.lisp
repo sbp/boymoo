@@ -36,8 +36,8 @@
 
 (program)
 
-(defun el-env (world hyps labels assumed prev proof path settings)
-  (list world hyps labels assumed prev proof path settings))
+(defun el-env (world hyps labels assumed prev proof path settings extended)
+  (list world hyps labels assumed prev proof path settings extended))
 
 (defun el-world (env) (nth 0 env))
 (defun el-hyps (env) (nth 1 env))
@@ -49,27 +49,35 @@
 (defun el-settings (env) (nth 7 env))
 (defun el-trace-p (env) (car (nth 7 env)))
 (defun el-transitivities (env) (cdr (nth 7 env)))
+(defun el-extended (env) (nth 8 env))
+
+; ENV for the second attempt at a step that failed (SPEC.md, section
+; 7.9).
+(defun el-with-extended (env)
+  (el-env (el-world env) (el-hyps env) (el-labels env) (el-assumed env)
+          (el-prev env) (el-proof env) (el-path env) (el-settings env) t))
 
 (defun el-with-prev (env prev)
   (el-env (el-world env) (el-hyps env) (el-labels env) (el-assumed env)
-          prev (el-proof env) (el-path env) (el-settings env)))
+          prev (el-proof env) (el-path env) (el-settings env) (el-extended env)))
 
 (defun el-with-label (env label pf formula)
   (if label
       (el-env (el-world env) (el-hyps env)
               (cons (list label pf formula) (el-labels env))
               (el-assumed env) (el-prev env) (el-proof env) (el-path env)
-              (el-settings env))
+              (el-settings env) (el-extended env))
     env))
 
 (defun el-with-hyp (env h assumed-p)
   (el-env (el-world env) (append (el-hyps env) (list h)) (el-labels env)
           (if assumed-p (append (el-assumed env) (list h)) (el-assumed env))
-          (el-prev env) (el-proof env) (el-path env) (el-settings env)))
+          (el-prev env) (el-proof env) (el-path env) (el-settings env)
+          (el-extended env)))
 
 (defun el-with-path (env path)
   (el-env (el-world env) (el-hyps env) (el-labels env) (el-assumed env)
-          (el-prev env) (el-proof env) path (el-settings env)))
+          (el-prev env) (el-proof env) path (el-settings env) (el-extended env)))
 
 ; The proofs of the labels LABELS, whose variables are the statement's
 ; own and are never instantiated.
@@ -81,7 +89,7 @@
 ; The procedures' context, with the previous fact when THEN-P.
 (defun el-ctx (env then-p)
   (proc-ctx (el-world env) (el-hyps env) (if then-p (el-prev env) nil)
-            (el-label-proofs (el-labels env))))
+            (el-label-proofs (el-labels env)) (el-extended env)))
 
 ; == Paths and errors ==
 
@@ -171,10 +179,6 @@
 ; sequent with the hypotheses in scope.
 (defun el-meaning (f env)
   (cons f (k-negate-all (el-hyps env))))
-
-; Whether the clauses C and D have the same literals.
-(defun el-same-set-p (c d)
-  (and (k-included-p c d) (k-included-p d c)))
 
 ; Whether F is (EQUAL A B).
 (defun el-equation-p (f)
@@ -297,11 +301,13 @@
 
 ; The references among REFS that name definitions, and the others:
 ; (MV DEFINITIONS OTHERS).
-(defun el-split-definitions (refs world)
+(defun el-split-definitions (refs world labels)
   (if (consp refs)
       (mv-let (defs others)
-        (el-split-definitions (cdr refs) world)
-        (if (and (symbolp (car refs)) (k-definition (car refs) world))
+        (el-split-definitions (cdr refs) world labels)
+        (if (and (symbolp (car refs))
+                 (not (assoc-equal (car refs) labels))
+                 (k-definition (car refs) world))
             (mv (cons (car refs) defs) others)
           (mv defs (cons (car refs) others))))
     (mv nil nil)))
@@ -330,18 +336,14 @@
     nil))
 
 ; The error, or NIL, for LABEL as a new label in ENV: a label may not
-; be a reserved word, name a fact or repeat a label in scope.
+; be a reserved word or repeat a label in scope. A label that is also
+; the name of a fact hides the fact in its scope (SPEC.md, section 3).
 (defun el-check-label (label env)
   (cond ((null label) nil)
         ((el-reserved-p (k-symbol-name label))
          (err-make :name nil
                    (concatenate 'string "the label " (err-symbol-text label)
                                 " is a reserved word")
-                   nil))
-        ((el-fact-p label (el-world env))
-         (err-make :name nil
-                   (concatenate 'string "the label " (err-symbol-text label)
-                                " is the name of a fact")
                    nil))
         ((assoc-equal label (el-labels env))
          (err-make :name nil
@@ -385,11 +387,21 @@
                          "this justification does not join two terms" nil)
                nil nil nil))))
 
+; The mode of the procedure KIND with the definitions DEFS and the
+; references REFS, opening again when JUST is (:OPEN ... :REPEAT).
+(defun el-mode (kind defs refs just)
+  (let ((mode (proc-mode kind defs refs)))
+    (if (and (equal (car just) :proc)
+             (equal kind :open)
+             (cdr (assoc-eq :repeat (cadddr just))))
+        (proc-mode-set mode 5 t)
+      mode)))
+
 ; SUBJECT with the term at PATH turned into B by the justification
 ; JUST: (MV ERROR PROOF). With no hint, or references only, the default
 ; justification of a chain link (structured/SPEC.md, section 7.7);
 ; with a named procedure, that procedure.
-(defun el-transform (subject path b just env then-p)
+(defun el-transform-once (subject path b just env then-p)
   (if (or (null just) (equal (car just) :refs))
       (mv-let (err refs)
         (el-refs (if just (cdr just) nil) env)
@@ -420,9 +432,25 @@
                  (and then-p (el-assumed-p (el-prev env))))
              (mv nil (el-assumed-proof)))
             (t (mv-let (result count)
-                 (proc-transform subject path b kind defs refs (el-ctx env then-p) 0)
+                 (proc-transform-mode subject path b (el-mode kind defs refs just)
+                                      (el-ctx env then-p) 0)
                  (declare (ignore count))
                  (el-result result)))))))
+
+; Whether a step or link that failed with the error ERR is attempted
+; again, extended (structured/SPEC.md, section 7.9).
+(defun el-retry-p (err env)
+  (and err
+       (not (el-extended env))
+       (member-eq (err-class err) '(:justification :condition :bound :fit))))
+
+(defun el-transform (subject path b just env then-p)
+  (mv-let (err pf) (el-transform-once subject path b just env then-p)
+    (if (el-retry-p err env)
+        (mv-let (err2 pf2)
+          (el-transform-once subject path b just (el-with-extended env) then-p)
+          (if err2 (mv err pf) (mv nil pf2)))
+      (mv err pf))))
 
 ; The step that states F by the default justification with the
 ; references REFS (structured/SPEC.md, section 7.7): (MV ERRORS PROOF).
@@ -515,7 +543,7 @@
             (if (equal bindings :no-match)
                 nil
               (let ((pf (proc-cut-evidences (b-instance base bindings world)
-                                            evidences world)))
+                                            evidences world (proc-ctx-extended ctx))))
                 (if (pf-p pf) pf nil))))))
     nil))
 
@@ -628,7 +656,7 @@
                 (if pf
                     (mv nil pf)
                   (mv-let (defs others)
-                    (el-split-definitions (cdr refs) world)
+                    (el-split-definitions (cdr refs) world (el-labels env))
                     (let ((pf (el-way-conjunct fpf formula f defs ctx world)))
                       (if pf
                           (mv nil pf)
@@ -772,7 +800,7 @@
               (t (el-result (el-rewrite-places subject (reverse places) refs
                                                (el-world env)))))))
      (t (mv-let (pf flag count)
-          (proc-nf subject '(1 2) (proc-orig) (proc-mode kind defs refs)
+          (proc-nf subject '(1 2) (proc-orig) (el-mode kind defs refs just)
                    (el-ctx env then-p) 0)
           (declare (ignore flag count))
           (el-result pf))))))
@@ -1078,7 +1106,7 @@
 ; == Justifying a stated formula ==
 
 ; The step that states F justified by JUST: (MV ERRORS PROOF).
-(defun el-justify (f just env then-p)
+(defun el-justify-once (f just env then-p)
   (cond
    ((and just (equal (car just) :refs) (consp (cdr just))
          (el-all-instances-p (cdr just)))
@@ -1126,9 +1154,10 @@
                    nil)))))
    ((and (el-equation-p f)
          (member-eq (cadr just) '(:rewrite :rewrite* :open :eval)))
+    ; EL-JUSTIFY gives the step its second attempt.
     (mv-let (err pf)
-      (el-transform (b-refl (cadr f) (el-world env)) '(1 2) (caddr f) just env
-                    then-p)
+      (el-transform-once (b-refl (cadr f) (el-world env)) '(1 2) (caddr f) just env
+                         then-p)
       (mv (if err (list err) nil) pf)))
    ((and (equal (car just) :proc) (equal (cadr just) :prop))
     (mv-let (err refs)
@@ -1145,6 +1174,25 @@
                           "this procedure applies only to equations and chain links"
                           nil))
           nil))))
+
+; Whether the reports ERRS of a step's justification are failures that
+; an extended second attempt may remove (structured/SPEC.md, section
+; 7.9): every one of class :JUSTIFICATION, :CONDITION, :BOUND or :FIT.
+(defun el-retry-all-p (errs)
+  (if (consp errs)
+      (and (member-eq (err-class (car errs)) '(:justification :condition :bound :fit))
+           (el-retry-all-p (cdr errs)))
+    t))
+
+; The step that states F justified by JUST: (MV ERRORS PROOF). A step
+; that fails is attempted again, extended; when that fails too, the
+; first attempt's reports stand.
+(defun el-justify (f just env then-p)
+  (mv-let (errs pf) (el-justify-once f just env then-p)
+    (if (and errs (not (el-extended env)) (el-retry-all-p errs))
+        (mv-let (errs2 pf2) (el-justify-once f just (el-with-extended env) then-p)
+          (if errs2 (mv errs pf) (mv nil pf2)))
+      (mv errs pf))))
 
 ; == Steps ==
 
@@ -1231,20 +1279,33 @@
 
 ; The calc step (:CALC POS (T0 LINKS)): (MV ERRORS ENV2 PROOF FORMULA
 ; CLAUSE), as EL-CALC gives them.
+; The chain CALC as a step in ENV, its proof fitted to its meaning:
+; (MV ERRORS PROOF FORMULA CLAUSE).
+(defun el-calc-fit (calc env)
+  (mv-let (errs pf formula clause)
+    (el-calc (car calc) (cadr calc) env nil)
+    (mv-let (ferrs pf)
+      (if errs (mv nil nil) (el-fit-clause pf clause env))
+      (mv (append errs ferrs) pf formula clause))))
+
+; A chain step that fails is attempted again, extended, as a whole, so
+; that each of its links, of every relation, and its fit have the second
+; attempt (structured/SPEC.md, section 7.9).
 (defun el-calc-step (step env)
   (let ((pos (nth 1 step))
         (calc (nth 2 step)))
     (mv-let (errs pf formula clause)
-      (el-calc (car calc) (cadr calc) env nil)
-      (mv-let (ferrs pf)
-        (if errs (mv nil nil) (el-fit-clause pf clause env))
-        (let* ((errs (append errs ferrs))
-               (pf (if errs (el-assumed-proof) (el-mark pf env))))
-          (mv (append (err-all-in (el-all-with-scope errs env) pos (el-proof env)
-                                  (el-path-text (el-path env) "") nil)
-                      (if errs nil (el-trace pf pos env nil)))
-              (el-with-prev env pf)
-              pf formula clause))))))
+      (mv-let (errs pf formula clause) (el-calc-fit calc env)
+        (if (and errs (not (el-extended env)) (el-retry-all-p errs))
+            (mv-let (errs2 pf2 formula2 clause2) (el-calc-fit calc (el-with-extended env))
+              (if errs2 (mv errs pf formula clause) (mv nil pf2 formula2 clause2)))
+          (mv errs pf formula clause)))
+      (let ((pf (if errs (el-assumed-proof) (el-mark pf env))))
+        (mv (append (err-all-in (el-all-with-scope errs env) pos (el-proof env)
+                                (el-path-text (el-path env) "") nil)
+                    (if errs nil (el-trace pf pos env nil)))
+            (el-with-prev env pf)
+            pf formula clause)))))
 
 ; The literals of CLAUSE with each (NOT (IF A B 'NIL)) replaced by the
 ; negations of the conjuncts of the conjunction, and each
@@ -1276,6 +1337,25 @@
 ; the next of them or a hypothesis of the statement, whose goal is GOAL
 ; (structured/SPEC.md, section 9.2). An induction hypothesis's label
 ; names its proof, and IC joins the hypotheses in scope.
+; Whether the formula F is a hypothesis of HYPS, or a conjunction each
+; of whose conjuncts is one.
+(defun el-conjuncts-in-p (fs hyps)
+  (if (consp fs)
+      (and (member-equal (car fs) hyps) (el-conjuncts-in-p (cdr fs) hyps))
+    t))
+
+(defun el-in-scope-p (f hyps)
+  (or (member-equal f hyps)
+      (and (k-and-p f) (el-conjuncts-in-p (k-conjuncts f) hyps))))
+
+; The proof that labels F, in scope by EL-IN-SCOPE-P: the hypothesis's
+; own proof (H ¬H); for a conjunction of hypotheses, that proof with ¬H
+; split into the negations of the conjuncts, which are covered.
+(defun el-scope-proof (f hyps world)
+  (if (member-equal f hyps)
+      (el-hyp-proof f world)
+    (bridge-split (el-hyp-proof f world) (k-negate f) nil world)))
+
 (defun el-assume (pairs pos env ihs goal errs)
   (if (consp pairs)
       (let* ((label (car (car pairs)))
@@ -1292,6 +1372,13 @@
                      (el-with-label (el-with-hyp env (cadr next) nil)
                                     label (caddr next) f)
                      (cons :induct-case (cdr (cdr ihs))) goal errs))
+         ((el-in-scope-p f (el-hyps env))
+          ; A hypothesis already in scope, such as a case's formula, or a
+          ; conjunction of hypotheses in scope: the assumption only labels
+          ; it (structured/SPEC.md, section 6.1).
+          (el-assume (cdr pairs) pos
+                     (el-with-label env label (el-scope-proof f (el-hyps env) world) f)
+                     ihs goal errs))
          ((or (not (consp ihs)) (el-statement-hyp-p f goal))
           (el-assume (cdr pairs) pos
                      (el-with-label (el-with-hyp env f t) label
@@ -1325,15 +1412,48 @@
 ; Whether the conclusion F of a block, with the assumptions in scope,
 ; is the goal GOAL, or F is the statement's FORMULA with no assumption.
 (defun el-concludes-p (f env goal formula)
-  (or (el-same-set-p (el-expand-clause (cons f (k-negate-all (el-assumed env))))
-                     (el-expand-clause goal))
+  (or (k-included-p (el-expand-clause (cons f (k-negate-all (el-assumed env))))
+                    (el-expand-clause goal))
       (and formula (equal f formula) (null (el-assumed env)))))
 
 ; Whether the clause CLAUSE that a chain states, with the assumptions in
 ; scope, is the goal GOAL.
 (defun el-concludes-clause-p (clause env goal)
-  (el-same-set-p (el-expand-clause (append clause (k-negate-all (el-assumed env))))
-                 (el-expand-clause goal)))
+  (k-included-p (el-expand-clause (append clause (k-negate-all (el-assumed env))))
+                (el-expand-clause goal)))
+
+; The beta normal form of TERM: its lambda applications reduced.
+(defun el-beta-term (term world)
+  (let ((pf (proc-beta-all (b-refl term world) '(1 2) world)))
+    (if (pf-p pf) (k-at (pf-clause pf) '(1 2)) term)))
+
+; The first of LITERALS other than F that has the beta normal form N of F
+; and with which, in place of F, the block concludes its goal, or NIL.
+(defun el-beta-match (literals f n env goal formula)
+  (cond ((atom literals) nil)
+        ((and (not (equal (car literals) f))
+              (equal (el-beta-term (car literals) (el-world env)) n)
+              (el-concludes-p (car literals) env goal formula))
+         (car literals))
+        (t (el-beta-match (cdr literals) f n env goal formula))))
+
+; For a block whose last step's formula F does not conclude its goal: PF,
+; the step's proof, with F turned into the literal of the goal, or the
+; formula, that has the same beta normal form, such as a LET written
+; with its bindings inlined; PF itself when its clause does not hold F;
+; or NIL (structured/SPEC.md, section 6.2).
+(defun el-beta-conclusion (f pf env goal formula)
+  (let* ((world (el-world env))
+         (g (el-beta-match (if formula (cons formula goal) goal) f
+                           (el-beta-term f world) env goal formula))
+         (i (and g (pf-p pf) (k-position f (pf-clause pf)))))
+    (cond (i (mv-let (result count)
+               (proc-beta-join pf (list i) g (el-ctx env nil) 0)
+               (declare (ignore count))
+               (if (pf-p result) result nil)))
+          ; A proof of a stronger clause, without F, needs no change.
+          ((and g (pf-p pf)) pf)
+          (t nil))))
 
 ; The error for a block whose conclusion F is not its goal.
 (defun el-conclusion-error (f env goal)
@@ -1472,13 +1592,16 @@
               (let ((f (nth 4 step)))
                 (if (or (el-failures-p errs) (el-concludes-p f senv goal formula))
                     (mv errs pf)
-                  (mv (list (el-error (el-conclusion-error f senv goal) pos senv
-                                      (nth 3 step)))
-                      (el-assumed-proof))))
+                  (let ((converted (el-beta-conclusion f pf senv goal formula)))
+                    (if converted
+                        (mv errs converted)
+                      (mv (list (el-error (el-conclusion-error f senv goal) pos senv
+                                          (nth 3 step)))
+                          (el-assumed-proof))))))
             (mv-let (errs2 pf2)
               (el-block (cdr steps) (el-with-path env2 (el-path env)) goal ihs
                         (+ n 1) formula)
-              (mv (append errs errs2) pf2)))))
+              (mv (append errs errs2) (b-carry pf2 (list pf)))))))
        ((equal kind :calc)
         (mv-let (errs env2 pf f clause)
           (el-calc-step step senv)
@@ -1491,7 +1614,7 @@
             (mv-let (errs2 pf2)
               (el-block (cdr steps) (el-with-path env2 (el-path env)) goal ihs
                         (+ n 1) formula)
-              (mv (append errs errs2) pf2)))))
+              (mv (append errs errs2) (b-carry pf2 (list pf)))))))
        ((member-eq kind '(:cases :induct))
         (mv-let (errs pf)
           (if (equal kind :cases)
@@ -1661,6 +1784,12 @@
                                               (list (cons "scheme" (el-leaf-formulas leaves))))
                                     pos env nil))
                     (el-assumed-proof)))
+               ((el-hole-p errs)
+                ; Holes only: the statement is skipped, and the cases'
+                ; finished steps are kept (structured/SPEC.md, section 12.3).
+                (mv errs (induct-finish-with-holes phi tree
+                                                   (el-order-cases 1 (len leaves) pairs)
+                                                   world)))
                (t
                 (mv-let (err pf)
                   (el-result (induct-finish phi measure2 tree
@@ -1699,7 +1828,11 @@
         ((not (pf-p pf)) pf)
         ((k-included-p (pf-clause pf) target) pf)
         ((equal target (list formula)) (bridge-in pf formula world))
-        ((k-included-p (pf-clause pf) (list formula)) (bridge-out pf world))
+        ((k-included-p (pf-clause pf) (list formula))
+         (bridge-out (if (equal (pf-clause pf) (list formula))
+                         pf
+                       (b-weaken pf (list formula) world))
+                     world))
         (t (let ((split (el-split-literals pf (pf-clause pf) target world)))
              (if (and (pf-p split) (k-included-p (pf-clause split) target))
                  split
@@ -1730,7 +1863,7 @@
 ; SETTINGS are those of the environment (TRACE . TRANSITIVITIES); with
 ; TRACE the reports include each step's clause (class :TRACE).
 (defun el-body (body formula target name world settings)
-  (let ((env (el-env world nil nil nil nil name nil settings))
+  (let ((env (el-env world nil nil nil nil name nil settings nil))
         (goal (k-clause-form formula)))
     (mv-let (errs pf)
       (if (equal (car body) :by)
@@ -1809,7 +1942,7 @@
 (defun el-obligations (goals body indexes name world settings)
   (if (consp goals)
       (let* ((g (car goals))
-             (env (el-env world (k-negate-all (cdr g)) nil nil nil name nil settings)))
+             (env (el-env world (k-negate-all (cdr g)) nil nil nil name nil settings nil)))
         (mv-let (errs pf)
           (if (equal (car body) :by)
               (let ((senv (el-with-path env (list 1))))

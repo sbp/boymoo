@@ -225,7 +225,7 @@
                                             ctx count)
               (let* ((world (proc-ctx-world ctx))
                      (result (proc-cut-evidences (b-instance pf bindings world)
-                                                 evidences world)))
+                                                 evidences world (proc-ctx-extended ctx))))
                 (if (dflt-fits-p result clause)
                     (mv result count)
                   (dflt-modus-ponens-literals pf (cdr literals) (+ i 1) f sources

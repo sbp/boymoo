@@ -81,6 +81,21 @@
         (pf-make fact (list :ground k))
       (b-fail "no ground clause of this index" (list k)))))
 
+; PF carrying the proofs OTHERS, the finished steps of its block: its
+; deduction is PF's, and OTHERS only bring their steps to the step mode
+; and to a proof with holes (structured/SPEC.md, sections 12.2 and 12.3),
+; which write every finished step as a lemma. Emission drops them.
+(defun b-carry-proofs (others)
+  (cond ((atom others) nil)
+        ((pf-p (car others)) (cons (car others) (b-carry-proofs (cdr others))))
+        (t (b-carry-proofs (cdr others)))))
+
+(defun b-carry (pf others)
+  (let ((others (b-carry-proofs others)))
+    (if (or (not (pf-p pf)) (atom others))
+        pf
+      (pf-make (pf-conclusion pf) (list :carry pf others)))))
+
 ; PF, marked as the candidate outer deduction ID.
 (defun b-share (id pf)
   (if (pf-fail-p pf)

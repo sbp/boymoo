@@ -1,0 +1,3 @@
+(in-package "ACL2")
+
+(defmacro bo (x) (if x `(car ,x) 'nil) `(consp ,x))

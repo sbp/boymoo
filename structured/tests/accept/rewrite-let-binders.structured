@@ -1,0 +1,10 @@
+;; A rewrite by a definition whose LET binds other names than the
+;; stated term's: the two have the same beta normal form (SPEC.md,
+;; section 7.9).
+
+(in-package "ACL2")
+
+(proof pair-with-renamed
+  (calc (pair-with a b)
+        = (:rewrite pair-with)
+        (let ((w (car b))) (cons a w))))

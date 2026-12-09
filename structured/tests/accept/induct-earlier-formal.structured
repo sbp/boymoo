@@ -1,0 +1,13 @@
+;; verdict: provisional skipped 0 assumed 0 given-definitions 1 given-facts 1
+;; A recursive argument that mentions an earlier formal: the actuals are
+;; put for all the formals at once (SPEC.md, section 9.1).
+
+(in-package "ACL2")
+
+(proof ptest
+  (induct (fw x y) :measure (acl2-count y) :by (dec-fw)
+    (case (not (consp y))
+      (show (equal (fw x y) (fw x y))))
+    (case (consp y)
+      (assume ih (equal (fw x (if x (cdr y) (cdr y))) (fw x (if x (cdr y) (cdr y)))))
+      (show (equal (fw x y) (fw x y))))))

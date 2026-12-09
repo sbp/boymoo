@@ -1,0 +1,10 @@
+;; A conditional rewrite whose condition is a negation, in a clause that
+;; already holds the negated formula: the condition's own literal is cut
+;; away (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof ptest
+  (assume h (not p))
+  (calc (cons (if p 0 1) (if (not p) 2 3)) = (:rewrite sp-if-false) (cons 1 (if (not p) 2 3)) =
+    (:rewrite sp-if-true h) (cons 1 2)))

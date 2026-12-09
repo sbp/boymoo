@@ -1,0 +1,20 @@
+;; Induction on a function whose recursive call stands in the test of
+;; an IF, under an IF of its own: with IF among the ruler-extenders, the
+;; call is ruled by that inner test, as the termination walk records it
+;; (SPEC.md, section 9.1).
+
+(in-package "ACL2")
+
+(termination test-guard-p
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof test-guard-holds
+  (induct (test-guard-p x)
+    (case (not (consp x))
+      (show (test-guard-p x)
+            :by (calc (test-guard-p x) = (test-guard-p "equal-same") t)))
+    (case (consp x)
+      (assume ih (test-guard-p (cdr x)))
+      (show (test-guard-p x)
+            :by (calc (test-guard-p x) = (test-guard-p ih "equal-same") t)))))

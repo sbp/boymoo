@@ -1,0 +1,7 @@
+;; A template whose quoted data holds the keyword :COMMA is data, not a
+;; comma (SPEC.md, section 4.1).
+
+(in-package "ACL2")
+
+(proof ptest
+  (show (equal (kv z) '(foo :comma x)) :by (:rewrite)))

@@ -1,0 +1,13 @@
+;; verdict: provisional skipped 0 assumed 0 given-definitions 1 given-facts 1
+;; The measure's decrease given by a theorem that is an implication,
+;; taken in its clause form (SPEC.md, section 9.2).
+
+(in-package "ACL2")
+
+(proof g-same
+  (induct (g x) :by (g-decrease)
+    (case (not (consp (cdr x)))
+      (show (equal (g x) (g x))))
+    (case (consp (cdr x))
+      (assume ih (equal (g (cdr (cdr x))) (g (cdr (cdr x)))))
+      (show (equal (g x) (g x))))))

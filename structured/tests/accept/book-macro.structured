@@ -1,0 +1,8 @@
+;; A macro of the books, given to the compiler, called in the text
+;; (SPEC.md, section 4.1).
+
+(in-package "ACL2")
+
+(proof both-consp-left
+  (assume h (both-consp a b))
+  (show (consp a) :by h))

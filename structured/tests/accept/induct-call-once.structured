@@ -1,0 +1,17 @@
+;; A recursive call bound by a LET whose variable occurs twice gives one
+;; induction hypothesis: each call is taken once (SPEC.md, section 9.1).
+
+(in-package "ACL2")
+
+(termination twice
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof true-listp-of-twice
+  (induct (twice x)
+    (case (not (consp x))
+      (show (true-listp (twice x))
+            :by (calc (true-listp (twice x)) = (:open twice true-listp) t)))
+    (case (consp x)
+      (assume ih (true-listp (twice (cdr x))))
+      (show (true-listp (twice x)) :by (ih twice true-listp cdr-cons "consp-cons")))))

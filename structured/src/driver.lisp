@@ -53,13 +53,30 @@
         (dr-local name (cdr locals)))
     nil))
 
+; The labels that the parsed form X declares: those of its assumptions,
+; steps and case splits (translate.lisp), after ACC.
+(defun dr-labels (x acc)
+  (cond ((atom x) acc)
+        ((and (equal (car x) :assume) (consp (cdr x)) (consp (cddr x)))
+         (dr-labels (cdr x) (append (strip-cars (caddr x)) acc)))
+        ((and (equal (car x) :step) (consp (cdr x)) (consp (cddr x)) (consp (cdddr x)))
+         (dr-labels (cdr x) (cons (cadddr x) acc)))
+        ((and (equal (car x) :cases) (consp (cdr x)) (consp (cddr x)))
+         (dr-labels (cdr x) (cons (caddr x) acc)))
+        (t (dr-labels (cdr x) (dr-labels (car x) acc)))))
+
 ; The names of the local items LOCALS that occur in X, in order of first
-; occurrence after the reversed ACC, each once.
-(defun dr-uses (x locals acc)
-  (cond ((consp x) (dr-uses (cdr x) locals (dr-uses (car x) locals acc)))
-        ((and (symbolp x) x (dr-local x locals) (not (member-equal x acc)))
+; occurrence after the reversed ACC, each once; a name that X declares as
+; a label is the label's, not the local item's.
+(defun dr-uses-but (x locals labels acc)
+  (cond ((consp x) (dr-uses-but (cdr x) locals labels (dr-uses-but (car x) locals labels acc)))
+        ((and (symbolp x) x (dr-local x locals) (not (member-equal x acc))
+              (not (member-equal x labels)))
          (cons x acc))
         (t acc)))
+
+(defun dr-uses (x locals acc)
+  (dr-uses-but x locals (dr-labels x nil) acc))
 
 ; The local items before position POS, in source order.
 (defun dr-locals-before (pos locals)
@@ -206,6 +223,19 @@
                     nil)
           name "0" nil))
 
+; The report for an entry NAME whose compiled proof PF the checker's own
+; test rejects, toward the goal clause GOAL: of class :FAULT when PF's
+; clause is not included in the goal, which only a fault of the compiler
+; can cause, and otherwise of class :BUDGET.
+(defun dr-rejected (name pf goal)
+  (if (and (pf-p pf) (k-included-p (pf-clause pf) goal))
+      (dr-budget name)
+    (err-in (err-make :fault nil
+                      "the compiler is at fault: its proof does not reach the goal"
+                      (list (cons "clause" (if (pf-p pf) (pf-clause pf) nil))
+                            (cons "goal" goal)))
+            name "0" nil)))
+
 ; The state after the local definition ITEM.
 (defun dr-local-define (item st)
   (let* ((name (dr-name item))
@@ -261,7 +291,8 @@
                    (dr-emit (dr-report st errs)
                             (emit-lemma name datum clause "ACL2" world))
                    admitted)
-                (dr-mark-failed (dr-with-world (dr-report st (cons (dr-budget name) errs))
+                (dr-mark-failed (dr-with-world (dr-report st (cons (dr-rejected name pf clause)
+                                                                   errs))
                                                admitted)
                                 name))))))))))
 
@@ -296,6 +327,10 @@
           (cond
            ((or failed (el-failures-p errs))
             (dr-with-world (dr-emit st (emit-skip)) (k-skip pending world)))
+           ((and (el-hole-p errs) (not (pf-p pf)))
+            ; Holes whose chain left no proof, as a draft term ? does
+            ; (SPEC.md, 12.3): the statement is skipped.
+            (dr-with-world (dr-emit st (emit-skip)) (k-skip pending world)))
            ((or holes (dr-steps-p st))
             ; The step mode, and a proof with holes (SPEC.md, 12.2 and
             ; 12.3): each step a lemma, then the entry, (skip) for holes.
@@ -318,7 +353,7 @@
                    (dr-emit st (emit-by (list datum) "ACL2" world))
                    (k-finish pending world))
                 (dr-with-world
-                 (dr-emit (dr-report st (list (dr-budget name)))
+                 (dr-emit (dr-report st (list (dr-rejected name pf (list formula))))
                           (emit-skip))
                  (k-skip pending world)))))))))))
 
@@ -574,7 +609,7 @@
 
 ; The compiler's entry: the output for the input frame TEXT.
 (defun main (text)
-  (let ((fields (k-frame-fields text 8)))
+  (let ((fields (k-frame-fields text 9)))
     (if (not fields)
         (dr-output (list (err-make :syntax nil "" nil)) ""
                    (concatenate 'string "invalid input frame" (err-newline)))
@@ -601,10 +636,19 @@
                                        source stext start))
               (mv-let (rerr entries)
                 (rd-text stext start (cddr src) final)
-                (if rerr
-                    (dr-output (list rerr) "" (err-report rerr source stext start))
+                (mv-let (merr macro-entries)
+                  (let ((mac (nth 8 fields)))
+                    (rd-macro-text (car mac) (cadr mac) (cddr mac) final))
+                (cond
+                 (rerr
+                  (dr-output (list rerr) "" (err-report rerr source stext start)))
+                 (merr
+                  (let ((mac (nth 8 fields)))
+                    (dr-output (list merr) ""
+                               (err-report merr "macros" (car mac) (cadr mac)))))
+                 (t
                   (mv-let (terrs items)
-                    (tr-text entries final)
+                    (tr-text entries macro-entries final)
                     (if terrs
                         (let ((terrs (dr-locate-all terrs entries)))
                           (dr-output terrs "" (err-reports terrs source stext start)))
@@ -619,4 +663,4 @@
                         (dr-output errs
                                    (concatenate 'string (emit-in-package "ACL2")
                                                 (dr-join (reverse (dr-out st))))
-                                   (err-reports errs source stext start))))))))))))))
+                                   (err-reports errs source stext start))))))))))))))))

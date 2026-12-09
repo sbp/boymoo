@@ -1,0 +1,9 @@
+;; The previous step's equation rewrites a variable in the next step
+;; (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof ptest
+  (assume h (equal a b))
+  (have hh (equal a b) :by h)
+  (thus (equal (car a) (car b)) :by (:rewrite*)))

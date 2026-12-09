@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defthm PTEST (IMPLIES (NOT P) (EQUAL (CONS (IF P (QUOTE 0) (QUOTE 1)) (IF (NOT P) (QUOTE 2)
+          (QUOTE 3))) (CONS (QUOTE 1) (QUOTE 2)))) KEYWORD::RULE-CLASSES NIL)

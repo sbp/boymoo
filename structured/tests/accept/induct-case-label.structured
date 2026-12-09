@@ -1,0 +1,16 @@
+;; An induction case that labels its own conjunctive formula, whose
+;; conjuncts are in scope (SPEC.md, section 6.1).
+
+(in-package "ACL2")
+
+(termination fcas :measure (acl2-count x) :by ("built-in-clause-1" "built-in-clause-3"))
+(proof ptest
+  (induct (fcas x)
+    (case (and (consp x) (not (consp (cdr x))))
+      (show (equal x x)))
+    (case (not (consp x))
+      (show (equal x x)))
+    (case (and (consp x) (consp (cdr x)))
+      (assume ih (equal (cdr x) (cdr x)))
+      (assume c (and (consp x) (consp (cdr x))))
+      (show (equal x x)))))

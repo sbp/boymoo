@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defun FCAS (X) (IF (CONSP X) (IF (CONSP (CDR X)) (FCAS (CDR X)) X) X))
+(defthm PTEST (EQUAL X X) KEYWORD::RULE-CLASSES NIL)

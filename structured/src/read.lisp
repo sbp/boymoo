@@ -8,7 +8,12 @@
 ; PKG::NAME and a keyword written :NAME; and 'X, read as (QUOTE X).
 ; Everything else that ACL2's reader would take differently is a syntax
 ; error: bars, backslashes outside strings, #, backquote and comma,
-; dotted lists, and numbers other than integers.
+; dotted lists, and numbers other than integers. The text of macro
+; definitions (structured/SPEC.md, section 4.1) is read in the same way,
+; with backquote and comma too: `X is read as (:BACKQUOTE X . :END), ,X as
+; (:COMMA X . :END) and ,@X as (:COMMA-AT X . :END). These are dotted
+; lists, which the reader never makes from text, so that no datum of the
+; text can be taken for them.
 ;
 ; Symbols are made in the checker's representation by K-INTERN, with the
 ; packages of the world. A bare symbol is read in the current package,
@@ -197,18 +202,26 @@
 (mutual-recursion
 
 ; The datum at or after POS, with symbols read in package PKG:
-; (MV ERROR DATUM WHERE STOP).
-(defun rd-datum (text pos end pkg world)
+; (MV ERROR DATUM WHERE STOP). With BQ, backquote and comma are read.
+(defun rd-datum (text pos end pkg world bq)
   (let* ((pos (rd-skip text pos end))
          (b (rd-byte text pos end)))
     (cond ((equal b 40)
-           (rd-list text (+ pos 1) end pkg world pos nil nil))
+           (rd-list text (+ pos 1) end pkg world pos nil nil bq))
           ((equal b 39)
            (mv-let (err d w stop)
-             (rd-datum text (+ pos 1) end pkg world)
+             (rd-datum text (+ pos 1) end pkg world bq)
              (if err
                  (mv err nil nil stop)
                (mv nil (list 'quote d) (list pos pos w) stop))))
+          ((and bq (if (equal b 96) t (equal b 44)))
+           (let* ((at (and (equal b 44) (equal (rd-byte text (+ pos 1) end) 64)))
+                  (head (cond ((equal b 96) :backquote) (at :comma-at) (t :comma))))
+             (mv-let (err d w stop)
+               (rd-datum text (+ pos (if at 2 1)) end pkg world bq)
+               (if err
+                   (mv err nil nil stop)
+                 (mv nil (cons head (cons d :end)) (list pos pos w) stop)))))
           ((equal b 34)
            (let ((r (boymoo-checker::read-delimited-text text (+ pos 1) end 34)))
              (if r
@@ -230,7 +243,7 @@
 
 ; The rest of the list that opened at START, after the elements ITEMS
 ; and their WHEREs WHERES, both in reverse order.
-(defun rd-list (text pos end pkg world start items wheres)
+(defun rd-list (text pos end pkg world start items wheres bq)
   (let* ((pos (rd-skip text pos end))
          (b (rd-byte text pos end)))
     (cond ((equal b 41)
@@ -240,11 +253,11 @@
            (mv (rd-syntax start "a list is not closed") nil nil pos))
           (t
            (mv-let (err d w stop)
-             (rd-datum text pos end pkg world)
+             (rd-datum text pos end pkg world bq)
              (if err
                  (mv err nil nil stop)
                (rd-list text stop end pkg world start
-                        (cons d items) (cons w wheres))))))))
+                        (cons d items) (cons w wheres) bq)))))))
 )
 
 ; == Forms ==
@@ -269,11 +282,11 @@
 
 ; The entries of the forms from POS, after the entries ACC in reverse
 ; order: (MV ERROR ENTRIES). Reading stops at the first error.
-(defun rd-forms (text pos end pkg world acc)
+(defun rd-forms (text pos end pkg world acc bq)
   (let ((pos (rd-skip text pos end)))
     (if (< pos end)
         (mv-let (err d w stop)
-          (rd-datum text pos end pkg world)
+          (rd-datum text pos end pkg world bq)
           (if err
               (mv err (revappend acc nil))
             (mv-let (err next)
@@ -281,11 +294,42 @@
               (if err
                   (mv err (revappend acc nil))
                 (rd-forms text stop end next world
-                          (cons (cons d w) acc))))))
+                          (cons (cons d w) acc) bq)))))
       (mv nil (revappend acc nil)))))
 
 ; The entries (DATUM . WHERE) of the structured text TEXT[START, END),
 ; read with the packages of WORLD: (MV ERROR ENTRIES). On an error,
 ; ENTRIES holds the forms read before it.
 (defun rd-text (text start end world)
-  (rd-forms text start end "ACL2" world nil))
+  (rd-forms text start end "ACL2" world nil nil))
+
+; The position of the next line of TEXT, from POS, that begins with an
+; open parenthesis, or END.
+(defun rd-next-form-line (text pos end)
+  (cond ((<= end pos) end)
+        ((and (equal (rd-byte text pos end) 40)
+              (equal (rd-byte text (- pos 1) end) 10))
+         pos)
+        (t (rd-next-form-line text (+ pos 1) end))))
+
+; The entries of the macro definitions from POS, read with backquote and
+; comma, after the entries ACC in reverse order. A form that cannot be
+; read is passed over, from where it begins to the next line that begins
+; with an open parenthesis, so that one definition the language cannot
+; read hides no other (structured/SPEC.md, section 4.1).
+(defun rd-macro-forms (text pos end pkg world acc)
+  (let ((pos (rd-skip text pos end)))
+    (if (< pos end)
+        (mv-let (err d w stop)
+          (rd-datum text pos end pkg world t)
+          (if err
+              (rd-macro-forms text (rd-next-form-line text (+ pos 1) end) end pkg world acc)
+            (mv-let (err next)
+              (rd-next-package d pkg world pos)
+              (rd-macro-forms text stop end (if err pkg next) world
+                              (cons (cons d w) acc)))))
+      (revappend acc nil))))
+
+; The entries of the macro definitions TEXT[START, END): (MV NIL ENTRIES).
+(defun rd-macro-text (text start end world)
+  (mv nil (rd-macro-forms text start end "ACL2" world nil)))

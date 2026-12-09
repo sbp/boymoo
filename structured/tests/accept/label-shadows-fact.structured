@@ -1,5 +1,5 @@
-;; expect: name car-of-cons-pair 1
-;; A label that is the name of a fact.
+;; A label that is the name of a fact hides the fact in its scope: the
+;; show step cites the label.
 
 (in-package "ACL2")
 

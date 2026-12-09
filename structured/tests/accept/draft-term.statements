@@ -1,0 +1,3 @@
+(in-package "ACL2")
+
+(defthm PTEST (EQUAL (CAR (CONS X Y)) X) KEYWORD::RULE-CLASSES NIL)

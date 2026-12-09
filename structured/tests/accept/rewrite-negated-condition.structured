@@ -1,0 +1,12 @@
+;; A conditional rewrite whose condition is itself a negation: the
+;; condition's literal (NOT (NOT C)) is cut away by the evidence (NOT C),
+;; in the second attempt at the step (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof conditional-selects-left
+  (assume q-true q)
+  (have condition (not (and p (not q))) :by (:prop q-true))
+  (calc (if (not (and p (not q))) :left :right)
+        = (:rewrite sp-if-true condition)
+        :left))

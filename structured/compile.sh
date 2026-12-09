@@ -3,7 +3,7 @@
 # of the repository:
 #
 #   sh structured/compile.sh [--startup-audit] [--steps] [--trace] [--check]
-#     LIBRARY STATEMENTS SOURCE [LIBRARY-PROOFS] > PROOFS
+#     [--macros MACROS] LIBRARY STATEMENTS SOURCE [LIBRARY-PROOFS] > PROOFS
 #
 # LIBRARY and LIBRARY-PROOFS are the library's statements and kernel
 # proofs, STATEMENTS the book's own statements and SOURCE their
@@ -19,6 +19,9 @@
 # --check          the compiled checker checks the output: LIBRARY, then
 #                  the prelude and STATEMENTS, with the prelude's proofs
 #                  and the output; the report ends with `check: VERDICT`
+# --macros MACROS  the books' macro definitions, in ACL2 syntax, whose
+#                  template macros the source may call
+#                  (structured/SPEC.md, section 4.1)
 #
 # The exit status is 0 when the compiler reports no error and, with
 # --check, the verdict is `accepted` or `provisional ...`; 1 otherwise; 2
@@ -33,18 +36,21 @@
 # At run time the script needs only the compiler executable, the prelude,
 # the ground theory and, with --check, compiler/check.sh, compiler/frame.sh
 # and build/compiler/checker. Its working files are in build/structured/
-# under the root, or in BOYMOO_SCRATCH if it is set.
+# under the root, or in BOYMOO_SCRATCH if it is set; when that folder
+# cannot be written, in the system's temporary space. The exit status is
+# 2 when the compiler cannot run at all.
 
 set -eu
 export LC_ALL=C
 
 usage() {
-  echo 'usage: sh structured/compile.sh [--startup-audit] [--steps] [--trace] [--check] LIBRARY STATEMENTS SOURCE [LIBRARY-PROOFS]' >&2
+  echo 'usage: sh structured/compile.sh [--startup-audit] [--steps] [--trace] [--check] [--macros MACROS] LIBRARY STATEMENTS SOURCE [LIBRARY-PROOFS]' >&2
   exit 2
 }
 
 audit=
 check=
+macros=
 options=
 while [ "$#" -gt 0 ]
 do
@@ -65,6 +71,15 @@ do
     --check)
       check=1
       shift
+      ;;
+    --macros)
+      [ "$#" -ge 2 ] || usage
+      [ -f "$2" ] || {
+        echo "compile.sh: no file $2" >&2
+        exit 2
+      }
+      macros=$2
+      shift 2
       ;;
     -*)
       usage
@@ -99,9 +114,15 @@ program=${STRUCTURED_COMPILER:-$root/build/structured/bin/compiler.native}
   exit 2
 }
 . "$root/compiler/frame.sh"
+# The working files go in a new folder under the scratch folder, or, when
+# that cannot be written, in a new folder of the system's temporary
+# space.
 scratch=${BOYMOO_SCRATCH:-$root/build/structured}
-mkdir -p "$scratch"
-work=$(mktemp -d "$scratch/compile.XXXXXX")
+work=$(mkdir -p "$scratch" 2>/dev/null && mktemp -d "$scratch/compile.XXXXXX" 2>/dev/null) \
+  || work=$(mktemp -d) || {
+    echo 'compile.sh: no folder for working files can be made; set BOYMOO_SCRATCH' >&2
+    exit 2
+  }
 trap 'rm -rf "$work"' 0
 trap 'exit 1' HUP INT TERM
 
@@ -119,6 +140,7 @@ printf '%s' "${options# }" > "$work/options"
   frame_field "$prelude_proofs"
   frame_field "$statements"
   frame_field "$source"
+  frame_field "${macros:-$work/empty}"
 } > "$work/frame"
 code=0
 timeout -k 5 60 "$program" < "$work/frame" > "$work/output" || code=$?
@@ -128,6 +150,10 @@ case $code in
   124|137)
     echo 'compile.sh: the compiler ran for 60 seconds and was stopped' >&2
     exit 1
+    ;;
+  126|127)
+    echo "compile.sh: the compiler could not be started (status $code)" >&2
+    exit 2
     ;;
   3)
     echo 'compile.sh: the compiler reached its heap limit and stopped' >&2

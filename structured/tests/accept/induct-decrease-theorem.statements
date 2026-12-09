@@ -1,0 +1,3 @@
+(in-package "ACL2")
+
+(defthm G-SAME (EQUAL (G X) (G X)) KEYWORD::RULE-CLASSES NIL)

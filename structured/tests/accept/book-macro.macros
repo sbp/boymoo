@@ -1,0 +1,6 @@
+;; The macro definitions given to the compiler with --macros.
+
+(in-package "ACL2")
+
+(defmacro both-consp (x y)
+  `(and (consp ,x) (consp ,y)))

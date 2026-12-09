@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defthm PTEST (IMPLIES (EQUAL A B) (EQUAL (IF (EQ A B) (QUOTE 1) (QUOTE 2)) (QUOTE 1)))
+  KEYWORD::RULE-CLASSES NIL)

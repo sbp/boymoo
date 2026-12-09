@@ -1,0 +1,8 @@
+;; A conclusion written without the goal's LET, proved by a clause that
+;; does not hold it (SPEC.md, section 6.2).
+
+(in-package "ACL2")
+
+(proof ptest
+  (assume a p b (not p))
+  (show (consp z) :by (:prop)))

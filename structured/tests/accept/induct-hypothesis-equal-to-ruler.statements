@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defun F (X Z) (IF (CONSP X) (IF (EQUAL Z Z) (F (CDR X) Z) X) X))
+(defthm PTEST (EQUAL Z Z) KEYWORD::RULE-CLASSES NIL)

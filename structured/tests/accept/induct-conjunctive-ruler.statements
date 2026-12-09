@@ -1,0 +1,8 @@
+(in-package "ACL2")
+
+(defun WALK2 (X)
+  (IF (IF (CONSP X) (CONSP (CDR X)) (QUOTE NIL)) (WALK2 (CDR X)) X))
+
+(defthm WALK2-SAME
+  (EQUAL (WALK2 X) (WALK2 X))
+  KEYWORD::RULE-CLASSES NIL)

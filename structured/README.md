@@ -55,7 +55,9 @@ A structured text holds, in any order:
 
 Terms are written as in ACL2: `(+ x y)`, `(first p)`, `(and a b)`,
 `(let ((v e)) body)`, `'(1 2)`, numbers, `t` and `nil` unquoted.
-Comments start with `;`.
+Comments start with `;`. A macro of the books, such as one written
+`` (defmacro both-consp (x y) `(and (consp ,x) (consp ,y))) ``, may be
+called when its definition is given to the compiler (section 7).
 
 ## 3. Steps
 
@@ -117,7 +119,12 @@ fails rather than finding another.
   of its name after `BM-CLAUSE-` in `spec/ground.txt`: `"consp-cons"`,
   `"built-in-clause-3"`, `"if-nil"`.
 - A hypothesis or a step by its label: `same`, `ih`.
-- An instance, in ACL2's form: `(:instance car-cons (x 5))`.
+- An instance, in ACL2's form: `(:instance car-cons (x 5))`;
+  `(:instance car-cons)` is `car-cons` itself.
+
+A label may have the name of a fact: within its scope the name means
+the label. An `assume` of a hypothesis already in scope, such as a
+case's formula, only labels it.
 
 A conditional fact applies when its conditions are hypotheses in scope
 (or conjuncts of one), the previous step, or other listed facts; the
@@ -129,11 +136,11 @@ Where the default needs help, name a procedure:
 
 | Procedure | Use it to |
 |---|---|
-| `(:open f ... :then facts)` | open the definitions `f ...` and normalize with `facts` |
+| `(:open f ... :then facts)` | open the definitions `f ...` and normalize with `facts`; add `:repeat` to open again the calls that opening brings in |
 | `(:rewrite facts ... [:all])` | rewrite only once at each difference |
 | `(:rewrite* facts)` | rewrite to a normal form with `facts` alone |
 | `(:eval)` | evaluate the subterms without variables |
-| `(:prop facts)` | close the step by propositional reasoning alone |
+| `(:prop facts)` | close the step by propositional reasoning alone, over at most 8 atoms of the part of the step its conclusion reaches |
 | `(:congruence)` | apply a function to both sides of an equation, in a chain of `==>` |
 
 ### 4.4 Chains
@@ -216,7 +223,17 @@ modus ponens (`tests/accept/induct-implies.structured`):
 
 The measure decrease for a recursion on `(car x)` or `(cdr x)` under
 `(consp x)` comes from the ground theory; for others, name the facts
-after the `induct`'s `:by`.
+after the `induct`'s `:by`. A theorem stated as an implication serves
+as it stands, and for a recursion ruled by a conjunction a fact about
+one of its conjuncts is enough.
+
+The cases and hypotheses follow the recursion as the checker's
+termination walk records it: a recursive call in the test of an `if`
+is ruled by the tests around it inside that test (when the definition
+declares `if` among its ruler-extenders), and each call is one
+induction hypothesis, however often it occurs, as when a `let` binds
+it to a variable used twice. A case need not assume a hypothesis of
+the theorem that it does not use.
 
 ## 7. Compiling and checking
 
@@ -234,7 +251,9 @@ always included before the book. Standard output receives the book's
 kernel proofs; standard error receives the compiler's reports and, with
 `--check`, a last line `check: VERDICT` with the compiled checker's
 verdict. For a library that is ACL2's own initialization, add
-`--startup-audit`. For example:
+`--startup-audit`. The books' macro definitions, in ACL2 syntax, go in
+a file given with `--macros MACROS`; the text may then call their
+template macros. For example:
 
 ```sh
 sh structured/compile.sh --check structured/examples/empty.statements \
@@ -253,9 +272,15 @@ and below it the step's goal as a sequent, the facts in scope, and the
 terms each side reached. The report names the proof and the step's
 **path**: here link 3 of the chain that is step 2 of case 2 of step 1.
 The classes are `syntax`, `name`, `pairing`, `fit`, `justification`,
-`ambiguous`, `condition`, `induction`, `bound` and `budget` (`SPEC.md`,
-section 13). Usually the fix is to name a missing fact, to add an
+`ambiguous`, `condition`, `induction`, `bound`, `budget` and `fault`
+(`SPEC.md`, section 13); `fault` is a fault of the compiler, to be
+reported. Usually the fix is to name a missing fact, to add an
 intermediate line to a chain, or to split a step.
+
+A step that fails is tried once more in an extended way before it is
+reported (`SPEC.md`, section 7.9): a hypothesis `(equal a b)` then
+rewrites the variable `a`, tests of `eq`, `eql` and `=` are opened, and
+terms are compared up to the reduction of their `let`s.
 
 `--trace` prints the clause after every step. `--steps` makes every step
 its own `lemma` entry, so that the checker's verdict `rejected proofs N`
@@ -264,8 +289,8 @@ proof failed is skipped, and the others are checked.
 
 ## 9. Drafts
 
-While a proof is being written, justify a step by `:gap`: the compiler
-checks every other step, skips the theorem (the verdict is
+While a proof is being written, justify a step by `:gap`, also in a
+case of an `induct`: the compiler checks every other step, skips the theorem (the verdict is
 `provisional skipped 1 ...`) and prints the clause still to prove. In a
 chain, write `?` in place of a term to have the compiler print the term
 its hint reaches. Committed texts contain no gaps.

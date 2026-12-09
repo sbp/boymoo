@@ -84,6 +84,7 @@
     (:induction "induction")
     (:bound "bound")
     (:budget "budget")
+    (:fault "fault")
     (otherwise "internal")))
 
 ; == Text ==

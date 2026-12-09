@@ -480,8 +480,27 @@
                   world)
     (cons outers uses)))
 
-; The kernel PROOF datum of PF for the goal clause GOAL.
-(defun emit-proof (pf goal world)
+; PF without the proofs that its :CARRY nodes carry (b-carry).
+(mutual-recursion
+ (defun emit-strip (pf)
+   (let ((d (pf-deduction pf)))
+     (cond ((atom d) pf)
+           ((equal (car d) :carry) (emit-strip (cadr d)))
+           ((equal (car d) :shared)
+            (pf-make (pf-conclusion pf) (list :shared (cadr d) (emit-strip (caddr d)))))
+           ((equal (car d) :rule)
+            (pf-make (pf-conclusion pf)
+                     (cons :rule (cons (cadr d) (cons (emit-strip-list (caddr d))
+                                                      (cdddr d))))))
+           (t pf))))
+ (defun emit-strip-list (pfs)
+   (if (consp pfs)
+       (cons (emit-strip (car pfs)) (emit-strip-list (cdr pfs)))
+     nil)))
+
+; The kernel PROOF datum of PF, which carries no proofs, for the goal
+; clause GOAL.
+(defun emit-proof-stripped (pf goal world)
   (let* ((found (emit-operand-terms pf (list nil nil nil)))
          (names (emit-hoisted-names (reverse (caddr found)) (car found) goal world))
          (hoist (emit-hoist names nil (emit-count pf nil) world))
@@ -500,6 +519,11 @@
     (if (consp (cdr written))
         written
       (car written))))
+
+; The kernel PROOF datum of PF for the goal clause GOAL, without the
+; proofs that PF carries.
+(defun emit-proof (pf goal world)
+  (emit-proof-stripped (emit-strip pf) goal world))
 
 ; == Entries ==
 
@@ -568,7 +592,9 @@
 (mutual-recursion
  (defun emit-collect-steps (pf steps)
    (let ((d (pf-deduction pf)))
-     (cond ((and (equal (car d) :shared) (emit-step-id-p (cadr d)))
+     (cond ((equal (car d) :carry)
+            (emit-collect-steps (cadr d) (emit-collect-steps-list (caddr d) steps)))
+           ((and (equal (car d) :shared) (emit-step-id-p (cadr d)))
             (if (assoc-equal (cadr (cadr d)) steps)
                 steps
               (cons (cons (cadr (cadr d)) (caddr d))
@@ -585,7 +611,8 @@
 (mutual-recursion
  (defun emit-cite-steps (pf)
    (let ((d (pf-deduction pf)))
-     (cond ((and (equal (car d) :shared) (emit-step-id-p (cadr d)))
+     (cond ((equal (car d) :carry) (emit-cite-steps (cadr d)))
+           ((and (equal (car d) :shared) (emit-step-id-p (cadr d)))
             (pf-make (pf-conclusion pf) (list :cite (cadr (cadr d)))))
            ((equal (car d) :shared)
             (pf-make (pf-conclusion pf) (list :shared (cadr d) (emit-cite-steps (caddr d)))))

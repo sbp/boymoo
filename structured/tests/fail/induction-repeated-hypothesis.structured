@@ -1,0 +1,19 @@
+;; expect: induction true-listp-of-twice 1.2.1
+;; A step case that assumes the induction hypothesis of one call twice:
+;; each call is taken once, so the second is not the next hypothesis.
+
+(in-package "ACL2")
+
+(termination twice
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof true-listp-of-twice
+  (induct (twice x)
+    (case (not (consp x))
+      (show (true-listp (twice x))
+            :by (calc (true-listp (twice x)) = (:open twice true-listp) t)))
+    (case (consp x)
+      (assume ih (true-listp (twice (cdr x)))
+              ih2 (true-listp (twice (cdr x))))
+      (show (true-listp (twice x)) :by (ih twice true-listp cdr-cons "consp-cons")))))

@@ -1,0 +1,10 @@
+;; A label with the name of a local lemma is the label's in its scope:
+;; the lemma does not use itself (SPEC.md, section 3).
+
+(in-package "ACL2")
+
+(lemma first-one (equal x x)
+  (have second-one (equal x x))
+  (show (equal x x) :by second-one))
+(lemma second-one (equal x x) :by first-one)
+(proof ptest :by second-one)

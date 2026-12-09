@@ -1,0 +1,10 @@
+;; expect: justification ptest 3
+;; A label with the name of a definition hides the definition: citing
+;; the label does not open it.
+
+(in-package "ACL2")
+
+(proof ptest
+  (assume p (foo x))
+  (have foo (equal z z))
+  (show (consp (cdr x)) :by (p foo)))

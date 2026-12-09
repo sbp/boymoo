@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm BOTH-CONSP-LEFT
+  (IMPLIES (IF (CONSP A) (CONSP B) (QUOTE NIL)) (CONSP A))
+  KEYWORD::RULE-CLASSES NIL)

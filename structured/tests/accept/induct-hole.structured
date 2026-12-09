@@ -1,0 +1,18 @@
+;; verdict: provisional skipped 1 assumed 0 given-definitions 0 given-facts 0
+;; A hole in a case of an induction: the theorem is skipped, and the
+;; finished steps of every case are still checked (SPEC.md, section
+;; 12.3).
+
+(in-package "ACL2")
+
+(termination dup
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof dup-is-identity
+  (induct (dup x)
+    (case (not (consp x))
+      (calc (dup x) = (:open dup) x))
+    (case (consp x)
+      (assume ih (equal (dup (cdr x)) (cdr x)))
+      (show (equal (dup x) x) :by :gap))))

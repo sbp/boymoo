@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defthm LEN-OF-TWO
+  (EQUAL (LEN (CONS A (CONS B (QUOTE NIL)))) (QUOTE 2))
+  KEYWORD::RULE-CLASSES NIL)

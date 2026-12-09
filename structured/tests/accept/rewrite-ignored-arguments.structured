@@ -1,0 +1,10 @@
+;; Two applications of one LAMBDA whose arguments differ but are not
+;; used: they have the same reduction (SPEC.md, section 7.9). They stand
+;; in a step of the proof rather than in the theorem, since ACL2 refuses
+;; a LAMBDA formal that its body does not use.
+
+(in-package "ACL2")
+
+(proof ptest
+  (have same (equal (let ((u a)) t) (let ((u b)) t)) :by (:rewrite))
+  (show (equal x x)))

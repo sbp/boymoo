@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(defthm PTEST (IMPLIES (EQUAL A B) (EQUAL ((LAMBDA (U) (CAR U)) A) (CAR B)))
+  KEYWORD::RULE-CLASSES NIL)

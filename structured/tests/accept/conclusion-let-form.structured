@@ -1,0 +1,9 @@
+;; A conclusion stated with a LET's binding written in place: it has the
+;; beta normal form of the goal's literal, which takes its place
+;; (SPEC.md, section 6.2).
+
+(in-package "ACL2")
+
+(proof let-goal
+  (assume h (consp x))
+  (show (consp x) :by h))

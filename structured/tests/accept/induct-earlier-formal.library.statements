@@ -1,0 +1,5 @@
+(in-package "ACL2")
+
+(defun FW (A B) (IF (CONSP B) (FW A (IF A (CDR B) (CDR B))) B))
+(defthm DEC-FW (IMPLIES (CONSP B) (O< (ACL2-COUNT (IF A (CDR B) (CDR B))) (ACL2-COUNT B)))
+  KEYWORD::RULE-CLASSES NIL)

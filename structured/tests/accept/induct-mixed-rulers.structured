@@ -1,0 +1,15 @@
+;; verdict: provisional skipped 0 assumed 0 given-definitions 1 given-facts 1
+;; A decrease fact that negates one conjunctive ruler whole and a
+;; conjunct of another (SPEC.md, section 9.2).
+
+(in-package "ACL2")
+
+(proof ptest
+  (induct (mixf x a b) :measure (acl2-count x) :by (dec-mix)
+    (case (and (and (symbolp a) (consp x)) (not (and (consp (cdr x)) (integerp b))))
+      (show (equal x x)))
+    (case (not (and (symbolp a) (consp x)))
+      (show (equal x x)))
+    (case (and (and (symbolp a) (consp x)) (and (consp (cdr x)) (integerp b)))
+      (assume ih (equal (cddr x) (cddr x)))
+      (show (equal x x)))))

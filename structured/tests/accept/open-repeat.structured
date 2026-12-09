@@ -1,0 +1,9 @@
+;; Opening again the calls that opening a recursive definition brings
+;; in (SPEC.md, section 7.5).
+
+(in-package "ACL2")
+
+(proof len-of-two
+  (calc (len (cons a (cons b nil)))
+        = (:open len :then "consp-cons" car-cons cdr-cons :repeat)
+        2))

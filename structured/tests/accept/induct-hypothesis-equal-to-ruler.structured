@@ -1,0 +1,15 @@
+;; An induction hypothesis whose formula is also the ruler of its case is
+;; assumed as the induction hypothesis (SPEC.md, section 9.2).
+
+(in-package "ACL2")
+
+(termination f :measure (acl2-count x) :by ("built-in-clause-1" "built-in-clause-3"))
+(proof ptest
+  (induct (f x z)
+    (case (and (consp x) (not (equal z z)))
+      (show (equal z z)))
+    (case (not (consp x))
+      (show (equal z z)))
+    (case (and (consp x) (equal z z))
+      (assume ih (equal z z))
+      (show (equal z z)))))

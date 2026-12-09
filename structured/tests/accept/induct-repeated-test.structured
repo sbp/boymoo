@@ -1,0 +1,15 @@
+;; A test that rules a recursive call in each of two arguments of CONS
+;; gives one case for both calls, not one for each choice of the two
+;; (SPEC.md, section 9.1).
+
+(in-package "ACL2")
+
+(termination fc :measure (acl2-count x) :by ("built-in-clause-1" "built-in-clause-2"
+    "built-in-clause-3"))
+(proof ptest
+  (induct (fc x)
+    (case (not (consp x))
+      (show (equal (fc x) (fc x))))
+    (case (consp x)
+      (assume a (equal (fc (cdr x)) (fc (cdr x))) b (equal (fc (car x)) (fc (car x))))
+      (show (equal (fc x) (fc x))))))

@@ -1,0 +1,8 @@
+;; A test of EQ decided when the hypothesis that decides it is also given
+;; as an equation (SPEC.md, section 7.9).
+
+(in-package "ACL2")
+
+(proof ptest
+  (assume h (equal a b))
+  (calc (if (eq a b) 1 2) = (:open :then h) 1))

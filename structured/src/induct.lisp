@@ -11,28 +11,53 @@
 (program)
 
 ; == The scheme ==
+;
+; The scheme follows the checker's termination walk (spec/logic.md,
+; section 6), which records each recursive call with the tests that
+; rule it. A tree is (:IF TEST TRUE FALSE) or (:LEAF CALLS); each leaf
+; holds the calls that its path rules, each call once, in the order of
+; the walk. The walk goes through a term under a substitution ENV of
+; the formals of the lambdas it has entered, which it applies to the
+; tests and calls it records; a variable records nothing, so that a call
+; in a lambda's actual is recorded once, from the actual.
 
-; The calls of F in TERM, outside quotations, left to right, with the
-; formals of a lambda's body replaced by its actuals.
-(mutual-recursion
- (defun induct-calls (term f)
-   (cond ((or (atom term) (k-quoted-p term)) nil)
-         ((consp (car term))
-          (append (induct-calls-list (cdr term) f)
-                  (induct-calls (k-subst (caddr (car term))
-                                         (pairlis$ (cadr (car term)) (cdr term)))
-                                f)))
-         (t (append (induct-calls-list (cdr term) f)
-                    (if (equal (car term) f) (list term) nil)))))
- (defun induct-calls-list (terms f)
-   (if (consp terms)
-       (append (induct-calls (car terms) f) (induct-calls-list (cdr terms) f))
-     nil)))
+; Whether the function F, or KEYWORD::LAMBDAS for a lambda, extends the
+; rulers under the ruler-extenders EXTENDERS.
+(defun induct-extends-p (f extenders)
+  (if (equal extenders :all)
+      t
+    (if (member-equal f extenders) t nil)))
 
-; TREE with CALLS added to each of its leaves.
+; Whether TERM is (RETURN-LAST 'MBE1-RAW EXEC LOGIC), whose recursion is
+; that of LOGIC alone.
+(defun induct-mbe-p (term)
+  (and (k-call-p term 'acl2::return-last 3)
+       (equal (cadr term) ''acl2::mbe1-raw)))
+
+; TERMS under the substitution ENV.
+(defun induct-subst-list (terms env)
+  (if (consp terms)
+      (cons (k-subst (car terms) env) (induct-subst-list (cdr terms) env))
+    nil))
+
+; The substitution under which the walk enters the body of the lambda
+; application whose function is FN and whose actuals are ACTUALS.
+(defun induct-lambda-env (fn actuals env)
+  (pairlis$ (cadr fn) (induct-subst-list actuals env)))
+
+; CALLS without repetitions, each at its first place.
+(defun induct-unique (calls seen)
+  (cond ((atom calls) (reverse seen))
+        ((member-equal (car calls) seen) (induct-unique (cdr calls) seen))
+        (t (induct-unique (cdr calls) (cons (car calls) seen)))))
+
+(defun induct-leaf (calls)
+  (list :leaf (induct-unique calls nil)))
+
+; TREE with CALLS added before the calls of each of its leaves.
 (defun induct-add-calls (calls tree)
   (if (equal (car tree) :leaf)
-      (list :leaf (append calls (cadr tree)))
+      (induct-leaf (append calls (cadr tree)))
     (list :if (cadr tree)
           (induct-add-calls calls (caddr tree))
           (induct-add-calls calls (cadddr tree)))))
@@ -40,48 +65,119 @@
 (defun induct-empty-leaf-p (tree)
   (and (equal (car tree) :leaf) (atom (cadr tree))))
 
-; The tree of TERM, a body in F's formals: (:IF TEST TRUE FALSE) for an
-; IF whose branches hold a recursive call, otherwise (:LEAF CALLS). Calls
-; in a test belong to both branches; a lambda application is entered
-; with its formals replaced.
-(defun induct-tree (term f)
-  (cond ((k-call-p term 'if 3)
-         (let ((tests (induct-calls (cadr term) f))
-               (true (induct-tree (caddr term) f))
-               (false (induct-tree (cadddr term) f)))
-           (if (and (induct-empty-leaf-p true) (induct-empty-leaf-p false))
-               (list :leaf tests)
-             (list :if (cadr term)
-                   (induct-add-calls tests true)
-                   (induct-add-calls tests false)))))
-        ((and (consp term) (consp (car term)))
-         (induct-add-calls (induct-calls-list (cdr term) f)
-                           (induct-tree (k-subst (caddr (car term))
-                                                 (pairlis$ (cadr (car term)) (cdr term)))
-                                        f)))
-        (t (list :leaf (induct-calls term f)))))
+; TREE with each IF whose test PATH decides replaced by the branch the
+; test takes there. PATH lists (TEST . T) for a test taken true and
+; (TEST . NIL) for one taken false on the way to TREE, so that no case
+; repeats a test or holds a test and its negation.
+(defun induct-prune (tree path)
+  (if (equal (car tree) :leaf)
+      tree
+    (let ((test (cadr tree)))
+      (cond ((member-equal (cons test t) path) (induct-prune (caddr tree) path))
+            ((member-equal (cons test nil) path) (induct-prune (cadddr tree) path))
+            (t (let ((true (induct-prune (caddr tree) (cons (cons test t) path)))
+                     (false (induct-prune (cadddr tree) (cons (cons test nil) path))))
+                 (if (and (induct-empty-leaf-p true) (induct-empty-leaf-p false))
+                     (induct-leaf nil)
+                   (list :if test true false))))))))
+
+; The tree of FIRST followed by SECOND, under PATH: SECOND, with the calls
+; of each leaf of FIRST added to it, and pruned by the tests on the way
+; to that leaf, in place of the leaf.
+(defun induct-then-under (first second path)
+  (if (equal (car first) :leaf)
+      (induct-add-calls (cadr first) (induct-prune second path))
+    (let ((test (cadr first)))
+      (list :if test
+            (induct-then-under (caddr first) second (cons (cons test t) path))
+            (induct-then-under (cadddr first) second (cons (cons test nil) path))))))
+
+(defun induct-then (first second)
+  (induct-then-under first second nil))
+
+; The tree of an IF whose test, under the substitution, is TEST and
+; whose branches have the trees TRUE and FALSE, each pruned by the test.
+(defun induct-branch (test true false)
+  (induct-prune (list :if test true false) nil))
+
+; The calls of F that the walk records in TERM with no test added (to
+; record the calls, spec/logic.md, section 6): a call before the calls
+; in its arguments, the arguments in order; for a lambda application,
+; the calls in its actuals and then those in its body; for an MBE, those
+; of its logical half.
+(mutual-recursion
+ (defun induct-record (term f env)
+   (cond ((or (atom term) (k-quoted-p term)) nil)
+         ((consp (car term))
+          (append (induct-record-list (cdr term) f env)
+                  (induct-record (caddr (car term)) f
+                                 (induct-lambda-env (car term) (cdr term) env))))
+         ((induct-mbe-p term) (induct-record (cadddr term) f env))
+         (t (append (if (equal (car term) f) (list (k-subst term env)) nil)
+                    (induct-record-list (cdr term) f env)))))
+ (defun induct-record-list (terms f env)
+   (if (consp terms)
+       (append (induct-record (car terms) f env) (induct-record-list (cdr terms) f env))
+     nil)))
+
+; The tree of TERM, a body in F's formals, by the walk with the
+; ruler-extenders EXTENDERS: an IF's test is walked, when IF extends the
+; rulers, or its calls are recorded, and its branches are walked under
+; the test and its negation; a lambda's actuals are walked, when lambdas
+; extend the rulers, or their calls recorded, and then its body; another
+; call is recorded, when it calls F, and its arguments are walked, when
+; its function extends the rulers, or their calls recorded.
+(mutual-recursion
+ (defun induct-walk (term f env extenders)
+   (cond ((or (atom term) (k-quoted-p term)) (induct-leaf nil))
+         ((consp (car term))
+          (induct-then (if (induct-extends-p :lambdas extenders)
+                           (induct-walk-list (cdr term) f env extenders)
+                         (induct-leaf (induct-record-list (cdr term) f env)))
+                       (induct-walk (caddr (car term)) f
+                                    (induct-lambda-env (car term) (cdr term) env)
+                                    extenders)))
+         ((induct-mbe-p term) (induct-walk (cadddr term) f env extenders))
+         ((k-call-p term 'if 3)
+          (induct-then (if (induct-extends-p 'if extenders)
+                           (induct-walk (cadr term) f env extenders)
+                         (induct-leaf (induct-record (cadr term) f env)))
+                       (induct-branch (k-subst (cadr term) env)
+                                      (induct-walk (caddr term) f env extenders)
+                                      (induct-walk (cadddr term) f env extenders))))
+         (t (induct-then (induct-leaf (if (equal (car term) f) (list (k-subst term env)) nil))
+                         (if (induct-extends-p (car term) extenders)
+                             (induct-walk-list (cdr term) f env extenders)
+                           (induct-leaf (induct-record-list (cdr term) f env)))))))
+ (defun induct-walk-list (terms f env extenders)
+   (if (consp terms)
+       (induct-then (induct-walk (car terms) f env extenders)
+                    (induct-walk-list (cdr terms) f env extenders))
+     (induct-leaf nil))))
 
 ; The substitution of the induction variables for the call's ARGUMENTS:
 ; for each formal that the call changes, its actual, which must be a
 ; variable, bound to the argument with the formals replaced by the
 ; actuals. :BAD when an actual that changes is not a variable.
-(defun induct-substitution (formals actuals arguments bindings world)
+; SIGMA is the whole substitution of the actuals for the formals, which
+; the arguments are put under.
+(defun induct-substitution (formals actuals arguments sigma bindings world)
   (cond ((atom formals) (reverse bindings))
         ((equal (car arguments) (car formals))
-         (induct-substitution (cdr formals) (cdr actuals) (cdr arguments) bindings world))
+         (induct-substitution (cdr formals) (cdr actuals) (cdr arguments) sigma bindings
+                              world))
         ((and (k-variable-p (car actuals) world)
               (not (assoc-equal (car actuals) bindings)))
-         (induct-substitution (cdr formals) (cdr actuals) (cdr arguments)
-                              (cons (cons (car actuals)
-                                          (k-subst (car arguments)
-                                                   (pairlis$ formals actuals)))
+         (induct-substitution (cdr formals) (cdr actuals) (cdr arguments) sigma
+                              (cons (cons (car actuals) (k-subst (car arguments) sigma))
                                     bindings)
                               world))
         (t :bad)))
 
 (defun induct-substitutions (calls formals actuals world)
   (if (consp calls)
-      (let ((first (induct-substitution formals actuals (cdr (car calls)) nil world))
+      (let ((first (induct-substitution formals actuals (cdr (car calls))
+                                        (pairlis$ formals actuals) nil world))
             (rest (induct-substitutions (cdr calls) formals actuals world)))
         (if (or (equal first :bad) (equal rest :bad))
             :bad
@@ -116,15 +212,74 @@
         ((consp (car substitutions)) (car (car (car substitutions))))
         (t (induct-first-changed (cdr substitutions)))))
 
-; The measure declared for F in its statement's XARGS, in F's formals,
-; or NIL. The statement is searched for KEYWORD::MEASURE.
-(defun induct-find-measure (x)
-  (cond ((atom x) nil)
-        ((and (equal (car x) :measure) (consp (cdr x))) (cadr x))
-        (t (or (induct-find-measure (car x)) (induct-find-measure (cdr x))))))
+; The value of the keyword KEY in the XARGS of the definition of F, as
+; the checker reads a definition (NATIVE-XARGS, checker/src/admission.core):
+; the DEFUN of F, alone or in a MUTUAL-RECURSION, and its DECLARE forms
+; before the body. FOUND is NIL when no XARGS gives KEY: (MV FOUND VALUE).
+(defun induct-plist-value (args key)
+  (cond ((or (atom args) (atom (cdr args))) (mv nil nil))
+        ((equal (car args) key) (mv t (cadr args)))
+        (t (induct-plist-value (cddr args) key))))
 
+(defun induct-xargs-value (clauses key)
+  (cond ((atom clauses) (mv nil nil))
+        ((and (consp (car clauses))
+              (symbolp (car (car clauses)))
+              (equal (k-symbol-name (car (car clauses))) "XARGS"))
+         (mv-let (found value) (induct-plist-value (cdr (car clauses)) key)
+           (if found (mv found value) (induct-xargs-value (cdr clauses) key))))
+        (t (induct-xargs-value (cdr clauses) key))))
+
+(defun induct-declare-value (forms key)
+  (cond ((atom forms) (mv nil nil))
+        ((and (consp (car forms))
+              (symbolp (car (car forms)))
+              (equal (k-symbol-name (car (car forms))) "DECLARE"))
+         (mv-let (found value) (induct-xargs-value (cdr (car forms)) key)
+           (if found (mv found value) (induct-declare-value (cdr forms) key))))
+        ((stringp (car forms)) (induct-declare-value (cdr forms) key))
+        (t (mv nil nil))))
+
+; The DEFUN of F in the origin form FORM, or NIL.
+(mutual-recursion
+ (defun induct-defun-of (f form)
+   (cond ((atom form) nil)
+         ((and (symbolp (car form)) (equal (k-symbol-name (car form)) "DEFUN")
+               (consp (cdr form)) (equal (cadr form) f))
+          form)
+         ((and (symbolp (car form)) (equal (k-symbol-name (car form)) "MUTUAL-RECURSION"))
+          (induct-defun-in f (cdr form)))
+         (t nil)))
+ (defun induct-defun-in (f forms)
+   (if (consp forms)
+       (or (induct-defun-of f (car forms)) (induct-defun-in f (cdr forms)))
+     nil)))
+
+; The value after the keyword KEY anywhere in X: for an origin form that
+; is not a DEFUN, such as a record of the ground theory.
+(defun induct-find-key (x key)
+  (cond ((atom x) (mv nil nil))
+        ((and (equal (car x) key) (consp (cdr x))) (mv t (cadr x)))
+        (t (mv-let (found value) (induct-find-key (car x) key)
+             (if found (mv found value) (induct-find-key (cdr x) key))))))
+
+(defun induct-declared (f key world)
+  (let* ((form (boymoo-checker::name-origin-form f world))
+         (d (induct-defun-of f form)))
+    (cond ((and (consp d) (consp (cddr d))) (induct-declare-value (cdddr d) key))
+          (d (mv nil nil))
+          (t (induct-find-key form key)))))
+
+; The measure declared for F, in F's formals, or NIL.
 (defun induct-declared-measure (f world)
-  (induct-find-measure (boymoo-checker::name-origin-form f world)))
+  (mv-let (found value) (induct-declared f :measure world)
+    (if found value nil)))
+
+; The ruler-extenders declared for F, or NIL, as the checker reads them
+; when none is declared.
+(defun induct-declared-extenders (f world)
+  (mv-let (found value) (induct-declared f :ruler-extenders world)
+    (if found value nil)))
 
 ; The scheme of the call (F . ACTUALS): (MEASURE2 TREE), or a failure.
 ; MEASURE, in the call's variables, is the author's; when it is NIL the
@@ -138,7 +293,8 @@
         (if (not (equal (len formals) (len actuals)))
             (b-fail "the induction call has the wrong number of arguments"
                     (list (cons f actuals)))
-          (let ((tree (induct-instantiate-tree (induct-tree (cadr definition) f)
+          (let ((tree (induct-instantiate-tree (induct-walk (cadr definition) f nil
+                                                            (induct-declared-extenders f world))
                                                formals actuals world)))
             (cond ((equal tree :bad)
                    (b-fail "an argument that the recursion changes is not a distinct variable"
@@ -212,7 +368,8 @@
 
 (defun induct-candidates (refs world)
   (if (consp refs)
-      (cons (b-cite (car refs) world) (induct-candidates (cdr refs) world))
+      (cons (b-cite (car refs) world)
+            (induct-candidates (cdr refs) world))
     (if refs
         nil
       (induct-ground-candidates 1 (len (k-ground-facts world)) world))))
@@ -223,15 +380,70 @@
 (defun induct-decrease-term (measure substitution)
   (list 'acl2::o< (k-subst measure substitution) measure))
 
+; A proof of the clause TARGET, an instance of one of the facts named
+; REFS, or of a ground clause; or NIL.
+; PF, the proof of a theorem (IMPLIES A C) as cited, in its clause form,
+; by the elimination bridge, as every reference is (SPEC.md, section 7.1).
+(defun induct-clause-form (pf world)
+  (if (and (pf-p pf)
+           (consp (pf-clause pf))
+           (null (cdr (pf-clause pf)))
+           (k-call-p (car (pf-clause pf)) 'acl2::implies 2))
+      (bridge-out pf world)
+    pf))
+
+; The proofs of the facts named REFS in clause form.
+(defun induct-clause-candidates (refs world)
+  (if (consp refs)
+      (cons (induct-clause-form (b-cite (car refs) world) world)
+            (induct-clause-candidates (cdr refs) world))
+    nil))
+
+; The facts are tried as cited, then the ground clauses, then the facts
+; in clause form.
+(defun induct-decrease-instance (target refs world)
+  (or (induct-instance-of (induct-candidates refs world) target world)
+      (and refs
+           (induct-instance-of (induct-candidates nil world) target world))
+      (and refs
+           (induct-instance-of (induct-clause-candidates refs world) target world))))
+
+; The conjuncts of the rulers RULERS, each conjunction (IF A B 'NIL)
+; split into its conjuncts.
+(defun induct-ruler-conjuncts (rulers)
+  (if (consp rulers)
+      (append (k-conjuncts (car rulers)) (induct-ruler-conjuncts (cdr rulers)))
+    nil))
+
+; PF, whose clause holds the negations of the conjuncts of RULERS, with
+; the negation of each ruler that is a conjunction made from them by the
+; introduction bridge's cuts (BRIDGE-HYPOTHESIS).
+(defun induct-join-rulers (pf rulers world)
+  (if (and (consp rulers) (pf-p pf))
+      (induct-join-rulers (if (k-and-p (car rulers))
+                              (bridge-hypothesis pf (car rulers) world)
+                            pf)
+                          (cdr rulers) world)
+    pf))
+
 ; A proof of ((O< m/s m) ¬RULERS...), an instance of one of the facts
-; named REFS or, when REFS is NIL, of a ground clause; or a failure.
+; named REFS or, when REFS is NIL, of a ground clause; or a failure. A
+; ruler that is a conjunction may be given by its conjuncts: the fact's
+; clause may then hold the negations of some of them in its place, each
+; ruler whole or by its conjuncts (SPEC.md, section 9.2).
 (defun induct-decrease (measure substitution rulers refs world)
-  (let* ((target (cons (induct-decrease-term measure substitution)
-                       (k-negate-all rulers)))
-         (found (or (induct-instance-of (induct-candidates refs world) target world)
-                    (and refs
-                         (induct-instance-of (induct-candidates nil world) target world)))))
+  (let* ((d (induct-decrease-term measure substitution))
+         (target (cons d (k-negate-all rulers)))
+         (found (induct-decrease-instance target refs world)))
     (or found
+        (let* ((split (cons d (append (k-negate-all rulers)
+                                      (k-negate-all (induct-ruler-conjuncts rulers)))))
+               (found (and (not (equal split target))
+                           (induct-decrease-instance split refs world)))
+               (joined (and found (induct-join-rulers found rulers world))))
+          (and (pf-p joined)
+               (k-included-p (pf-clause joined) target)
+               joined))
         (b-fail "no fact proves the measure's decrease" target))))
 
 ; From DECREASE, a proof of ((O< m/s m) ¬RULERS...), a proof of
@@ -313,6 +525,44 @@
                      (car (induct-merge tree (induct-case-bridges case-pfs phi world)
                                         world))
                      phi measure (induct-all-substitutions tree) world)))))
+
+; For a draft whose case proofs CASE-PFS hold holes (structured/SPEC.md,
+; section 12.3): the cases bridged to PHI and merged on their rulers,
+; every case kept, without rule 8, whose step premise cannot
+; carry the holes' literals. The statement is skipped; the merged proof
+; carries the cases' finished steps, which are written as lemmas and
+; checked. When the merge fails, the hole ((NOT PHI) PHI) stands for the
+; whole induction.
+; PF with the literal L added to its clause, by weakening, when it does
+; not hold it.
+(defun induct-with-literal (pf l world)
+  (if (or (not (pf-p pf)) (k-position l (pf-clause pf)))
+      pf
+    (b-weaken pf (append (pf-clause pf) (list l)) world)))
+
+; INDUCT-MERGE for a draft: each proof is first weakened to hold its
+; ruler literal, so that the merge keeps every case and the steps of
+; each are written.
+(defun induct-merge-all (tree pfs world)
+  (if (equal (car tree) :leaf)
+      (cons (car pfs) (cdr pfs))
+    (let* ((true (induct-merge-all (caddr tree) pfs world))
+           (false (induct-merge-all (cadddr tree) (cdr true) world))
+           (test (cadr tree)))
+      (cons (b-case-merge (induct-with-literal (car true) (k-negate test) world)
+                          (induct-with-literal (car false) test world)
+                          test world)
+            (cdr false)))))
+
+(defun induct-finish-with-holes (phi tree case-pfs world)
+  (let ((merged (if (and (not (b-first-failure case-pfs))
+                         (equal (len case-pfs) (len (induct-cases tree))))
+                    (car (induct-merge-all tree (induct-case-bridges case-pfs phi world)
+                                           world))
+                  nil)))
+    (if (pf-p merged)
+        merged
+      (b-hyp-equation phi world))))
 
 ; == Termination by count certificates ==
 

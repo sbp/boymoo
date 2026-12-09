@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+(defun PAIR-WITH (X Y) ((LAMBDA (Z X) (CONS X Z)) (CAR Y) X))
+
+(defthm PAIR-WITH-RENAMED
+  (EQUAL (PAIR-WITH A B) ((LAMBDA (W A) (CONS A W)) (CAR B) A))
+  KEYWORD::RULE-CLASSES NIL)

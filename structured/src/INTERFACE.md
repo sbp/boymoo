@@ -293,7 +293,9 @@ standard input, fields as in `compiler/frame.sh`, in this order:
 5. the prelude statements (`structured/prelude/prelude.statements`);
 6. the prelude proofs (`structured/prelude/prelude.proofs`);
 7. the book's statements;
-8. the structured source.
+8. the structured source;
+9. the books' macro definitions (`structured/SPEC.md`, section 4.1),
+   empty when none are given.
 
 The world for the book is the ground theory, then the library with its
 proofs, then the prelude with its proofs, each checked by the checker's

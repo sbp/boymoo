@@ -1,0 +1,9 @@
+;; expect: name ptest 1
+;; A macro definition with more than a documentation string before its
+;; template is not a template macro.
+
+(in-package "ACL2")
+
+(proof ptest
+  (assume a (bo x))
+  (show (consp x) :by a))

@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+(defun P (X) (CONSP X))
+
+(defthm TRANSFER
+  (IMPLIES (IF (EQUAL A B) (P A) (QUOTE NIL)) (P B))
+  KEYWORD::RULE-CLASSES NIL)

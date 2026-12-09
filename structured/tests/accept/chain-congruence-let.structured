@@ -1,0 +1,7 @@
+;; A chain step whose ==> link needs the second attempt (SPEC.md,
+;; section 7.9).
+
+(in-package "ACL2")
+
+(proof ptest
+  (calc (equal a b) ==> (:congruence) (equal (let ((u a)) (car u)) (car b))))

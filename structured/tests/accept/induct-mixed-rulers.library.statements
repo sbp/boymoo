@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+(defun MIXF (X A B) (IF (IF (SYMBOLP A) (CONSP X) (QUOTE NIL)) (IF (IF (CONSP (CDR X))
+        (INTEGERP B) (QUOTE NIL)) (MIXF (CDR (CDR X)) A B) X) X))
+(defthm DEC-MIX (IMPLIES (IF (NOT (O< (ACL2-COUNT (CDR (CDR X))) (ACL2-COUNT X))) (CONSP (CDR
+          X)) (QUOTE NIL)) (NOT (IF (SYMBOLP A) (CONSP X) (QUOTE NIL)))) KEYWORD::RULE-CLASSES
+  NIL)

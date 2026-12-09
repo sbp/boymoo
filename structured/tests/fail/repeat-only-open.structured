@@ -1,0 +1,7 @@
+;; expect: syntax ptest 1
+;; :repeat belongs only to :open.
+
+(in-package "ACL2")
+
+(proof ptest
+  (show (equal x x) :by (:rewrite :repeat)))
