@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; The source side uses the document W and the list P of function
+; names. The target side obtains both instructions and data from
+; the bytes of KC-MAIN applied to the Core text S.
+(defun KUT-CALL (W P X)
+  (KUE-CALL (KUT-INDEX W P) (CONS X (QUOTE NIL))))
+
+(defun KUT-EVAL (H X W P V Q)
+  (KRX-EVAL H (KUT-CALL W P X) (KUT-PROGRAM W P V) Q))
+
+(defun KUT-KEYS (H X W P V Q)
+  (KRX-KEYS H (KUT-CALL W P X) (KUT-PROGRAM W P V) Q (QUOTE NIL)))
+
+(defun KUT-PATH (H X W P V Q)
+  (KRX-PATH H (KUT-CALL W P X) (KUT-PROGRAM W P V) Q))
+
+(defun KUT-DONE (H X W P V Q)
+  (KRX-DONE H (KUT-CALL W P X) (KUT-PROGRAM W P V) Q (QUOTE NIL)))
+
+(defthm KUT-EXECUTE
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P Q) (CONSP (KUT-EVAL H X W P V Q)) (QUOTE NIL))
+    (EQUAL (KHM-RUN (KUT-KEYS H X W P V Q) (QUOTE 0) (CONS X (QUOTE NIL)) (KC-MAIN S) V Q)
+           (KUT-EVAL H X W P V Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-REFUSE
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P Q) (CONSP (KUT-PATH H X W P V Q)) (QUOTE NIL))
+    (EQUAL (KHF-EXPLAIN (KUT-DONE H X W P V Q) (KUT-PATH H X W P V Q)
+                        (QUOTE 0) (CONS X (QUOTE NIL)) (KC-MAIN S) V Q)
+           (KHF-LABELS (KUT-PATH H X W P V Q))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-FRAMES
+  (IMPLIES (KUT-GIVEN N D S W P Q)
+           (KFW-TABLE (KFI-FUNCTIONS (KC-MAIN S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-IMPORTS
+  (IMPLIES
+    (KUT-GIVEN N D S W P Q)
+    (EQUAL (KFP-PACKAGES (KC-MAIN S) V)
+           (IF (KRD-PACKAGES (KRD-STATE N D S))
+               (KFP-SOURCE (KRC-PACKAGES W) V (QUOTE NIL))
+               (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

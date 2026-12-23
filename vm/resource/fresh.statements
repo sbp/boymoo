@@ -1,0 +1,40 @@
+(in-package "ACL2")
+
+; Distinct list tags keep different chains apart. Within one chain,
+; the suffix identifying a new cell is longer than every old suffix.
+(defun KRO-OUTSIDE (K TAG X)
+  (IF (CONSP K)
+      (IF (EQUAL (CAR K) TAG)
+          (IF (< (K-SIZE X) (K-SIZE (CDR K))) (QUOTE T) (QUOTE NIL))
+        (QUOTE T))
+    (QUOTE T)))
+
+(defthm KRO-DESCEND
+  (IMPLIES (IF (CONSP X) (KRO-OUTSIDE K TAG X) (QUOTE NIL))
+           (KRO-OUTSIDE K TAG (CDR X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-FREE
+  (IMPLIES (IF (KRO-OUTSIDE K TAG X) (KH-FRESH K H) (QUOTE NIL))
+           (KH-FRESH K (KR-CHAIN TAG X H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KRO-AVAILABLE (TAG X H)
+  (IF (CONSP X)
+      (IF (KH-FRESH (CONS TAG X) H)
+          (KRO-AVAILABLE TAG (CDR X) H)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KRO-CHAIN
+  (IMPLIES (IF (KH-ORDERED H) (KRO-AVAILABLE TAG X H) (QUOTE NIL))
+           (KH-ORDERED (KR-CHAIN TAG X H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-HEAP
+  (KH-ORDERED (KR-HEAP FULL A B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-FINAL
+  (KH-ORDERED (CONS (KX-OBJECT (QUOTE 1) BYTES) (KR-HEAP FULL A B)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,191 @@
+(in-package "ACL2")
+
+; A history has one row at each instruction. The input allocation
+; precedes the first instruction. The final row precedes the last return.
+(defun KG-COST (ROWS S)
+  (CONS (CAR (KV-ACCOUNT ROWS S))
+        (CAR (CDR (KV-ACCOUNT ROWS S)))))
+
+(defun KG-ROW (STACK FRESH ROOTS)
+  (CONS STACK (CONS FRESH ROOTS)))
+
+(defun KG-ONE (STACK H COST)
+  (CONS (BINARY-+ (QUOTE 1) (CAR COST))
+        (KA-HIGH (BINARY-+ STACK (KX-TOTAL H)) (CDR COST))))
+
+(defthm KG-FIRST
+  (EQUAL (KG-COST (CONS (KG-ROW STACK FRESH ROOTS) ROWS) S)
+         (KG-ONE STACK (KH-JOIN FRESH (CAR S))
+                 (KG-COST ROWS (KY-CHECK (KH-JOIN FRESH (CAR S)) ROOTS (CDR S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The register values can change between allocations.
+; No roots are needed by the observation if the heap is below threshold.
+(defun KG-WAIT (CODE ROWS)
+  (IF (CONSP CODE)
+      (CONS (KG-ROW (QUOTE 88) (QUOTE NIL) (QUOTE NIL))
+            (KG-WAIT (CDR CODE) ROWS))
+    ROWS))
+
+(defun KG-LATER (N COST)
+  (CONS (BINARY-+ N (CAR COST)) (CDR COST)))
+
+(defthm KG-SPACE
+  (IMPLIES (KR-PASS H R)
+           (< (KX-TOTAL H) (CDR (KY-CHECK H R LIMIT))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KG-READY (S)
+  (IF (CONSP S) (IF (< (KX-TOTAL (CAR S)) (CDR S)) (QUOTE T) (QUOTE NIL)) (QUOTE NIL)))
+
+(defthm KG-READY-AFTER
+  (IMPLIES (KR-PASS H R)
+           (KG-READY (KY-CHECK H R LIMIT)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KG-PAUSE
+  (IMPLIES (IF (KG-READY S)
+               (NOT (< (CDR (KG-COST ROWS S)) (KY-USED (CAR S))))
+             (QUOTE NIL))
+           (EQUAL (KG-COST (KG-WAIT CODE ROWS) S)
+                  (KG-LATER (K-SIZE CODE) (KG-COST ROWS S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; During a loop block only its penultimate instruction allocates.
+; The resulting record appears in the row of the transfer. There
+; is one waiting row for each of the other instruction starts.
+(defun KG-BLOCK (CODE OBJECT ROOTS ROWS)
+  (KG-WAIT (CDR CODE)
+           (CONS (KG-ROW (QUOTE 88) (CONS OBJECT (QUOTE NIL)) ROOTS)
+                 ROWS)))
+
+(defthm KG-BLOCK-COST
+  (IMPLIES
+   (IF (KG-READY S)
+       (IF (ACL2-NUMBERP (CAR (CDR OBJECT)))
+           (< (QUOTE 0) (CAR (CDR OBJECT))) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KG-COST (KG-BLOCK CODE OBJECT ROOTS ROWS) S)
+          (KG-LATER
+           (K-SIZE (CDR CODE))
+           (KG-ONE (QUOTE 88) (CONS OBJECT (CAR S))
+                   (KG-COST ROWS (KY-CHECK (CONS OBJECT (CAR S)) ROOTS (CDR S)))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The caller has one more return after the final loop block.
+(defun KG-END (FULL)
+  (CONS (KG-ROW (K-FRAME (QUOTE 3)) (QUOTE NIL) (KY-REGS FULL (QUOTE NIL) (QUOTE (1))))
+        (QUOTE NIL)))
+
+(defthm KG-RETURN
+  (EQUAL (KG-COST (KG-END FULL) S)
+         (CONS (QUOTE 1) (KA-HIGH (KY-SMALL (CAR S)) (QUOTE 0))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KG-EXIT (FULL A B)
+  (KG-BLOCK (K-EXIT-CODE) (KX-OBJECT (QUOTE 1) B)
+            (KY-REGS FULL A (QUOTE (1))) (KG-END FULL)))
+
+(defthm KG-FINAL
+  (IMPLIES
+   (IF (KG-READY S)
+       (IF (EQUAL (CAR S) (KR-HEAP FULL A B))
+           (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KG-COST (KG-EXIT FULL A B) S)
+          (CONS (QUOTE 5) (KY-USED (CONS (KX-OBJECT (QUOTE 1) B) (CAR S))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The rows use the actual trace, the tagged live registers and the
+; transferred arguments returned by the register interpreter.
+(defun KG-CELL (RESULT)
+  (KR-CELL (QUOTE 1) (KF-CONSED (CDR (CDR RESULT)))))
+
+(defun KG-SHUT (FULL RESULT)
+  (KG-BLOCK (CAR RESULT)
+            (KX-OBJECT (QUOTE 1) (KF-STRING RESULT))
+            (KY-REGS FULL (CAR (CDR (CDR (CDR RESULT)))) (QUOTE (1)))
+            (KG-END FULL)))
+
+(defun KG-TRACE (FUEL FULL ARGS)
+  (IF (KF-TAILP (KF-PASS ARGS))
+      (IF (CONSP FUEL)
+          (KG-BLOCK (CAR (KF-PASS ARGS)) (KG-CELL (KF-PASS ARGS))
+                    (KF-ROOTS FULL (CDR (CDR (KF-PASS ARGS))))
+                    (KG-TRACE (CDR FUEL) FULL (KF-SEND (KF-PASS ARGS))))
+        (QUOTE NIL))
+    (KG-SHUT FULL (KF-PASS ARGS))))
+
+(defun KG-LOOP (FULL X A)
+  (KG-TRACE X FULL (CONS X (CONS A (QUOTE NIL)))))
+
+(defthm KG-BEGIN
+  (IMPLIES
+   (CONSP X)
+   (EQUAL (KG-LOOP FULL X A)
+          (KG-BLOCK (K-STEP-CODE)
+                    (KR-CELL (QUOTE 1) (KY-ACC X A))
+                    (KY-REGS FULL (KY-ACC X A) (KY-EXTRA X A))
+                    (KG-LOOP FULL (CDR X) (KY-ACC X A)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KG-FINISH
+  (IMPLIES (NOT (CONSP X))
+           (EQUAL (KG-LOOP FULL X A) (KG-EXIT FULL A (KZ-STRING A))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The block interpreter counts the caller return in its entry trace.
+; The history includes that return after the loop instead.
+(defthm KG-AGREEMENT
+  (IMPLIES
+   (IF (KG-READY S)
+       (IF (EQUAL (CAR S) (KR-HEAP FULL A B))
+           (IF (EQUAL B (KZ-STRING (K-FINISH X A)))
+               (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KG-COST (KG-LOOP FULL X A) S)
+          (KG-LATER (QUOTE 1) (KY-WALK FULL X A B S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The two caller rows that precede the loop are the input conversion
+; and the call. Its return is the last row of KG-LOOP.
+(defun KG-CALL (X)
+  (CONS (KG-ROW (K-FRAME (QUOTE 3))
+                (KR-CHAIN (QUOTE 0) X (QUOTE NIL)) (KY-REGS X (QUOTE NIL) (QUOTE NIL)))
+        (KG-LOOP X X (QUOTE NIL))))
+
+(defun KG-START (X B)
+  (CONS (KG-ROW (K-FRAME (QUOTE 3))
+                (KR-HEAP (QUOTE NIL) (QUOTE NIL) B)
+                (KY-REGS (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))
+        (KG-CALL X)))
+
+(defun KG-HISTORY (S)
+  (KG-START (CAR (KF-SEND (KF-ENTER S))) (K-STORAGE S)))
+
+(defun KG-INITIAL NIL
+  (CONS (QUOTE NIL) (QUOTE 8388608)))
+
+(defthm KG-ENTRY
+  (EQUAL (KG-COST (KG-START X B) (KG-INITIAL))
+         (KG-ONE (K-FRAME (QUOTE 3)) (KR-HEAP (QUOTE NIL) (QUOTE NIL) B)
+                 (KG-ONE (K-FRAME (QUOTE 3)) (KY-CONVERT X B)
+                         (KG-COST (KG-LOOP X X (QUOTE NIL)) (KY-ENTER X B)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KG-EQUIVALENT
+  (EQUAL (KG-COST (KG-HISTORY S) (KG-INITIAL)) (KY-PROGRAM S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The observations are the first two fields of the general account.
+(defthm KG-PROGRAM-EXACT
+  (EQUAL (CONS (CAR (KV-RUN (KG-HISTORY S))) (CAR (CDR (KV-RUN (KG-HISTORY S)))))
+         (CONS
+          (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE (K-CHARS S))))
+          (BINARY-+
+           (BINARY-+ (QUOTE 88) (BINARY-+ (K-STORAGE S) (K-STORAGE S)))
+           (BINARY-* (QUOTE 32) (K-SIZE (K-CHARS S))))))
+  KEYWORD::RULE-CLASSES NIL)

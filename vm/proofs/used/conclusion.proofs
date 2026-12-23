@@ -1,0 +1,4 @@
+; Two theorems that state a character. The language of structured proofs
+; cannot write one, so each rewrites its name in the theorem before.
+(by (5 KCF-MARK KCF-REPORTS (1 2 2)))
+(by (5 KCF-INITIAL KCF-ACCEPTS (1 2 2)))

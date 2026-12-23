@@ -1,0 +1,53 @@
+(in-package "ACL2")
+
+; A non-tail fragment may end with a branch to its continuation.
+; Closing a function requires that every target denote a row.
+(defun KFC-ENTRY (C TAIL)
+  (IF TAIL (CONSP C) (QUOTE T)))
+
+(defun KFC-HIT (C PC J TAIL)
+  (IF (CONSP C)
+      (IF (EQUAL PC J) (QUOTE T)
+        (KFC-HIT (CDR C) (BINARY-+ (QUOTE 1) PC) J TAIL))
+    (IF TAIL (QUOTE NIL) (EQUAL PC J))))
+
+(defun KFC-ROW (R C PC TAIL)
+  (IF (EQUAL (CAR R) (QUOTE "brnil"))
+      (KFC-HIT C PC (CAR (CDR (CDR R))) TAIL)
+    (IF (EQUAL (CAR R) (QUOTE "jmp"))
+        (KFC-HIT C PC (CAR (CDR R)) TAIL)
+      (QUOTE T))))
+
+(defun KFC-LINKS (C PC TAIL)
+  (IF (CONSP C)
+      (IF (KFC-ROW (CAR C) (CDR C) (BINARY-+ (QUOTE 1) PC) TAIL)
+          (KFC-LINKS (CDR C) (BINARY-+ (QUOTE 1) PC) TAIL)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KFC-CLOSED (C)
+  (IF (CONSP C)
+      (IF (CONSP (CDR C))
+          (KFC-CLOSED (CDR C))
+        (IF (MEMBER-EQUAL (CAR (CAR C)) (QUOTE ("tail" "ret" "trap"))) (QUOTE T) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defun KFC-LEGAL (C PC TAIL)
+  (IF (KFC-LINKS C PC TAIL)
+      (IF TAIL (KFC-CLOSED C) (QUOTE T))
+    (QUOTE NIL)))
+
+(defun KFC-OK (R PC TAIL)
+  (KFC-LEGAL (KLC-C R) PC TAIL))
+
+(defthm KFC-ADDRESS
+  (IMPLIES
+   (IF (ACL2-NUMBERP PC) (KFC-ENTRY K TAIL) (QUOTE NIL))
+   (KFC-HIT (KZ-APPEND C K) PC (KLI-END PC C) TAIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFC-PRESERVE
+  (IMPLIES
+   (IF (KFC-HIT C PC J OLD) (KFC-ENTRY K TAIL) (QUOTE NIL))
+   (KFC-HIT (KZ-APPEND C K) PC J TAIL))
+  KEYWORD::RULE-CLASSES NIL)

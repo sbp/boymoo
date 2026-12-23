@@ -1,0 +1,155 @@
+(in-package "ACL2")
+
+(termination kcu-ops :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma kcu-absent
+  (kcu-op nil)
+  (have eq (equal (kcu-op nil) t) :by (:eval))
+  (show (kcu-op nil) :by (krv-assert eq)))
+
+(lemma kcu-assoc
+  (implies (kcu-ops xs) (kcu-op (cdr (assoc-equal f xs))))
+  (induct (kcu-ops xs)
+    (case (endp xs)
+      (assume ok (kcu-ops xs))
+      (show (kcu-op (cdr (assoc-equal f xs))) :by (assoc-equal kcu-absent)))
+    (case (and (not (endp xs)) (not (kcu-op (cdar xs))))
+      (assume ok (kcu-ops xs))
+      (have bad (not (kcu-ops xs)) :by (calc (not (kcu-ops xs)) = (:open not kcu-ops) t))
+      (show (kcu-op (cdr (assoc-equal f xs))) :by (:prop ok bad)))
+    (case (and (not (endp xs)) (kcu-op (cdar xs)))
+      (assume ih (implies (kcu-ops (cdr xs)) (kcu-op (cdr (assoc-equal f (cdr xs)))))
+              ok (kcu-ops xs))
+      (have tl (kcu-ops (cdr xs)) :by (ok kcu-ops))
+      (have old (kcu-op (cdr (assoc-equal f (cdr xs)))) :by (ih tl))
+      (cases
+        (case (equal f (caar xs))
+          (assume current (kcu-op (cdar xs)))
+          (show (kcu-op (cdr (assoc-equal f xs))) :by (assoc-equal current)))
+        (case (not (equal f (caar xs)))
+          (show (kcu-op (cdr (assoc-equal f xs))) :by (assoc-equal old)))))))
+
+(lemma kcu-table
+  (kcu-ops (kfx-table t))
+  (have eq (equal (kcu-ops (kfx-table t)) t) :by (:eval))
+  (show (kcu-ops (kfx-table t)) :by (krv-assert eq)))
+
+(proof kcu-primitive
+  (have op (kcu-op (cdr (assoc-equal f (kfx-table t)))) :by (kcu-assoc kcu-table))
+  (have eq (equal (kc-op f) (cdr (assoc-equal f (kfx-table t)))) :by (kc-op kfx-table))
+  (show (kcu-op (kc-op f)) :by (eq op)))
+
+(lemma kcu-depth
+  (implies (kcp-input d m x) (consp d))
+  (assume input (kcp-input d m x))
+  (assume out (not (consp d)))
+  (show (not (kcp-input d m x)) :by (calc (not (kcp-input d m x)) = (kcp-input not) t)))
+
+(lemma kcu-empty
+  (implies (and (kcp-input d t xs) (endp xs))
+           (equal (car (kln-plan d t xs w c)) nil))
+  (assume input (kcp-input d t xs) end (endp xs))
+  (have depth (consp d) :by ((:instance kcu-depth (m t) (x xs)) input))
+  (show (equal (car (kln-plan d t xs w c)) nil) :by (:open kln-plan :then depth end car-cons)))
+
+(lemma kcu-pair
+  (implies (and (consp d) (not (endp xs)))
+           (equal (kln-plan d t xs w c)
+                  (kln-each (kln-plan (cdr d) nil (car xs) w c)
+                            (kln-plan (cdr d) t (cdr xs) w
+                                      (cdr (kln-plan (cdr d) nil (car xs) w c))))))
+  (assume depth (consp d) head (not (endp xs)))
+  (show (equal (kln-plan d t xs w c)
+               (kln-each (kln-plan (cdr d) nil (car xs) w c)
+                         (kln-plan (cdr d) t (cdr xs) w
+                                   (cdr (kln-plan (cdr d) nil (car xs) w c)))))
+        :by kln-plan))
+
+(proof kcu-one
+  (assume input (kcp-input d t xs) ne (consp xs) end (endp (cdr xs)))
+  (abbrev ?d (cdr d) ?a (kln-plan ?d nil (car xs) w c)
+          ?b (kln-plan ?d t (cdr xs) w (cdr ?a)) ?r (kln-plan d t xs w c)
+          ?i (kcp-input ?d nil (car xs)) ?j (kcp-input ?d t (cdr xs)))
+  (have depth (consp d) :by ((:instance kcu-depth (m t) (x xs)) input))
+  (have pair (not (endp xs)) :by (calc (not (endp xs)) = (:open not endp atom :repeat) t))
+  (have both (klv-both ?i ?j) :by (input kcp-input depth pair))
+  (have tail ?j :by ((:instance klv-second (a ?i)) both))
+  (have nils (equal (car ?b) nil) :by (kcu-empty tail end))
+  (have eq (equal ?r (kln-each ?a ?b)) :by (kcu-pair depth pair))
+  (have one (equal (car ?r) (cons (car ?a) nil))
+        :by (calc (car ?r) = eq (car (kln-each ?a ?b))
+                  = (:open kln-each :then car-cons nils) (cons (car ?a) nil)))
+  (show (equal (car ?r) (cons (caar ?r) nil)) :by (:open :then one car-cons)))
+
+(lemma kcu-later
+  (implies (kxs-all (cdr c) p)
+           (kxs-all (cddr (kln-plan d m x w c)) p))
+  (assume queue (kxs-all (cdr c) p))
+  (have gen (kfx-result (if m t nil) (kln-plan d m x w c) p) :by (kfx-plan queue))
+  (show (kxs-all (cddr (kln-plan d m x w c)) p) :by (gen kfx-result)))
+
+(lemma kcu-ready
+  (implies
+    (and (kc-op f) (kcu-arity f xs) (kcp-input d t xs))
+    (klx-ready (kc-op f) (car (kln-plan d t xs w c)) nil))
+  (assume found (kc-op f) arity (kcu-arity f xs) input (kcp-input d t xs))
+  (abbrev ?op (kc-op f) ?a (car (kln-plan d t xs w c)) ?g (klx-ready ?op ?a nil))
+  (cases
+    (case (kcu-unary (kc-op f))
+      (assume unary (kcu-unary ?op))
+      (have ne (consp xs) :by (arity kcu-arity unary))
+      (have end (endp (cdr xs)) :by (arity kcu-arity unary))
+      (have one (equal ?a (list (car ?a))) :by (kcu-one input ne end))
+      (have addr (equal (klr-leaf -1 nil) -1) :by (:eval))
+      (have test (if (equal ?op "atom") t (equal ?op "not")) :by (unary kcu-unary))
+      (have eq (equal ?g (equal ?a (list (car ?a))))
+            :by (:open klx-ready :then test addr "equal-same"))
+      (show ?g :by ((:instance ksd-equal-true (x ?g) (y (equal ?a (list (car ?a))))) eq one)))
+    (case (not (kcu-unary (kc-op f)))
+      (assume other (not (kcu-unary ?op)))
+      (have op (kcu-op ?op) :by kcu-primitive)
+      (have valid (klg-op ?op) :by (op kcu-op found))
+      (have nonum (not (acl2-numberp ?op)) :by (op kcu-op found))
+      (have typed (kfx-name ?op) :by kfx-primitive)
+      (have name (klw-name ?op) :by (typed kfx-name))
+      (have no (not (if (equal ?op "atom") t (equal ?op "not"))) :by (other kcu-unary))
+      (have eq (equal ?g (not (acl2-numberp ?op)))
+            :by (:open klx-ready :then no name valid))
+      (show ?g :by ((:instance ksd-equal-true (x ?g) (y (not (acl2-numberp ?op)))) eq nonum)))))
+
+(lemma kcu-user
+  (implies (and (not (kc-op f)) (kxs-all (cdr c) p))
+           (kln-legal f a w c nil))
+  (assume ordinary (not (kc-op f)) queue (kxs-all (cdr c) p))
+  (abbrev ?id (kln-number f c) ?g (kln-legal f a w c nil))
+  (cases
+    (case (kc-get f (car w))
+      (have int (integerp (mv-nth 0 (kc-id f (cdr c)))) :by ((:instance kfx-id (p p)) queue))
+      (have i (integerp ?id) :by (kln-number int))
+      (have num (acl2-numberp ?id) :by (krv-number i))
+      (have type (kfx-name ?id) :by ((:instance kfx-number (p p)) queue))
+      (have name (klw-name ?id) :by (type kfx-name))
+      (have eq (equal ?g (klw-name ?id)) :by (:open kln-legal :then ordinary num))
+      (show ?g :by ((:instance ksd-equal-true (x ?g) (y (klw-name ?id))) eq name)))
+    (case (not (kc-get f (car w)))
+      (show ?g :by (calc ?g = (:open kln-legal :then ordinary) t)))))
+
+(proof kcu-legal
+  (assume queue (kxs-all (cdr c) p) input (kcp-input d t (cdr x))
+          arity (kcu-arity (kc-target (car x) (cdr w)) (cdr x)))
+  (abbrev ?f (kc-target (car x) (cdr w)) ?plan (kln-plan d t (cdr x) w c)
+          ?a (car ?plan) ?q (cdr ?plan)
+          ?g (klv-legal x w (klv-actuals d x w c) nil))
+  (have eq (equal ?g (kln-legal ?f ?a w ?q nil)) :by (:open klv-legal klv-actuals))
+  (cases
+    (case (kc-op (kc-target (car x) (cdr w)))
+      (assume op (kc-op ?f))
+      (have ready (klx-ready (kc-op ?f) ?a nil) :by (kcu-ready op arity input))
+      (have same (equal ?g (klx-ready (kc-op ?f) ?a nil)) :by (eq kln-legal op))
+      (show ?g :by ((:instance ksd-equal-true (x ?g) (y (klx-ready (kc-op ?f) ?a nil))) same ready)))
+    (case (not (kc-op (kc-target (car x) (cdr w))))
+      (assume user (not (kc-op ?f)))
+      (have more (kxs-all (cdr ?q) p) :by (kcu-later queue))
+      (have legal (kln-legal ?f ?a w ?q nil) :by ((:instance kcu-user (p p)) user more))
+      (show ?g :by ((:instance ksd-equal-true (x ?g) (y (kln-legal ?f ?a w ?q nil))) eq legal)))))

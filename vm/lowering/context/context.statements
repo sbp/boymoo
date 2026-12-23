@@ -1,0 +1,281 @@
+(in-package "ACL2")
+(set-ignore-ok T)
+
+; These helpers do not return a function directory.
+(defchoose KC-BIND (R) (PARAMS ARGS ENV) (EQUAL R R))
+(defchoose KC-VALUES (R) (XS) (EQUAL R R))
+(defchoose KC-CONSTANT (R) (X P) (EQUAL R R))
+(defchoose KC-LET (R) (X MULTIPLE) (EQUAL R R))
+
+(defun KSC-GOOD (D P C) (IF (KXS-PLAN D (CDR C) P) (QUOTE T) (QUOTE NIL)))
+
+(defun KSC-FAIL (D P C Y)
+  (IF (EQUAL (KSC-GOOD D P C) (QUOTE T))
+    (NOT (EQUAL (KSC-GOOD D P Y) (QUOTE T))) (QUOTE NIL)))
+
+; Each recursive edge consumes one element of FUEL. The entry
+; selects the list of arguments when MANY is true and an expression
+; otherwise. An exhausted bound passes the compilation context through.
+(defun KSC-RUN (FUEL MANY X E H TAIL W C PC)
+  (IF (CONSP FUEL)
+    (IF MANY
+      (IF (ENDP X)
+        (CONS (QUOTE NIL) (CONS (QUOTE NIL) (CONS H (CONS C (QUOTE NIL)))))
+        ((LAMBDA (MV PC W H E X FUEL)
+           ((LAMBDA (R FIRST C1 PC W H E X FUEL)
+              ((LAMBDA (MV FIRST R FUEL)
+                 ((LAMBDA (RS REST N C2 FIRST R FUEL)
+                    (CONS
+                      (CONS R RS)
+                      (CONS (KZ-APPEND FIRST REST) (CONS N (CONS C2 (QUOTE NIL))))))
+                  (MV-NTH (QUOTE 0) MV)
+                  (MV-NTH (QUOTE 1) MV)
+                  (MV-NTH (QUOTE 2) MV)
+                  (MV-NTH (QUOTE 3) MV) FIRST R FUEL))
+               (KSC-RUN
+                 (CDR FUEL) (QUOTE T)
+                 (CDR X) E
+                 (IF (EQUAL R H) (BINARY-+ (QUOTE 1) H) H) (QUOTE NIL) W C1
+                 (BINARY-+ PC (LEN FIRST))) FIRST R FUEL))
+            (MV-NTH (QUOTE 0) MV)
+            (MV-NTH (QUOTE 1) MV)
+            (MV-NTH (QUOTE 2) MV) PC W H E X FUEL))
+         (KSC-RUN (CDR FUEL) (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC) PC W H E X FUEL))
+      ((LAMBDA (F PC W H TAIL C E X FUEL)
+         (IF (ATOM X)
+           ((LAMBDA (R C TAIL FUEL)
+              (CONS R (CONS (KC-RETURN R TAIL) (CONS C (QUOTE NIL)))))
+            (CDR (KX-ASSOC X E)) C TAIL FUEL)
+           (IF (EQUAL F (QUOTE "COMMON-LISP::QUOTE"))
+             ((LAMBDA (MV TAIL C FUEL)
+                ((LAMBDA (I P TAIL C FUEL)
+                   ((LAMBDA (R C P TAIL FUEL)
+                      (CONS R
+                        (CONS (KC-RETURN R TAIL) (CONS (CONS P (CDR C)) (QUOTE NIL)))))
+                    (BINARY-+ (QUOTE -1) (UNARY-- I)) C P TAIL FUEL))
+                 (MV-NTH (QUOTE 0) MV)
+                 (MV-NTH (QUOTE 1) MV) TAIL C FUEL))
+              (KC-CONSTANT (CAR (CDR X)) (CAR C)) TAIL C FUEL)
+             (IF (EQUAL F (QUOTE "COMMON-LISP::IF"))
+               ((LAMBDA (MV X E H TAIL W PC FUEL)
+                  ((LAMBDA (S TEST C1 X E H TAIL W PC FUEL)
+                     ((LAMBDA (START S TEST C1 W TAIL H E X FUEL)
+                        ((LAMBDA (MV START TEST S W E X H TAIL FUEL)
+                           ((LAMBDA (A YES C2 START TEST S W E X H TAIL FUEL)
+                              ((LAMBDA (LEFT X E H W C2 S TEST TAIL START FUEL)
+                                 ((LAMBDA (OTHER TEST S LEFT C2 W TAIL H E X FUEL)
+                                    ((LAMBDA (MV OTHER LEFT S TEST H TAIL FUEL)
+                                       ((LAMBDA (B NO C3 OTHER LEFT S TEST H TAIL FUEL)
+                                          ((LAMBDA (RIGHT H TEST S LEFT C3 OTHER TAIL FUEL)
+                                             ((LAMBDA (JUMP C3 RIGHT LEFT OTHER S TEST H FUEL)
+                                                (CONS H
+                                                  (CONS
+                                                    (KZ-APPEND TEST
+                                                      (KZ-APPEND
+                                                        (CONS
+                                                          (CONS (QUOTE "brnil")
+                                                            (CONS S
+                                                              (CONS OTHER (QUOTE NIL))))
+                                                          (QUOTE NIL))
+                                                        (KZ-APPEND LEFT
+                                                          (KZ-APPEND JUMP RIGHT))))
+                                                    (CONS C3 (QUOTE NIL)))))
+                                              (IF (NOT TAIL)
+                                                (CONS
+                                                  (CONS (QUOTE "jmp")
+                                                    (CONS
+                                                      (BINARY-+ OTHER (LEN RIGHT))
+                                                      (QUOTE NIL))) (QUOTE NIL))
+                                                (QUOTE NIL)) C3 RIGHT LEFT OTHER S TEST
+                                              H FUEL))
+                                           (IF TAIL NO (KZ-APPEND NO (KC-MOVE H B))) H
+                                           TEST S LEFT C3 OTHER TAIL FUEL))
+                                        (MV-NTH (QUOTE 0) MV)
+                                        (MV-NTH (QUOTE 1) MV)
+                                        (MV-NTH (QUOTE 2) MV) OTHER LEFT S TEST H TAIL
+                                        FUEL))
+                                     (KSC-RUN
+                                       (CDR FUEL) (QUOTE NIL)
+                                       (CAR (CDR (CDR (CDR X)))) E H TAIL W C2 OTHER)
+                                     OTHER LEFT S TEST H TAIL FUEL))
+                                  (BINARY-+ START
+                                    (BINARY-+ (LEN LEFT) (IF TAIL (QUOTE 0) (QUOTE 1))))
+                                  TEST S LEFT C2 W TAIL H E X FUEL))
+                               (IF TAIL YES (KZ-APPEND YES (KC-MOVE H A))) X E H W C2 S
+                               TEST TAIL START FUEL))
+                            (MV-NTH (QUOTE 0) MV)
+                            (MV-NTH (QUOTE 1) MV)
+                            (MV-NTH (QUOTE 2) MV) START TEST S W E X H TAIL FUEL))
+                         (KSC-RUN
+                           (CDR FUEL) (QUOTE NIL)
+                           (CAR (CDR (CDR X))) E H TAIL W C1 START) START TEST S W E X H
+                         TAIL FUEL))
+                      (BINARY-+ PC (BINARY-+ (LEN TEST) (QUOTE 1))) S TEST C1 W TAIL H E
+                      X FUEL))
+                   (MV-NTH (QUOTE 0) MV)
+                   (MV-NTH (QUOTE 1) MV)
+                   (MV-NTH (QUOTE 2) MV) X E H TAIL W PC FUEL))
+                (KSC-RUN (CDR FUEL) (QUOTE NIL) (CAR (CDR X)) E H (QUOTE NIL) W C PC) X
+                E H TAIL W PC FUEL)
+               (IF
+                 (IF (EQUAL F (QUOTE "ACL2::RETURN-LAST"))
+                   (EQUAL (CAR (CDR X)) (QUOTE ("COMMON-LISP::QUOTE" "ACL2::MBE1-RAW")))
+                   (QUOTE NIL))
+                 (KSC-RUN
+                   (CDR FUEL) (QUOTE NIL)
+                   (CAR (CDR (CDR (CDR X)))) E H TAIL W C PC)
+                 (IF (EQUAL F (QUOTE "ACL2::MV"))
+                   (KSC-RUN (CDR FUEL) (QUOTE NIL) (KC-VALUES (CDR X)) E H TAIL W C PC)
+                   (IF (MEMBER-EQUAL F (QUOTE ("ACL2::MV-LET" "COMMON-LISP::LET")))
+                     (KSC-RUN
+                       (CDR FUEL) (QUOTE NIL)
+                       (KC-LET X (EQUAL F (QUOTE "ACL2::MV-LET"))) E H TAIL W C PC)
+                     ((LAMBDA (MV H PC W TAIL E F FUEL)
+                        ((LAMBDA (ARGS PREFIX N C1 H PC W TAIL E F FUEL)
+                           (IF (CONSP F)
+                             ((LAMBDA (MV PREFIX H TAIL FUEL)
+                                ((LAMBDA (R BODY C2 PREFIX H TAIL FUEL)
+                                   (IF (IF (NOT TAIL) (< H R) (QUOTE NIL))
+                                     (CONS H
+                                       (CONS
+                                         (KZ-APPEND PREFIX (KZ-APPEND BODY (KC-MOVE H R)))
+                                         (CONS C2 (QUOTE NIL))))
+                                     (CONS R
+                                       (CONS
+                                         (KZ-APPEND PREFIX BODY)
+                                         (CONS C2 (QUOTE NIL))))))
+                                 (MV-NTH (QUOTE 0) MV)
+                                 (MV-NTH (QUOTE 1) MV)
+                                 (MV-NTH (QUOTE 2) MV) PREFIX H TAIL FUEL))
+                              (KSC-RUN
+                                (CDR FUEL) (QUOTE NIL)
+                                (CAR (CDR (CDR F)))
+                                (KC-BIND (CAR (CDR F)) ARGS E) N TAIL W C1
+                                (BINARY-+ PC (LEN PREFIX))) PREFIX H TAIL FUEL)
+                             ((LAMBDA (MV PREFIX FUEL)
+                                ((LAMBDA (R CODE C2 PREFIX FUEL)
+                                   (CONS R
+                                     (CONS (KZ-APPEND PREFIX CODE) (CONS C2 (QUOTE NIL)))))
+                                 (MV-NTH (QUOTE 0) MV)
+                                 (MV-NTH (QUOTE 1) MV)
+                                 (MV-NTH (QUOTE 2) MV) PREFIX FUEL))
+                              (KC-CALL F ARGS H TAIL W C1) PREFIX FUEL)))
+                         (MV-NTH (QUOTE 0) MV)
+                         (MV-NTH (QUOTE 1) MV)
+                         (MV-NTH (QUOTE 2) MV)
+                         (MV-NTH (QUOTE 3) MV) H PC W TAIL E F FUEL))
+                      (KSC-RUN (CDR FUEL) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC) H PC
+                      W TAIL E F FUEL))))))))
+       (CAR X) PC W H TAIL C E X FUEL))
+    (IF MANY
+      (CONS (QUOTE NIL) (CONS (QUOTE NIL) (CONS H (CONS C (QUOTE NIL)))))
+      (CONS H (CONS (QUOTE NIL) (CONS C (QUOTE NIL)))))))
+
+; If there is a failing input at this depth, the choice function
+; supplies one. Each predicate rules out failure at that input.
+(defchoose KSC-BAD-TERM (X E H TAIL W C PC) (FUEL D P)
+  (KSC-FAIL D P C (MV-NTH (QUOTE 2) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC))))
+
+(defun KSC-TERMS (FUEL D P)
+  (NOT
+    (KSC-FAIL D P
+      (MV-NTH (QUOTE 5)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+      (MV-NTH (QUOTE 2)
+        (KSC-RUN FUEL (QUOTE NIL)
+          (MV-NTH (QUOTE 0)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+          (MV-NTH (QUOTE 1)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+          (MV-NTH (QUOTE 2)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+          (MV-NTH (QUOTE 3)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+          (MV-NTH (QUOTE 4)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+          (MV-NTH (QUOTE 5)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P))))
+          (MV-NTH (QUOTE 6)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KSC-BAD-TERM FUEL D P)))))))))
+
+(defthm KSC-TERM-USE
+  (IMPLIES
+    (IF (KSC-TERMS FUEL D P) (EQUAL (KSC-GOOD D P C) (QUOTE T)) (QUOTE NIL))
+    (EQUAL
+      (KSC-GOOD D P (MV-NTH (QUOTE 2) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defchoose KSC-BAD-ARGS (XS E H W C PC) (FUEL D P)
+  (KSC-FAIL D P C (MV-NTH (QUOTE 3) (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC))))
+
+(defun KSC-ARGUMENTS (FUEL D P)
+  (NOT
+    (KSC-FAIL D P
+      (MV-NTH (QUOTE 4)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P))))
+      (MV-NTH (QUOTE 3)
+        (KSC-RUN FUEL (QUOTE T)
+          (MV-NTH (QUOTE 0)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P))))
+          (MV-NTH (QUOTE 1)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P))))
+          (MV-NTH (QUOTE 2)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P)))) (QUOTE NIL)
+          (MV-NTH (QUOTE 3)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P))))
+          (MV-NTH (QUOTE 4)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P))))
+          (MV-NTH (QUOTE 5)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KSC-BAD-ARGS FUEL D P)))))))))
+
+(defthm KSC-ARGS-USE
+  (IMPLIES
+    (IF (KSC-ARGUMENTS FUEL D P) (EQUAL (KSC-GOOD D P C) (QUOTE T)) (QUOTE NIL))
+    (EQUAL
+      (KSC-GOOD D P (MV-NTH (QUOTE 3) (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSC-CALL
+  (IMPLIES
+    (EQUAL (KSC-GOOD D P C) (QUOTE T))
+    (EQUAL (KSC-GOOD D P (MV-NTH (QUOTE 2) (KC-CALL NAME XS H TAIL W C))) (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSC-LIST
+  (IMPLIES
+    (IF (CONSP FUEL)
+      (IF (KSC-TERMS (CDR FUEL) D P)
+        (IF (KSC-ARGUMENTS (CDR FUEL) D P) (EQUAL (KSC-GOOD D P C) (QUOTE T)) (QUOTE NIL))
+        (QUOTE NIL)) (QUOTE NIL))
+    (EQUAL
+      (KSC-GOOD D P (MV-NTH (QUOTE 3) (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSC-EXPRESSION
+  (IMPLIES
+    (IF (CONSP FUEL)
+      (IF (KSC-TERMS (CDR FUEL) D P)
+        (IF (KSC-ARGUMENTS (CDR FUEL) D P) (EQUAL (KSC-GOOD D P C) (QUOTE T)) (QUOTE NIL))
+        (QUOTE NIL)) (QUOTE NIL))
+    (EQUAL
+      (KSC-GOOD D P (MV-NTH (QUOTE 2) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSC-PRESERVE
+  (IF (KSC-TERMS FUEL D P) (KSC-ARGUMENTS FUEL D P) (QUOTE NIL)) KEYWORD::RULE-CLASSES
+  NIL)
+
+; D is the current batch and P the list of emitted names, newest first.
+(defthm KSC-CONTEXT
+  (IMPLIES
+   (KXS-PLAN D (CDR C) P)
+   (KXS-PLAN D (CDR (MV-NTH (QUOTE 2)
+                            (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC))) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSC-SLOT
+  (IMPLIES
+    (KXS-PLAN (CONS J D) (CDR C) P)
+    (EQUAL
+      (KX-FIND J (CDR (MV-NTH (QUOTE 2) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC))))
+      (LEN P))) KEYWORD::RULE-CLASSES NIL)

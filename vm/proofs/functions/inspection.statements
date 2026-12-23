@@ -1,0 +1,15 @@
+(in-package "ACL2")
+
+; A false package-use flag implies that no primitive in the
+; corresponding vector of call sites can inspect a package.
+(defthm KFO-SIMPLE
+  (IMPLIES
+   (NOT (KY-FIRST C))
+   (KQB-SIMPLE (KFA-CODE C)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFO-FLAG
+  (IMPLIES
+   (NOT (MV-NTH (QUOTE 1) (KC-SHAPE C N USED)))
+   (IF (NOT USED) (KQB-SIMPLE (KFA-CODE C)) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

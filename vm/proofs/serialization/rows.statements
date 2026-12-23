@@ -1,0 +1,110 @@
+(in-package "ACL2")
+(defthm KSE-COPY
+  (EQUAL (KC-COPY S I (BINARY-APPEND U A))
+         (BINARY-APPEND (KC-COPY S I U) A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSE-REV
+  (EQUAL (REVAPPEND XS (BINARY-APPEND U A))
+         (BINARY-APPEND (REVAPPEND XS U) A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSE-DECIMAL
+  (EQUAL (KC-DECIMAL N A)
+         (BINARY-APPEND (KC-DECIMAL N (QUOTE NIL)) A))
+  KEYWORD::RULE-CLASSES NIL)
+; The parser consumes the complete character list. A line ends at LF
+; and a token ends at a space or the end of its line.
+(defun KSE-OK (C)
+  (IF (EQUAL C (CODE-CHAR (QUOTE 10))) (QUOTE NIL)
+    (NOT (EQUAL C (CODE-CHAR (QUOTE 32))))))
+
+(defun KSE-PUT (C R)
+  (IF (KSE-OK C)
+      (CONS (CONS (CONS C (CAR (CAR R))) (CDR (CAR R))) (CDR R))
+    (IF (EQUAL C (CODE-CHAR (QUOTE 10)))
+        (CONS (CONS (QUOTE NIL) (QUOTE NIL)) R)
+      (CONS (CONS (QUOTE NIL) (CAR R)) (CDR R)))))
+
+(defun KSE-READ (CS)
+  (IF (CONSP CS)
+      (KSE-PUT (CAR CS) (KSE-READ (CDR CS)))
+    (QUOTE NIL)))
+
+(defun KSE-CLEAN (CS)
+  (IF (CONSP CS)
+      (IF (KSE-OK (CAR CS)) (KSE-CLEAN (CDR CS)) (QUOTE NIL))
+    (EQUAL CS (QUOTE NIL))))
+
+(defthm KSE-PREFIX
+  (IMPLIES
+   (IF (KSE-CLEAN W)
+       (EQUAL (KSE-READ ACC) (CONS (CONS (QUOTE NIL) REST) ROWS))
+     (QUOTE NIL))
+   (EQUAL (KSE-READ (BINARY-APPEND W ACC))
+          (CONS (CONS W REST) ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KSE-LEAF (X)
+  (IF (STRINGP X)
+      (KC-COPY X (LENGTH X) (QUOTE NIL))
+    (KC-DECIMAL X (QUOTE NIL))))
+
+(defthm KSE-LEAF-WRITE
+  (IMPLIES (NOT (CONSP X))
+           (EQUAL (KC-FIELDS X ACC)
+                  (BINARY-APPEND (KSE-LEAF X) ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+; A leaf contributes one token. A cons joins its head to the
+; nonempty tail, retaining nesting only in the source.
+(defun KSE-FLAT (X REST)
+  (IF (CONSP X)
+      (KSE-FLAT (CAR X) (IF (CDR X) (KSE-FLAT (CDR X) REST) REST))
+    (CONS (KSE-LEAF X) REST)))
+
+(defun KSE-VALID (X)
+  (IF (CONSP X)
+      (IF (KSE-VALID (CAR X)) (IF (CDR X) (KSE-VALID (CDR X)) (QUOTE T)) (QUOTE NIL))
+    (KSE-CLEAN (KSE-LEAF X))))
+
+; The two recursive calls carry the expected unparsed suffixes.
+(defun KSE-DESCEND (X ACC REST)
+  (IF (CONSP X)
+      (CONS (KSE-DESCEND (CDR X) ACC REST)
+            (KSE-DESCEND
+             (CAR X)
+             (IF (CDR X) (CONS (CODE-CHAR (QUOTE 32)) (KC-FIELDS (CDR X) ACC)) ACC)
+             (IF (CDR X) (KSE-FLAT (CDR X) REST) REST)))
+    (CONS ACC REST)))
+
+(defthm KSE-FIELDS
+  (IMPLIES
+   (IF (KSE-VALID X)
+       (EQUAL (KSE-READ ACC) (CONS (CONS (QUOTE NIL) REST) ROWS))
+     (QUOTE NIL))
+   (EQUAL (KSE-READ (KC-FIELDS X ACC))
+          (CONS (KSE-FLAT X REST) ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+; The compiler supplies the last row first.
+(defun KSE-READY (XS)
+  (IF (CONSP XS)
+      (IF (KSE-VALID (CAR XS)) (KSE-READY (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KSE-LINES (XS A)
+  (IF (CONSP XS)
+      (KSE-LINES (CDR XS) (CONS (KSE-FLAT (CAR XS) (QUOTE NIL)) A))
+    A))
+
+(defun KSE-SCAN (XS ACC)
+  (IF (CONSP XS)
+      (KSE-SCAN (CDR XS)
+                (KC-FIELDS (CAR XS) (CONS (CODE-CHAR (QUOTE 10)) ACC)))
+    ACC))
+
+(defthm KSE-ROWS
+  (IMPLIES
+   (KSE-READY XS)
+   (EQUAL (KSE-READ (KC-ROWS XS ACC))
+          (KSE-LINES XS (KSE-READ ACC))))
+  KEYWORD::RULE-CLASSES NIL)

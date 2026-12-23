@@ -1,0 +1,105 @@
+(in-package "ACL2")
+
+(define kx-add (j u)
+  (list (+ 1 (car u)) (kc-put j (car u) (cadr u)) (cons j (caddr u))))
+
+(lemma kx-hit
+  (implies (kx-find j u)
+           (equal (kx-answer (kc-id j u) k p) (kx-seen (kx-find j u) u k p)))
+  (assume hit (kx-find j u))
+  (have ok (kc-get j (cadr u)) :by (hit kx-find))
+  (show (equal (kx-answer (kc-id j u) k p) (kx-seen (kx-find j u) u k p))
+    :by (:open kx-find kc-id kx-answer :then ok car-cons cdr-cons)))
+
+(lemma kx-miss
+  (implies (not (kx-find j u))
+           (equal (kx-answer (kc-id j u) k p) (kx-seen (car u) (kx-add j u) k p)))
+  (assume miss (not (kx-find j u)))
+  (have ok (not (kc-get j (cadr u))) :by (miss kx-find))
+  (show (equal (kx-answer (kc-id j u) k p) (kx-seen (car u) (kx-add j u) k p))
+    :by (:open kc-id kx-answer kx-add :then ok car-cons cdr-cons)))
+
+(lemma kx-push
+  (equal (kx-rows (kx-add j u) p) (cons j (kx-rows u p)))
+  :by (kx-rows kx-add car-cons cdr-cons "consp-cons"
+       (:instance ks-join (x (cons j (caddr u))) (y p))))
+
+(lemma kx-find-add
+  (implies (car u)
+           (equal (kx-find k (kx-add j u))
+                  (if (equal k j) (car u) (kx-find k u))))
+  (assume ok (car u))
+  (show (equal (kx-find k (kx-add j u)) (if (equal k j) (car u) (kx-find k u)))
+    :by (:open kx-find kx-add :then car-cons cdr-cons kx-lookup ok)))
+
+(proof kx-id-correct
+  (assume n (equal (car u) (len (kx-rows u p)))
+          a (equal (kx-find j u) (kq-slot j (kx-rows u p)))
+          b (equal (kx-find k u) (kq-slot k (kx-rows u p))))
+  (abbrev ?r (kx-rows u p)
+          ?s (kp-search j ?r)
+          ?g (equal (kx-answer (kc-id j u) k p) (kx-expect (kp-put j ?r) k)))
+  (have count (len ?r) :by kq-numeric)
+  (have valid (car u) :by (count n))
+  (cases
+    (case (consp ?s)
+      (have hit-row (equal (kp-put j ?r) (cons (len (cdr ?s)) ?r)) :by kp-put)
+      (have z (equal (kx-find j u) (len (cdr ?s))) :by (a kq-slot))
+      (have yes (len (cdr ?s)) :by kq-numeric)
+      (have hit (kx-find j u) :by (yes z))
+      (show ?g :by (:rewrite* kx-hit hit kx-seen kx-expect z b n hit-row cdr-cons)))
+    (case (not (consp ?s))
+      (have fresh (equal (kp-put j ?r) (cons (len ?r) (cons j ?r))) :by kp-put)
+      (have next (equal (car (kx-add j u)) (len (cons j ?r)))
+        :by (kx-add car-cons n len "consp-cons" cdr-cons))
+      (have missing (equal (kx-find j u) nil) :by (a kq-slot))
+      (have miss (not (kx-find j u)) :by (missing kp-not))
+      (cases
+        (case (equal k j)
+          (assume e (equal k j))
+          (have here (equal (kq-slot k (cons j ?r)) (len ?r))
+            :by (e kq-slot kp-search "consp-cons" car-cons cdr-cons "equal-same"))
+          (have key (equal (kx-find k (kx-add j u)) (car u))
+            :by (kx-find-add valid e "equal-same"))
+          (show ?g :by (:rewrite* kx-miss miss kx-seen kx-expect kx-push key
+                                  fresh n here next cdr-cons)))
+        (case (not (equal k j))
+          (have u1 (equal (kp-search k (cons j ?r)) (kp-search k ?r))
+            :by (kp-search "consp-cons" car-cons cdr-cons))
+          (have v (equal (kq-slot k (cons j ?r)) (kq-slot k ?r)) :by (kq-slot u1))
+          (have key (equal (kx-find k (kx-add j u)) (kx-find k u))
+            :by (kx-find-add valid))
+          (show ?g :by (:rewrite* kx-miss miss kx-seen kx-expect kx-push key
+                                  fresh n b v next cdr-cons)))))))
+
+(proof kx-boundary
+  :by (:open kx-seen kx-find kx-rows kx-clear :then car-cons cdr-cons ks-join))
+
+(proof kx-first
+  (abbrev ?g (equal (kx-seen 0 (cons 1 (cons (kc-put j 0 nil) (quote (nil)))) k (list j))
+                    (kx-expect (cons 0 (list j)) k)))
+  (have z (equal (len nil) 0) :by (:eval))
+  (have size (equal (len (list j)) 1) :by (len "consp-cons" cdr-cons z))
+  (have none (equal (kp-search k nil) nil) :by kp-search)
+  (have yes 0 :by (calc 0 = (:eval) 0))
+  (have slot (equal (kc-get k (kc-put j 0 nil)) (if (equal k j) 0 nil))
+    :by (kx-lookup yes kx-absent))
+  (cases
+    (case (equal k j)
+      (show ?g :by (:open kx-seen kx-expect kx-find kx-rows kq-slot
+                     :then car-cons cdr-cons ks-join slot size z none kp-search "consp-cons" :repeat)))
+    (case (not (equal k j))
+      (show ?g :by (:open kx-seen kx-expect kx-find kx-rows kq-slot
+                     :then car-cons cdr-cons ks-join slot size z none kp-search "consp-cons" :repeat)))))
+
+(proof kx-reserved
+  (assume a (not (equal k "nil")) b (not (equal k "t")))
+  (have rows (equal (kx-rows (quote (2 nil ("t" "nil"))) nil) (quote ("t" "nil")))
+    :by (:eval))
+  (have size (equal (len (quote ("t" "nil"))) 2) :by (:eval))
+  (have none (equal (kp-search k nil) nil) :by kp-search)
+  (have tail (equal (kp-search k (quote ("nil"))) nil) :by (kp-search a none))
+  (have full (equal (kp-search k (quote ("t" "nil"))) nil) :by (kp-search b tail))
+  (show (equal (kx-seen 0 (quote (2 nil ("t" "nil"))) k nil)
+               (kx-expect (quote (0 "t" "nil")) k))
+    :by (:open kx-seen kx-expect kx-find :then rows size kx-absent kq-slot full :repeat)))

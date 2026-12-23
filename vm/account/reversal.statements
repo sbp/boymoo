@@ -1,0 +1,70 @@
+(in-package "ACL2")
+
+; Translate the nine mnemonics used in the two functions to the
+; opcode numbers used by the loader. Labels count from zero.
+(defun KAR-OP (X)
+  (IF (EQUAL X (QUOTE COERCE)) (QUOTE 38)
+    (IF (EQUAL X (QUOTE CALL)) (QUOTE 44)
+      (IF (EQUAL X (QUOTE RET)) (QUOTE 42)
+        (IF (EQUAL X (QUOTE CONSP)) (QUOTE 12)
+          (IF (EQUAL X (QUOTE BRNIL)) (QUOTE 40)
+            (IF (EQUAL X (QUOTE CDR)) (QUOTE 11)
+              (IF (EQUAL X (QUOTE CAR)) (QUOTE 10)
+                (IF (EQUAL X (QUOTE CONS)) (QUOTE 9)
+                  (IF (EQUAL X (QUOTE TAIL)) (QUOTE 45) (QUOTE 0)))))))))))
+
+(defun KAR-ENCODE (ROW N)
+  (CONS N (CONS (KAR-OP (CAR ROW)) (CDR (CDR ROW)))))
+
+(defun KAR-LAYOUT (CODE N)
+  (IF (CONSP CODE)
+      (CONS (KAR-ENCODE (CAR CODE) N) (KAR-LAYOUT (CDR CODE) (BINARY-+ (QUOTE 1) N)))
+    (QUOTE NIL)))
+
+(defun KAR-MARKS (CODE)
+  (KAM-MARKS (QUOTE NIL) (KAR-LAYOUT CODE (QUOTE 0))))
+
+(defthm KAR-MAIN-MARKS
+  (EQUAL (KAR-MARKS (K-ENTRY-CODE)) (QUOTE (T NIL T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAR-LOOP-MARKS
+  (EQUAL (KAR-MARKS (KF-TAPE)) (QUOTE (T NIL T NIL NIL NIL T NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each row is unique within its own function. Its position determines
+; the suffix of block marks used by KAB-TICKS at that instruction.
+(defun KAR-POINT (ROW CODE MARKS)
+  (IF (CONSP CODE)
+      (IF (EQUAL ROW (CAR CODE)) MARKS (KAR-POINT ROW (CDR CODE) (CDR MARKS)))
+    (QUOTE NIL)))
+
+(defun KAR-ALIGN (ROWS CODE MARKS REST)
+  (IF (CONSP ROWS)
+      (CONS (KAR-POINT (CAR ROWS) CODE MARKS) (KAR-ALIGN (CDR ROWS) CODE MARKS REST))
+    REST))
+
+(defun KAR-APPEND (ROWS CODE REST)
+  (KAR-ALIGN ROWS CODE (KAR-MARKS CODE) REST))
+
+; The branch and the next argument vector come from executing the
+; function. REST is the continuation in the suspended caller.
+(defun KAR-PASSES (FUEL ARGS REST)
+  (IF (KF-TAILP (KF-PASS ARGS))
+      (IF (CONSP FUEL)
+          (KAR-APPEND (CAR (KF-PASS ARGS)) (KF-TAPE)
+                      (KAR-PASSES (CDR FUEL) (KF-SEND (KF-PASS ARGS)) REST))
+        (QUOTE NIL))
+    (KAR-APPEND (CAR (KF-PASS ARGS)) (KF-TAPE) REST)))
+
+(defun KAR-LAST (S V)
+  (KAR-APPEND (CAR (KF-RESUME (KF-ENTER S) V)) (K-ENTRY-CODE) (QUOTE NIL)))
+
+(defun KAR-TRACE (S V)
+  (KAR-APPEND (CAR (KF-ENTER S)) (K-ENTRY-CODE)
+              (KAR-PASSES (K-CHARS S) (KF-SEND (KF-ENTER S)) (KAR-LAST S V))))
+
+(defthm KAR-EXACT
+  (EQUAL (KAB-TICKS (KAR-TRACE S V))
+         (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE (K-CHARS S)))))
+  KEYWORD::RULE-CLASSES NIL)

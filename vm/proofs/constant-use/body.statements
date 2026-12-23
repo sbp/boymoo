@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; The function record uses the source formals as a unary arity.
+; V resolves symbols. S is the decoded pool for the complete image.
+(defun KCP-BODY (R V S)
+  (IF (KCP-FORMALS (KHB-H R))
+      (IF (EQUAL (KHB-N R) (KCP-ENTRY (KHB-H R) S))
+          (IF (EQUAL (KHB-E R) (KC-FORMALS (KHB-H R) (QUOTE 0)))
+              (IF (KCV-GOOD (CAR (KHB-C R)) V)
+                  (IF (KCP-INPUT (KHB-D R) (QUOTE NIL) (KHB-X R))
+                      (IF (KCP-END (CDR (KLN-PLAN (KHB-D R) (QUOTE NIL) (KHB-X R)
+                                                  (KHB-W R) (KHB-C R))) V S)
+                          (KCP-LEGAL (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-E R)
+                                     (LEN (KHB-H R)) (QUOTE T) (KHB-W R) (KHB-C R) (QUOTE 0)
+                                     (KCP-NAMES (KHB-E R) S))
+                        (QUOTE NIL))
+                    (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCP-DIRECTORY (A V S)
+  (IF (CONSP A)
+      (IF (ACL2-NUMBERP (CAR (CAR A)))
+          (IF (KCP-BODY (CDR (CAR A)) V S) (KCP-DIRECTORY (CDR A) V S)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCP-ENTRY-ENV
+  (IMPLIES (KCP-FORMALS XS)
+           (KCP-ENV (KHA-MAP (KCP-ENTRY XS S)) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-BODY-FIT
+  (IMPLIES (KCP-BODY R V S) (KHB-FIT R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-ALL
+  (IMPLIES (KCP-DIRECTORY A V S) (KHB-ALL A))
+  KEYWORD::RULE-CLASSES NIL)

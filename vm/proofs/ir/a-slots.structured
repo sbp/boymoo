@@ -1,0 +1,323 @@
+(in-package "ACL2")
+
+(termination klr-args :measure (acl2-count ss)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination klr-env :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination klr-safe :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination klr-slots :measure (acl2-count ss)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma klr-refl-le
+  (kd-le h h)
+  :by (calc (kd-le h h) = (kd-le "equal-same") t))
+
+(lemma klr-wider
+  (implies (and (< i h) (kd-le h n)) (< i n))
+  (assume low (< i h) more (kd-le h n))
+  (cases
+    (case (equal h n)
+      (assume eq (equal h n))
+      (show (< i n) :by (low eq)))
+    (case (not (equal h n))
+      (have high (< h n) :by (kd-le more))
+      (show (< i n) :by ((:instance ka-transitive (y h)) low high)))))
+
+(lemma klr-not-equal
+  (implies (< i h) (not (equal i h)))
+  (assume low (< i h))
+  (cases
+    (case (equal i h)
+      (assume eq (equal i h))
+      (have bad (< h h) :by (low eq))
+      (have no (not (< h h)) :by ka-irreflexive)
+      (show (not (equal i h)) :by (:prop bad no)))
+    (case (not (equal i h)) (show (not (equal i h)) :by (:prop)))))
+
+(lemma klr-negative
+  (implies (klr-level h) (< -1 h))
+  (assume ok (klr-level h))
+  (have height (kd-le 0 h) :by (ok klr-level))
+  (have initial (< -1 0) :by (calc (< -1 0) = (:eval) t))
+  (show (< -1 h) :by ((:instance klr-wider (h 0)) height initial)))
+
+(lemma klr-slot
+  (implies (klr-level h) (not (equal h -1)))
+  (assume ok (klr-level h))
+  (have low (< -1 h) :by (klr-negative ok))
+  (cases
+    (case (equal h -1)
+      (assume eq (equal h -1))
+      (have bad (< -1 -1) :by (low eq))
+      (have no (not (< -1 -1)) :by ka-irreflexive)
+      (show (not (equal h -1)) :by (:prop bad no)))
+    (case (not (equal h -1)) (show (not (equal h -1)) :by (:prop)))))
+
+(lemma klr-before
+  (implies (and (klr-low i h) (kd-le h n)) (klr-low i n))
+  (assume low (klr-low i h) more (kd-le h n))
+  (have num (acl2-numberp i) :by (low klr-low))
+  (have lt (< i h) :by (low klr-low num))
+  (have next (< i n) :by ((:instance klr-wider (h h)) lt more))
+  (show (klr-low i n) :by (calc (klr-low i n) = (klr-low num next) t)))
+
+(lemma klr-inc
+  (< h (+ 1 h))
+  (have pos (< 0 1) :by (calc (< 0 1) = (:eval) t))
+  (have eq (equal (< h (+ 1 h)) (< 0 1))
+    :by (calc (< h (+ 1 h))
+              = ka-order (< 0 (+ (+ 1 h) (- h)))
+              = associativity-of-+ (< 0 (+ 1 (+ h (- h))))
+              = inverse-of-+ (< 0 (+ 1 0))
+              = (:eval) (< 0 1)))
+  (show (< h (+ 1 h)) :by (eq pos)))
+
+(lemma klr-grows
+  (kd-le h (klr-next i h))
+  (cases
+    (case (equal i h)
+      (have a (< h (+ 1 h)) :by klr-inc)
+      (have b (kd-le h (+ 1 h)) :by (kd-le-strict a))
+      (show (kd-le h (klr-next i h)) :by (klr-next b)))
+    (case (not (equal i h))
+      (have a (kd-le h h) :by klr-refl-le)
+      (show (kd-le h (klr-next i h)) :by (klr-next a)))))
+
+(lemma klr-step
+  (implies (klr-bound i h) (klr-low i (klr-next i h)))
+  (assume ok (klr-bound i h))
+  (have num (acl2-numberp i) :by (klr-bound ok))
+  (have le (kd-le i h) :by (klr-bound ok num))
+  (cases
+    (case (equal i h)
+      (assume eq (equal i h))
+      (have hn (acl2-numberp h) :by (num eq))
+      (have low (< h (+ 1 h)) :by klr-inc)
+      (show (klr-low i (klr-next i h)) :by (calc (klr-low i (klr-next i h)) = (klr-low klr-next eq hn low) t)))
+    (case (not (equal i h))
+      (have low (< i h) :by (kd-le le))
+      (show (klr-low i (klr-next i h)) :by (calc (klr-low i (klr-next i h)) = (klr-low klr-next num low) t)))))
+
+(lemma klr-next-level
+  (implies (klr-level h) (klr-level (klr-next i h)))
+  (assume ok (klr-level h))
+  (have a (kd-le 0 h) :by (klr-level ok))
+  (have b (kd-le h (klr-next i h)) :by klr-grows)
+  (have high (kd-le 0 (klr-next i h)) :by ((:instance kd-transitive (y h)) a b))
+  (cases
+    (case (equal i h)
+      (have num (acl2-numberp (+ 1 h)) :by closure)
+      (have eq (equal (klr-level (klr-next i h)) (kd-le 0 (klr-next i h))) :by (klr-level klr-next num))
+      (show (klr-level (klr-next i h)) :by ((:instance kdf-equal (x (klr-level (klr-next i h)))
+                      (y (kd-le 0 (klr-next i h)))) eq high)))
+    (case (not (equal i h)) (show (klr-level (klr-next i h)) :by (klr-next ok)))))
+
+(lemma klr-index
+  (implies (klr-keep h b a) (klr-at i h b a))
+  (assume kept (klr-keep h b a))
+  (have witness (klr-at (klr-bad h b a) h b a) :by (klr-keep kept))
+  (show (klr-at i h b a) :by (:prop witness klr-bad)))
+
+(proof klr-cell
+  (assume kept (klr-keep h b a) low (klr-low i h))
+  (have fact (klr-at i h b a) :by (klr-index kept))
+  (show (equal (klr-read i a) (klr-read i b)) :by (klr-at fact low)))
+
+(lemma klr-other
+  (implies (klr-low i h)
+           (equal (klr-read i (klr-write h v b)) (klr-read i b)))
+  (assume low (klr-low i h))
+  (have lt (< i h) :by (low klr-low))
+  (have diff (not (equal i h)) :by (klr-not-equal lt))
+  (abbrev ?g (equal (klr-read i (klr-write h v b)) (klr-read i b)))
+  (cases
+    (case (equal i -1) (show ?g :by klr-read))
+    (case (not (equal i -1))
+      (show ?g :by (:open klr-read klr-write ks-find
+                           :then "consp-cons" car-cons cdr-cons diff)))))
+
+(proof klr-put
+  (abbrev ?a (klr-write h v b) ?i (klr-bad h b ?a) ?g (klr-keep h b ?a))
+  (cases
+    (case (klr-low ?i h)
+      (have same (equal (klr-read ?i ?a) (klr-read ?i b)) :by klr-other)
+      (show ?g :by (calc ?g = (klr-keep klr-at same "equal-same") t)))
+    (case (not (klr-low ?i h)) (show ?g :by (calc ?g = (klr-keep klr-at) t)))))
+
+(proof klr-fetch
+  (assume ok (klr-level h))
+  (have slot (not (equal h -1)) :by (klr-slot ok))
+  (show (equal (klr-read h (klr-write h v b)) v)
+    :by (:open klr-read klr-write ks-find :then "consp-cons" car-cons cdr-cons slot "equal-same")))
+
+(proof klr-lexical
+  (induct (klr-env n b)
+    (case (not (consp n))
+      (assume safe (klr-safe n h) kept (klr-keep h b a))
+      (show (equal (klr-env n a) (klr-env n b)) :by klr-env))
+    (case (consp n)
+      (assume safe (klr-safe n h) kept (klr-keep h b a)
+              ih (implies (and (klr-safe (cdr n) h) (klr-keep h b a))
+                          (equal (klr-env (cdr n) a) (klr-env (cdr n) b))))
+      (have low (klr-low (cdar n) h) :by (safe klr-safe))
+      (have rest (klr-safe (cdr n) h) :by (safe klr-safe low))
+      (have same (equal (klr-read (cdar n) a) (klr-read (cdar n) b))
+        :by ((:instance klr-cell (h h)) low kept))
+      (show (equal (klr-env n a) (klr-env n b)) :by (klr-env same ih rest kept)))))
+
+(proof klr-bind
+  (induct (kc-bind v ss n) :measure (acl2-count ss) :by ("built-in-clause-3")
+    (case (not (consp ss))
+      (show (equal (klr-env (kc-bind v ss n) b)
+                   (kl-bind v (klr-args ss b) (klr-env n b)))
+        :by (klr-args kc-bind kl-bind)))
+    (case (consp ss)
+      (assume ih (equal (klr-env (kc-bind (cdr v) (cdr ss) n) b)
+                        (kl-bind (cdr v) (klr-args (cdr ss) b) (klr-env n b))))
+      (show (equal (klr-env (kc-bind v ss n) b)
+                   (kl-bind v (klr-args ss b) (klr-env n b)))
+        :by (klr-args kc-bind kl-bind klr-env "consp-cons" car-cons cdr-cons ih)))))
+
+(lemma klr-self
+  (klr-keep h b b)
+  (abbrev ?i (klr-bad h b b) ?g (klr-keep h b b))
+  (cases
+    (case (klr-low ?i h) (show ?g :by (calc ?g = (klr-keep klr-at "equal-same") t)))
+    (case (not (klr-low ?i h)) (show ?g :by (calc ?g = (klr-keep klr-at) t)))))
+
+(lemma klr-sequence
+  (implies (and (klr-keep h b a) (kd-le h n) (klr-keep n a z))
+           (klr-keep h b z))
+  (assume first (klr-keep h b a) wide (kd-le h n) last (klr-keep n a z))
+  (abbrev ?i (klr-bad h b z) ?g (klr-keep h b z))
+  (cases
+    (case (not (klr-low ?i h)) (show ?g :by (calc ?g = (klr-keep klr-at) t)))
+    (case (klr-low ?i h)
+      (assume low (klr-low ?i h))
+      (have more (klr-low ?i n) :by ((:instance klr-before (h h)) low wide))
+      (have lft (equal (klr-read ?i z) (klr-read ?i a))
+        :by ((:instance klr-cell (i ?i) (h n) (b a) (a z)) more last))
+      (have rgt (equal (klr-read ?i a) (klr-read ?i b))
+        :by ((:instance klr-cell (i ?i) (h h) (b b) (a a)) low first))
+      (have eq (equal (klr-read ?i z) (klr-read ?i b)) :by (lft rgt))
+      (show ?g :by (calc ?g = (klr-keep klr-at eq "equal-same") t)))))
+
+(lemma klr-same
+  (implies (and (klr-keep h b a) (klr-keep h a z)) (klr-keep h b z))
+  (assume before (klr-keep h b a) after (klr-keep h a z))
+  (have le (kd-le h h) :by klr-refl-le)
+  (show (klr-keep h b z) :by ((:instance klr-sequence (a a) (n h)) le before after)))
+
+(lemma klr-extend
+  (implies (and (klr-safe e h) (kd-le h n)) (klr-safe e n))
+  (induct (klr-env e nil)
+    (case (not (consp e))
+      (assume safe (klr-safe e h) le (kd-le h n))
+      (show (klr-safe e n) :by (calc (klr-safe e n) = klr-safe t)))
+    (case (consp e)
+      (assume ih (implies (and (klr-safe (cdr e) h) (kd-le h n)) (klr-safe (cdr e) n))
+              safe (klr-safe e h) le (kd-le h n))
+      (have low (klr-low (cdar e) h) :by (safe klr-safe))
+      (have more (klr-low (cdar e) n) :by ((:instance klr-before (h h)) low le))
+      (have old (klr-safe (cdr e) h) :by (safe klr-safe low))
+      (have tail (klr-safe (cdr e) n) :by (ih old le))
+      (show (klr-safe e n) :by (klr-safe more tail)))))
+
+(lemma klr-bound-names
+  (implies (and (klr-safe e h) (klr-slots ss h))
+           (klr-safe (kc-bind v ss e) h))
+  (induct (kc-bind v ss e) :measure (acl2-count ss) :by ("built-in-clause-3")
+    (case (not (consp ss))
+      (assume safe (klr-safe e h) xs (klr-slots ss h))
+      (show (klr-safe (kc-bind v ss e) h) :by (kc-bind safe)))
+    (case (consp ss)
+      (assume ih (implies (and (klr-safe e h) (klr-slots (cdr ss) h))
+                          (klr-safe (kc-bind (cdr v) (cdr ss) e) h))
+              safe (klr-safe e h) xs (klr-slots ss h))
+      (have low (klr-low (car ss) h) :by (xs klr-slots))
+      (have rest (klr-slots (cdr ss) h) :by (xs klr-slots low))
+      (have tail (klr-safe (kc-bind (cdr v) (cdr ss) e) h) :by (ih rest safe))
+      (show (klr-safe (kc-bind v ss e) h)
+        :by (kc-bind klr-safe "consp-cons" car-cons cdr-cons low tail)))))
+
+(lemma klr-find
+  (implies (and (klr-safe n h) (ks-find x n)) (klr-low (ks-find x n) h))
+  (induct (klr-env n nil)
+    (case (not (consp n))
+      (assume ok (klr-safe n h) hit (ks-find x n))
+      (have no (not (ks-find x n)) :by (calc (not (ks-find x n)) = ks-find (not nil) = (:eval) t))
+      (show (klr-low (ks-find x n) h) :by (:prop hit no)))
+    (case (consp n)
+      (assume ih (implies (and (klr-safe (cdr n) h) (ks-find x (cdr n))) (klr-low (ks-find x (cdr n)) h))
+              ok (klr-safe n h) hit (ks-find x n))
+      (have low (klr-low (cdar n) h) :by (ok klr-safe))
+      (have rest (klr-safe (cdr n) h) :by (ok klr-safe low))
+      (cases
+        (case (equal x (caar n)) (show (klr-low (ks-find x n) h) :by (ks-find low)))
+        (case (not (equal x (caar n)))
+          (have present (ks-find x (cdr n)) :by (ks-find hit))
+          (have later (klr-low (ks-find x (cdr n)) h) :by (ih present rest))
+          (show (klr-low (ks-find x n) h) :by (ks-find later)))))))
+
+(lemma klr-leaf-low
+  (implies (and (klr-safe n h) (klr-level h))
+           (klr-low (klr-leaf x n) h))
+  (assume safe (klr-safe n h) ok (klr-level h))
+  (abbrev ?g (klr-low (klr-leaf x n) h))
+  (cases
+    (case (ks-find x n)
+      (have low (klr-low (ks-find x n) h) :by (klr-find safe))
+      (show ?g :by (klr-leaf low)))
+    (case (not (ks-find x n))
+      (have neg (< -1 h) :by (klr-negative ok))
+      (show ?g :by (calc ?g = (klr-leaf klr-low neg) t)))))
+
+(lemma klr-leaf-bound
+  (implies (and (klr-safe n h) (klr-level h)) (klr-bound (klr-leaf x n) h))
+  (assume safe (klr-safe n h) ok (klr-level h))
+  (abbrev ?i (klr-leaf x n))
+  (have low (klr-low ?i h) :by (klr-leaf-low safe ok))
+  (have num (acl2-numberp ?i) :by (klr-low low))
+  (have lt (< ?i h) :by (klr-low low num))
+  (have le (kd-le ?i h) :by (kd-le-strict lt))
+  (have same (equal (klr-bound ?i h) (kd-le ?i h)) :by (klr-bound num))
+  (show (klr-bound ?i h) :by ((:instance kdf-equal (x (klr-bound ?i h)) (y (kd-le ?i h))) same le)))
+
+(lemma klr-number
+  (implies (acl2-numberp i) i)
+  (assume num (acl2-numberp i))
+  (cases
+    (case i (show i :by (:prop)))
+    (case (not i)
+      (have z (equal i nil) :by ktf-off)
+      (have bad (not (acl2-numberp i)) :by (calc (not (acl2-numberp i))
+                                               = z (not (acl2-numberp nil)) = (:eval) t))
+      (show i :by (:prop num bad)))))
+
+(lemma klr-leaf-value
+  (implies (klr-safe n h)
+           (equal (klr-read (klr-leaf x n) b) (ks-find x (klr-env n b))))
+  (induct (klr-env n b)
+    (case (not (consp n))
+      (assume ok (klr-safe n h))
+      (show (equal (klr-read (klr-leaf x n) b) (ks-find x (klr-env n b)))
+        :by (klr-read klr-leaf ks-find klr-env "equal-same")))
+    (case (consp n)
+      (assume ih (implies (klr-safe (cdr n) h)
+                          (equal (klr-read (klr-leaf x (cdr n)) b) (ks-find x (klr-env (cdr n) b))))
+              ok (klr-safe n h))
+      (abbrev ?g (equal (klr-read (klr-leaf x n) b) (ks-find x (klr-env n b))))
+      (have low (klr-low (cdar n) h) :by (ok klr-safe))
+      (have rest (klr-safe (cdr n) h) :by (ok klr-safe low))
+      (cases
+        (case (equal x (caar n))
+          (have num (acl2-numberp (cdar n)) :by (low klr-low))
+          (have key (cdar n) :by (klr-number num))
+          (show ?g :by (klr-read klr-leaf ks-find klr-env key "consp-cons" car-cons cdr-cons)))
+        (case (not (equal x (caar n)))
+          (have entry (equal (ks-find x n) (ks-find x (cdr n))) :by ks-find)
+          (have pass (equal (klr-leaf x n) (klr-leaf x (cdr n))) :by (klr-leaf entry))
+          (have same (equal (klr-read (klr-leaf x (cdr n)) b) (ks-find x (klr-env (cdr n) b)))
+            :by (ih rest))
+          (show ?g :by (pass same klr-env ks-find "consp-cons" car-cons cdr-cons)))))))

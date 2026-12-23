@@ -1,0 +1,8 @@
+(in-package "ACL2")
+
+; Calls in the physical instructions, in code order, are the calls
+; in the resolved Core expression, including both conditional arms.
+(defthm KFA-GENERATE
+  (EQUAL (KFA-GEN (KLG-GEN M X N H TAIL PC))
+         (KFA-TERMS M (KRX-LIFT M X S)))
+  KEYWORD::RULE-CLASSES NIL)

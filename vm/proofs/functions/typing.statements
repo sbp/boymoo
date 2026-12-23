@@ -1,0 +1,58 @@
+(in-package "ACL2")
+
+; A normalized application has either an integer function number,
+; an opcode usable as a single text field, or a target that traps.
+(defun KFT-OP (F)
+  (IF (ACL2-NUMBERP F) (INTEGERP F)
+    (IF (KLG-OP F)
+        (IF (KSI-ATOM F (QUOTE (T))) (NOT (EQUAL F (QUOTE "fn"))) (QUOTE NIL))
+      (QUOTE T))))
+
+(defun KFT-AND (X Y) (IF X Y (QUOTE NIL)))
+
+(defun KFT-TREE (M X)
+  (IF (CONSP X)
+      (IF M
+          (KFT-AND (KFT-TREE (QUOTE NIL) (CAR X)) (KFT-TREE (QUOTE T) (CDR X)))
+        (IF (KDF-TESTP X)
+            (KFT-AND (KFT-TREE (QUOTE NIL) (KB-TEST X))
+                     (KFT-AND (KFT-TREE (QUOTE NIL) (KB-YES X))
+                              (KFT-TREE (QUOTE NIL) (KB-NO X))))
+          (IF (KDF-LAMBDAP X)
+              (KFT-AND (KFT-TREE (QUOTE T) (CDR X))
+                       (KFT-TREE (QUOTE NIL) (KB-YES (CAR X))))
+            (KFT-AND (KFT-TREE (QUOTE T) (CDR X)) (KFT-OP (CAR X))))))
+    (QUOTE T)))
+
+(defun KFT-ENV (N)
+  (IF (CONSP N)
+      (IF (INTEGERP (CDR (CAR N))) (KFT-ENV (CDR N)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KFT-RESULT (M R)
+  (IF (KFI-CODE (KLC-C R))
+      (IF M
+          (IF (INTEGERP (KLC-U R)) (KSI-TYPED (KLC-S R) (QUOTE NIL)) (QUOTE NIL))
+        (INTEGERP (KLC-S R)))
+    (QUOTE NIL)))
+
+(defthm KFT-LEAF
+  (IMPLIES (KFT-ENV N) (INTEGERP (KLR-LEAF X N)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFT-BIND
+  (IMPLIES (IF (KFT-ENV N) (KSI-TYPED SS (QUOTE NIL)) (QUOTE NIL))
+           (KFT-ENV (KC-BIND PARAMS SS N)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFT-APPEND
+  (IMPLIES
+   (IF (KFI-CODE A) (KFI-CODE B) (QUOTE NIL))
+   (KFI-CODE (KZ-APPEND A B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFT-PREFIX
+  (IMPLIES
+   (IF (KFI-CODE (KLC-C A)) (KFT-RESULT M B) (QUOTE NIL))
+   (KFT-RESULT M (KLC-PREPEND A B)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,44 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; Collect call keys in reverse order of first completion. The
+; source traversal supplies the order, never any user answers.
+(defun KRX-KEYS (D T0 R Q L)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT T0)
+          (KRX-KEYS (CDR D)
+                    (KRX-RIGHT T0 (CDR (KRX-EVAL (CDR D) (KUE-LEFT T0) R Q)))
+                    R Q (KRX-KEYS (CDR D) (KUE-LEFT T0) R Q L))
+        (IF (KUE-USER T0 R)
+            (KUE-ADD (CDR T0) (KRX-KEYS (CDR D) (KRX-ENTER T0 R) R Q L))
+          L))
+    L))
+
+(defun KRX-PRIOR (D Z M P S Q L)
+  (KUE-KEYS D (KRX-LOAD (KUE-LEFT Z) S) M P Q L))
+
+(defun KRX-COLLECT (D Z R M P S Q L)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT Z)
+          (CONS
+           (KRX-COLLECT (CDR D) (KUE-LEFT Z) R M P S Q L)
+           (KRX-COLLECT (CDR D) (KRX-NEXT (CDR D) Z M P S Q) R M P S Q
+                        (KRX-PRIOR (CDR D) Z M P S Q L)))
+        (IF (KUE-USER Z M)
+            (KRX-COLLECT (CDR D) (KRX-DOWN Z R M) R M P S Q L)
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KRX-ORDER
+  (IMPLIES
+   (IF (KRX-WORLD R M P S) (KRX-WELL Z) (QUOTE NIL))
+   (EQUAL (KRX-KEYS D (KRX-VIEW Z S) R Q L)
+          (KUE-KEYS D (KRX-LOAD Z S) M P Q L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-KEY-LIST
+  (IMPLIES
+   (KRX-WORLD R M P S)
+   (EQUAL (KRX-KEYS D (KUE-CALL F B) R Q L)
+          (KUE-KEYS D (KUE-CALL F B) M P Q L)))
+  KEYWORD::RULE-CLASSES NIL)

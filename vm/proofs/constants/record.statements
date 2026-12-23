@@ -1,0 +1,55 @@
+(in-package "ACL2")
+
+; P is the three-field directory held by KC-CONSTANT. Its count and
+; tree must agree with the serialized rows. The two fixed slots remain
+; accessible throughout all later insertions.
+(defun KCV-GOOD (P D)
+  (IF (EQUAL (CAR P) (LEN (CAR (CDR (CDR P)))))
+      (IF (EQUAL (CAR (CDR P)) (KCV-TREE (CAR (CDR (CDR P)))))
+          (IF (KP-OK (KCV-POOL P D))
+              (IF (KCV-MATCH (QUOTE NIL) (QUOTE 0) (KCV-POOL P D))
+                  (IF (KCV-MATCH (QUOTE T) (QUOTE 1) (KCV-POOL P D))
+                      (IF (KSI-SECTION (CAR (CDR (CDR P))) (QUOTE NIL))
+                          (QUOTE T) (QUOTE NIL)) (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCV-DONE (V R D)
+  (IF (KCV-GOOD (MV-NTH (QUOTE 1) R) D)
+      (IF (KCV-MATCH V (MV-NTH (QUOTE 0) R) (KCV-POOL (MV-NTH (QUOTE 1) R) D))
+          (QUOTE T) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCV-ADD (K P)
+  (CONS (BINARY-+ (QUOTE 1) (CAR P))
+        (CONS (KC-PUT K (CAR P) (CAR (CDR P)))
+              (CONS (CONS K (CAR (CDR (CDR P)))) (QUOTE NIL)))))
+
+(defun KCV-KEY (XS)
+  (COERCE (KC-FIELDS XS (QUOTE NIL)) (QUOTE STRING)))
+
+(defun KCV-READS (XS R D)
+  (IF (KCV-USER (KCV-KEY XS))
+      (IF (KSI-ROW (KCV-KEY XS) (QUOTE NIL))
+          (EQUAL (KCV-ROW (KCV-KEY XS) D) R) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KCV-START
+  (KCV-GOOD (QUOTE (2 NIL ("t" "nil"))) D)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-RECORD
+  (IMPLIES
+    (IF (KCV-GOOD P D)
+        (IF (KCV-READS XS R D) (KP-SAFE R (KCV-POOL P D)) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCV-DONE (KP-VALUE R (KCV-POOL P D)) (KC-RECORD XS P) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-RECORD-PRESERVES
+  (IMPLIES (KP-OLD I (KCV-POOL P D))
+           (KP-PRESERVES I (KCV-POOL P D)
+                         (KCV-POOL (MV-NTH (QUOTE 1) (KC-RECORD XS P)) D)))
+  KEYWORD::RULE-CLASSES NIL)

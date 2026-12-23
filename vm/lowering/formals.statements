@@ -1,0 +1,27 @@
+(in-package "ACL2")
+
+; KF-ACONS is the startup definition of COMMON-LISP::ACONS.
+; KC-FORMALS uses that name for the call in the compiler body.
+(defun KF-ACONS (KEY DATUM ALIST)
+  (CONS (CONS KEY DATUM) ALIST))
+
+(defun KC-FORMALS (XS I)
+  (IF (ENDP XS)
+      (QUOTE NIL)
+    (KF-ACONS (CAR XS) I (KC-FORMALS (CDR XS) (BINARY-+ (QUOTE 1) I)))))
+
+; P is the prefix before V. The first register is I.
+(defthm KF-PLACE
+  (IMPLIES (ACL2-NUMBERP I)
+           (EQUAL (MV-NTH (LEN P) (KC-FORMALS (KS-JOIN P (CONS V TAIL)) I))
+                  (CONS V (BINARY-+ I (LEN P)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; P and Q precede the formal V and actual X at the same position.
+(defthm KF-ARGUMENT
+  (IMPLIES
+   (IF (NOT (CONSP (KP-SEARCH V P))) (EQUAL (LEN P) (LEN Q)) (QUOTE NIL))
+   (EQUAL (MV-NTH (KS-FIND V (KC-FORMALS (KS-JOIN P (CONS V A)) (QUOTE 0)))
+                  (KS-JOIN Q (CONS X B)))
+          X))
+  KEYWORD::RULE-CLASSES NIL)

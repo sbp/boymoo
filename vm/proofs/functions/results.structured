@@ -1,0 +1,136 @@
+(in-package "ACL2")
+
+(lemma kfw-use
+  (implies (and (kfw-law m tail r b) (ky-fits (klc-c r) b))
+           (kfw-ok m tail r b))
+  (assume law (kfw-law m tail r b) fits (ky-fits (klc-c r) b))
+  (show (kfw-ok m tail r b) :by (law kfw-law fits)))
+
+(lemma kfw-law-ok
+  (implies (kfw-ok m tail r b) (kfw-law m tail r b))
+  (assume ok (kfw-ok m tail r b))
+  (have eq (equal (kfw-law m tail r b) (if (ky-fits (klc-c r) b) (kfw-ok m tail r b) t))
+        :by kfw-law)
+  (have yes (if (ky-fits (klc-c r) b) (kfw-ok m tail r b) t) :by (:prop ok))
+  (show (kfw-law m tail r b) :by ((:instance ksd-equal-true
+    (x (kfw-law m tail r b)) (y (if (ky-fits (klc-c r) b) (kfw-ok m tail r b) t))) eq yes)))
+
+(lemma kfw-law-not
+  (implies (not (ky-fits (klc-c r) b)) (kfw-law m tail r b))
+  (assume no (not (ky-fits (klc-c r) b)))
+  (show (kfw-law m tail r b) :by (calc (kfw-law m tail r b) = (:open kfw-law :then no) t)))
+
+(lemma kfw-ready
+  (implies (and (kfw-check (klc-c r) b) (kfw-out m tail (klc-s r) b))
+           (kfw-ok m tail r b))
+  (assume code (kfw-check (klc-c r) b) out (kfw-out m tail (klc-s r) b))
+  (have eq (equal (kfw-ok m tail r b) (kfw-out m tail (klc-s r) b))
+        :by (:open kfw-ok :then code))
+  (show (kfw-ok m tail r b) :by ((:instance ksd-equal-true
+    (x (kfw-ok m tail r b)) (y (kfw-out m tail (klc-s r) b))) eq out)))
+
+(lemma kfw-result
+  (implies (and (kfw-check c b) (kfw-out m tail s b))
+           (kfw-law m tail (klc-result s c u) b))
+  (assume code (kfw-check c b) out (kfw-out m tail s b))
+  (abbrev ?r (klc-result s c u))
+  (have body (kfw-check (klc-c ?r) b) :by (klc-c-result code))
+  (have result (kfw-out m tail (klc-s ?r) b) :by (klc-s-result out))
+  (have ok (kfw-ok m tail ?r b) :by (kfw-ready body result))
+  (show (kfw-law m tail ?r b) :by (kfw-law-ok ok)))
+
+(lemma kfw-out-list
+  (implies (ky-reads ss b) (kfw-out t tail ss b))
+  (assume src (ky-reads ss b))
+  (have eq (equal (kfw-out t tail ss b) (ky-reads ss b)) :by kfw-out)
+  (show (kfw-out t tail ss b) :by ((:instance ksd-equal-true
+    (x (kfw-out t tail ss b)) (y (ky-reads ss b))) eq src)))
+
+(lemma kfw-out-tail
+  (implies tail (kfw-out nil tail s b))
+  (assume yes tail)
+  (show (kfw-out nil tail s b) :by (calc (kfw-out nil tail s b) = (:open kfw-out :then yes) t)))
+
+(lemma kfw-out-one
+  (implies (kfw-read s b) (kfw-out nil tail s b))
+  (assume slot (kfw-read s b))
+  (cases
+    (case tail
+      (assume yes tail)
+      (show (kfw-out nil tail s b) :by (kfw-out-tail yes)))
+    (case (not tail)
+      (have eq (equal (kfw-out nil tail s b) (kfw-read s b)) :by kfw-out)
+      (show (kfw-out nil tail s b) :by ((:instance ksd-equal-true
+        (x (kfw-out nil tail s b)) (y (kfw-read s b))) eq slot)))))
+
+(lemma kfw-out-code
+  (implies (kfw-ok m tail r b) (kfw-check (klc-c r) b))
+  (assume ok (kfw-ok m tail r b))
+  (show (kfw-check (klc-c r) b) :by (ok kfw-ok)))
+
+(lemma kfw-out-args
+  (implies (kfw-ok t tail r b) (ky-reads (klc-s r) b))
+  (assume ok (kfw-ok t tail r b))
+  (have out (kfw-out t tail (klc-s r) b) :by (ok kfw-ok))
+  (show (ky-reads (klc-s r) b) :by (out kfw-out)))
+
+(lemma kfw-out-src
+  (implies (kfw-ok nil nil r b) (kfw-read (klc-s r) b))
+  (assume ok (kfw-ok nil nil r b))
+  (have out (kfw-out nil nil (klc-s r) b) :by (ok kfw-ok))
+  (show (kfw-read (klc-s r) b) :by (out kfw-out)))
+
+(proof kfw-prefix
+  (assume one (kfw-law m tail r b) two (kfw-law n last s b))
+  (abbrev ?r (klc-prepend r s) ?cat (kz-append (klc-c r) (klc-c s))
+          ?g (kfw-law n last ?r b))
+  (have eq (equal (klc-c ?r) ?cat) :by (klc-c-prepend))
+  (cases
+    (case (not (ky-fits (klc-c ?r) b))
+      (assume bad (not (ky-fits (klc-c ?r) b)))
+      (show ?g :by (kfw-law-not bad)))
+    (case (ky-fits (klc-c ?r) b)
+      (assume fits (ky-fits (klc-c ?r) b))
+      (have union (ky-fits ?cat b) :by (fits eq))
+      (have both (and (ky-fits (klc-c r) b) (ky-fits (klc-c s) b)) :by (union kfw-fits-append))
+      (have a (ky-fits (klc-c r) b) :by both)
+      (have c (ky-fits (klc-c s) b) :by both)
+      (have left (kfw-ok m tail r b) :by (kfw-use one a))
+      (have right (kfw-ok n last s b) :by (kfw-use two c))
+      (have first (kfw-check (klc-c r) b) :by (left kfw-ok))
+      (have second (kfw-check (klc-c s) b) :by (right kfw-ok))
+      (have check (kfw-check ?cat b) :by (kfw-join first second))
+      (have code (kfw-check (klc-c ?r) b) :by (eq check))
+      (have value (kfw-out n last (klc-s s) b) :by (right kfw-ok))
+      (have result (kfw-out n last (klc-s ?r) b) :by (klc-s-prepend value))
+      (have ok (kfw-ok n last ?r b) :by (kfw-ready code result))
+      (show ?g :by (kfw-law-ok ok)))))
+
+(proof kfw-pair
+  (assume one (kfw-law nil nil r b) two (kfw-law t nil s b))
+  (abbrev ?r (klg-pair r s) ?cat (kz-append (klc-c r) (klc-c s))
+          ?g (kfw-law t tail ?r b))
+  (have eq (equal (klc-c ?r) ?cat) :by (klg-pair klc-c-result))
+  (cases
+    (case (not (ky-fits (klc-c ?r) b))
+      (assume bad (not (ky-fits (klc-c ?r) b)))
+      (show ?g :by (kfw-law-not bad)))
+    (case (ky-fits (klc-c ?r) b)
+      (assume fits (ky-fits (klc-c ?r) b))
+      (have union (ky-fits ?cat b) :by (fits eq))
+      (have both (and (ky-fits (klc-c r) b) (ky-fits (klc-c s) b)) :by (union kfw-fits-append))
+      (have a (ky-fits (klc-c r) b) :by both)
+      (have c (ky-fits (klc-c s) b) :by both)
+      (have left (kfw-ok nil nil r b) :by (kfw-use one a))
+      (have right (kfw-ok t nil s b) :by (kfw-use two c))
+      (have first (kfw-check (klc-c r) b) :by (left kfw-ok))
+      (have second (kfw-check (klc-c s) b) :by (right kfw-ok))
+      (have check (kfw-check ?cat b) :by (kfw-join first second))
+      (have code (kfw-check (klc-c ?r) b) :by (eq check))
+      (have src (kfw-read (klc-s r) b) :by (kfw-out-src left))
+      (have args (ky-reads (klc-s s) b) :by ((:instance kfw-out-args (tail nil)) right))
+      (have all (ky-reads (cons (klc-s r) (klc-s s)) b) :by (kfw-cons src args))
+      (have slots (ky-reads (klc-s ?r) b) :by (klg-pair klc-s-result all))
+      (have result (kfw-out t tail (klc-s ?r) b) :by (kfw-out-list slots))
+      (have ok (kfw-ok t tail ?r b) :by (kfw-ready code result))
+      (show ?g :by (kfw-law-ok ok)))))

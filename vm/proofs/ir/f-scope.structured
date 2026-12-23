@@ -1,0 +1,103 @@
+(in-package "ACL2")
+
+(lemma klm-low
+  (implies (and (kd-le h j) (klc-live m r j pc b o v))
+           (klc-live m r h pc b o v))
+  (assume wide (kd-le h j) first (klc-live m r j pc b o v))
+  (abbrev ?a (klc-out r pc b o))
+  (have run (equal (klc-run r pc b o) (kli-go (klc-end r pc) ?a))
+    :by ((:instance klc-progress (h j) (m m) (v v)) first))
+  (have all (klr-keep j b ?a) :by ((:instance klc-preserved (m m) (v v)) first))
+  (have same (klr-keep h b b) :by klr-self)
+  (have kept (klr-keep h b ?a) :by ((:instance klr-sequence (n j) (a b)) same wide all))
+  (have read (equal (klc-read m r ?a) v) :by ((:instance klc-result-value (h j)) first))
+  (show (klc-live m r h pc b o v)
+    :by ((:instance klc-build (m m) (r r) (h h) (pc pc) (b b) (o o) (v v) (a ?a))
+         run kept read)))
+
+(lemma klm-restore
+  (implies (and (kd-le h j) (klc-good m tail r j pc b o a))
+           (klc-good m tail r h pc b o a))
+  (assume wide (kd-le h j) first (klc-good m tail r j pc b o a))
+  (abbrev ?g (klc-good m tail r h pc b o a))
+  (cases
+    (case (not (consp a)) (show ?g :by (klc-good first)))
+    (case (consp a)
+      (assume yes (consp a))
+      (cases
+        (case tail (show ?g :by (klc-good first)))
+        (case (not tail)
+          (assume more (not tail))
+          (have high (klc-live m r j pc b o (cdr a)) :by (klc-good yes more first))
+          (have low (klc-live m r h pc b o (cdr a)) :by ((:instance klm-low (j j)) wide high))
+          (show ?g :by (klc-active yes more low)))))))
+
+(lemma klm-match
+  (implies (and (klc-good m tail r h pc b o (klc-then a (cons t v)))
+                (if (consp a) (equal v (cdr a)) t))
+           (klc-good m tail r h pc b o a))
+  (assume first (klc-good m tail r h pc b o (klc-then a (cons t v)))
+          match (if (consp a) (equal v (cdr a)) t))
+  (abbrev ?g (klc-good m tail r h pc b o a))
+  (cases
+    (case (not (consp a)) (show ?g :by (first klc-good klc-then)))
+    (case (consp a)
+      (have value (equal v (cdr a)) :by match)
+      (show ?g :by (first klc-good klc-then "consp-cons" cdr-cons value)))))
+
+(lemma klm-scalar
+  (implies (klc-good nil nil r h pc b o a)
+           (if (consp a) (equal (klr-read (klc-s r) (klc-out r pc b o)) (cdr a)) t))
+  (assume first (klc-good nil nil r h pc b o a))
+  (abbrev ?b (klc-out r pc b o)
+          ?g (if (consp a) (equal (klr-read (klc-s r) ?b) (cdr a)) t))
+  (cases
+    (case (not (consp a)) (show ?g :by (:prop)))
+    (case (consp a)
+      (have live (klc-live nil r h pc b o (cdr a)) :by (klc-success first))
+      (have read (equal (klc-read nil r ?b) (cdr a)) :by (klc-result-value live))
+      (show ?g :by (read klc-read)))))
+
+(lemma klm-move
+  (implies (and (klr-level h) (acl2-numberp pc) (klc-good nil nil r h pc b o a))
+           (klc-good nil nil (klg-move r h) h pc b o a))
+  (assume level (klr-level h) num (acl2-numberp pc) first (klc-good nil nil r h pc b o a))
+  (abbrev ?i (klc-end r pc) ?b (klc-out r pc b o) ?v (klr-read (klc-s r) ?b)
+          ?s (klc-result h (kc-move h (klc-s r)) nil)
+          ?g (klc-good nil nil (klc-prepend r ?s) h pc b o a))
+  (have index (acl2-numberp ?i) :by klc-number)
+  (have same (kd-le h h) :by klr-refl-le)
+  (have second (klc-good nil nil ?s h ?i ?b o (cons t ?v)) :by (klo-move level index))
+  (have both (klc-good nil nil (klc-prepend r ?s) h pc b o (klc-then a (cons t ?v)))
+    :by ((:instance klc-sequence (m nil) (j h)) num same first second))
+  (have match (if (consp a) (equal ?v (cdr a)) t) :by (klm-scalar first))
+  (have ok ?g :by ((:instance klm-match (v ?v) (m nil) (tail nil) (r (klc-prepend r ?s))
+                         (h h) (pc pc) (b b) (o o) (a a)) both match))
+  (show (klc-good nil nil (klg-move r h) h pc b o a) :by (klg-move ok)))
+
+(proof klm-leave
+  (assume level (klr-level h) num (acl2-numberp pc) wide (kd-le h j)
+          first (klc-good nil tail r j pc b o a))
+  (abbrev ?g (klc-good nil tail (klg-leave r h tail) h pc b o a))
+  (have low (klc-good nil tail r h pc b o a) :by ((:instance klm-restore (j j)) wide first))
+  (cases
+    (case tail (show ?g :by (klg-leave low)))
+    (case (not tail)
+      (have eq (equal tail nil) :by ktf-off)
+      (have here (klc-good nil nil r h pc b o a) :by (eq low))
+      (have moved (klc-good nil nil (klg-move r h) h pc b o a) :by (klm-move level num here))
+      (cases
+        (case (< h (klc-s r)) (show ?g :by (eq klg-leave moved)))
+        (case (not (< h (klc-s r))) (show ?g :by (eq klg-leave here)))))))
+
+(proof klm-arm
+  (assume level (klr-level h) num (acl2-numberp pc)
+          first (klc-good nil tail r h pc b o a))
+  (abbrev ?g (klc-good nil tail (klg-arm r h tail) h pc b o a))
+  (cases
+    (case tail (show ?g :by (klg-arm first)))
+    (case (not tail)
+      (have eq (equal tail nil) :by ktf-off)
+      (have here (klc-good nil nil r h pc b o a) :by (eq first))
+      (have moved (klc-good nil nil (klg-move r h) h pc b o a) :by (klm-move level num here))
+      (show ?g :by (eq klg-arm moved)))))

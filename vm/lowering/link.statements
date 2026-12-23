@@ -1,0 +1,41 @@
+(in-package "ACL2")
+
+; P lists functions newest first. X is the sequence of requests for
+; function indices, including repeated calls to the same target.
+(defun KQ-ID (F P)
+  (KP-PUT (CONS (QUOTE NIL) F) P))
+
+(defun KQ-SCAN (X P)
+  (IF (CONSP X)
+      (KQ-SCAN (CDR X) (CDR (KQ-ID (CAR X) P)))
+    P))
+
+(defun KQ-LINKED (X P Q)
+  (IF (CONSP X)
+      (IF (KP-RESULT (CAR X) (CONS (CAR (KQ-ID (CAR X) P)) Q))
+          (KQ-LINKED (CDR X) (CDR (KQ-ID (CAR X) P)) Q)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KQ-SCAN-PRESERVES
+  (IMPLIES (KP-OLD I P)
+           (KP-PRESERVES I P (KQ-SCAN X P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQ-SCAN-CORRECT
+  (IMPLIES (KP-OK P)
+           (IF (KP-OK (KQ-SCAN X P)) (KQ-LINKED X P (KQ-SCAN X P)) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A repeated request returns the same record suffix, hence the same
+; index, across every insertion.
+(defthm KQ-FOUND
+  (IMPLIES (CONSP (KP-SEARCH R P))
+           (EQUAL (KP-SEARCH R (CDR (KP-PUT S P))) (KP-SEARCH R P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A batch boundary leaves the table unchanged and starts another scan.
+(defthm KQ-BATCH
+  (EQUAL (KQ-SCAN (KS-JOIN X Y) P)
+         (KQ-SCAN Y (KQ-SCAN X P)))
+  KEYWORD::RULE-CLASSES NIL)

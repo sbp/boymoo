@@ -1,0 +1,85 @@
+(in-package "ACL2")
+
+(lemma kfr-fit
+  (implies (khb-fit (kfd-record name c w depth map))
+           (equal (mv-nth 2 (kfi-lower name c w depth))
+                  (cdr (kln-plan depth nil (cdr (kfi-def name w)) w c))))
+  (assume ok (khb-fit (kfd-record name c w depth map)))
+  (abbrev ?r (kfd-record name c w depth map)
+          ?x (cdr (kfi-def name w)) ?vars (car (kfi-def name w))
+          ?e (kc-formals ?vars 0) ?h (len ?vars) ?n (kha-map map))
+  (have ready (klv-fit (khb-d ?r) nil (khb-x ?r) (khb-e ?r) (len (khb-h ?r)) t
+                       (khb-w ?r) (khb-c ?r) 0 (kha-map (khb-n ?r))) :by (ok khb-fit))
+  (have fit (klv-fit depth nil ?x ?e ?h t w c 0 ?n)
+        :by (ready khb-d khb-x khb-e khb-w khb-c khb-h khb-n kfd-record car-cons cdr-cons))
+  (have eq (equal (mv-nth (if nil 3 2) (ksc-run depth nil ?x ?e ?h t w c 0))
+                  (cdr (kln-plan depth nil ?x w c)))
+        :by ((:instance klv-context (d depth) (m nil) (x ?x) (e ?e) (h ?h) (tail t)
+                                    (w w) (c c) (pc 0) (n ?n)) fit))
+  (calc (mv-nth 2 (kfi-lower name c w depth))
+        = (kfi-lower kfi-arity) (mv-nth 2 (ksc-run depth nil ?x ?e ?h t w c 0))
+        = "equal-same" (mv-nth (if nil 3 2) (ksc-run depth nil ?x ?e ?h t w c 0))
+        = eq (cdr (kln-plan depth nil ?x w c))))
+
+(proof kfr-lower
+  (assume valid (kxs-all (cdr c) p) fit (khb-fit (kfd-record name c w depth map)))
+  (abbrev ?x (cdr (kfi-def name w)) ?r (kfd-record name c w depth map)
+          ?plan (kln-plan depth nil ?x w c) ?after (mv-nth 2 (kfi-lower name c w depth)))
+  (have flow (kfr-pass (cdr c) (cddr ?plan) p u (kfr-plan depth nil ?x w c u))
+        :by (kfr-flow valid))
+  (have eq (equal ?after (cdr ?plan)) :by ((:instance kfr-fit (map map)) fit))
+  (have fields (equal (kfr-body ?r u) (kfr-plan depth nil ?x w c u))
+        :by (:open kfr-body khb-d khb-x khb-w khb-c kfd-record :then car-cons cdr-cons))
+  (show (kfr-pass (cdr c) (cdr ?after) p u (kfr-body ?r u)) :by (fields eq flow)))
+
+(lemma kfr-all
+  (implies (khb-all (cons (cons i r) a)) (and (khb-fit r) (khb-all a)))
+  (assume ok (khb-all (cons (cons i r) a)))
+  (abbrev ?a (cons (cons i r) a))
+  (have ne (consp ?a) :by "consp-cons")
+  (have head (khb-fit (cdar ?a)) :by (ok khb-all ne))
+  (have tail (khb-all (cdr ?a)) :by (ok khb-all ne))
+  (have fit (khb-fit r) :by (head car-cons cdr-cons))
+  (have old (khb-all a) :by (tail cdr-cons))
+  (show (and (khb-fit r) (khb-all a)) :by (fit old)))
+
+(lemma kfr-cons
+  (implies (and (kfr-body r u) (kfr-directory a u))
+           (kfr-directory (cons (cons i r) a) u))
+  (assume body (kfr-body r u) all (kfr-directory a u))
+  (abbrev ?a (cons (cons i r) a))
+  (have eq (equal (kfr-directory ?a u) (kfr-directory a u))
+        :by (calc (kfr-directory ?a u)
+                  = (:rewrite kfr-directory)
+                    (if (consp ?a) (if (kfr-body (cdar ?a) u) (kfr-directory (cdr ?a) u) nil) t)
+                  = ("consp-cons" car-cons cdr-cons body) (kfr-directory a u)))
+  (show (kfr-directory ?a u) :by ((:instance ksd-equal-true
+    (x (kfr-directory ?a u)) (y (kfr-directory a u))) eq all)))
+
+(lemma kfr-prefix-intro
+  (implies (and (khb-all a) (kfr-before q u) (if (kfr-directory a u) (kfr-directory b u) t))
+           (kfr-prefix q a b u))
+  (assume ok (khb-all a) end (kfr-before q u) yes (if (kfr-directory a u) (kfr-directory b u) t))
+  (abbrev ?g (if (kfr-directory a u) (kfr-directory b u) t))
+  (have eq (equal (kfr-prefix q a b u) ?g) :by (:open kfr-prefix :then ok end))
+  (show (kfr-prefix q a b u) :by ((:instance ksd-equal-true
+    (x (kfr-prefix q a b u)) (y ?g)) eq yes)))
+
+(proof kfr-push
+  (assume pass (kfr-pass q z p u (kfr-body r u))
+          all (khb-all (cons (cons i r) a)) end (kfr-before z u))
+  (abbrev ?b (cons (cons i r) a) ?g (if (kfr-directory a u) (kfr-directory ?b u) t))
+  (have both (and (khb-fit r) (khb-all a)) :by ((:instance kfr-all (i i)) all))
+  (have ready (khb-all a) :by both)
+  (have step (kfr-before q z) :by (pass kfr-pass))
+  (have more (kfr-before q u) :by ((:instance kfr-transitive (b z)) step end))
+  (have term (kfr-body r u) :by (pass kfr-pass end))
+  (cases
+    (case (kfr-directory a u)
+      (assume old (kfr-directory a u))
+      (have full (kfr-directory ?b u) :by (kfr-cons term old))
+      (have yes ?g :by (:prop full))
+      (show (kfr-prefix q a ?b u) :by (kfr-prefix-intro ready more yes)))
+    (case (not (kfr-directory a u))
+      (have yes ?g :by (:prop))
+      (show (kfr-prefix q a ?b u) :by (kfr-prefix-intro ready more yes)))))

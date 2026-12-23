@@ -1,0 +1,84 @@
+(in-package "ACL2")
+
+; KQA-EVAL needs the resolved Core bodies R and packages P.
+; No table of primitive or user results is an input.
+(defun KQA-EVAL (D S R P)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (KUE-MAKE S
+                    (KQA-EVAL (CDR D) (KUE-LEFT S) R P)
+                    (KQA-EVAL (CDR D)
+                              (KRX-RIGHT S (CDR (KQA-EVAL (CDR D) (KUE-LEFT S) R P)))
+                              R P))
+        (IF (KUE-USER S R)
+            (KQA-EVAL (CDR D) (KRX-ENTER S R) R P)
+          (KQA-READ S P)))
+    (QUOTE NIL)))
+
+(defun KQA-FIRST (D S R P)
+  (KQA-EVAL D (KUE-LEFT S) R P))
+
+(defun KQA-SECOND (D S R P)
+  (KRX-RIGHT S (CDR (KQA-FIRST D S R P))))
+
+(defun KQA-CHILD (D S R P)
+  (IF (CONSP (KQA-FIRST D S R P))
+      (KQA-SECOND D S R P)
+    (KUE-LEFT S)))
+
+(defun KQA-PATH (D S R P)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (KQA-PATH (CDR D) (KQA-CHILD (CDR D) S R P) R P)
+        (IF (KUE-USER S R)
+            (KUF-PUSH (CDR S) (KQA-PATH (CDR D) (KRX-ENTER S R) R P))
+          (KQA-FAIL S P)))
+    (QUOTE NIL)))
+
+; Collect a fact at every successful primitive call. The right
+; subtask is reached only if the left subtask has a value.
+(defun KQA-ANSWERS (D S R P)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (BINARY-APPEND
+            (KQA-ANSWERS (CDR D) (KUE-LEFT S) R P)
+            (IF (CONSP (KQA-FIRST (CDR D) S R P))
+                (KQA-ANSWERS (CDR D) (KQA-SECOND (CDR D) S R P) R P)
+              (QUOTE NIL)))
+        (IF (KUE-USER S R)
+            (KQA-ANSWERS (CDR D) (KRX-ENTER S R) R P)
+          (KQA-LOG S P)))
+    (QUOTE NIL)))
+
+; The induction scheme visits both possible subtasks in the split case.
+(defun KQA-WALK (D S R P)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (CONS (KQA-WALK (CDR D) (KUE-LEFT S) R P)
+                (KQA-WALK (CDR D) (KQA-SECOND (CDR D) S R P) R P))
+        (IF (KUE-USER S R)
+            (KQA-WALK (CDR D) (KRX-ENTER S R) R P)
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KQA-FACTS
+  (KQA-GRAPH (KQA-ANSWERS D S R P) P)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-BEFORE
+  (IMPLIES
+    (IF (CONSP D)
+        (IF (KRX-SPLIT S) (KQA-SUB (KQA-ANSWERS D S R P) Q) (QUOTE NIL))
+      (QUOTE NIL))
+    (KQA-SUB (KQA-ANSWERS (CDR D) (KUE-LEFT S) R P) Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-AFTER
+  (IMPLIES
+    (IF (CONSP D)
+        (IF (KRX-SPLIT S)
+            (IF (KQA-SUB (KQA-ANSWERS D S R P) Q) (CONSP (KQA-FIRST (CDR D) S R P)) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KQA-SUB (KQA-ANSWERS (CDR D) (KQA-SECOND (CDR D) S R P) R P) Q))
+  KEYWORD::RULE-CLASSES NIL)

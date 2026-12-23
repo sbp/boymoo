@@ -1,0 +1,121 @@
+(in-package "ACL2")
+
+; Read the registers immediately after allocating the cons. Slot 3
+; contains its value. Slots 0 and 2 hold input suffixes and slot 1
+; holds the old accumulator. The caller retains FULL and the input.
+(defun KF-CONSED (R)
+  (CAR (CDR (CDR (CDR R)))))
+
+(defun KF-ROOTS (FULL R)
+  (KY-REGS FULL (KF-CONSED R)
+           (KY-ROOT (QUOTE 0) (CAR R)
+                    (KY-ROOT (QUOTE 1) (CAR (CDR R))
+                             (KY-ROOT (QUOTE 0) (CAR (CDR (CDR R))) (QUOTE NIL))))))
+
+(defun KF-PUSH (R S)
+  (CONS (KR-CELL (QUOTE 1) (KF-CONSED R)) (CAR S)))
+
+(defun KF-NEXT-HEAP (FULL R S)
+  (KY-CHECK (KF-PUSH R S) (KF-ROOTS FULL R) (CDR S)))
+
+(defthm KF-ALLOCATION
+  (EQUAL (KF-PUSH (KF-LIVE X A) S) (KY-PUSH X A S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-COLLECTION
+  (EQUAL (KF-NEXT-HEAP FULL (KF-LIVE X A) S) (KY-NEXT FULL X A S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The argument vector of a call or tail transfer determines the next
+; register file. FUEL bounds the number of transfers, including on
+; malformed inputs to this function.
+(defun KF-PASS (ARGS)
+  (KF-RUN (CAR ARGS) (CAR (CDR ARGS))))
+
+(defun KF-TAILP (RESULT)
+  (EQUAL (CAR (CAR (CDR RESULT))) (QUOTE TAIL)))
+
+(defun KF-STRING (RESULT)
+  (KZ-STRING (CAR (CDR (CDR (CDR RESULT))))))
+
+(defun KF-FINAL (RESULT S)
+  (CONS (KY-TIME (CAR RESULT))
+        (KY-USED (CONS (KX-OBJECT (QUOTE 1) (KF-STRING RESULT)) (CAR S)))))
+
+(defun KF-WALK (FUEL FULL ARGS S)
+  (IF (KF-TAILP (KF-PASS ARGS))
+      (IF (CONSP FUEL)
+          (KY-FOLLOW
+           (CAR (KF-PASS ARGS))
+           (KF-PUSH (CDR (CDR (KF-PASS ARGS))) S)
+           (KF-WALK (CDR FUEL) FULL (KF-SEND (KF-PASS ARGS))
+                    (KF-NEXT-HEAP FULL (CDR (CDR (KF-PASS ARGS))) S)))
+        (QUOTE NIL))
+    (KF-FINAL (KF-PASS ARGS) S)))
+
+(defthm KF-AGREEMENT
+  (IMPLIES (EQUAL B (KZ-STRING (K-FINISH X A)))
+           (EQUAL (KF-WALK X FULL (CONS X (CONS A (QUOTE NIL))) S)
+                  (KY-WALK FULL X A B S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Compute the value on the same path of transfers.
+(defun KF-ANSWER (FUEL ARGS)
+  (IF (KF-TAILP (KF-PASS ARGS))
+      (IF (CONSP FUEL)
+          (KF-ANSWER (CDR FUEL) (KF-SEND (KF-PASS ARGS)))
+        (QUOTE BAD))
+    (KF-RETURN (KF-PASS ARGS))))
+
+(defthm KF-VALUE
+  (EQUAL (KF-ANSWER X (CONS X (CONS A (QUOTE NIL))))
+         (COERCE (K-FINISH X A) (QUOTE STRING)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The entry executes two rows on the way in and one after the return.
+(defun KF-HISTORY (CALLER V)
+  (CONS (CAR (CAR CALLER))
+        (CONS (CAR (CDR (CAR CALLER))) (CAR (KF-RESUME CALLER V)))))
+
+(defthm KF-ENTRY-TRACE
+  (EQUAL (KF-HISTORY (KF-ENTER S) V) (K-ENTRY-CODE))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KF-CALL (CALLER X B V)
+  (KY-FOLLOW (KF-HISTORY CALLER V)
+             (CAR (KY-ENTER X B))
+             (KF-WALK X X (KF-SEND CALLER) (KY-ENTER X B))))
+
+(defun KF-LAUNCH (CALLER X B V)
+  (CONS (KF-RETURN (KF-RESUME CALLER V))
+        (KY-SAMPLE (KR-HEAP (QUOTE NIL) (QUOTE NIL) B)
+                   (KY-SAMPLE (KY-CONVERT X B)
+                              (KF-CALL CALLER X B V)))))
+
+(defun KF-START (CALLER X B)
+  (KF-LAUNCH CALLER X B (KF-ANSWER X (KF-SEND CALLER))))
+
+(defun KF-PROGRAM (S)
+  (KF-START (KF-ENTER S) (CAR (KF-SEND (KF-ENTER S))) (K-STORAGE S)))
+
+(defthm KF-LOOP-COST
+  (EQUAL (KF-CALL (KF-ENTER S) (K-CHARS S) (K-STORAGE S) V)
+         (KY-CALL (K-CHARS S) (K-STORAGE S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-OBSERVATION
+  (EQUAL (KF-PROGRAM S)
+         (CONS (COERCE (K-FINISH (K-CHARS S) (QUOTE NIL)) (QUOTE STRING))
+               (KY-PROGRAM S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-PROGRAM-EXACT
+  (EQUAL (KF-PROGRAM S)
+         (CONS
+          (COERCE (K-FINISH (K-CHARS S) (QUOTE NIL)) (QUOTE STRING))
+          (CONS
+           (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE (K-CHARS S))))
+           (BINARY-+
+            (BINARY-+ (QUOTE 88) (BINARY-+ (K-STORAGE S) (K-STORAGE S)))
+            (BINARY-* (QUOTE 32) (K-SIZE (K-CHARS S)))))))
+  KEYWORD::RULE-CLASSES NIL)

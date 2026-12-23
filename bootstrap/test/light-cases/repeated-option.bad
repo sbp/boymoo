@@ -1,0 +1,5 @@
+(in-package "ACL2")
+(defun f (x)
+  (declare (xargs :mode :logic))
+  (declare (xargs :mode :program))
+  x)

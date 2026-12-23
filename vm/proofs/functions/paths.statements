@@ -1,0 +1,9 @@
+(in-package "ACL2")
+
+; Tail expressions must end in a transfer. Argument lists may
+; continue with the instruction immediately following the fragment.
+(defthm KFC-GENERATE
+  (IMPLIES
+   (ACL2-NUMBERP PC)
+   (KFC-OK (KLG-GEN M X N H TAIL PC) PC (IF M (QUOTE NIL) TAIL)))
+  KEYWORD::RULE-CLASSES NIL)

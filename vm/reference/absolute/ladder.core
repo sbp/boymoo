@@ -1,0 +1,17 @@
+(in-package "ACL2")
+(defun KDX-CHOOSE (P Q X Y)
+  (IF ((COMMON-LISP::LAMBDA (P Q)
+         ((COMMON-LISP::LAMBDA (P Q)
+            (IF P Q P))
+          (IF P Q P)
+          P))
+       (IF P X Q)
+       Q)
+      X Y))
+
+(defun KDX-MAIN (S)
+  (KDX-CHOOSE (EQUAL (CHAR S (QUOTE 0)) (QUOTE #\1))
+              (EQUAL (CHAR S (QUOTE 1)) (QUOTE #\1))
+              (QUOTE "x") (QUOTE "y")))
+
+(table BOYMOO-PROGRAM KEYWORD::ENTRY (QUOTE KDX-MAIN))

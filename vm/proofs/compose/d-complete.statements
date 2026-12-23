@@ -1,0 +1,49 @@
+(in-package "ACL2")
+
+; Every user definition has a protected entry operand map. This
+; property is required of the compiled world, independently of
+; whether any particular source evaluation terminates.
+(defun KUE-SAFE (F)
+  (IF (CONSP F) (KT-PROTECTED (KTO-H F) (KTO-N F)) (QUOTE T)))
+
+(defchoose KUE-UNSAFE (NAME) (M)
+  (NOT (KUE-SAFE (KS-FIND NAME M))))
+
+(defun KUE-WORLD (M)
+  (KUE-SAFE (KS-FIND (KUE-UNSAFE M) M)))
+
+(defthm KUE-PROTECTED
+  (IMPLIES (KUE-WORLD M) (KUE-SAFE (KS-FIND NAME M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUE-COMPLETE
+  (IMPLIES
+   (IF (KUE-WORLD M)
+       (IF (KUE-VALID L M P Q)
+           (CONSP (KUE-EVAL D S M P Q))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KUE-VALID (KUE-KEYS D S M P Q L) M P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Build a numeric stack evaluation from the source call alone.
+; No user keys, derivation tree or table of user values are inputs.
+(defun KUE-RUN (D S M P Q)
+  (KTO-BUILD (QUOTE T) (KUE-KEYS D S M P Q (QUOTE NIL)) M P Q))
+
+(defthm KUE-EXECUTE
+  (IMPLIES
+   (IF (KUE-WORLD M)
+       (IF (KTO-PRIMS Q M)
+           (IF (EQUAL (KS-JOIN Q (QUOTE NIL)) Q)
+               (CONSP (KUE-EVAL D (KUE-CALL F B) M P Q))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (IF (CONSP (KUE-RUN D (KUE-CALL F B) M P Q))
+       (IF (KTO-HIT (CONS F B) (CDR (KUE-RUN D (KUE-CALL F B) M P Q)))
+           (EQUAL (KS-FIND (CONS F B) (CDR (KUE-RUN D (KUE-CALL F B) M P Q)))
+                  (CDR (KUE-EVAL D (KUE-CALL F B) M P Q)))
+         (QUOTE NIL))
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

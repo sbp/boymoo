@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; O describes a successful run. R can lack numeric calls in weak
+; mode, but must give the same answer wherever both tables answer.
+; In strict mode R must answer all the requests that O answers.
+(defun KJO-ONE (K STRICT O R)
+  (IF (KTO-HIT K O)
+      (IF (KTO-HIT K R)
+          (EQUAL (KS-FIND K O) (KS-FIND K R))
+        (IF STRICT (QUOTE NIL) (ACL2-NUMBERP (CAR K))))
+    (QUOTE T)))
+
+(defchoose KJO-BAD (K) (STRICT O R) (NOT (KJO-ONE K STRICT O R)))
+
+(defun KJO-COVER (STRICT O R)
+  (KJO-ONE (KJO-BAD STRICT O R) STRICT O R))
+
+; A mismatch can occur only in weak mode. It is an immediate
+; refusal caused by a particular missing key K answered in O.
+(defun KJO-LAW (A B K STRICT O)
+  (IF (EQUAL A (KLI-HALT (QUOTE NIL)))
+      (QUOTE T)
+    (IF K
+        (IF STRICT (QUOTE NIL)
+          (IF (EQUAL B (KLI-HALT (QUOTE NIL)))
+              (IF (CONSP K) (KTO-HIT K O) (QUOTE NIL))
+            (QUOTE NIL)))
+      (EQUAL A B))))
+
+(defthm KJO-KEY
+  (IMPLIES (KJO-COVER STRICT O R) (KJO-ONE K STRICT O R))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,66 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; For a text that passes the check, each function the compiler reaches
+; satisfies the scope and constant conditions.
+
+(defthm KCT-ORDERED
+  (IMPLIES (IF (MEMBER-EQUAL E XS) (QUOTE T) (MEMBER-EQUAL E ACC))
+           (MEMBER-EQUAL E (REVAPPEND XS ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each definition in the world of a text that passes the check has a body
+; that passes the term check. Its formal parameters and body also satisfy
+; KCF-DATA.
+(defthm KCT-CHECKED
+  (IMPLIES
+    (IF (NOT (KC-FAULT S)) (KC-GET K (CAR (KRC-WORLD S))) (QUOTE NIL))
+    (IF (NOT (KC-TERM-FAULT (CDR (KC-GET K (CAR (KRC-WORLD S))))
+                            (CAR (KC-GET K (CAR (KRC-WORLD S)))) (KRC-WORLD S)))
+        (KCF-DATA (KC-GET K (CAR (KRC-WORLD S))))
+      (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The four names used in the scope proof resolve to themselves.
+(defthm KCT-READY-WORLD
+  (IMPLIES (NOT (KC-FAULT S)) (KCT-WORLD (KRC-WORLD S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Let J be the name to which the entry resolves. If J has an instruction or
+; lacks a definition, the compiler supplies a wrapper that calls J on its
+; sole parameter, "input".
+(defthm KCT-WRAPPED
+  (IMPLIES
+    (IF (NOT (CONSP J))
+        (IF (NOT (MEMBER-EQUAL J (KCT-HEADS)))
+            (IF (KCT-WORLD W)
+                (KBT-DEEP D (QUOTE NIL) (CONS J (QUOTE ("input"))))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (IF (KCS-VARS D (QUOTE NIL) (CONS J (QUOTE ("input"))))
+        (KCU-NAMES D (QUOTE NIL) (CONS J (QUOTE ("input"))) (QUOTE ("input")) W)
+      (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-FUNCTION
+  (IMPLIES
+    (IF (NOT (KC-FAULT S))
+        (IF (EQUAL NAME (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S))))
+            (QUOTE T)
+          (IF (NOT (KC-OP NAME)) (KC-GET NAME (CAR (KRC-WORLD S))) (QUOTE NIL)))
+      (QUOTE NIL))
+    (KCU-FUNCTION NAME (KRC-WORLD S) (KBT-LIMIT S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-FUNCTIONS
+  (IMPLIES
+    (IF (NOT (KC-FAULT S))
+        (KBT-REACHED XS (KRC-WORLD S) (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S))))
+      (QUOTE NIL))
+    (KCU-DEFS XS (KRC-WORLD S) (KBT-LIMIT S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-FUNCTIONS
+  (IMPLIES (NOT (KC-FAULT S)) (KCU-DEFS (KCF-NAMES S) (KRC-WORLD S) (KBT-LIMIT S)))
+  KEYWORD::RULE-CLASSES NIL)

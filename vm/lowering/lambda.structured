@@ -1,0 +1,218 @@
+(in-package "ACL2")
+
+(termination kl-bind
+  :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kl-at :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+; Reversing H cells onto R places its first element at index H.
+(lemma kl-last
+  (equal (ks-get h (ks-drain h b r)) (car r))
+  (induct (len h)
+    (case (not (consp h))
+      (show (equal (ks-get h (ks-drain h b r)) (car r)) :by (ks-get ks-drain)))
+    (case (consp h)
+      (assume ih (equal (ks-get (cdr h) (ks-drain (cdr h) b r)) (car r)))
+      (have rest (equal (ks-drain h b r) (ks-drain (cons nil (cdr h)) b r))
+        :by (ks-drain ks-drain-succ))
+      (calc (ks-get h (ks-drain h b r))
+            = (ks-get rest ks-drain-next cdr-cons) (ks-get (cdr h) (ks-drain (cdr h) b r))
+            = ih (car r)))))
+
+(proof kl-at-index
+  (induct (kl-at h i b r) :measure (acl2-count i)
+    (case (not (consp i))
+      (assume low (kt-below i h))
+      (have live (consp h) :by (kt-below low))
+      (show (equal (ks-get i b) (ks-get (cdr (kt-drop i h)) (ks-drain h b r)))
+        :by (ks-get kt-drop ks-drain live kl-last car-cons)))
+    (case (consp i)
+      (assume ih (implies (kt-below (cdr i) (cdr h))
+                          (equal (ks-get (cdr i) (cdr b))
+                                 (ks-get (cdr (kt-drop (cdr i) (cdr h)))
+                                         (ks-drain (cdr h) (cdr b) (cons (car b) r)))))
+              low (kt-below i h))
+      (have live (consp h) :by (kt-below low))
+      (have rest (kt-below (cdr i) (cdr h)) :by (kt-below low live))
+      (show (equal (ks-get i b) (ks-get (cdr (kt-drop i h)) (ks-drain h b r)))
+        :by (ks-get kt-drop ks-drain ih rest live)))))
+
+(lemma kl-read
+  (implies (and (kt-allowed s h) (equal (ks-view h a) (ks-view h b)))
+           (equal (kt-read s a p) (kt-read s b p)))
+  (assume ok (kt-allowed s h) eq (equal (ks-view h a) (ks-view h b)))
+  (abbrev ?i (cdr s) ?j (cdr (kt-drop ?i h))
+          ?g (equal (kt-read s a p) (kt-read s b p)))
+  (cases
+    (case (not (consp s)) (show ?g :by kt-read))
+    (case (consp s)
+      (cases
+        (case (car s) (show ?g :by kt-read))
+        (case (not (car s))
+          (have low (kt-below ?i h) :by (ok kt-allowed))
+          (calc (kt-read s a p)
+                = kt-read (ks-get ?i a)
+                = (kl-at-index low) (ks-get ?j (ks-drain h a nil))
+                = ks-view (ks-get ?j (ks-view h a))
+                = eq (ks-get ?j (ks-view h b))
+                = ks-view (ks-get ?j (ks-drain h b nil))
+                = (kl-at-index low) (ks-get ?i b)
+                = kt-read (kt-read s b p)))))))
+
+; If all registers named in D are protected, two frames that agree
+; on their prefixes give the same environment.
+(proof kl-env
+  (induct (kt-env d a p)
+    (case (not (consp d))
+      (show (equal (kt-env d a p) (kt-env d b p)) :by kt-env))
+    (case (consp d)
+      (assume ih (implies (and (kt-protected h (cdr d)) (equal (ks-view h a) (ks-view h b)))
+                          (equal (kt-env (cdr d) a p) (kt-env (cdr d) b p)))
+              ok (kt-protected h d) same (equal (ks-view h a) (ks-view h b)))
+      (have op (kt-allowed (cdar d) h) :by (kt-protected ok))
+      (have rest (kt-protected h (cdr d)) :by (kt-protected ok))
+      (have head (equal (kt-read (cdar d) a p) (kt-read (cdar d) b p))
+        :by ((:instance kl-read (s (cdar d)) (h h)) op same))
+      (show (equal (kt-env d a p) (kt-env d b p)) :by (kt-env head ih same rest)))))
+
+(lemma kl-recover
+  (equal (cdr (ks-pack (ks-refs xs) (ks-view (ks-top xs h) b) nil))
+         (ks-view h b))
+  :by (ks-pack-slots cdr-cons))
+
+(lemma kl-shrink
+  (implies (equal (ks-view (ks-top xs h) a) (ks-view (ks-top xs h) b))
+           (equal (ks-view h a) (ks-view h b)))
+  (assume same (equal (ks-view (ks-top xs h) a) (ks-view (ks-top xs h) b)))
+  (calc (ks-view h a)
+        = kl-recover (cdr (ks-pack (ks-refs xs) (ks-view (ks-top xs h) a) nil))
+        = same (cdr (ks-pack (ks-refs xs) (ks-view (ks-top xs h) b) nil))
+        = kl-recover (ks-view h b)))
+
+(proof kl-bind-env
+  (induct (kl-bind v s d) :measure (acl2-count s)
+    (case (not (consp s))
+      (show (equal (kt-env (kl-bind v s d) b p)
+                   (kl-bind v (kt-args s b p) (kt-env d b p)))
+        :by (kl-bind kt-args)))
+    (case (consp s)
+      (assume ih
+        (equal (kt-env (kl-bind (cdr v) (cdr s) d) b p)
+               (kl-bind (cdr v) (kt-args (cdr s) b p) (kt-env d b p))))
+      (show (equal (kt-env (kl-bind v s d) b p)
+                   (kl-bind v (kt-args s b p) (kt-env d b p)))
+        :by (kl-bind kt-env kt-args car-cons cdr-cons "consp-cons" ih)))))
+
+(proof kl-names-env
+  :by (kl-names kl-bind-env kt-operands))
+
+(proof kl-finish-correct
+  (abbrev ?keep (if (kt-allowed s h) t (equal (cdr s) h))
+          ?g (equal (kl-obs (kl-finish s h b p) h p)
+                    (cons (kt-read s b p) (ks-view h b))))
+  (cases
+    (case ?keep (show ?g :by (kl-finish kl-obs car-cons cdr-cons)))
+    (case (not ?keep)
+      (show ?g :by (kl-finish kl-obs kt-read ks-get-set ks-view ks-drain-set
+                            "consp-cons" car-cons cdr-cons)))))
+
+(lemma kl-protected-bind
+  (implies (and (kt-protected h d) (kt-allowed-all s h))
+           (kt-protected h (kl-bind v s d)))
+  (induct (kl-bind v s d) :measure (acl2-count s)
+    (case (not (consp s))
+      (assume ok (kt-protected h d) all (kt-allowed-all s h))
+      (show (kt-protected h (kl-bind v s d)) :by (ok kl-bind)))
+    (case (consp s)
+      (assume ok (kt-protected h d) all (kt-allowed-all s h)
+              ih (implies (and (kt-protected h d) (kt-allowed-all (cdr s) h))
+                          (kt-protected h (kl-bind (cdr v) (cdr s) d))))
+      (have head (kt-allowed (car s) h) :by (all kt-allowed-all))
+      (have tail (kt-allowed-all (cdr s) h) :by (all kt-allowed-all))
+      (have rest (kt-protected h (kl-bind (cdr v) (cdr s) d)) :by (ih ok tail))
+      (show (kt-protected h (kl-bind v s d))
+        :by (kl-bind kt-protected rest head car-cons cdr-cons "consp-cons")))))
+
+(lemma kl-protected
+  (implies (kt-protected h d)
+           (kt-protected (ks-top xs h) (kl-names v xs h d)))
+  (assume ok (kt-protected h d))
+  (abbrev ?n (ks-top xs h) ?s (kt-resolve-all (ks-slots xs h) d))
+  (have raised (kt-protected ?n d) :by (kt-protected-top ok))
+  (have allowed (kt-allowed-all ?s ?n) :by (kt-slots-allowed ok))
+  (have safe (kt-protected ?n (kl-bind v ?s d)) :by (kl-protected-bind raised allowed))
+  (show (kt-protected ?n (kl-names v xs h d)) :by (safe kl-names)))
+
+(lemma kl-allowed
+  (kt-allowed (car (kl-finish s h b p)) (cons nil h))
+  (abbrev ?n (cons nil h) ?s (car (kl-finish s h b p)))
+  (cases
+    (case (kt-allowed s h)
+      (have high (kt-allowed s ?n) :by kt-allowed-next)
+      (show (kt-allowed ?s ?n) :by (kl-finish high car-cons)))
+    (case (not (kt-allowed s h))
+      (cases
+        (case (equal (cdr s) h)
+          (assume same (equal (cdr s) h))
+          (have before (kt-below (cdr s) ?n) :by (kt-below-self same))
+          (show (kt-allowed ?s ?n)
+            :by (calc (kt-allowed ?s ?n)
+                      = (kl-finish same car-cons) (kt-allowed s ?n)
+                      = (kt-allowed before sp-if-same) t)))
+        (case (not (equal (cdr s) h))
+          (show (kt-allowed ?s ?n)
+            :by (calc (kt-allowed ?s ?n)
+                      = (kl-finish car-cons) (kt-allowed (cons nil h) ?n)
+                      = (kt-allowed car-cons cdr-cons "consp-cons" kt-below-self) t)))))))
+
+; A is the frame after the arguments and R the frame after the body.
+; M maps the names in the body to their physical operands.
+(proof kl-lambda-correct
+  (assume ok (kt-protected h n))
+  (abbrev ?j (ks-top x h) ?m (kl-names v x h n)
+          ?a (kl-run d 'args x h b n p o) ?r (kl-run d nil y ?j ?a ?m p o)
+          ?e (kt-env n b p) ?l (kt-env ?m ?a p)
+          ?av (kb-direct d 'args x ?e o) ?yv (kb-direct d nil y ?l o))
+  (abbrev ?w (ks-fetch (ks-slots x h) ?a ?e)
+          ?u (cons ?w (ks-view h ?a)) ?z (cons ?av (ks-view h b)))
+  (have actuals (equal ?u ?z)
+    :by (calc ?u = (kb-seen ks-pack-slots) (kb-seen 'args x h ?a ?e)
+                 = (kl-run kb-compile-correct) ?z))
+  (have args (equal ?w ?av)
+    :by (calc ?w = car-cons (car ?u) = actuals (car ?z) = car-cons ?av))
+  (have low (equal (ks-view h ?a) (ks-view h b))
+    :by (calc (ks-view h ?a) = cdr-cons (cdr ?u) = actuals (cdr ?z) = cdr-cons (ks-view h b)))
+  (have kept (equal (kt-env n ?a p) ?e) :by ((:instance kl-env (h h)) ok low))
+  (have names (equal ?l (kl-bind v ?av ?e)) :by (kl-names-env kept args))
+  (have safe (kt-protected ?j ?m) :by (kl-protected ok))
+  (have result (equal (kb-seen nil y ?j ?r ?l) (cons ?yv (ks-view ?j ?a)))
+    :by (kl-run kb-compile-correct))
+  (have full (equal (ks-view ?j ?r) (ks-view ?j ?a))
+    :by (calc (ks-view ?j ?r) = (kb-seen cdr-cons) (cdr (kb-seen nil y ?j ?r ?l))
+              = (result cdr-cons) (ks-view ?j ?a)))
+  (have stable (equal (kt-env ?m ?r p) ?l) :by ((:instance kl-env (h ?j)) full safe))
+  (have val (equal (ks-read (ks-loc y ?j) ?r ?l) ?yv)
+    :by (calc (ks-read (ks-loc y ?j) ?r ?l)
+              = (kb-seen car-cons) (car (kb-seen nil y ?j ?r ?l)) = (result car-cons) ?yv))
+  (have old (equal (ks-view h ?r) (ks-view h ?a)) :by ((:instance kl-shrink (xs x)) full))
+  (calc (kl-obs (kl-apply d v x y h b n p o) h p)
+        = (kl-apply kl-body kl-finish-correct kt-operand stable)
+        (cons (ks-read (ks-loc y ?j) ?r ?l) (ks-view h ?r))
+        = (val old low) (cons ?yv (ks-view h b))
+        = (names kl-eval) (cons (kl-eval d v x y ?e o) (ks-view h b))))
+
+(proof kl-apply-allowed
+  (abbrev ?j (ks-top x h) ?m (kl-names v x h n) ?a (kl-run d 'args x h b n p o))
+  (show (kt-allowed (car (kl-apply d v x y h b n p o)) (cons nil h))
+    :by ((:instance kl-allowed (p p) (b (kl-run d nil y ?j ?a ?m p o))
+            (s (kt-resolve (ks-loc y ?j) ?m))) kl-apply kl-body)))
+
+(proof kl-outer-env
+  (assume ok (kt-protected h n))
+  (abbrev ?z (kl-apply d v x y h b n p o))
+  (have same (equal (ks-view h (cdr ?z)) (ks-view h b))
+    :by (calc (ks-view h (cdr ?z)) = (kl-obs cdr-cons) (cdr (kl-obs ?z h p))
+              = (kl-lambda-correct ok cdr-cons) (ks-view h b)))
+  (show (equal (kt-env n (cdr ?z) p) (kt-env n b p)) :by ((:instance kl-env (h h)) ok same)))

@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+(lemma kcv-shrink
+  (implies (not (if (zp fuel) (zp fuel) q))
+           (o< (acl2-count (+ -1 fuel)) (acl2-count fuel)))
+  (assume ok (not (if (zp fuel) (zp fuel) q)))
+  (show (o< (acl2-count (+ -1 fuel)) (acl2-count fuel))
+    :by (:prop ok (:instance "built-in-clause-9" (x fuel)))))
+
+(termination kc-unquote :measure (acl2-count fuel)
+  :by ("built-in-clause-1" kcv-shrink))
+(termination kc-span :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-hex-loop :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-copy :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-fields :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination kc-datum :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination ks-find :measure (acl2-count table)
+  :by ("built-in-clause-1" "built-in-clause-3"))

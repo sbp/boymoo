@@ -1,0 +1,164 @@
+(in-package "ACL2")
+
+(proof kse-length
+  (induct (len l)
+    (case (not (consp l))
+      (have z (equal (len l) 0) :by len)
+      (have i (integerp (len l)) :by (integer-0 z))
+      (have n (not (< (len l) 0)) :by (zero z))
+      (show (if (integerp (len l)) (not (< (len l) 0)) nil) :by (i n)))
+    (case (consp l)
+      (assume ih (if (integerp (len (cdr l))) (not (< (len (cdr l)) 0)) nil))
+      (have hi (integerp (len (cdr l))) :by ih)
+      (have hn (not (< (len (cdr l)) 0)) :by ih)
+      (have si (integerp (+ 1 (len (cdr l)))) :by (kse-succ-int hi))
+      (have sp (< 0 (+ 1 (len (cdr l)))) :by (kse-succ-pos hi hn))
+      (have sn (not (< (+ 1 (len (cdr l))) 0)) :by (krv-positive si sp))
+      (have i (integerp (len l)) :by (si len))
+      (have n (not (< (len l) 0)) :by (sn len))
+      (show (if (integerp (len l)) (not (< (len l) 0)) nil) :by (i n)))))
+
+(termination kse-slice :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(proof kse-chars
+  (induct (kc-copy s i a)
+    (case (zp i)
+      (show (equal (kc-copy s i a) (kse-slice (coerce s 'list) i a))
+            :by (kc-copy kse-slice)))
+    (case (not (zp i))
+      (assume ih
+        (equal (kc-copy s (+ -1 i) (cons (char s (+ -1 i)) a))
+               (kse-slice (coerce s 'list) (+ -1 i) (cons (char s (+ -1 i)) a))))
+      (abbrev ?a (cons (char s (+ -1 i)) a))
+      (calc (kc-copy s i a)
+            = kc-copy (kc-copy s (+ -1 i) ?a)
+            = ih (kse-slice (coerce s 'list) (+ -1 i) ?a)
+            = (char kse-slice)
+            (kse-slice (coerce s 'list) i a)))))
+(lemma kse-prev
+  (implies (integerp i) (equal (+ -1 (+ 1 i)) i))
+  (assume hi (integerp i))
+  (calc (+ -1 (+ 1 i))
+        = associativity-of-+ (+ (+ -1 1) i)
+        = (:eval) (+ 0 i)
+        = commutativity-of-+ (+ i 0)
+        = krv-add-zero i))
+
+(lemma kse-slice-start
+  (implies (and (integerp i) (not (< i 0)))
+           (equal (kse-slice l (+ 1 i) a) (kse-slice l i (cons (nth i l) a))))
+  (assume hi (integerp i) hn (not (< i 0)))
+  (have pos (< 0 (+ 1 i)) :by (kse-succ-pos hi hn))
+  (have si (integerp (+ 1 i)) :by (kse-succ-int hi))
+  (have nz (equal (zp (+ 1 i)) nil) :by (:open zp not :then si pos))
+  (show (equal (kse-slice l (+ 1 i) a) (kse-slice l i (cons (nth i l) a)))
+        :by (kse-slice nz kse-prev hi)))
+
+(lemma kse-slice-zero
+  (equal (kse-slice l 0 a) a)
+  :by (:open zp not :then kse-slice :repeat))
+
+(lemma kse-first
+  (equal (nth 0 (cons h l)) h)
+  :by (:open zp endp atom not :then nth "consp-cons" car-cons :repeat))
+
+(lemma kse-next
+  (implies (not (zp i))
+           (equal (nth i (cons h l)) (nth (+ -1 i) l)))
+  (assume nz (not (zp i)))
+  (show (equal (nth i (cons h l)) (nth (+ -1 i) l))
+        :by (:open endp atom not
+             :then (:instance nth (l (cons h l))) "consp-cons" cdr-cons nz :repeat)))
+
+(proof kse-slice-step
+  (induct (kse-slice l i a)
+    (case (zp i)
+      (assume hi (integerp i) hn (not (< i 0)))
+      (have same (equal (zp i) (not (< 0 i))) :by (:open zp))
+      (assume zi (zp i))
+      (have np (not (< 0 i)) :by (zi same))
+      (have z (equal i 0) :by (krv-zero hi hn np))
+      (calc (kse-slice (cons h l) (+ 1 i) a)
+            = (kse-slice-start hi hn)
+            (kse-slice (cons h l) i (cons (nth i (cons h l)) a))
+            = (z kse-first kse-slice-zero)
+            (cons h a)
+            = kse-slice
+            (cons h (kse-slice l i a))))
+    (case (not (zp i))
+      (assume ih
+        (implies (if (integerp (+ -1 i)) (not (< (+ -1 i) 0)) nil)
+                 (equal
+                  (kse-slice (cons h l) (+ 1 (+ -1 i)) (cons (nth (+ -1 i) l) a))
+                  (cons h (kse-slice l (+ -1 i) (cons (nth (+ -1 i) l) a)))))
+        hi (integerp i) hn (not (< i 0)))
+      (have hp (< 0 i) :by (krv-zp hi))
+      (have q (equal (+ -1 i) (+ i -1)) :by commutativity-of-+)
+      (have ri (integerp (+ i -1)) :by (integer-step hi))
+      (have rn (not (< (+ i -1) 0)) :by (krv-predecessor hi hp))
+      (have pi (integerp (+ -1 i)) :by (ri q))
+      (have pn (not (< (+ -1 i) 0)) :by (rn q))
+      (abbrev ?a (cons (nth (+ -1 i) l) a))
+      (calc (kse-slice (cons h l) (+ 1 i) a)
+            = (kse-slice-start hi hn)
+            (kse-slice (cons h l) i (cons (nth i (cons h l)) a))
+            = kse-next
+            (kse-slice (cons h l) i ?a)
+            = (krv-succ q hi)
+            (kse-slice (cons h l) (+ 1 (+ -1 i)) ?a)
+            = (ih pi pn)
+            (cons h (kse-slice l (+ -1 i) ?a))
+            = kse-slice
+            (cons h (kse-slice l i a))))))
+
+(proof kse-slice-all
+  (induct (len l)
+    (case (not (consp l))
+      (show (equal (kse-slice l (len l) a) (binary-append l a))
+            :by (:open len endp atom not :then binary-append kse-slice-zero :repeat)))
+    (case (consp l)
+      (assume ih (equal (kse-slice (cdr l) (len (cdr l)) a) (binary-append (cdr l) a))
+              h (consp l))
+      (have facts (if (integerp (len (cdr l))) (not (< (len (cdr l)) 0)) nil)
+            :by kse-length)
+      (calc (kse-slice l (len l) a)
+            = (len car-cdr-elim h)
+            (kse-slice (cons (car l) (cdr l)) (+ 1 (len (cdr l))) a)
+            = (kse-slice-step facts)
+            (cons (car l) (kse-slice (cdr l) (len (cdr l)) a))
+            = (ih kse-append-nonempty h)
+            (binary-append l a)))))
+
+(proof kse-string
+  (assume h (stringp s))
+  (show (equal (kc-copy s (length s) a) (binary-append (coerce s 'list) a))
+        :by (kse-chars length kse-slice-all h)))
+(lemma kse-list-right
+  (implies (character-listp xs) (equal (binary-append xs nil) xs))
+  (induct (len xs)
+    (case (not (consp xs))
+      (assume chr (character-listp xs))
+      (have at (equal (atom xs) t) :by (:open atom not))
+      (have z (equal xs nil) :by (character-listp at chr))
+      (show (equal (binary-append xs nil) xs) :by (z kse-append-empty)))
+    (case (consp xs)
+      (assume ih (implies (character-listp (cdr xs))
+                          (equal (binary-append (cdr xs) nil) (cdr xs)))
+              chr (character-listp xs)
+              h (consp xs))
+      (have at (equal (atom xs) nil) :by (:open atom not))
+      (have cp (character-listp (cdr xs)) :by (character-listp at chr))
+      (show (equal (binary-append xs nil) xs)
+            :by (kse-append-nonempty ih cp car-cdr-elim h)))))
+
+(proof kse-leaf-chars
+  (assume h (stringp s))
+  (have cp (character-listp (coerce s 'list)) :by character-listp-coerce)
+  (show (equal (kse-leaf s) (coerce s 'list))
+        :by (kse-leaf kse-string kse-list-right h cp)))
+
+(proof kse-leaf-string
+  (assume h (stringp s))
+  (show (equal (coerce (kse-leaf s) 'string) s)
+        :by (kse-leaf-chars coerce-inverse-2 h)))

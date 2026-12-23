@@ -1,0 +1,31 @@
+(in-package "ACL2")
+
+; ENV accepts lexical bindings followed by the identity map for S.
+; A formal introduced by a macro may be NIL. It is not a numeric key.
+(defun KCP-ENV (N S)
+  (IF (EQUAL N (KCP-KEYS S)) (QUOTE T)
+    (IF (CONSP N)
+        (IF (ACL2-NUMBERP (CAR (CAR N))) (QUOTE NIL) (KCP-ENV (CDR N) S))
+      (QUOTE NIL))))
+
+(defthm KCP-INITIAL
+  (IMPLIES (KCP-LOCALS E) (KCP-ENV (KCP-NAMES E S) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-BIND
+  (IMPLIES
+    (IF (KCP-FORMALS V) (KCP-ENV N S) (QUOTE NIL))
+    (KCP-ENV (KC-BIND V ARGS N) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-RESOLVED
+  (IMPLIES
+    (IF (KCP-ENV N S) (KP-OLD I S) (QUOTE NIL))
+    (EQUAL (KLR-LEAF (KCV-SLOT I) N) (KCV-SLOT I)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-REGISTER
+  (IMPLIES
+    (IF (KCP-REGISTERS R) (< K (QUOTE 0)) (QUOTE NIL))
+    (EQUAL (KLR-READ K (BINARY-APPEND R B)) (KLR-READ K B)))
+  KEYWORD::RULE-CLASSES NIL)

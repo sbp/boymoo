@@ -1,0 +1,24 @@
+(in-package "ACL2")
+
+(proof kum-reference
+  (show (equal (kum-ir text x) (kum-run text x))
+        :by (:open kum-ir kum-run :then kje-equivalent)))
+
+(proof kum-plan
+  (abbrev ?text (kc-main s) ?pkg (kfp-packages ?text v) ?y (kjo-source h x w p v)
+          ?a (kut-call w p x) ?r (kut-program w p v) ?z (kjo-result h x w p v ?pkg)
+          ?l (kjd-plan h x w p v ?pkg) ?n (kqa-path h ?a ?r ?pkg)
+          ?q (kqa-answers h ?a ?r ?pkg))
+  (assume ok (kut-given n d s w p nil) term (consp ?y))
+  (have eq (equal ?z ?y) :by ((:instance kqb-result (n n) (d d)) ok))
+  (have pair (consp ?z) :by (eq term))
+  (have plan (kjd-proof ?l ?n ?q ?z ?text x v ?pkg)
+    :by (:prop ok pair (:instance kjd-compiler (n n) (d d) (s s) (w w) (p p)
+                                                (h h) (x x) (v v) (pkg ?pkg))))
+  (have run (equal (kje-trial ?l ?n ?text x v ?pkg) ?z)
+    :by (:prop plan (:instance kje-witness (l ?l) (n ?n) (q ?q) (a ?z) (text ?text) (x x) (v v) (p ?pkg))))
+  (have order (equal (kum-order h ?a ?r ?pkg) ?l)
+    :by (:open kum-order kjd-plan))
+  (calc (kum-trial h ?a ?r ?text x v)
+    = (:open kum-trial :then order) (kje-trial ?l ?n ?text x v ?pkg)
+    = run ?z = eq ?y))

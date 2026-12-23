@@ -1,0 +1,72 @@
+# The two executable formats for AArch64. Both files begin with a page of
+# headers, made from those of the Gamma runtime, and the code follows it.
+proc writeall start, count
+    address = start
+    extent = count
+    while extent
+        n = gate(1)
+        if n <= 0
+            stop 2
+        end
+        address = address + n
+        extent = extent - n
+    end
+end
+
+proc elf unused
+    e = copybytes(text, source, 120)
+    store text + 24, 0x401000
+    store text + 80, 0x400000
+    store text + 88, 0x400000
+    store text + 96, filesize
+    store text + 104, filesize
+    store text + 112, 0x10000
+end
+
+# The code and its zero padding fill whole pages of 16 KiB. The signature
+# after them is a directory with the digest of every page of 4 KiB.
+proc macho unused
+    e = copybytes(text, source, 4096)
+    limit = (filesize + 16383) & -16384
+    slots = limit >> 12
+    count = (115 + 32 * slots + 15) & -16
+    filesize = limit + count
+    if text + filesize > work
+        stop 3
+    end
+    store text + 136, limit
+    store text + 152, limit
+    store text + 200, 0x100000000 + limit
+    store text + 208, (count + 16383) & -16384
+    store text + 216, limit
+    store text + 224, count
+    e = put32(text + 360, limit)
+    e = put32(text + 364, count)
+    e = hashinit(second + 4096)
+    q = text + limit
+    q = putbig(q, 0xfade0cc0)
+    q = putbig(q, 115 + 32 * slots)
+    q = putbig(q, 1)
+    q = putbig(q, 0)
+    q = putbig(q, 20)
+    q = putbig(q, 0xfade0c02)
+    q = putbig(q, 95 + 32 * slots)
+    q = putbig(q, 0x20400)
+    q = putbig(q, 0x20002)
+    q = putbig(q, 95)
+    q = putbig(q, 88)
+    q = putbig(q, 0)
+    q = putbig(q, slots)
+    q = putbig(q, limit)
+    q = putbig(q, 0x2002000c)
+    # Seven words and the high halves of the two last numbers are zero.
+    q = putbig(q + 36, limit)
+    q = putbig(q + 4, 1)
+    e = copybytes(q, "boymoo", 6)
+    q = q + 7
+    p = text
+    while p < text + limit
+        q = hashpage(p, q)
+        p = p + 4096
+    end
+end

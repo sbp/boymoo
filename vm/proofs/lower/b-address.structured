@@ -1,0 +1,76 @@
+(in-package "ACL2")
+
+(lemma klw-succ
+  (equal (+ i (+ n 1)) (+ 1 (+ i n)))
+  (calc (+ i (+ n 1))
+        = associativity-of-+ (+ (+ i n) 1)
+        = commutativity-of-+ (+ 1 (+ i n))))
+
+(lemma klw-zero
+  (equal (+ i (+ n 0)) (+ i n))
+  (have num (acl2-numberp (+ i n)) :by closure)
+  (calc (+ i (+ n 0))
+        = associativity-of-+ (+ (+ i n) 0)
+        = commutativity-of-+ (+ 0 (+ i n))
+        = unicity-of-0 (fix (+ i n))
+        = (fix num) (+ i n)))
+
+(lemma klw-begin
+  (equal (klw-start pc (klw-pack nil r c)) (klg-start r pc))
+  :by (klw-start klw-rows klw-succ klg-start klc-end kli-end))
+
+(lemma klw-arm-rows
+  (equal (klw-arm (klw-pack nil y c) h tail) (klc-c (klg-arm y h tail)))
+  (abbrev ?g (equal (klw-arm (klw-pack nil y c) h tail) (klc-c (klg-arm y h tail))))
+  (cases
+    (case tail (show ?g :by (klw-arm klw-rows klg-arm)))
+    (case (not tail) (show ?g :by (klw-arm klw-rows klw-slot klg-arm klw-code)))))
+
+(lemma klw-else
+  (equal (klw-other i (klw-pack nil y c) h tail)
+         (klg-other i (klg-arm y h tail) tail))
+  (abbrev ?g (equal (klw-other i (klw-pack nil y c) h tail)
+                    (klg-other i (klg-arm y h tail) tail)))
+  (cases
+    (case tail (show ?g :by (klw-other klw-arm-rows klw-zero klg-other klc-end kli-end)))
+    (case (not tail)
+      (show ?g :by (klw-other klw-arm-rows klw-succ klg-other klc-end kli-end)))))
+
+(proof klw-address :by (klw-begin klw-else))
+
+(lemma klw-skip
+  (equal (klw-jump j (klw-pack nil z e) h tail)
+         (klg-jump j (klg-arm z h tail) tail))
+  (abbrev ?g (equal (klw-jump j (klw-pack nil z e) h tail)
+                    (klg-jump j (klg-arm z h tail) tail)))
+  (cases
+    (case tail (show ?g :by (klw-jump not klg-jump)))
+    (case (not tail)
+      (show ?g :by (klw-jump not klw-arm-rows klg-jump klc-end kli-end)))))
+
+(lemma klw-cons
+  (equal (kz-append (cons a b) c) (cons a (kz-append b c)))
+  :by (kli-append-more "consp-cons" car-cons cdr-cons))
+
+(lemma klw-nil
+  (equal (kz-append nil c) c)
+  (have null (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (show (equal (kz-append nil c) c) :by (kli-append-empty null)))
+
+(lemma klw-single
+  (equal (kz-append (list a) c) (cons a c))
+  :by (klw-cons klw-nil))
+
+(proof klw-choice
+  (abbrev ?i (klg-start r pc) ?y (klg-arm y h tail) ?z (klg-arm z h tail)
+          ?j (klg-other ?i ?y tail) ?s (klg-choice (klc-s r) h tail ?i ?y ?z)
+          ?rows (cons (list "brnil" (klc-s r) ?j)
+                      (kz-append (klc-c ?y) (kz-append (klg-jump ?j ?z tail) (klc-c ?z)))))
+  (have code (equal (klc-c ?s) ?rows) :by (klg-choice klc-c-result))
+  (have dst (equal (klc-s ?s) h) :by (klg-choice klc-s-result))
+  (calc (klw-branch (klw-pack nil r c) h tail ?j (klw-pack nil y d) (klw-pack nil z e))
+        = (klw-branch klw-slot klw-rows klw-context klw-single klw-arm-rows klw-skip)
+        (list h (kz-append (klc-c r) ?rows) e)
+        = (klw-pack klc-s-prepend klc-c-prepend code dst)
+        (klw-pack nil (klc-prepend r ?s) e)
+        = klg-if (klw-pack nil (klg-if r h tail pc y z) e)))

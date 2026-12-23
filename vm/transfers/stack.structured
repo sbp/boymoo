@@ -1,0 +1,472 @@
+(in-package "ACL2")
+
+; P is the constant pool. In the name resolution lemmas N maps names to
+; operands, as it does in the stack execution theorems.
+
+(termination kt-args :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-zeros :measure (acl2-count z)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-load :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-take :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-drop :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kt-actuals
+  (induct (kt-load xs r p z)
+    (case (not (consp xs))
+      (show (equal (kt-take xs (kt-load xs r p z)) (kt-args xs r p))
+            :by (kt-take kt-args)))
+    (case (consp xs)
+      (assume ih (equal (kt-take (cdr xs) (kt-load (cdr xs) r p z))
+                        (kt-args (cdr xs) r p)))
+      (show (equal (kt-take xs (kt-load xs r p z)) (kt-args xs r p))
+            :by (kt-load kt-take car-cons cdr-cons ih kt-args)))))
+
+(proof kt-spares
+  (induct (kt-load xs r p z)
+    (case (not (consp xs))
+      (show (equal (kt-drop xs (kt-load xs r p z)) (kt-zeros z))
+            :by (kt-drop kt-load)))
+    (case (consp xs)
+      (assume ih (equal (kt-drop (cdr xs) (kt-load (cdr xs) r p z))
+                        (kt-zeros z)))
+      (show (equal (kt-drop xs (kt-load xs r p z)) (kt-zeros z))
+            :by (kt-load kt-drop cdr-cons ih)))))
+
+(proof kt-same-entry :by (kt-call kt-tail car-cons cdr-cons))
+(proof kt-call-return
+  :by (kt-call kt-return "consp-cons" car-cons cdr-cons))
+
+(proof kt-tail-return :by (kt-tail kt-return car-cons cdr-cons))
+
+(proof kt-return-destination :by (kt-regs kt-store car-cons cdr-cons ks-get-set))
+
+(proof kt-return-prefix :by (kt-regs kt-store car-cons cdr-cons ks-view ks-drain-set))
+
+(termination kt-route :measure (acl2-count l)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kt-body-return
+  (equal (kt-return v (kt-body b s)) (kt-return v s))
+  :by (kt-body kt-return car-cons cdr-cons))
+
+(proof kt-route-return
+  (induct (kt-route l s p)
+    (case (not (consp l))
+      (show (equal (kt-return v (kt-route l s p)) (kt-return v s))
+            :by kt-route))
+    (case (consp l)
+      (assume ih
+        (equal (kt-return v (kt-route (cdr l) (kt-link (car l) s p) p))
+               (kt-return v (kt-link (car l) s p))))
+      (calc (kt-return v (kt-route l s p))
+            = (kt-route ih) (kt-return v (kt-link (car l) s p))
+            = (kt-link kt-tail-return kt-body-return) (kt-return v s)))))
+
+(proof kt-tail-correct
+  :by (:open kt-forward
+             :then kt-body-return kt-route-return kt-call-return kt-tail-return
+                   car-cons cdr-cons kt-advance kt-store kt-return kt-regs ks-get-set :repeat))
+
+(termination kt-resolve-all :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-env :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kt-lookup
+  (induct (kt-env n r p)
+    (case (not (consp n))
+      (show (equal (ks-find k (kt-env n r p))
+                   (kt-read (ks-find k n) r p))
+            :by (kt-env ks-find kt-read)))
+    (case (consp n)
+      (assume ih
+        (equal (ks-find k (kt-env (cdr n) r p))
+               (kt-read (ks-find k (cdr n)) r p)))
+      (abbrev ?g (equal (ks-find k (kt-env n r p)) (kt-read (ks-find k n) r p)))
+      (cases
+        (case (equal k (car (car n)))
+          (show ?g
+                :by (ks-find kt-env "consp-cons" car-cons cdr-cons)))
+        (case (not (equal k (car (car n))))
+          (show ?g
+                :by (ks-find kt-env "consp-cons" car-cons cdr-cons ih)))))))
+
+(proof kt-operand
+  (abbrev ?g (equal (kt-read (kt-resolve x n) r p) (ks-read x r (kt-env n r p))))
+  (cases
+    (case (car x)
+      (show ?g
+            :by (kt-read kt-resolve ks-read "consp-cons" car-cons cdr-cons)))
+    (case (not (car x))
+      (show ?g
+            :by (kt-resolve kt-lookup ks-read)))))
+
+(proof kt-operands
+  (induct (kt-resolve-all xs n)
+    (case (not (consp xs))
+      (show (equal (kt-args (kt-resolve-all xs n) r p)
+                   (ks-fetch xs r (kt-env n r p)))
+            :by (kt-args kt-resolve-all ks-fetch)))
+    (case (consp xs)
+      (assume ih (equal (kt-args (kt-resolve-all (cdr xs) n) r p)
+                        (ks-fetch (cdr xs) r (kt-env n r p))))
+      (show (equal (kt-args (kt-resolve-all xs n) r p)
+                   (ks-fetch xs r (kt-env n r p)))
+            :by (kt-args kt-resolve-all "consp-cons" car-cons cdr-cons kt-operand ih ks-fetch)))))
+
+(proof kt-callee
+  :by (kt-meaning kt-push kt-instruction kt-call kt-enter kt-regs car-cons cdr-cons kt-actuals kt-operands))
+
+(proof kt-exec-correct
+  :by (:open kt-exit kt-push kt-meaning kt-instruction kt-enter kt-call kt-advance
+             kt-regs kt-store ks-exec
+             :then kt-body-return kt-route-return kt-return kt-actuals kt-operands
+                   "consp-cons" car-cons cdr-cons :repeat))
+
+(termination kt-below :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-protected :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kt-scan :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kt-low-read
+  (implies (kt-below x h)
+           (equal (ks-get x (ks-set h v r)) (ks-get x r)))
+  (induct (kt-scan h x r)
+    (case (not (consp h))
+      (show (not (kt-below x h)) :by (sp-true kt-below not)))
+    (case (consp h)
+      (assume low (kt-below x h)
+              ih (implies (kt-below (cdr x) (cdr h))
+                          (equal (ks-get (cdr x) (ks-set (cdr h) v (cdr r)))
+                                 (ks-get (cdr x) (cdr r)))))
+      (cases
+        (case (consp x)
+          (have sub (kt-below (cdr x) (cdr h)) :by (low kt-below))
+          (calc (ks-get x (ks-set h v r))
+                = (ks-set ks-get cdr-cons)
+                (ks-get (cdr x) (ks-set (cdr h) v (cdr r)))
+                = (sub ih) (ks-get (cdr x) (cdr r))
+                = ks-get (ks-get x r)))
+        (case (not (consp x))
+          (show (equal (ks-get x (ks-set h v r)) (ks-get x r))
+                :by (ks-get ks-set car-cons)))))))
+
+(lemma kt-below-next
+  (implies (kt-below x h)
+           (kt-below x (cons nil h)))
+  (induct (kt-scan h x r)
+    (case (not (consp h))
+      (show (not (kt-below x h)) :by (sp-true kt-below not)))
+    (case (consp h)
+      (assume low (kt-below x h)
+              ih (implies (kt-below (cdr x) (cdr h))
+                          (kt-below (cdr x) (cons nil (cdr h)))))
+      (cases
+        (case (consp x)
+          (have sub (kt-below (cdr x) (cdr h)) :by (low kt-below))
+          (have wider (kt-below (cdr x) (cons nil (cdr h))) :by (sub ih))
+          (have next (kt-below (cdr x) h) :by (wider kt-below "consp-cons" cdr-cons))
+          (show (kt-below x (cons nil h)) :by (next kt-below "consp-cons" cdr-cons)))
+        (case (not (consp x))
+          (show (kt-below x (cons nil h)) :by (sp-true kt-below "consp-cons")))))))
+
+(proof kt-allowed-next
+  (assume ok (kt-allowed op h))
+  (cases
+    (case (consp op)
+      (cases
+        (case (car op)
+          (show (kt-allowed op (cons nil h)) :by (sp-true kt-allowed)))
+        (case (not (car op))
+          (have low (kt-below (cdr op) h) :by (ok kt-allowed))
+          (have next (kt-below (cdr op) (cons nil h)) :by (low kt-below-next))
+          (show (kt-allowed op (cons nil h)) :by (sp-true kt-allowed next)))))
+    (case (not (consp op))
+      (show (kt-allowed op (cons nil h)) :by (sp-true kt-allowed)))))
+
+(lemma kt-protected-next
+  (implies (kt-protected h n)
+           (kt-protected (cons nil h) n))
+  (induct (kt-env n r p)
+    (case (not (consp n))
+      (show (kt-protected (cons nil h) n) :by (sp-true kt-protected)))
+    (case (consp n)
+      (assume old (kt-protected h n)
+              ih (implies (kt-protected h (cdr n))
+                          (kt-protected (cons nil h) (cdr n))))
+      (abbrev ?op (cdr (car n)))
+      (have a (kt-allowed ?op h) :by (old kt-protected))
+      (have b (kt-protected h (cdr n)) :by (old kt-protected))
+      (have first (kt-allowed ?op (cons nil h)) :by (a kt-allowed-next))
+      (have rest (kt-protected (cons nil h) (cdr n)) :by (b ih))
+      (show (kt-protected (cons nil h) n) :by (first rest kt-protected)))))
+
+(lemma kt-keep-read
+  (implies (kt-allowed op h)
+           (equal (kt-read op (ks-set h v r) p)
+                  (kt-read op r p)))
+  (abbrev ?g (equal (kt-read op (ks-set h v r) p) (kt-read op r p)))
+  (assume ok (kt-allowed op h))
+  (cases
+    (case (consp op)
+      (cases
+        (case (car op) (show ?g :by kt-read))
+        (case (not (car op))
+          (have low (kt-below (cdr op) h) :by (ok kt-allowed))
+          (show ?g :by (kt-read kt-low-read low)))))
+    (case (not (consp op))
+      (show ?g :by kt-read))))
+
+(proof kt-keep-env
+  (induct (kt-env n r p)
+    (case (not (consp n))
+      (show (equal (kt-env n (ks-set h v r) p) (kt-env n r p))
+            :by kt-env))
+    (case (consp n)
+      (assume old (kt-protected h n)
+              ih (implies (kt-protected h (cdr n))
+                          (equal (kt-env (cdr n) (ks-set h v r) p)
+                                 (kt-env (cdr n) r p))))
+      (have op (kt-allowed (cdr (car n)) h) :by (old kt-protected))
+      (have rest (kt-protected h (cdr n)) :by (old kt-protected))
+      (show (equal (kt-env n (ks-set h v r) p) (kt-env n r p))
+            :by (kt-env kt-keep-read op ih rest)))))
+
+(lemma kt-protected-bump
+  (implies (kt-protected h n)
+           (kt-protected (ks-bump x h) n))
+  (assume ok (kt-protected h n))
+  (cases
+    (case (consp x)
+      (show (kt-protected (ks-bump x h) n) :by (ok kt-protected-next ks-bump)))
+    (case (not (consp x))
+      (show (kt-protected (ks-bump x h) n) :by (ok ks-bump)))))
+
+(proof kt-protected-top
+  (induct (ks-top x h)
+    (case (not (consp x))
+      (assume ok (kt-protected h n))
+      (show (kt-protected (ks-top x h) n) :by (ok ks-top)))
+    (case (consp x)
+      (assume ok (kt-protected h n)
+              ih (implies (kt-protected (ks-bump (car x) h) n)
+                          (kt-protected (ks-top (cdr x) (ks-bump (car x) h)) n)))
+      (have next (kt-protected (ks-bump (car x) h) n) :by (ok kt-protected-bump))
+      (have final (kt-protected (ks-top (cdr x) (ks-bump (car x) h)) n)
+            :by (ih next))
+      (show (kt-protected (ks-top x h) n) :by (final ks-top)))))
+
+(lemma kt-allowed-top
+  (implies (kt-allowed op h)
+           (kt-allowed op (ks-top x h)))
+  ; One named operand is a singleton environment.
+  (assume ok (kt-allowed op h))
+  (abbrev ?one (cons (cons nil op) nil))
+  (have start (kt-protected h ?one)
+    :by (calc (kt-protected h ?one)
+              = (:open kt-protected :then "consp-cons" car-cons cdr-cons ok :repeat) t))
+  (have end (kt-protected (ks-top x h) ?one) :by (start kt-protected-top))
+  (show (kt-allowed op (ks-top x h))
+    :by (end kt-protected "consp-cons" car-cons cdr-cons)))
+
+(proof kt-allowed-lookup
+  (induct (kt-env n r p)
+    (case (not (consp n))
+      (show (kt-allowed (ks-find k n) h) :by (sp-true ks-find kt-allowed)))
+    (case (consp n)
+      (assume ok (kt-protected h n)
+              ih (implies (kt-protected h (cdr n))
+                          (kt-allowed (ks-find k (cdr n)) h)))
+      (cases
+        (case (equal k (car (car n)))
+          (have first (kt-allowed (cdr (car n)) h) :by (ok kt-protected))
+          (show (kt-allowed (ks-find k n) h) :by (first ks-find)))
+        (case (not (equal k (car (car n))))
+          (have sub (kt-protected h (cdr n)) :by (ok kt-protected))
+          (hence (kt-allowed (ks-find k (cdr n)) h) :by ih)
+          (thus (kt-allowed (ks-find k n) h) :by ks-find))))))
+
+(proof kt-below-self
+  (induct (kt-scan h x r)
+    (case (not (consp h))
+      (show (kt-below h (cons nil h)) :by (sp-true kt-below "consp-cons")))
+    (case (consp h)
+      (assume ih (kt-below (cdr h) (cons nil (cdr h))))
+      (have prev (kt-below (cdr h) h) :by (ih kt-below "consp-cons" cdr-cons))
+      (show (kt-below h (cons nil h)) :by (prev kt-below "consp-cons" cdr-cons)))))
+
+(lemma kt-loc-allowed
+  (implies (kt-protected h n)
+           (kt-allowed (kt-resolve (ks-loc x h) n) (ks-bump x h)))
+  (assume ok (kt-protected h n))
+  (cases
+    (case (consp x)
+      (show (kt-allowed (kt-resolve (ks-loc x h) n) (ks-bump x h))
+            :by (sp-true kt-resolve ks-loc ks-bump kt-allowed
+                         kt-below-self "consp-cons" car-cons cdr-cons)))
+    (case (not (consp x))
+      (have found (kt-allowed (ks-find x n) h) :by (ok kt-allowed-lookup))
+      (show (kt-allowed (kt-resolve (ks-loc x h) n) (ks-bump x h))
+            :by (found kt-resolve ks-loc ks-bump car-cons cdr-cons)))))
+
+(termination kt-allowed-all :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kt-slots-allowed
+  (induct (ks-top x h)
+    (case (not (consp x))
+      (show (kt-allowed-all (kt-resolve-all (ks-slots x h) n) (ks-top x h))
+            :by (sp-true ks-slots kt-resolve-all kt-allowed-all)))
+    (case (consp x)
+      (assume ok (kt-protected h n)
+              ih (implies (kt-protected (ks-bump (car x) h) n)
+                          (kt-allowed-all
+                           (kt-resolve-all (ks-slots (cdr x) (ks-bump (car x) h)) n)
+                           (ks-top (cdr x) (ks-bump (car x) h)))))
+      (abbrev ?i (ks-bump (car x) h) ?j (ks-top (cdr x) ?i)
+              ?op (kt-resolve (ks-loc (car x) h) n)
+              ?tail (kt-resolve-all (ks-slots (cdr x) ?i) n))
+      (have base (kt-allowed ?op ?i) :by (ok kt-loc-allowed))
+      (have first (kt-allowed ?op ?j) :by (base kt-allowed-top))
+      (have next (kt-protected ?i n) :by (ok kt-protected-bump))
+      (have rest (kt-allowed-all ?tail ?j) :by (ih next))
+      (show (kt-allowed-all (kt-resolve-all (ks-slots x h) n) (ks-top x h))
+            :by (first rest kt-allowed-all ks-slots kt-resolve-all ks-top
+                       "consp-cons" car-cons cdr-cons)))))
+
+(termination kt-safe :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kt-safe-join
+  (equal (kt-safe (ks-join x y) n)
+         (if (kt-safe x n) (kt-safe y n) nil))
+  (induct (ks-join x y)
+    (case (not (consp x))
+      (show (equal (kt-safe (ks-join x y) n)
+                   (if (kt-safe x n) (kt-safe y n) nil))
+            :by (ks-join kt-safe)))
+    (case (consp x)
+      (assume ih (equal (kt-safe (ks-join (cdr x) y) n)
+                        (if (kt-safe (cdr x) n) (kt-safe y n) nil)))
+      (abbrev ?g (equal (kt-safe (ks-join x y) n) (if (kt-safe x n) (kt-safe y n) nil)))
+      (cases
+        (case (kt-protected (car (car x)) n)
+          (show ?g
+                :by (ks-join kt-safe "consp-cons" car-cons cdr-cons ih)))
+        (case (not (kt-protected (car (car x)) n))
+          (show ?g
+                :by (ks-join kt-safe car-cons "consp-cons")))))))
+
+(proof kt-safe-assembly
+  (induct (ks-route m x h b e o) :measure (acl2-count x)
+    (case (not (consp x))
+      (show (kt-safe (ks-assemble m x h) n) :by (sp-true ks-assemble kt-safe)))
+    (case (consp x)
+      (assume ok (kt-protected h n)
+              first (implies (kt-protected h n)
+                             (kt-safe (ks-assemble nil (car x) h) n))
+              rest (implies (kt-protected (if m (ks-bump (car x) h) h) n)
+                            (kt-safe (ks-assemble t (cdr x)
+                                        (if m (ks-bump (car x) h) h)) n)))
+      (abbrev ?a (ks-assemble nil (car x) h) ?j (ks-bump (car x) h)
+              ?b (ks-assemble t (cdr x) (if m ?j h)))
+      (cases
+        (case m
+          (have start (kt-safe ?a n) :by (first ok))
+          (have grow (kt-protected ?j n) :by (ok kt-protected-bump))
+          (have moved (kt-protected (if m ?j h) n) :by grow)
+          (have end (kt-safe ?b n) :by (moved rest))
+          (show (kt-safe (ks-assemble m x h) n)
+                :by (start end ks-assemble kt-safe-join)))
+        (case (not m)
+          (have same (kt-protected (if m ?j h) n) :by ok)
+          (have args (kt-safe ?b n) :by (same rest))
+          (have operands (kt-safe (ks-assemble t (cdr x) h) n) :by args)
+          (have last (kt-safe (cons (ks-insn x h) nil) n)
+                :by (calc (kt-safe (cons (ks-insn x h) nil) n)
+                          = (:open kt-safe ks-insn :then "consp-cons" car-cons cdr-cons ok :repeat)
+                          t))
+          (show (kt-safe (ks-assemble m x h) n)
+                :by (operands last ks-assemble kt-safe-join)))))))
+
+(lemma kt-exec-env
+  (implies (kt-protected (car i) n)
+           (equal (kt-env n (ks-exec i b e o) p) (kt-env n b p)))
+  (assume ok (kt-protected (car i) n))
+  (show (equal (kt-env n (ks-exec i b e o) p) (kt-env n b p))
+        :by (ok ks-exec kt-keep-env)))
+
+(proof kt-engine-env
+  (induct (ks-engine c b e o)
+    (case (not (consp c))
+      (show (equal (kt-env n (ks-engine c b e o) p)
+                   (kt-env n b p)) :by ks-engine))
+    (case (consp c)
+      (assume ok (kt-safe c n)
+              ih (implies (kt-safe (cdr c) n)
+                   (equal (kt-env n (ks-engine (cdr c)
+                                  (ks-exec (car c) b e o) e o) p)
+                          (kt-env n (ks-exec (car c) b e o) p))))
+      (abbrev ?b (ks-exec (car c) b e o))
+      (have head (kt-protected (car (car c)) n) :by (ok kt-safe))
+      (have rest (kt-safe (cdr c) n) :by (ok kt-safe))
+      (calc (kt-env n (ks-engine c b e o) p)
+            = ks-engine (kt-env n (ks-engine (cdr c) ?b e o) p)
+            = (ih rest) (kt-env n ?b p)
+            = (head kt-exec-env) (kt-env n b p)))))
+
+(proof kt-after-env
+  (assume ok (kt-protected h n))
+  (have safe (kt-safe (ks-assemble m x h) n) :by (ok kt-safe-assembly))
+  (show (equal (kt-env n (ks-after m x h b e o) p)
+               (kt-env n b p)) :by (ks-after kt-engine-env safe)))
+
+(termination kt-each :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(lemma kt-one-correct
+  (equal (kt-file (kt-one i s n p o c))
+         (ks-exec i (kt-file s) (kt-env n (kt-file s) p) o))
+  :by (kt-one kt-file kt-exec-correct))
+
+(proof kt-each-correct
+  (induct (kt-each c s n p o cs)
+    (case (not (consp c))
+      (show (equal (kt-file (kt-each c s n p o cs))
+                   (ks-engine c (kt-file s) (kt-env n (kt-file s) p) o))
+            :by (kt-each ks-engine)))
+    (case (consp c)
+      (assume ok (kt-safe c n)
+              ih (implies (kt-safe (cdr c) n)
+                   (equal (kt-file (kt-each (cdr c)
+                                    (kt-one (car c) s n p o (car cs))
+                                    n p o (cdr cs)))
+                          (ks-engine (cdr c)
+                            (kt-file (kt-one (car c) s n p o (car cs)))
+                            (kt-env n (kt-file (kt-one (car c) s n p o (car cs))) p)
+                            o))))
+      (abbrev ?i (car c) ?s (kt-one ?i s n p o (car cs))
+              ?b (kt-file s) ?e (kt-env n ?b p) ?next (ks-exec ?i ?b ?e o))
+      (have rest (kt-safe (cdr c) n) :by (ok kt-safe))
+      (have low (kt-protected (car ?i) n) :by (ok kt-safe))
+      (have same (equal (kt-env n ?next p) ?e) :by (low kt-exec-env))
+      (calc (kt-file (kt-each c s n p o cs))
+            = kt-each (kt-file (kt-each (cdr c) ?s n p o (cdr cs)))
+            = (ih rest) (ks-engine (cdr c) (kt-file ?s) (kt-env n (kt-file ?s) p) o)
+            = kt-one-correct (ks-engine (cdr c) ?next (kt-env n ?next p) o)
+            = same (ks-engine (cdr c) ?next ?e o)
+            = ks-engine (ks-engine c ?b ?e o)))))
+
+(proof kt-compile-correct
+  (assume ok (kt-protected h n))
+  (abbrev ?code (ks-assemble m x h) ?b (kt-file s) ?e (kt-env n ?b p)
+          ?end (ks-exit m x h))
+  (have safe (kt-safe ?code n) :by (ok kt-safe-assembly))
+  (calc (ks-view ?end (kt-file (kt-each ?code s n p o cs)))
+        = (safe kt-each-correct) (ks-view ?end (ks-engine ?code ?b ?e o))
+        = ks-assemble-correct (ks-result m x (ks-view h ?b) ?e o)))

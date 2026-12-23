@@ -1,0 +1,11 @@
+(in-package "ACL2")
+
+(defthm KFT-GENERATE
+  (IMPLIES
+   (IF (KFT-TREE M X)
+       (IF (KFT-ENV N)
+           (IF (INTEGERP H) (INTEGERP PC) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KFT-RESULT (IF M (QUOTE T) (QUOTE NIL)) (KLG-GEN M X N H TAIL PC)))
+  KEYWORD::RULE-CLASSES NIL)

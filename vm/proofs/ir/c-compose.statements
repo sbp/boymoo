@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+; A compiled result records an operand or operand vector, a list
+; of rows and, for an argument vector, the next unused register.
+(defun KLC-RESULT (S C U) (CONS S (CONS C U)))
+(defun KLC-S (R) (CAR R))
+(defun KLC-C (R) (CAR (CDR R)))
+(defun KLC-U (R) (CDR (CDR R)))
+
+(defun KLC-END (R PC) (KLI-END PC (KLC-C R)))
+(defun KLC-RUN (R PC B O) (KLI-SCAN (KLC-C R) PC (KLI-GO PC B) O))
+(defun KLC-OUT (R PC B O) (KLI-BANK (KLC-RUN R PC B O)))
+
+(defun KLC-READ (M R A)
+  (IF M (KLR-ARGS (KLC-S R) A) (KLR-READ (KLC-S R) A)))
+
+; A successful value fragment runs to its end, preserves every
+; lower operand and leaves its value at the reported location.
+; A successful tail fragment returns. Failure stops either fragment.
+(defun KLC-LIVE (M R H PC B O V)
+  (IF (EQUAL (KLC-RUN R PC B O) (KLI-GO (KLC-END R PC) (KLC-OUT R PC B O)))
+      (IF (KLR-KEEP H B (KLC-OUT R PC B O))
+          (EQUAL (KLC-READ M R (KLC-OUT R PC B O)) V)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KLC-GOOD (M TAIL R H PC B O A)
+  (IF (CONSP A)
+      (IF TAIL
+          (EQUAL (KLC-RUN R PC B O) (KLI-HALT (CONS (QUOTE T) (CDR A))))
+        (KLC-LIVE M R H PC B O (CDR A)))
+    (EQUAL (KLC-RUN R PC B O) (KLI-HALT (QUOTE NIL)))))
+
+; The first instruction of the second fragment is at the
+; address returned by the first fragment.
+(defun KLC-PREPEND (R S)
+  (KLC-RESULT (KLC-S S) (KZ-APPEND (KLC-C R) (KLC-C S)) (KLC-U S)))
+
+(defun KLC-THEN (A B) (IF (CONSP A) B (QUOTE NIL)))
+
+(defthm KLC-SEQUENCE
+  (IMPLIES
+   (IF (ACL2-NUMBERP PC)
+       (IF (KD-LE H J)
+           (IF (KLC-GOOD M (QUOTE NIL) R H PC B O A)
+               (KLC-GOOD N TAIL S J (KLC-END R PC) (KLC-OUT R PC B O) O V)
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KLC-GOOD N TAIL (KLC-PREPEND R S) H PC B O (KLC-THEN A V)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,6 @@
+(in-package "ACL2")
+
+(termination krx-eval :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination krx-path :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))

@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+(proof kfo-advance
+  (assume ok (kfo-state s h))
+  (abbrev ?g (kfo-state (ksg-advance s depth) (kfi-next s depth h)))
+  (cases
+    (case (not (consp (car s))) (show ?g :by (ksg-advance kfi-next ok)))
+    (case (consp (car s))
+      (abbrev ?ps (cadddr s) ?used (car (cddddr s)))
+      (have ps ?ps :by (ok kfo-state))
+      (have old (kfo-wait ?used h) :by (ok kfo-state ps))
+      (show ?g :by (calc ?g = (:open ksg-advance kfi-next :then kfo-step ps old) t)))))
+
+(proof kfo-run
+  (induct (kfd-scan n s depth a h)
+    (case (not (consp n))
+      (assume ok (kfo-state s h))
+      (show (kfo-state (ksg-run n s depth) (kfi-history n s depth h))
+            :by (ksg-run kfi-history ok)))
+    (case (consp n)
+      (assume ih
+        (implies (kfo-state (ksg-advance s depth) (kfi-next s depth h))
+                 (kfo-state (ksg-run (cdr n) (ksg-advance s depth) depth)
+                            (kfi-history (cdr n) (ksg-advance s depth) depth (kfi-next s depth h))))
+        ok (kfo-state s h))
+      (abbrev ?s (ksg-advance s depth) ?h (kfi-next s depth h))
+      (have step (kfo-state ?s ?h) :by (kfo-advance ok))
+      (have rest (kfo-state (ksg-run (cdr n) ?s depth) (kfi-history (cdr n) ?s depth ?h))
+            :by (ih step))
+      (show (kfo-state (ksg-run n s depth) (kfi-history n s depth h))
+            :by (ksg-run kfi-history rest)))))
+
+(lemma kfo-at-image
+  (equal (kfo-state (ksg-image pool packages count acc u p) h) (kfo-wait packages h))
+  :by (:open kfo-state ksg-image krd-packages :then "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kfo-log
+  (assume present ps
+          exit (equal (ksg-run n (ksg-start j w ps) depth)
+                      (ksg-image pool packages count acc u p))
+          no (not packages))
+  (abbrev ?s (ksg-start j w ps) ?z (ksg-run n ?s depth)
+          ?h (kfi-history n ?s depth nil))
+  (have init (equal (kfo-wait nil nil) t) :by (:eval))
+  (have start (kfo-state ?s nil) :by (calc (kfo-state ?s nil)
+        = (:open ksg-start :then kfo-call init present) t))
+  (have finish (kfo-state ?z ?h) :by (kfo-run start))
+  (have absent (kfo-wait packages ?h) :by (finish exit kfo-at-image))
+  (have free (kqb-free (kfa-out (kfi-table ?h))) :by (absent kfo-wait no))
+  (show (kqb-free (kfa-out (kfi-table (kfi-log n j w ps depth))))
+        :by (kfi-log free)))

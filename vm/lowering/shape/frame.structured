@@ -1,0 +1,239 @@
+(in-package "ACL2")
+
+(termination kc-shape :measure (acl2-count code)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(termination ky-fits :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(termination ky-first :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(termination ky-scan :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma ky-step
+  (implies (not (endp c))
+           (equal (kc-shape c w u)
+                  (kc-shape (cdr c) (ky-room (car c) w) (ky-flag (car c) u))))
+  (assume ok (not (endp c)))
+  (show (equal (kc-shape c w u)
+               (kc-shape (cdr c) (ky-room (car c) w) (ky-flag (car c) u)))
+    :by ((:instance kc-shape (code c) (width w) (used u))
+         ok ky-room ky-flag ky-skip ky-write ky-need)))
+
+(lemma ky-number
+  (implies (acl2-numberp w) (acl2-numberp (ky-room row w)))
+  (assume num (acl2-numberp w))
+  (have plus (acl2-numberp (+ 1 (cadr row))) :by closure)
+  (have n (acl2-numberp (ky-write row)) :by (ky-write plus))
+  (abbrev ?g (acl2-numberp (ky-room row w)))
+  (cases
+    (case (ky-skip row) (show ?g :by (ky-room num)))
+    (case (not (ky-skip row))
+      (cases
+        (case (< (ky-write row) w) (show ?g :by (ky-room ka-high num)))
+        (case (not (< (ky-write row) w)) (show ?g :by (ky-room ka-high n)))))))
+
+(lemma ky-yes
+  (implies (kd-le x b) (equal (kd-le x b) t))
+  (assume le (kd-le x b))
+  (abbrev ?g (equal (kd-le x b) t))
+  (cases
+    (case (equal x b) (show ?g :by kd-le))
+    (case (not (equal x b))
+      (have less (< x b) :by (kd-le le))
+      (show ?g :by (less kd-le)))))
+
+(lemma ky-high
+  (implies (and (acl2-numberp x) (acl2-numberp y))
+           (equal (kd-le (ka-high x y) b) (if (kd-le x b) (kd-le y b) nil)))
+  (assume nx (acl2-numberp x) ny (acl2-numberp y))
+  (abbrev ?g (equal (kd-le (ka-high x y) b) (if (kd-le x b) (kd-le y b) nil)))
+  (cases
+    (case (< y x)
+      (assume gt (< y x))
+      (have le (kd-le y x) :by (kd-le-strict gt))
+      (cases
+        (case (kd-le x b)
+          (assume xb (kd-le x b))
+          (have yb (kd-le y b) :by ((:instance kd-transitive (x y) (y x) (z b)) le xb))
+          (have a (equal (kd-le x b) t) :by (ky-yes xb))
+          (have c (equal (kd-le y b) t) :by (ky-yes yb))
+          (show ?g :by (ka-high gt a c)))
+        (case (not (kd-le x b))
+          (assume no (not (kd-le x b)))
+          (have z (equal (kd-le x b) nil) :by (no kp-not))
+          (show ?g :by (ka-high gt z)))))
+    (case (not (< y x))
+      (assume weak (not (< y x)))
+      (have le (kd-le x y) :by (kd-leq nx ny weak))
+      (cases
+        (case (kd-le y b)
+          (assume yb (kd-le y b))
+          (have xb (kd-le x b) :by ((:instance kd-transitive (x x) (y y) (z b)) le yb))
+          (show ?g :by (ka-high weak xb yb)))
+        (case (not (kd-le y b))
+          (assume no (not (kd-le y b)))
+          (have z (equal (kd-le y b) nil) :by (no kp-not))
+          (show ?g :by (ka-high weak z sp-if-same)))))))
+
+(lemma ky-empty
+  (equal (if u u nil) u)
+  (cases
+    (case u (show (equal (if u u nil) u)))
+    (case (not u)
+      (assume no (not u))
+      (have z (equal u nil) :by (no kp-not))
+      (show (equal (if u u nil) u) :by z))))
+
+(lemma ky-keep
+  (implies (not (endp c))
+           (equal (if (ky-flag (car c) u) (ky-flag (car c) u) (ky-first (cdr c)))
+                  (if u u (ky-first c))))
+  (assume ok (not (endp c)))
+  (abbrev ?g (equal (if (ky-flag (car c) u) (ky-flag (car c) u) (ky-first (cdr c)))
+                    (if u u (ky-first c))))
+  (cases
+    (case u (show ?g :by ky-flag))
+    (case (not u)
+      (cases
+        (case (ky-need (car c)) (show ?g :by (ky-flag ky-first ok)))
+        (case (not (ky-need (car c))) (show ?g :by (ky-flag ky-first ok)))))))
+
+
+(lemma ky-row
+  (implies (and (not (endp c)) (acl2-numberp w))
+           (equal (if (kd-le (ky-room (car c) w) b) (ky-fits (cdr c) b) nil)
+                  (if (kd-le w b) (ky-fits c b) nil)))
+  (assume ok (not (endp c)) num (acl2-numberp w))
+  (abbrev ?g (equal (if (kd-le (ky-room (car c) w) b) (ky-fits (cdr c) b) nil)
+                    (if (kd-le w b) (ky-fits c b) nil)))
+  (cases
+    (case (ky-skip (car c))
+      (show ?g :by (ky-room ky-fits ok)))
+    (case (not (ky-skip (car c)))
+      (have plus (acl2-numberp (+ 1 (cadr (car c)))) :by closure)
+      (have cap (acl2-numberp (ky-write (car c))) :by (ky-write plus))
+      (have bound (equal (kd-le (ky-room (car c) w) b)
+                         (if (kd-le w b) (kd-le (ky-write (car c)) b) nil))
+        :by (ky-room ky-high num cap))
+      (cases
+        (case (kd-le w b)
+          (cases
+            (case (kd-le (ky-write (car c)) b)
+              (show ?g :by (ky-fits bound ok)))
+            (case (not (kd-le (ky-write (car c)) b))
+              (show ?g :by (ky-fits bound ok)))))
+        (case (not (kd-le w b)) (show ?g :by bound))))))
+
+(lemma ky-bool
+  (equal (kd-le w b) (if (kd-le w b) t nil))
+  (cases
+    (case (kd-le w b)
+      (assume ok (kd-le w b))
+      (show (equal (kd-le w b) (if (kd-le w b) t nil)) :by (ky-yes ok)))
+    (case (not (kd-le w b))
+      (assume no (not (kd-le w b)))
+      (have z (equal (kd-le w b) nil) :by (no kp-not))
+      (show (equal (kd-le w b) (if (kd-le w b) t nil)) :by z))))
+
+(proof ky-width
+  (induct (ky-scan c w u) :by ("built-in-clause-7")
+    (case (endp c)
+      (assume num (acl2-numberp w))
+      (calc (kd-le (car (kc-shape c w u)) b)
+            = (kc-shape car-cons) (kd-le w b)
+            = ky-bool (if (kd-le w b) t nil)
+            = ky-fits (if (kd-le w b) (ky-fits c b) nil)))
+    (case (not (endp c))
+      (assume ih
+        (implies (acl2-numberp (ky-room (car c) w))
+                 (equal (kd-le (car (kc-shape (cdr c) (ky-room (car c) w)
+                                                (ky-flag (car c) u))) b)
+                        (if (kd-le (ky-room (car c) w) b) (ky-fits (cdr c) b) nil))))
+      (assume num (acl2-numberp w) ok (not (endp c)))
+      (abbrev ?a (ky-room (car c) w) ?b (ky-flag (car c) u))
+      (have next (acl2-numberp ?a) :by (ky-number num))
+      (calc (kd-le (car (kc-shape c w u)) b)
+            = ky-step (kd-le (car (kc-shape (cdr c) ?a ?b)) b)
+            = (ih next) (if (kd-le ?a b) (ky-fits (cdr c) b) nil)
+            = (ky-row num ok) (if (kd-le w b) (ky-fits c b) nil)))))
+
+(proof ky-packages
+  (induct (ky-scan c w u) :by ("built-in-clause-7")
+    (case (endp c)
+      (calc (cadr (kc-shape c w u))
+            = (kc-shape car-cons cdr-cons) u
+            = ky-empty (if u u nil)
+            = ky-first (if u u (ky-first c))))
+    (case (not (endp c))
+      (assume ih
+        (equal (cadr (kc-shape (cdr c) (ky-room (car c) w) (ky-flag (car c) u)))
+               (if (ky-flag (car c) u) (ky-flag (car c) u) (ky-first (cdr c)))))
+      (abbrev ?a (ky-room (car c) w) ?b (ky-flag (car c) u))
+      (calc (cadr (kc-shape c w u))
+            = ky-step (cadr (kc-shape (cdr c) ?a ?b))
+            = ih (if ?b ?b (ky-first (cdr c)))
+            = ky-keep (if u u (ky-first c))))))
+
+(proof ky-covers
+  (assume num (acl2-numberp w))
+  (abbrev ?w (car (kc-shape c w u)))
+  (have ok (kd-le ?w ?w) :by (calc (kd-le ?w ?w) = (kd-le "equal-same") t))
+  (show (if (kd-le w ?w) (ky-fits c ?w) nil) :by (ok ky-width num)))
+
+(termination ky-reads :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ky-check :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma ky-wider
+  (implies (and (kd-le w b) (ky-reads xs w))
+           (ky-reads xs b))
+  (induct (ky-reads xs w)
+    (case (and (consp xs) (not (if (< (car xs) 0) t (kd-le (+ 1 (car xs)) w))))
+      (assume bound (kd-le w b) src (ky-reads xs w))
+      (have invalid (not (ky-reads xs w)) :by ky-reads)
+      (show (ky-reads xs b) :by (:prop invalid src)))
+    (case (not (consp xs))
+      (assume bound (kd-le w b) src (ky-reads xs w))
+      (show (ky-reads xs b) :by (calc (ky-reads xs b) = ky-reads t)))
+    (case (and (consp xs) (if (< (car xs) 0) t (kd-le (+ 1 (car xs)) w)))
+      (assume ih (implies (and (kd-le w b) (ky-reads (cdr xs) w)) (ky-reads (cdr xs) b)))
+      (assume bound (kd-le w b) src (ky-reads xs w))
+      (have rest (ky-reads (cdr xs) w) :by (src ky-reads))
+      (have next (ky-reads (cdr xs) b) :by (ih bound rest))
+      (cases
+        (case (< (car xs) 0) (show (ky-reads xs b) :by (next ky-reads)))
+        (case (not (< (car xs) 0))
+          (assume cond (if (< (car xs) 0) t (kd-le (+ 1 (car xs)) w)))
+          (have ok (kd-le (+ 1 (car xs)) w) :by (:prop cond))
+          (have cap (kd-le (+ 1 (car xs)) b)
+            :by ((:instance kd-transitive (x (+ 1 (car xs))) (y w) (z b)) ok bound))
+          (show (ky-reads xs b) :by (next ky-reads cap)))))))
+
+(proof ky-sources
+  (induct (ky-scan c w u) :by ("built-in-clause-7")
+    (case (endp c)
+      (assume num (acl2-numberp w) valid (ky-check c w t))
+      (show (ky-check c (car (kc-shape c w u)) nil)
+        :by (calc (ky-check c (car (kc-shape c w u)) nil) = ky-check t)))
+    (case (not (endp c))
+      (assume ih
+        (implies (and (acl2-numberp (ky-room (car c) w))
+                      (ky-check (cdr c) (ky-room (car c) w) t))
+                 (ky-check (cdr c)
+                           (car (kc-shape (cdr c) (ky-room (car c) w)
+                                         (ky-flag (car c) u))) nil)))
+      (assume num (acl2-numberp w) valid (ky-check c w t) ok (not (endp c)))
+      (abbrev ?a (ky-room (car c) w) ?b (ky-flag (car c) u)
+              ?z (car (kc-shape c w u)) ?i (ky-inputs (car c)))
+      (have next (acl2-numberp ?a) :by (ky-number num))
+      (have head (ky-reads ?i w) :by (valid ky-check ok))
+      (have rest (ky-check (cdr c) ?a t) :by (valid ky-check ok head))
+      (have tail (ky-check (cdr c) (car (kc-shape (cdr c) ?a ?b)) nil) :by (ih next rest))
+      (have final (ky-check (cdr c) ?z nil) :by (tail ky-step ok))
+      (have fits (kd-le w ?z) :by (ky-covers num))
+      (have wide (ky-reads ?i ?z) :by (ky-wider head fits))
+      (show (ky-check c ?z nil) :by (ky-check ok wide final)))))

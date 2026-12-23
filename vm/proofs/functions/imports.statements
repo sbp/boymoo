@@ -1,0 +1,60 @@
+(in-package "ACL2")
+
+; Decode a package using only the typed row and the final constant list.
+(defun KFP-DECODE (ROW S)
+  (CONS (KXH-DECODE (CAR (CDR ROW)))
+        (CONS (CAR (CDR (CDR ROW)))
+              (CONS (KP-GET (CAR (CDR (CDR (CDR ROW)))) S) (QUOTE NIL)))))
+
+(defun KFP-VALUE (REC D)
+  (CONS (KC-DECODE (CAR REC))
+        (CONS (CAR (CDR (CDR REC)))
+              (CONS (KCV-VALUE (CAR (CDR (CDR (CDR REC)))) (QUOTE NIL) D) (QUOTE NIL)))))
+
+(defun KFP-LOAD (ROWS S TAIL)
+  (IF (CONSP ROWS)
+      (KFP-LOAD (CDR ROWS) S (CONS (KFP-DECODE (CAR ROWS) S) TAIL))
+    TAIL))
+
+(defun KFP-SOURCE (PS D TAIL)
+  (IF (CONSP PS)
+      (CONS (KFP-VALUE (CAR PS) D) (KFP-SOURCE (CDR PS) D TAIL))
+    TAIL))
+
+(defthm KFP-IMPORTS
+  (IMPLIES
+   (IF (KFP-LEXICAL PS)
+       (IF (KCV-GOOD P D)
+           (IF (KSI-SECTION A (QUOTE (T T)))
+               (KCV-AFTER (KCV-POOL (MV-NTH (QUOTE 1) (KC-PACKAGE-ROWS PS P A)) D) S) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KFP-LOAD (MV-NTH (QUOTE 0) (KC-PACKAGE-ROWS PS P A)) S TAIL)
+          (KFP-LOAD A S (KFP-SOURCE PS D TAIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Only the serialized pool keys and package rows enter this decoder.
+(defun KFP-PACKAGES (TEXT D)
+  (KFP-LOAD (CAR (CDR (CDR (KSI-READ-IMAGE TEXT))))
+            (KCV-LINES (CAR (CDR (KSI-READ-IMAGE TEXT))) D)
+            (QUOTE NIL)))
+
+(defthm KFP-PACKAGES-CORRECT
+  (IMPLIES
+   (IF (KFP-LEXICAL PS)
+       (IF (KCV-GOOD P D)
+           (IF (INTEGERP COUNT) (KSI-SECTION CODE (QUOTE (T))) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KFP-PACKAGES (KC-IMAGE P PS COUNT CODE) D)
+          (KFP-SOURCE PS D (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFP-UNCHANGED
+  (IMPLIES
+   (IF (KFP-LEXICAL PS)
+       (IF (KCV-GOOD P D) (KP-OLD I (KCV-POOL P D)) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KLR-READ (KCV-SLOT I) (KCV-STORE (KSI-FINAL P PS) D))
+          (KLR-READ (KCV-SLOT I) (KCV-STORE P D))))
+  KEYWORD::RULE-CLASSES NIL)

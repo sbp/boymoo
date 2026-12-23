@@ -1,0 +1,72 @@
+(in-package "ACL2")
+
+; A compilation record contains the depth bound, raw term, lexical
+; environment, attachments and definitions, incoming context, unary
+; frontier and unary operand map. A directory pairs function numbers
+; with records. Both projections use exactly this directory.
+(defun KHB-D (R) (CAR R))
+(defun KHB-X (R) (CAR (CDR R)))
+(defun KHB-E (R) (CAR (CDR (CDR R))))
+(defun KHB-W (R) (CAR (CDR (CDR (CDR R)))))
+(defun KHB-C (R) (CAR (CDR (CDR (CDR (CDR R))))))
+(defun KHB-H (R) (CAR (CDR (CDR (CDR (CDR (CDR R)))))))
+(defun KHB-N (R) (CDR (CDR (CDR (CDR (CDR (CDR R)))))))
+
+(defun KHB-DEF (R)
+  (CONS (CAR (KLN-PLAN (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-W R) (KHB-C R)))
+        (CONS (KHB-H R) (KHB-N R))))
+
+(defun KHB-CODE (R)
+  (MV-NTH (QUOTE 1)
+          (KSC-RUN (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-E R)
+                   (LEN (KHB-H R)) (QUOTE T) (KHB-W R) (KHB-C R) (QUOTE 0))))
+
+(defun KHB-PROJECT (VM A)
+  (IF (CONSP A)
+      (CONS (CONS (CAR (CAR A))
+                  (IF VM (KHB-CODE (CDR (CAR A))) (KHB-DEF (CDR (CAR A)))))
+            (KHB-PROJECT VM (CDR A)))
+    (QUOTE NIL)))
+
+(defun KHB-SOURCE (A) (KHB-PROJECT (QUOTE NIL) A))
+(defun KHB-EMIT (A) (KHB-PROJECT (QUOTE T) A))
+
+(defun KHB-FIT (R)
+  (IF (KT-PROTECTED (KHB-H R) (KHB-N R))
+      (KLV-FIT (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-E R) (LEN (KHB-H R))
+               (QUOTE T) (KHB-W R) (KHB-C R) (QUOTE 0) (KHA-MAP (KHB-N R)))
+    (QUOTE NIL)))
+
+(defun KHB-ALL (A)
+  (IF (CONSP A)
+      (IF (ACL2-NUMBERP (CAR (CAR A)))
+          (IF (KHB-FIT (CDR (CAR A))) (KHB-ALL (CDR A)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KHB-RUN (CODE B S O)
+  (KLI-SCAN CODE (QUOTE 0) (KLI-GO (QUOTE 0) (KHA-LOAD B (QUOTE 0) S)) O))
+
+(defun KHB-ANSWER (F B P O)
+  (KUE-CHECK (QUOTE NIL) (KTO-X F) (KT-ENV (KTO-N F) B P) O))
+
+(defthm KHB-WORLD
+  (IMPLIES (KHB-ALL A) (KUE-WORLD (KHB-SOURCE A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHB-NUMBER
+  (IMPLIES
+   (IF (KHB-ALL A) (CONSP (KS-FIND I (KHB-SOURCE A))) (QUOTE NIL))
+   (ACL2-NUMBERP I))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHB-BODY
+  (IMPLIES
+   (IF (KHB-ALL A)
+       (IF (KHA-POOL P S)
+           (IF (KLG-TABLE O) (CONSP (KS-FIND I (KHB-SOURCE A))) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHB-RUN (KS-FIND I (KHB-EMIT A)) B S O)
+          (KLI-HALT (KHB-ANSWER (KS-FIND I (KHB-SOURCE A)) B P O))))
+  KEYWORD::RULE-CLASSES NIL)

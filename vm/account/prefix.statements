@@ -1,0 +1,15 @@
+(in-package "ACL2")
+
+; R lists the executed instructions, latest first. P points at the
+; next instruction, or is empty when there is no next instruction.
+(defun KAY-VALID (R P)
+  (IF (CONSP R)
+      (IF (KAY-VALID (CDR R) (CAR R))
+          (IF (CONSP (CAR R)) (KAB-EDGE (CAR R) P) (QUOTE NIL))
+        (QUOTE NIL))
+    (KAB-ENTRY P)))
+
+(defthm KAY-PREFIX
+  (IMPLIES (KAY-VALID R P)
+           (EQUAL (KAB-TICKS R) (BINARY-+ (KAB-DEBT P) (KAB-STEPS R))))
+  KEYWORD::RULE-CLASSES NIL)

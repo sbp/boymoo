@@ -1,0 +1,113 @@
+(in-package "ACL2")
+
+; A fragment is closed if every jump skips at most the remaining
+; rows. Landing exactly at the following fragment is permitted.
+(defun KDL-OFFSET (I)
+  (IF (EQUAL (CAR I) (QUOTE JMP)) (CDR I)
+    (IF (EQUAL (CAR I) (QUOTE BRNIL)) (CDR (CDR I)) (QUOTE NIL))))
+
+(defun KDL-ROOM (C N)
+  (IF (CONSP N)
+      (IF (CONSP C) (KDL-ROOM (CDR C) (CDR N)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KDL-CLOSED (C)
+  (IF (CONSP C)
+      (IF (KDL-ROOM (CDR C) (KDL-OFFSET (CAR C))) (KDL-CLOSED (CDR C)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KDL-CONTINUE
+  (IMPLIES
+   (KDL-CLOSED C)
+   (EQUAL (KN-SCAN (KS-JOIN C K) (QUOTE NIL) B P O)
+          (KN-SCAN K (QUOTE NIL) (KN-SCAN C (QUOTE NIL) B P O) P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KDL-GENERATED
+  (KDL-CLOSED (KB-GEN D M X H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KDL-RESOLUTION
+  (EQUAL (KDL-CLOSED (KN-LOWER C N)) (KDL-CLOSED C))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A result record pairs an operand with the code that delivers it.
+; Keep a low result in place. Otherwise emit a final move to H.
+(defun KDL-STAY (S H)
+  (IF (KT-ALLOWED S H) (QUOTE T) (EQUAL (CDR S) H)))
+
+(defun KDL-UNWIND (H R)
+  (IF (KDL-STAY (CAR R) H)
+      R
+    (CONS (CONS (QUOTE NIL) H)
+          (KS-JOIN (CDR R)
+                   (CONS (CONS (QUOTE MOV) (CONS H (CAR R))) (QUOTE NIL))))))
+
+(defun KDL-LAYER (C H R)
+  (CONS (CAR (KDL-UNWIND H R)) (KS-JOIN C (CDR (KDL-UNWIND H R)))))
+
+(defun KDL-BODY (D Y J N)
+  (CONS (KT-RESOLVE (KS-LOC Y J) N) (KDN-ROWS D (QUOTE NIL) Y J N)))
+
+; Compilation is independent of the register file, the constant pool
+; contents and the table of operation results.
+(defun KDL-STATIC (L D V X Y H N)
+  (IF (CONSP L)
+      (KDL-LAYER (KDN-ROWS D (QUOTE ARGS) (CDR (CAR L)) H N) H
+                 (KDL-STATIC (CDR L) D V X Y (KS-TOP (CDR (CAR L)) H)
+                             (KL-NAMES (CAR (CAR L)) (CDR (CAR L)) H N)))
+    (KDL-LAYER (KDN-ROWS D (QUOTE ARGS) X H N) H
+               (KDL-BODY D Y (KS-TOP X H) (KL-NAMES V X H N)))))
+
+(defthm KDL-COMPLETE
+  (KDL-CLOSED (CDR (KDL-STATIC L D V X Y H N)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KDL-LIVE (R B P O)
+  (CONS (CAR R) (KN-SCAN (CDR R) (QUOTE NIL) B P O)))
+
+(defthm KDL-RESOLVED
+  (EQUAL (KDL-LIVE (KDL-STATIC L D V X Y H N) B P O)
+         (KN-EXEC L D V X Y H B N P O))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Execute the whole expression as one stream with numeric addresses.
+; The candidate trace must be the exact list of visited counters.
+(defun KDL-RUN (F R PC B P O)
+  (KDN-RUN F (KDN-CODE (CDR R) PC P) PC B O (QUOTE NIL)))
+
+(defun KDL-TRACE (R PC B P O)
+  (KDN-PLAN (CDR R) (QUOTE NIL) PC B P O))
+
+(defthm KDL-CHECK
+  (EQUAL (KDL-RUN F (KDL-STATIC L D V X Y H N) PC B P O)
+         (IF (EQUAL F (KDL-TRACE (KDL-STATIC L D V X Y H N) PC B P O))
+             (CONS (QUOTE T) (CDR (KN-EXEC L D V X Y H B N P O)))
+           (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KDL-RESULT (R PC B P O)
+  (CONS (CAR R) (CDR (KDL-RUN (KDL-TRACE R PC B P O) R PC B P O))))
+
+(defthm KDL-WHOLE
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KDN-OBS (KDL-RESULT (KDL-STATIC L D V X Y H N) PC B P O) H P)
+          (CONS (KN-DIRECT L D V X Y (KT-ENV N B P) O) (KS-VIEW H B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Collect the positions passed over by branches and jumps. The trace
+; counts executed instructions, including each transfer itself.
+(defun KDL-BYPASS (C SKIP PC B P O)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (CONS PC (KDL-BYPASS (CDR C) (CDR SKIP) (BINARY-+ (QUOTE 1) PC) B P O))
+        (KDL-BYPASS (CDR C) (KN-SKIP (CAR C) B P)
+                    (BINARY-+ (QUOTE 1) PC) (KN-ALTER (CAR C) B P O) P O))
+    (QUOTE NIL)))
+
+(defthm KDL-COST
+  (EQUAL (BINARY-+ (LEN (KDL-TRACE R PC B P O))
+                   (LEN (KDL-BYPASS (CDR R) (QUOTE NIL) PC B P O)))
+         (LEN (KDN-CODE (CDR R) PC P)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,265 @@
+(in-package "ACL2")
+
+(termination kv-id :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kv-list :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kv-heap :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kv-history :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kv-account :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kv-first
+  (equal (kv-swap pair (car pair)) (cdr pair))
+  :by kv-swap)
+
+(lemma kv-second
+  (equal (kv-swap pair (cdr pair)) (car pair))
+  (cases
+    (case (equal (cdr pair) (car pair))
+      (assume same (equal (cdr pair) (car pair)))
+      (calc (kv-swap pair (cdr pair)) = kv-swap (cdr pair) = same (car pair)))
+    (case (not (equal (cdr pair) (car pair)))
+      (show (equal (kv-swap pair (cdr pair)) (car pair)) :by kv-swap))))
+
+(lemma kv-undo
+  (equal (kv-swap pair (kv-swap pair x)) x)
+  (cases
+    (case (equal x (car pair))
+      (assume left (equal x (car pair)))
+      (calc (kv-swap pair (kv-swap pair x))
+            = left (kv-swap pair (kv-swap pair (car pair)))
+            = (kv-first kv-second) (car pair)
+            = left x))
+    (case (not (equal x (car pair)))
+      (cases
+        (case (equal x (cdr pair))
+          (assume right (equal x (cdr pair)))
+          (calc (kv-swap pair (kv-swap pair x))
+                = right (kv-swap pair (kv-swap pair (cdr pair)))
+                = (kv-second kv-first) (cdr pair)
+                = right x))
+        (case (not (equal x (cdr pair)))
+          (show (equal (kv-swap pair (kv-swap pair x)) x) :by kv-swap))))))
+
+(proof kv-injective
+  (induct (kv-id p x)
+    (case (not (consp p))
+      (assume same (equal (kv-id p x) (kv-id p y)))
+      (calc x = kv-id (kv-id p x) = same (kv-id p y) = kv-id y))
+    (case (consp p)
+      (assume same (equal (kv-id p x) (kv-id p y))
+              ih (implies (equal (kv-id (cdr p) x) (kv-id (cdr p) y)) (equal x y)))
+      (abbrev ?a (kv-id (cdr p) x) ?b (kv-id (cdr p) y) ?pair (car p))
+      (have rest (equal ?a ?b)
+        :by (calc ?a
+                  = kv-undo (kv-swap ?pair (kv-swap ?pair ?a))
+                  = kv-id (kv-swap ?pair (kv-id p x))
+                  = same (kv-swap ?pair (kv-id p y))
+                  = kv-id (kv-swap ?pair (kv-swap ?pair ?b))
+                  = kv-undo ?b))
+      (show (equal x y) :by (ih rest)))))
+
+(lemma kv-distinct
+  (implies (not (equal x y)) (not (equal (kv-id p x) (kv-id p y))))
+  (assume diff (not (equal x y)))
+  (cases
+    (case (equal (kv-id p x) (kv-id p y))
+      (assume same (equal (kv-id p x) (kv-id p y)))
+      (have bad (equal x y) :by (kv-injective same))
+      (show (not (equal (kv-id p x) (kv-id p y))) :by (:prop bad diff)))
+    (case (not (equal (kv-id p x) (kv-id p y)))
+      (assume d (not (equal (kv-id p x) (kv-id p y))))
+      (show (not (equal (kv-id p x) (kv-id p y))) :by d))))
+
+(proof kv-member
+  (induct (kv-list p xs)
+    (case (not (consp xs))
+      (show (equal (kh-in (kv-id p key) (kv-list p xs)) (kh-in key xs))
+        :by (kv-list kh-in)))
+    (case (consp xs)
+      (assume ih (equal (kh-in (kv-id p key) (kv-list p (cdr xs))) (kh-in key (cdr xs))))
+      (cases
+        (case (equal key (car xs))
+          (assume head (equal key (car xs)))
+          (calc (kh-in (kv-id p key) (kv-list p xs))
+                = head (kh-in (kv-id p (car xs)) (kv-list p xs))
+                = (kv-list kh-in "consp-cons" car-cons) t
+                = kh-in (kh-in key xs)))
+        (case (not (equal key (car xs)))
+          (assume neq (not (equal key (car xs))))
+          (have diff (not (equal (kv-id p key) (kv-id p (car xs)))) :by (kv-distinct neq))
+          (calc (kh-in (kv-id p key) (kv-list p xs))
+                = kv-list (kh-in (kv-id p key) (cons (kv-id p (car xs)) (kv-list p (cdr xs))))
+                = (kh-in "consp-cons" car-cons cdr-cons diff)
+                (kh-in (kv-id p key) (kv-list p (cdr xs)))
+                = ih (kh-in key (cdr xs))
+                = kh-in (kh-in key xs)))))))
+
+(lemma kv-links
+  (equal (kh-join (kv-list p xs) (kv-list p ys)) (kv-list p (kh-join xs ys)))
+  (induct (kh-join xs ys)
+    (case (not (consp xs))
+      (show (equal (kh-join (kv-list p xs) (kv-list p ys)) (kv-list p (kh-join xs ys)))
+            :by (kv-list kh-join)))
+    (case (consp xs)
+      (assume ih (equal (kh-join (kv-list p (cdr xs)) (kv-list p ys))
+                        (kv-list p (kh-join (cdr xs) ys))))
+      (show (equal (kh-join (kv-list p xs) (kv-list p ys)) (kv-list p (kh-join xs ys)))
+            :by (kv-list kh-join "consp-cons" car-cons cdr-cons ih)))))
+
+(lemma kv-name
+  (equal (kh-id (kv-object p obj)) (kv-id p (kh-id obj)))
+  :by (kh-id kv-object car-cons))
+
+(lemma kv-fields
+  (equal (kh-edges (kv-object p obj)) (kv-list p (kh-edges obj)))
+  :by (kh-edges kv-object cdr-cons))
+
+(proof kv-step
+  (cases
+    (case (kh-in (kh-id obj) r)
+      (calc (kh-step (kv-object p obj) (kv-list p r))
+            = (kh-step kv-name kv-member kv-fields)
+            (kh-join (kv-list p (kh-edges obj)) (kv-list p r))
+            = kv-links (kv-list p (kh-join (kh-edges obj) r))
+            = kh-step (kv-list p (kh-step obj r))))
+    (case (not (kh-in (kh-id obj) r))
+      (show (equal (kh-step (kv-object p obj) (kv-list p r)) (kv-list p (kh-step obj r)))
+        :by (kh-step kv-name kv-member)))))
+
+(proof kv-mark
+  (induct (kh-mark h r)
+    (case (not (consp h))
+      (show (equal (kh-mark (kv-heap p h) (kv-list p r)) (kv-list p (kh-mark h r)))
+        :by (kv-heap kh-mark)))
+    (case (consp h)
+      (assume ih (equal (kh-mark (kv-heap p (cdr h)) (kv-list p (kh-step (car h) r)))
+                        (kv-list p (kh-mark (cdr h) (kh-step (car h) r)))))
+      (show (equal (kh-mark (kv-heap p h) (kv-list p r)) (kv-list p (kh-mark h r)))
+        :by (kv-heap kh-mark "consp-cons" car-cons cdr-cons kv-step ih)))))
+
+(lemma kv-pay
+  (equal (kh-pay (kv-object p obj) live n) (kh-pay obj live n))
+  :by (kh-pay kv-object car-cons cdr-cons))
+
+(proof kv-scan
+  (induct (kh-scan h r)
+    (case (not (consp h))
+      (show (equal (kh-scan (kv-heap p h) (kv-list p r)) (kh-scan h r))
+        :by (kv-heap kh-scan)))
+    (case (consp h)
+      (assume ih (equal (kh-scan (kv-heap p (cdr h)) (kv-list p (kh-step (car h) r)))
+                        (kh-scan (cdr h) (kh-step (car h) r))))
+      (show (equal (kh-scan (kv-heap p h) (kv-list p r)) (kh-scan h r))
+        :by (kv-heap kh-scan "consp-cons" car-cons cdr-cons kv-step kv-name kv-member kv-pay ih)))))
+
+(proof kv-retain
+  (induct (kv-heap p h)
+    (case (not (consp h))
+      (show (equal (kx-retain (kv-heap p h) (kv-list p marks)) (kv-heap p (kx-retain h marks)))
+        :by (kv-heap kx-retain)))
+    (case (consp h)
+      (assume ih (equal (kx-retain (kv-heap p (cdr h)) (kv-list p marks))
+                        (kv-heap p (kx-retain (cdr h) marks))))
+      (cases
+        (case (kh-in (kh-id (car h)) marks)
+          (show (equal (kx-retain (kv-heap p h) (kv-list p marks)) (kv-heap p (kx-retain h marks)))
+            :by (kv-heap kx-retain "consp-cons" car-cons cdr-cons kv-name kv-member ih)))
+        (case (not (kh-in (kh-id (car h)) marks))
+          (show (equal (kx-retain (kv-heap p h) (kv-list p marks)) (kv-heap p (kx-retain h marks)))
+            :by (kv-heap kx-retain "consp-cons" car-cons cdr-cons kv-name kv-member ih)))))))
+
+(proof kv-total
+  (induct (kx-total h)
+    (case (not (consp h))
+      (show (equal (kx-total (kv-heap p h)) (kx-total h)) :by (kv-heap kx-total)))
+    (case (consp h)
+      (assume ih (equal (kx-total (kv-heap p (cdr h))) (kx-total (cdr h))))
+      (abbrev ?obj (kv-object p (car h)) ?rest (kv-heap p (cdr h)))
+      (calc (kx-total (kv-heap p h))
+            = kv-heap (kx-total (cons ?obj ?rest))
+            = (kx-total "consp-cons" cdr-cons ih)
+            (+ (kx-str (cons ?obj ?rest)) (kx-total (cdr h)))
+            = (kx-str kv-object car-cons cdr-cons) (+ (kx-str h) (kx-total (cdr h)))
+            = kx-total (kx-total h)))))
+
+(proof kv-collect
+  :by (kx-collect kv-state car-cons cdr-cons kv-mark kv-scan kv-retain))
+
+(lemma kv-join
+  (equal (kh-join (kv-heap p x) (kv-heap p y)) (kv-heap p (kh-join x y)))
+  (induct (kh-join x y)
+    (case (not (consp x))
+      (show (equal (kh-join (kv-heap p x) (kv-heap p y)) (kv-heap p (kh-join x y)))
+            :by (kv-heap kh-join)))
+    (case (consp x)
+      (assume ih (equal (kh-join (kv-heap p (cdr x)) (kv-heap p y))
+                        (kv-heap p (kh-join (cdr x) y))))
+      (show (equal (kh-join (kv-heap p x) (kv-heap p y)) (kv-heap p (kh-join x y)))
+            :by (kv-heap kh-join "consp-cons" car-cons cdr-cons ih)))))
+
+(lemma kv-before-row
+  (equal (kv-before (kv-row p row) (kv-state p s)) (kv-heap p (kv-before row s)))
+  :by (kv-before kv-row kv-state car-cons cdr-cons kv-join))
+
+(lemma kv-limit
+  (equal (cdr (kv-state p s)) (cdr s))
+  :by (kv-state cdr-cons))
+
+(lemma kv-due-row
+  (equal (kv-due (kv-row p row) (kv-state p s)) (kv-due row s))
+  :by (kv-due kv-before-row kv-total kv-limit))
+
+(lemma kv-registers
+  (equal (cdr (cdr (kv-row p row))) (kv-list p (cdr (cdr row))))
+  :by (kv-row cdr-cons))
+
+(proof kv-transition
+  (abbrev ?r (kv-row p row) ?s (kv-state p s)
+          ?h (kv-before row s) ?live (cdr (cdr row)))
+  (cases
+    (case (kv-due row s)
+      (calc (kv-next ?r ?s)
+            = (kv-next kv-due-row kv-before-row kv-registers)
+            (kx-collect (kv-heap p ?h) (kv-list p ?live))
+            = kv-collect (kv-state p (kx-collect ?h ?live))
+            = kv-next (kv-state p (kv-next row s))))
+    (case (not (kv-due row s))
+      (calc (kv-next ?r ?s)
+            = (kv-next kv-due-row kv-before-row kv-limit) (cons (kv-heap p ?h) (cdr s))
+            = (kv-state car-cons cdr-cons) (kv-state p (cons ?h (cdr s)))
+            = kv-next (kv-state p (kv-next row s))))))
+
+(lemma kv-stack
+  (equal (car (kv-row p row)) (car row))
+  :by (kv-row car-cons))
+
+(lemma kv-survivors
+  (equal (kx-total (car (kv-state p s))) (kx-total (car s)))
+  :by (kv-state car-cons kv-total))
+
+(proof kv-observation
+  :by (kv-sample kv-stack kv-before-row kv-total kv-due-row kv-transition kv-survivors kv-limit))
+
+(proof kv-equivariant
+  (induct (kv-account rows s)
+    (case (not (consp rows))
+      (show (equal (kv-account (kv-history p rows) (kv-state p s)) (kv-account rows s))
+            :by (kv-history kv-account)))
+    (case (consp rows)
+      (assume ih (equal (kv-account (kv-history p (cdr rows)) (kv-state p (kv-next (car rows) s)))
+                        (kv-account (cdr rows) (kv-next (car rows) s))))
+      (show (equal (kv-account (kv-history p rows) (kv-state p s)) (kv-account rows s))
+        :by (kv-history kv-account "consp-cons" car-cons cdr-cons kv-transition kv-observation ih)))))
+
+(proof kv-address-independent
+  (abbrev ?s (cons nil 8388608))
+  (have init (equal (kv-state p ?s) ?s) :by (kv-state kv-heap))
+  (calc (kv-run (kv-history p rows))
+        = kv-run (kv-account (kv-history p rows) ?s)
+        = init (kv-account (kv-history p rows) (kv-state p ?s))
+        = kv-equivariant (kv-account rows ?s)
+        = kv-run (kv-run rows)))

@@ -1,0 +1,95 @@
+(in-package "ACL2")
+
+; This check follows the source tree, with no bound on its height.
+; Byte positions strictly advance both into a list and past an item.
+(defun KRG-HERE (S POS)
+  (IF (INTEGERP POS) (KRB-AHEAD POS (LENGTH S)) (QUOTE NIL)))
+(defun KRG-GROW (POS J)
+  (IF (INTEGERP J) (KRB-AHEAD (BINARY-+ (QUOTE 1) POS) J) (QUOTE NIL)))
+(defun KRG-CELL (S POS PKG EVENT W SUB)
+  (IF (KRG-HERE S POS)
+      (IF (ENDP W) (QUOTE NIL)
+        (IF (KRG-GROW POS (KRT-AFTER S POS))
+            (IF (KRG-GROW POS (CAR (CDR (CAR W))))
+                (KRT-STEP S POS PKG EVENT W SUB)
+              (QUOTE NIL))
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defun KRG-CHECK (XS S POS PKG EVENT W END)
+  (IF (CONSP XS)
+      (IF (KRG-CELL S POS PKG EVENT W
+            (KRG-CHECK (CAR XS) S (KRT-AFTER S POS) PKG (QUOTE NIL)
+                       (CAR (CDR (CDR (CAR W)))) (CAR (CDR (CAR W)))))
+          (KRG-CHECK (CDR XS) S (CAR (CDR (CAR W))) PKG (QUOTE NIL) (CDR W) END)
+        (QUOTE NIL))
+    (IF (KRG-HERE S POS)
+        (IF (ENDP W)
+            (IF (EQUAL (KRT-CHAR S POS) (KRT-CLOSE))
+                (EQUAL END (KRT-AFTER S POS)) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))))
+
+(defun KRG-PATH (XS S POS PKG EVENT W END FUEL)
+  (IF (CONSP XS)
+      (CONS (KRG-PATH (CAR XS) S (KRT-AFTER S POS) PKG (QUOTE NIL)
+                      (CAR (CDR (CDR (CAR W)))) (CAR (CDR (CAR W)))
+                      (BINARY-+ (QUOTE -1) FUEL))
+            (KRG-PATH (CDR XS) S (CAR (CDR (CAR W))) PKG (QUOTE NIL)
+                      (CDR W) END (BINARY-+ (QUOTE -1) FUEL)))
+    (CONS S (CONS POS (CONS PKG (CONS EVENT (CONS W (CONS END FUEL))))))))
+
+(defthm KRG-ENOUGH
+  (IMPLIES
+    (IF (KRG-CHECK XS S POS PKG EVENT W END)
+        (KRB-ROOM FUEL POS (LENGTH S)) (QUOTE NIL))
+    (KRT-TRACE FUEL S POS PKG EVENT W END))
+  KEYWORD::RULE-CLASSES NIL)
+
+
+(defun KRG-EVENT (S POS PKG W)
+  (IF (KRE-MORE S POS)
+      (IF (EQUAL (KRT-CHAR S POS) (KRT-OPEN))
+          (IF (INTEGERP (KRT-AFTER S POS))
+              (IF (KRB-AHEAD (QUOTE 0) (KRT-AFTER S POS))
+                  (IF (KRG-CHECK (CAR (CAR W)) S (KRT-AFTER S POS) PKG (QUOTE T)
+                                 (CAR (CDR (CDR (CAR W)))) (CAR (CDR (CAR W))))
+                      (EQUAL (CAR (CAR W)) (KRT-NODES (CAR (CDR (CDR (CAR W))))))
+                    (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KRG-DOCUMENT (W S POS PKG PS)
+  (IF (ENDP W)
+      (IF (KRG-HERE S POS) (NOT (KRE-MORE S POS)) (QUOTE NIL))
+    (IF (KRG-HERE S POS)
+        (IF (KRG-GROW POS (CAR (CDR (CAR W))))
+            (IF (KRG-EVENT S POS PKG W)
+                (KRG-DOCUMENT (CDR W) S (CAR (CDR (CAR W)))
+                              (KRE-CURRENT (CAR (CAR W)) PKG PS)
+                              (KRE-PACKAGES (CAR (CAR W)) PS))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))))
+
+(defun KRG-DOC-PATH (W S POS PKG PS FUEL)
+  (IF (ENDP W) (CONS S (CONS POS (CONS PKG (CONS PS FUEL))))
+    (KRG-DOC-PATH (CDR W) S (CAR (CDR (CAR W)))
+                  (KRE-CURRENT (CAR (CAR W)) PKG PS) (KRE-PACKAGES (CAR (CAR W)) PS)
+                  (BINARY-+ (QUOTE -1) FUEL))))
+
+(defthm KRG-VALID
+  (IMPLIES (IF (KRG-DOCUMENT W S POS PKG PS) (KRB-ROOM FUEL POS (LENGTH S)) (QUOTE NIL))
+           (KRT-DOCUMENT FUEL S POS PKG PS W))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRG-EVENTS
+  (IMPLIES
+    (KRG-DOCUMENT W S (QUOTE 0) (QUOTE NIL) (QUOTE NIL))
+    (EQUAL (KRE-OBSERVE K (KC-EVENTS S (QUOTE 0) (QUOTE NIL) (QUOTE NIL)
+                                    (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+           (KRE-RESULT K (KRT-NODES W) (QUOTE NIL) (QUOTE NIL)
+                         (QUOTE NIL) (QUOTE "ACL2::MAIN"))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,67 @@
+(in-package "ACL2")
+
+; Two tables may have different domains. Test agreement on their
+; intersection by choosing a counterexample if one exists.
+(defun KTF-OK (K O Y)
+  (IF (KTO-HIT K O)
+      (IF (KTO-HIT K Y) (EQUAL (KS-FIND K O) (KS-FIND K Y)) (QUOTE T))
+    (QUOTE T)))
+
+(defchoose KTF-BAD (K) (O Y) (NOT (KTF-OK K O Y)))
+
+(defun KTF-MATCH (O Y) (KTF-OK (KTF-BAD O Y) O Y))
+
+(defthm KTF-KEY
+  (IMPLIES (KTF-MATCH O Y) (KTF-OK K O Y))
+  KEYWORD::RULE-CLASSES NIL)
+
+; If O covers all executed instructions and Y agrees where both
+; have a result, entries in Y may be consulted before those in O.
+(defthm KTF-SCAN
+  (IMPLIES
+   (IF (KTO-COVER C SKIP B P O) (KTF-MATCH O Y) (QUOTE NIL))
+   (EQUAL (KN-SCAN C SKIP B P (KS-JOIN Y O)) (KN-SCAN C SKIP B P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Look for a request, independently of any table of results.
+(defun KTF-LISTED (K KEYS)
+  (IF (CONSP KEYS)
+      (IF (EQUAL K (CAR KEYS)) (QUOTE T) (KTF-LISTED K (CDR KEYS)))
+    (QUOTE NIL)))
+
+(defun KTF-TABLE (KEYS M P Q)
+  (CDR (KTO-BUILD (QUOTE NIL) KEYS M P Q)))
+
+; State the complete domain and the values inherited from primitives.
+(defthm KTF-INDEX
+  (IMPLIES
+   (CONSP (KTO-BUILD (QUOTE NIL) KEYS M P Q))
+   (IF (KTO-HIT K Q)
+       (IF (KTO-HIT K (KTF-TABLE KEYS M P Q))
+           (EQUAL (KS-FIND K (KTF-TABLE KEYS M P Q)) (KS-FIND K Q))
+         (QUOTE NIL))
+     (EQUAL (KTO-HIT K (KTF-TABLE KEYS M P Q)) (KTF-LISTED K KEYS))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Agreement needs no relation between the two key lists.
+(defthm KTF-DETERMINATE
+  (IMPLIES
+   (IF (CONSP (KTO-BUILD (QUOTE NIL) X M P Q))
+       (CONSP (KTO-BUILD (QUOTE NIL) Y M P Q))
+     (QUOTE NIL))
+   (KTF-MATCH (KTF-TABLE X M P Q) (KTF-TABLE Y M P Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Source and stack can use different lists.
+(defthm KTF-UNIQUE
+  (IMPLIES
+   (IF (CONSP (KTO-BUILD (QUOTE NIL) X M P Q))
+       (IF (CONSP (KTO-BUILD (QUOTE T) Y M P Q))
+           (IF (KTO-HIT K (CDR (KTO-BUILD (QUOTE NIL) X M P Q)))
+               (KTO-HIT K (CDR (KTO-BUILD (QUOTE T) Y M P Q)))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KS-FIND K (CDR (KTO-BUILD (QUOTE NIL) X M P Q)))
+          (KS-FIND K (CDR (KTO-BUILD (QUOTE T) Y M P Q)))))
+  KEYWORD::RULE-CLASSES NIL)

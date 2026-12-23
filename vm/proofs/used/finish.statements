@@ -1,0 +1,64 @@
+
+; KBT-REACHED allows the entry J and names that the compiler looks up
+; in the world W.
+
+(defun KBT-REACHED (XS W J)
+  (IF (CONSP XS)
+      (IF (IF (EQUAL (CAR XS) J)
+              (QUOTE T)
+            (IF (NOT (KC-OP (CAR XS))) (KC-GET (CAR XS) (CAR W)) (QUOTE NIL)))
+          (KBT-REACHED (CDR XS) W J)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; In a pending state, KBT-SOUND checks the world, current batch, queue
+; and processed names. In a final state it checks the returned names.
+(defun KBT-SOUND (Z W J)
+  (IF (CONSP (CAR Z))
+      (IF (EQUAL (CAR (CDR (CDR Z))) W)
+          (IF (KBT-REACHED (CAR (CAR Z)) W J)
+              (IF (KBT-LISTED (KBT-PENDING (CDR (CAR Z))) W)
+                  (KBT-REACHED (CAR (CDR Z)) W J)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (KBT-REACHED (CAR (CDR (CDR Z))) W J)))
+
+(defthm KBT-SOUND-STEP
+  (IMPLIES
+    (IF (KBT-REACHED XS W J)
+        (IF (KBT-LISTED (KBT-PENDING C) W) (KBT-REACHED P W J) (QUOTE NIL))
+      (QUOTE NIL))
+    (KBT-SOUND (KSG-STEP XS C W PS NEEDED ACC DEPTH P) W J))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The scheduler checks the arity of the entry before it emits any code.
+; KBT-ALIVE requires one argument at that point and excludes a refusal
+; from the final states.
+(defun KBT-ALIVE (Z)
+  (IF (CONSP (CAR Z))
+      (IF (CDR (CDR (CDR (CDR (CDR Z)))))
+          (QUOTE T)
+        (IF (CONSP (CAR (CAR Z)))
+            (EQUAL (KFI-ARITY (CAR (CAR (CAR Z))) (CAR (CDR (CDR Z)))) (QUOTE 1))
+          (QUOTE NIL)))
+    (CONSP Z)))
+
+(defthm KBT-ALIVE-STEP
+  (IMPLIES
+    (IF ACC (QUOTE T)
+      (IF (CONSP XS) (EQUAL (KFI-ARITY (CAR XS) W) (QUOTE 1)) (QUOTE NIL)))
+    (KBT-ALIVE (KSG-STEP XS C W PS NEEDED ACC DEPTH P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-RUN
+  (IMPLIES
+    (IF (KBT-ALIVE Z) (KBT-SOUND Z W J) (QUOTE NIL))
+    (IF (KBT-ALIVE (KSG-RUN N Z D)) (KBT-SOUND (KSG-RUN N Z D) W J) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-START
+  (IMPLIES
+    (EQUAL (KFI-ARITY J W) (QUOTE 1))
+    (IF (KBT-ALIVE (KSG-START J W PS)) (KBT-SOUND (KSG-START J W PS) W J) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

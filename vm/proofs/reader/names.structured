@@ -1,0 +1,57 @@
+(in-package "ACL2")
+
+(lemma kut-valid
+  (implies (kut-ok n b s w) (krc-valid s w))
+  (assume ok (kut-ok n b s w))
+  (have valid (krh-valid s w) :by (ok kut-ok))
+  (have source (krd-source s (krc-links w) w) :by (valid krh-valid))
+  (show (krc-valid s w) :by (source krd-source)))
+
+(proof kut-lookup
+  (assume ok (kut-ok n b s w))
+  (abbrev ?l (krc-links w) ?j (krd-entry ?l w) ?world (krc-world s) ?ps (krc-packages w)
+          ?start (ksg-start ?j ?world ?ps) ?z (krd-state n b s)
+          ?pool (krd-pool ?z) ?pk (krd-packages ?z) ?u (krd-u ?z) ?p (krd-p ?z)
+          ?count (krd-count-of ?z) ?acc (krd-acc ?z)
+          ?result (ksg-image ?pool ?pk ?count ?acc ?u ?p))
+  (have valid (krh-valid s w) :by (ok kut-ok))
+  (have main (krd-main n b s) :by (ok kut-ok valid))
+  (have start (equal ?start (krc-main s))
+    :by (calc ?start = krd-start (krd-start s ?l w) = (krh-launch valid) (krc-main s)))
+  (have final (equal ?z (krd-final ?z)) :by (krd-success main))
+  (have run (equal (ksg-run n ?start b) ?result)
+    :by (calc (ksg-run n ?start b)
+          = start (ksg-run n (krc-main s) b)
+          = krd-state ?z
+          = final (krd-final ?z)
+          = krd-final ?result))
+  (have both (and (equal ?count (len ?p)) (equal (kx-find f ?u) (kq-slot f ?p)))
+    :by ((:instance ksg-count (n n) (j ?j) (w ?world) (ps ?ps) (depth b)
+                              (pool ?pool) (packages ?pk) (acc ?acc)) run))
+  (show (equal (kx-find f ?u) (kq-slot f ?p)) :by both))
+
+(proof kut-body
+  (assume valid (krc-valid s w))
+  (have body (equal (kc-get f (car (krc-world s))) (krc-body f w)) :by (krc-get valid))
+  (cases
+    (case (kc-op f)
+      (show (equal (kfi-def f (krc-world s)) (kut-def f w))
+        :by (:open kfi-def kut-def :then not)))
+    (case (not (kc-op f))
+      (show (equal (kfi-def f (krc-world s)) (kut-def f w))
+        :by (:open kfi-def kut-def :then not body)))))
+
+(proof kut-site
+  (assume ok (kut-ok n b s w))
+  (abbrev ?world (krc-world s) ?z (krd-state n b s) ?p (krd-p ?z) ?u (krd-u ?z)
+          ?name (kut-target f w))
+  (have valid (krc-valid s w) :by ((:instance kut-valid (n n) (b b)) ok))
+  (have links (equal (cdr ?world) (krc-links w)) :by (krc-attachments valid))
+  (have target (equal (kc-target f (cdr ?world)) ?name)
+    :by (:open kc-target kut-target krc-target krc-walk :then links))
+  (have lookup (equal (kx-find ?name ?u) (kq-slot ?name ?p))
+    :by ((:instance kut-lookup (w w)) ok))
+  (have body (equal (kc-get ?name (car ?world)) (krc-body ?name w)) :by (krc-get valid))
+  (show (equal (krx-resolve (kc-target f (cdr ?world)) a ?world ?u)
+               (kut-resolve ?name a w ?p))
+    :by (:open krx-resolve kut-resolve :then target lookup body)))

@@ -1,0 +1,100 @@
+
+; Every primitive except IF has an instruction in the operation table.
+
+; KCT-ARITY-TABLE and KCT-OP-TABLE relate KC-ARITY and KC-OP to
+; KCT-PRIMS and KCT-OPS. Splitting the tables into parts keeps the
+; constants in the proofs small.
+(defun KBT-PRIMITIVES-1 NIL
+  (QUOTE (("ACL2::ACL2-NUMBERP" . 1) ("ACL2::BAD-ATOM<=" . 2) ("ACL2::BINARY-*" . 2)
+    ("ACL2::BINARY-+" . 2) ("ACL2::UNARY--" . 1) ("ACL2::UNARY-/" . 1))))
+(defun KBT-PRIMITIVES-2 NIL
+  (QUOTE (("COMMON-LISP::<" . 2) ("COMMON-LISP::CAR" . 1) ("COMMON-LISP::CDR" . 1)
+    ("COMMON-LISP::CHAR-CODE" . 1) ("COMMON-LISP::CHARACTERP" . 1) ("COMMON-LISP::CODE-CHAR" . 1))))
+(defun KBT-PRIMITIVES-3 NIL
+  (QUOTE (("COMMON-LISP::COMPLEX" . 2) ("ACL2::COMPLEX-RATIONALP" . 1) ("COMMON-LISP::COERCE" . 2)
+    ("COMMON-LISP::CONS" . 2) ("COMMON-LISP::CONSP" . 1) ("COMMON-LISP::DENOMINATOR" . 1))))
+(defun KBT-PRIMITIVES-4 NIL
+  (QUOTE (("COMMON-LISP::EQUAL" . 2) ("COMMON-LISP::IF" . 3) ("COMMON-LISP::IMAGPART" . 1)
+    ("COMMON-LISP::INTEGERP" . 1) ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . 2) ("COMMON-LISP::NUMERATOR" . 1))))
+(defun KBT-PRIMITIVES-5 NIL
+  (QUOTE (("ACL2::PKG-IMPORTS" . 1) ("ACL2::PKG-WITNESS" . 1) ("COMMON-LISP::RATIONALP" . 1)
+    ("COMMON-LISP::REALPART" . 1) ("COMMON-LISP::STRINGP" . 1) ("COMMON-LISP::SYMBOL-NAME" . 1)
+    ("ACL2::SYMBOL-PACKAGE-NAME" . 1) ("COMMON-LISP::SYMBOLP" . 1))))
+(defun KBT-OPS-1 NIL
+  (QUOTE (("ACL2::ACL2-NUMBERP" . "numberp") ("ACL2::BAD-ATOM<=" . "badatom") ("ACL2::BINARY-*" . "mul")
+    ("ACL2::BINARY-+" . "add") ("ACL2::UNARY--" . "neg") ("ACL2::UNARY-/" . "recip"))))
+(defun KBT-OPS-2 NIL
+  (QUOTE (("ACL2::COMPLEX-RATIONALP" . "complexp") ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . "intern") ("ACL2::PKG-IMPORTS" . "imports")
+    ("ACL2::PKG-WITNESS" . "witness") ("ACL2::SYMBOL-PACKAGE-NAME" . "symbolpackage"))))
+(defun KBT-OPS-3 NIL
+  (QUOTE (("ACL2::BINARY-LOGXOR" . "xor") ("ACL2::ZP" . "zp") ("ACL2::MV-NTH" . "nth"))))
+(defun KBT-OPS-4 NIL
+  (QUOTE (("COMMON-LISP::<" . "lt") ("COMMON-LISP::CAR" . "car") ("COMMON-LISP::CDR" . "cdr")
+    ("COMMON-LISP::CHAR-CODE" . "charcode") ("COMMON-LISP::CHARACTERP" . "characterp") ("COMMON-LISP::CODE-CHAR" . "codechar"))))
+(defun KBT-OPS-5 NIL
+  (QUOTE (("COMMON-LISP::COMPLEX" . "complex") ("COMMON-LISP::COERCE" . "coerce") ("COMMON-LISP::CONS" . "cons")
+    ("COMMON-LISP::CONSP" . "consp") ("COMMON-LISP::DENOMINATOR" . "denominator") ("COMMON-LISP::EQUAL" . "equal"))))
+(defun KBT-OPS-6 NIL
+  (QUOTE (("COMMON-LISP::IMAGPART" . "imagpart") ("COMMON-LISP::INTEGERP" . "integerp") ("COMMON-LISP::NUMERATOR" . "numerator")
+    ("COMMON-LISP::RATIONALP" . "rationalp") ("COMMON-LISP::REALPART" . "realpart") ("COMMON-LISP::STRINGP" . "stringp")
+    ("COMMON-LISP::SYMBOL-NAME" . "symbolname") ("COMMON-LISP::SYMBOLP" . "symbolp"))))
+(defun KBT-OPS-7 NIL
+  (QUOTE (("COMMON-LISP::ASH" . "ash") ("COMMON-LISP::LENGTH" . "length") ("COMMON-LISP::CHAR" . "char")
+    ("COMMON-LISP::SUBSEQ" . "subseq") ("COMMON-LISP::NTH" . "nth") ("COMMON-LISP::EQ" . "equal"))))
+(defun KBT-OPS-8 NIL
+  (QUOTE (("COMMON-LISP::EQL" . "equal") ("COMMON-LISP::=" . "equal") ("COMMON-LISP::NOT" . "not")
+    ("COMMON-LISP::NULL" . "not") ("COMMON-LISP::ATOM" . "atom") ("COMMON-LISP::ENDP" . "atom"))))
+
+(defthm KBT-PRIMITIVES-PARTS
+  (EQUAL (KCT-PRIMS)
+         (BINARY-APPEND (KBT-PRIMITIVES-1) (BINARY-APPEND (KBT-PRIMITIVES-2) (BINARY-APPEND (KBT-PRIMITIVES-3) (BINARY-APPEND (KBT-PRIMITIVES-4) (KBT-PRIMITIVES-5))))))
+  KEYWORD::RULE-CLASSES NIL)
+(defthm KBT-OPS-PARTS
+  (EQUAL (KCT-OPS)
+         (BINARY-APPEND (KBT-OPS-1) (BINARY-APPEND (KBT-OPS-2) (BINARY-APPEND (KBT-OPS-3) (BINARY-APPEND (KBT-OPS-4) (BINARY-APPEND (KBT-OPS-5) (BINARY-APPEND (KBT-OPS-6) (BINARY-APPEND (KBT-OPS-7) (KBT-OPS-8)))))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-ABSENT tests whether J is absent from the keys of XS.
+(defun KBT-ABSENT (J XS)
+  (IF (CONSP XS)
+      (IF (NOT (EQUAL J (CAR (CAR XS)))) (KBT-ABSENT J (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+; KBT-VALUED requires every row of XS to have a non-NIL value.
+(defun KBT-VALUED (XS)
+  (IF (CONSP XS)
+      (IF (CDR (CAR XS)) (KBT-VALUED (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KBT-UNLISTED
+  (IMPLIES (IF (KBT-VALUED XS) (NOT (CDR (ASSOC-EQUAL J XS))) (QUOTE NIL))
+           (KBT-ABSENT J XS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-ABSENT-NONE
+  (IMPLIES (KBT-ABSENT J XS) (EQUAL (ASSOC-EQUAL J XS) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-ABSENT-APPEND
+  (EQUAL (KBT-ABSENT J (BINARY-APPEND A B))
+         (IF (KBT-ABSENT J A) (KBT-ABSENT J B) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-VALUED-APPEND
+  (EQUAL (KBT-VALUED (BINARY-APPEND A B))
+         (IF (KBT-VALUED A) (KBT-VALUED B) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-OPS-VALUED
+  (KBT-VALUED (KCT-OPS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-ONLY-IF
+  (IMPLIES
+    (IF (NOT (CDR (ASSOC-EQUAL J (KCT-OPS)))) (ASSOC-EQUAL J (KCT-PRIMS)) (QUOTE NIL))
+    (EQUAL J (QUOTE "COMMON-LISP::IF")))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-IF-THREE
+  (EQUAL (CDR (ASSOC-EQUAL (QUOTE "COMMON-LISP::IF") (KCT-PRIMS))) (QUOTE 3))
+  KEYWORD::RULE-CLASSES NIL)

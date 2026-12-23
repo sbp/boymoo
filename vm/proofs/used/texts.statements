@@ -1,0 +1,85 @@
+
+; The size bound counts pairs in the forms and characters in the text.
+
+(defun KBT-STRINGS (XS)
+  (IF (CONSP XS)
+      (IF (STRINGP (CAR XS)) (KBT-STRINGS (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+; KBT-RECORD allows NIL when there is no current package. Otherwise
+; it checks that each import is a string and that the index agrees
+; with the imports.
+(defun KBT-RECORD (P)
+  (IF P
+      (IF (KBT-STRINGS (CAR (CDR (CDR (CDR P)))))
+          (EQUAL (CAR (CDR (CDR (CDR (CDR P)))))
+                 (KC-IMPORTS (CAR (CDR (CDR (CDR P)))) (QUOTE NIL)))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KBT-RECORDS (PS)
+  (IF (CONSP PS)
+      (IF (KBT-RECORD (CAR PS)) (KBT-RECORDS (CDR PS)) (QUOTE NIL))
+    (QUOTE T)))
+
+; KBT-IMPORTS requires every DEFPKG in FORMS to use strings for its imports.
+(defun KBT-IMPORTS (FORMS)
+  (IF (CONSP FORMS)
+      (IF (IF (EQUAL (KC-KEYWORD (CAR FORMS)) (QUOTE "defpkg"))
+              (KBT-STRINGS (KRP-NAMES (CAR FORMS)))
+            (QUOTE T))
+          (KBT-IMPORTS (CDR FORMS))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KBT-RECORD-NEW
+  (IMPLIES (KBT-STRINGS (KRP-NAMES X)) (KBT-RECORD (KRP-RECORD X OLD)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-RECORD-FIND
+  (IMPLIES (KBT-RECORDS PS) (KBT-RECORD (ASSOC-EQUAL K PS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-RECORDS-NEXT
+  (IMPLIES (IF (KBT-RECORDS PS) (KBT-STRINGS (KRP-NAMES X)) (QUOTE NIL))
+           (KBT-RECORDS (KC-PACKAGE X PS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-TOKEN
+  (IMPLIES (IF (STRINGP S) (KBT-RECORD PKG) (QUOTE NIL))
+           (NOT (CONSP (CAR (KRL-TOKEN S I PKG)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; With a valid package record, the pairs in the checked list fit
+; between POS and END.
+(defthm KBT-CHECKED
+  (IMPLIES
+    (IF (STRINGP S)
+        (IF (KBT-RECORD PKG)
+            (IF (NATP POS)
+                (IF (EQUAL XS (KRT-NODES W)) (KRG-CHECK XS S POS PKG EVENT W END) (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KBT-ROOM (KBT-COUNT XS) POS END))
+  KEYWORD::RULE-CLASSES NIL)
+
+; If the package records and imports satisfy the string conditions,
+; the pairs in the list of forms fit in the text starting at POS.
+(defthm KBT-TEXT
+  (IMPLIES
+    (IF (KRG-DOCUMENT W S POS PKG PS)
+        (IF (NATP POS)
+            (IF (KBT-RECORD PKG)
+                (IF (KBT-RECORDS PS) (KBT-IMPORTS (KRT-NODES W)) (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KBT-ROOM (KBT-COUNT (KRT-NODES W)) POS (LENGTH S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-SMALL
+  (IMPLIES
+    (IF (KRC-VALID S W) (KBT-IMPORTS (KRT-NODES W)) (QUOTE NIL))
+    (KRU-COVERS (KBT-PAY (KRT-NODES W) (QUOTE (NIL NIL NIL NIL NIL NIL NIL))) (KBT-LIMIT S)))
+  KEYWORD::RULE-CLASSES NIL)

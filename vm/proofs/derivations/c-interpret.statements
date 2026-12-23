@@ -1,0 +1,25 @@
+(in-package "ACL2")
+
+; A certificate contains an order, a refusal depth bound, a graph
+; of actual primitive answers and the observation to be justified.
+(defun KJD-CERT (Z TEXT X V PKG)
+  (KJD-PROOF (CAR Z) (CAR (CDR Z)) (CAR (CDR (CDR Z))) (CDR (CDR (CDR Z))) TEXT X V PKG))
+
+(defchoose KJD-CHOOSE (Z) (TEXT X V PKG) (KJD-CERT Z TEXT X V PKG))
+
+(defun KJD-IR (TEXT X V PKG)
+  (IF (KJD-CERT (KJD-CHOOSE TEXT X V PKG) TEXT X V PKG)
+      (CDR (CDR (CDR (KJD-CHOOSE TEXT X V PKG))))
+    (QUOTE NIL)))
+
+(defthm KJD-STABLE
+  (IMPLIES
+   (KJD-PROOF L N Q A TEXT X V PKG)
+   (EQUAL (KJO-IR TEXT X V PKG) A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJD-DETERMINATE
+  (IMPLIES
+   (KJD-PROOF L N Q A TEXT X V PKG)
+   (EQUAL (KJD-IR TEXT X V PKG) A))
+  KEYWORD::RULE-CLASSES NIL)

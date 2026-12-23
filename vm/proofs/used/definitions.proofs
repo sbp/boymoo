@@ -1,0 +1,13 @@
+; The entries for the three groups of functions that call each other. The
+; language of structured proofs has no form for them. Each gives a measure
+; for every function, then the lemma that proves each obligation.
+(by (BINARY-+ (QUOTE 1) (BINARY-* (QUOTE 2) (ACL2-COUNT X))) (BINARY-* (QUOTE 2) (ACL2-COUNT XS))
+    KCF-DATUM-1 KCF-DATUM-2 KCF-DATUM-3 KCF-DATUM-4 KCF-DATUM-5)
+(by (ACL2-COUNT X) (BINARY-+ (QUOTE 1) (BINARY-+ (ACL2-COUNT VALUE) (ACL2-COUNT BODY))) (ACL2-COUNT XS)
+    KCF-TERM-1 KCF-TERM-2 KCF-TERM-3 KCF-TERM-LAMBDA KCF-TERM-5 KCF-TERM-5
+    (2 KCF-TERM-7 DECLARED (KC-DECLARATION (CAR (CDR (CDR (CDR X))))))
+    KCF-TERM-8
+    KCF-TERM-5 KCF-TERM-10 KCF-TERM-11 KCF-TERM-12 KCF-TERM-13)
+(by (ACL2-COUNT X) (ACL2-COUNT XS)
+    KCF-TERM-1 KCF-TERM-3 KCF-MBE-LAMBDA KCF-MBE-REST KCF-MBE-LET KCF-MBE-THIRD KCF-MBE-THIRD KCF-MBE-LAST
+    KCF-MBE-REST KCF-MBE-FIRST KCF-MBE-NEXT)

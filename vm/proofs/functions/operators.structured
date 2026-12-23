@@ -1,0 +1,133 @@
+(in-package "ACL2")
+
+(lemma kft-op-ret
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons "ret" (cons i xs))))
+  (assume hi (integerp i) args (ksi-typed xs nil))
+  (have hd (equal (ksi-atom "ret" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "ret" '(t)) :by (krv-assert hd))
+  (have neq (equal (not (equal "ret" "fn")) t) :by (:eval))
+  (have legal (not (equal "ret" "fn")) :by (krv-assert neq))
+  (show (kfi-instruction (cons "ret" (cons i xs))) :by (kft-row tag legal hi args)))
+
+(lemma kft-op-mov
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons "mov" (cons i xs))))
+  (assume hi (integerp i) args (ksi-typed xs nil))
+  (have hd (equal (ksi-atom "mov" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "mov" '(t)) :by (krv-assert hd))
+  (have neq (equal (not (equal "mov" "fn")) t) :by (:eval))
+  (have legal (not (equal "mov" "fn")) :by (krv-assert neq))
+  (show (kfi-instruction (cons "mov" (cons i xs))) :by (kft-row tag legal hi args)))
+
+(lemma kft-op-jmp
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons "jmp" (cons i xs))))
+  (assume hi (integerp i) args (ksi-typed xs nil))
+  (have hd (equal (ksi-atom "jmp" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "jmp" '(t)) :by (krv-assert hd))
+  (have neq (equal (not (equal "jmp" "fn")) t) :by (:eval))
+  (have legal (not (equal "jmp" "fn")) :by (krv-assert neq))
+  (show (kfi-instruction (cons "jmp" (cons i xs))) :by (kft-row tag legal hi args)))
+
+(lemma kft-op-brnil
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons "brnil" (cons i xs))))
+  (assume hi (integerp i) args (ksi-typed xs nil))
+  (have hd (equal (ksi-atom "brnil" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "brnil" '(t)) :by (krv-assert hd))
+  (have neq (equal (not (equal "brnil" "fn")) t) :by (:eval))
+  (have legal (not (equal "brnil" "fn")) :by (krv-assert neq))
+  (show (kfi-instruction (cons "brnil" (cons i xs))) :by (kft-row tag legal hi args)))
+
+(lemma kft-op-tail
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons "tail" (cons i xs))))
+  (assume hi (integerp i) args (ksi-typed xs nil))
+  (have hd (equal (ksi-atom "tail" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "tail" '(t)) :by (krv-assert hd))
+  (have neq (equal (not (equal "tail" "fn")) t) :by (:eval))
+  (have legal (not (equal "tail" "fn")) :by (krv-assert neq))
+  (show (kfi-instruction (cons "tail" (cons i xs))) :by (kft-row tag legal hi args)))
+
+(lemma kft-op-call
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons "call" (cons i xs))))
+  (assume hi (integerp i) args (ksi-typed xs nil))
+  (have hd (equal (ksi-atom "call" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "call" '(t)) :by (krv-assert hd))
+  (have neq (equal (not (equal "call" "fn")) t) :by (:eval))
+  (have legal (not (equal "call" "fn")) :by (krv-assert neq))
+  (show (kfi-instruction (cons "call" (cons i xs))) :by (kft-row tag legal hi args)))
+
+(lemma kft-ret
+  (implies (integerp r) (kfi-code (kc-return r tail)))
+  (assume i (integerp r))
+  (cases
+    (case tail
+      (have op (kfi-instruction (list "ret" r)) :by (kft-op-ret i kft-empty-args))
+      (have code (kfi-code (list (list "ret" r))) :by (kft-cons op kft-nil))
+      (show (kfi-code (kc-return r tail)) :by (kc-return code)))
+    (case (not tail)
+      (show (kfi-code (kc-return r tail)) :by (kc-return kft-nil)))))
+
+(lemma kft-mov
+  (implies (and (integerp h) (integerp r)) (kfi-code (kc-move h r)))
+  (assume hi (integerp h) ri (integerp r))
+  (cases
+    (case (equal h r)
+      (have eq (equal (kc-move h r) nil) :by (:open kc-move not))
+      (show (kfi-code (kc-move h r)) :by (eq kft-nil)))
+    (case (not (equal h r))
+      (have src (ksi-typed (list r) nil) :by (ksi-integer-cons ri kft-empty-args))
+      (have op (kfi-instruction (list "mov" h r)) :by (kft-op-mov hi src))
+      (have code (kfi-code (list (list "mov" h r))) :by (kft-cons op kft-nil))
+      (have eq (equal (kc-move h r) (list (list "mov" h r))) :by (:open kc-move not))
+      (show (kfi-code (kc-move h r)) :by (eq code)))))
+
+(lemma kft-transfer
+  (implies (and (integerp f) (integerp h) (ksi-typed ss nil))
+           (kfi-instruction (kz-row f h tail ss)))
+  (assume fi (integerp f) hi (integerp h) args (ksi-typed ss nil))
+  (cases
+    (case tail
+      (have ok (kfi-instruction (cons "tail" (cons f ss))) :by (kft-op-tail fi args))
+      (show (kfi-instruction (kz-row f h tail ss)) :by (kz-row ok)))
+    (case (not tail)
+      (have sub (ksi-typed (cons f ss) nil) :by (ksi-integer-cons fi args))
+      (have ok (kfi-instruction (cons "call" (cons h (cons f ss)))) :by (kft-op-call hi sub))
+      (show (kfi-instruction (kz-row f h tail ss)) :by (kz-row ok)))))
+
+(proof kft-call
+  (assume op (kft-op f) hi (integerp h) args (ksi-typed ss nil))
+  (abbrev ?g (kft-result nil (klg-call f ss h tail)))
+  (cases
+    (case (acl2-numberp f)
+      (have fi (integerp f) :by (op kft-op))
+      (abbrev ?call (kz-row f h tail ss))
+      (have inst (kfi-instruction ?call) :by (kft-transfer fi hi args))
+      (have code (kfi-code (list ?call)) :by (kft-cons inst kft-nil))
+      (have ok (kft-result nil (klc-result h (list ?call) nil)) :by (kft-value code hi))
+      (show ?g :by (klg-call ok)))
+    (case (not (acl2-numberp f))
+      (cases
+        (case (klg-op f)
+          (have tag (ksi-atom f '(t)) :by (op kft-op))
+          (have legal (not (equal f "fn")) :by (op kft-op))
+          (abbrev ?row (cons f (cons h ss)) ?c (cons ?row (kc-return h tail)))
+          (have inst (kfi-instruction ?row) :by (kft-row tag legal hi args))
+          (have ret (kfi-code (kc-return h tail)) :by (kft-ret hi))
+          (have code (kfi-code ?c) :by (kft-cons inst ret))
+          (have ok (kft-result nil (klc-result h ?c nil)) :by (kft-value code hi))
+          (show ?g :by (klg-call ok)))
+        (case (not (klg-op f))
+          (have trap (equal (kft-result nil (klc-result -1 '(("trap")) nil)) t) :by (:eval))
+          (show ?g :by (calc ?g = (:open klg-call :then trap) t)))))))
+
+(proof kft-read
+  (assume env (kft-env n))
+  (abbrev ?r (klr-leaf x n))
+  (have i (integerp ?r) :by (kft-leaf env))
+  (have code (kfi-code (kc-return ?r tail)) :by (kft-ret i))
+  (have ok (kft-result nil (klc-result ?r (kc-return ?r tail) nil)) :by (kft-value code i))
+  (show (kft-result nil (klg-leaf x n tail)) :by (klg-leaf ok)))

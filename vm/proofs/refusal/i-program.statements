@@ -1,0 +1,25 @@
+(in-package "ACL2")
+
+; The physical refusal test takes a dependency order for completed
+; calls and a depth bound for the unfinished calls.
+(defun KHF-CHECK (L R F B CODE S Q)
+  (IF (CONSP (KHC-BUILD L CODE S Q))
+      (IF (KTO-HIT (CONS F B) (CDR (KHC-BUILD L CODE S Q))) (QUOTE NIL)
+        (KHF-TRACE R (KHE-SELECT (CONS F B)) CODE S (CDR (KHC-BUILD L CODE S Q))))
+    (QUOTE NIL)))
+
+(defun KHF-PATH (D F B A P Q)
+  (KUF-PATH D (KUE-CALL F B) (KHB-SOURCE A) P Q))
+
+(defun KHF-CALLS (D F B A P Q)
+  (KUF-KEYS D (KUE-CALL F B) (KHB-SOURCE A) P Q (QUOTE NIL)))
+
+(defthm KHF-REFUSAL
+  (IMPLIES
+   (IF (KHD-READY A P S Q)
+       (CONSP (KHF-PATH D F B A P Q))
+     (QUOTE NIL))
+   (EQUAL (KHF-CHECK (KHF-CALLS D F B A P Q) (KHF-PATH D F B A P Q)
+                     F B (KHB-EMIT A) S Q)
+          (KHF-LABELS (KHF-PATH D F B A P Q))))
+  KEYWORD::RULE-CLASSES NIL)

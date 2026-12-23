@@ -1,0 +1,53 @@
+(in-package "ACL2")
+
+; One unfolding of the production compiler. The recursive calls
+; remain calls to KSC-RUN, with their original contexts and PCs.
+(defun KLV-MORE (D X E H W PC R)
+  (KLW-JOIN R (KSC-RUN D (QUOTE T) (CDR X) E (KLW-FIRST R H) (QUOTE NIL) W
+                       (MV-NTH (QUOTE 2) R) (KLW-END PC R))))
+
+(defun KLV-RIGHT (D X E H TAIL W PC R Y)
+  (KLW-BRANCH
+   R H TAIL (KLW-OTHER (KLW-START PC R) Y H TAIL) Y
+   (KSC-RUN D (QUOTE NIL) (KB-NO X) E H TAIL W (MV-NTH (QUOTE 2) Y)
+            (KLW-OTHER (KLW-START PC R) Y H TAIL))))
+
+(defun KLV-LEFT (D X E H TAIL W PC R)
+  (KLV-RIGHT D X E H TAIL W PC R
+             (KSC-RUN D (QUOTE NIL) (KB-YES X) E H TAIL W (MV-NTH (QUOTE 2) R)
+                      (KLW-START PC R))))
+
+(defun KLV-BODY (D X E H TAIL W PC R)
+  (KLW-SCOPE R
+             (KSC-RUN D (QUOTE NIL) (KB-YES (CAR X))
+                      (KC-BIND (KB-TEST (CAR X)) (MV-NTH (QUOTE 0) R) E)
+                      (MV-NTH (QUOTE 2) R) TAIL W (MV-NTH (QUOTE 3) R)
+                      (KLW-END PC R))
+             H TAIL))
+
+(defun KLV-ATOM (S TAIL C) (CONS S (CONS (KC-RETURN S TAIL) (CONS C (QUOTE NIL)))))
+
+(defun KLV-STEP (D M X E H TAIL W C PC)
+  (IF M
+      (IF (ENDP X)
+          (CONS (QUOTE NIL) (CONS (QUOTE NIL) (CONS H (CONS C (QUOTE NIL)))))
+        (KLV-MORE D X E H W PC (KSC-RUN D (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC)))
+    (IF (ATOM X)
+        (KLV-ATOM (CDR (KX-ASSOC X E)) TAIL C)
+      (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+          (KLV-ATOM (CAR (KLN-LITERAL (KB-TEST X) C)) TAIL (CDR (KLN-LITERAL (KB-TEST X) C)))
+        (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+            (KLV-LEFT D X E H TAIL W PC (KSC-RUN D (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W C PC))
+          (IF (KLN-SUGAR X)
+              (KSC-RUN D (QUOTE NIL) (KLN-EXPAND X) E H TAIL W C PC)
+            (IF (CONSP (CAR X))
+                (KLV-BODY D X E H TAIL W PC (KSC-RUN D (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC))
+              (KLN-SITE (CAR X) (KSC-RUN D (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC)
+                        H TAIL W))))))))
+
+(defthm KLV-EQUATION
+  (IMPLIES
+   (CONSP D)
+   (EQUAL (KSC-RUN D M X E H TAIL W C PC)
+          (KLV-STEP (CDR D) M X E H TAIL W C PC)))
+  KEYWORD::RULE-CLASSES NIL)

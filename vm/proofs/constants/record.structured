@@ -1,0 +1,158 @@
+(in-package "ACL2")
+
+(lemma kcv-first
+  (equal (mv-nth 0 (list x y)) x)
+  :by (:open mv-nth atom zp not :then "consp-cons" car-cons cdr-cons :repeat))
+(lemma kcv-second
+  (equal (mv-nth 1 (list x y)) y)
+  :by (:open mv-nth atom zp not :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kcv-ready
+  (implies (and (kcv-good p d) (kcv-match v i (kcv-pool p d)))
+           (kcv-done v (list i p) d))
+  (assume good (kcv-good p d) result (kcv-match v i (kcv-pool p d)))
+  (show (kcv-done v (list i p) d)
+    :by (calc (kcv-done v (list i p) d)
+              = (:open kcv-done :then kcv-first kcv-second) t)))
+
+(lemma kcv-insert
+  (implies (not (kc-get k (cadr p)))
+           (equal (kc-id k p) (list (car p) (kcv-add k p))))
+  (assume miss (not (kc-get k (cadr p))))
+  (show (equal (kc-id k p) (list (car p) (kcv-add k p)))
+    :by (:open kc-id kcv-add)))
+
+(lemma kcv-reuse
+  (implies (kc-get k (cadr p))
+           (equal (kc-id k p) (list (kc-get k (cadr p)) p)))
+  (assume hit (kc-get k (cadr p)))
+  (show (equal (kc-id k p) (list (kc-get k (cadr p)) p))
+    :by (:open kc-id)))
+
+(lemma kcv-add-row
+  (equal (kcv-pool (kcv-add k p) d)
+         (cons (kcv-row k d) (kcv-pool p d)))
+  :by (:open kcv-pool kcv-add kcv-lines :then "consp-cons" car-cons cdr-cons))
+
+(lemma kcv-lines-grow
+  (implies (and (ksi-row k nil) (ksi-section h nil))
+           (ksi-section (cons k h) nil))
+  (assume clean (ksi-row k nil) valid (ksi-section h nil))
+  (have eq (equal (ksi-section (cons k h) nil) (ksi-section h nil))
+        :by (:open :then (:instance ksi-section (xs (cons k h)) (fmt nil))
+                    "consp-cons" car-cons cdr-cons clean :repeat))
+  (assume no (not (ksi-section (cons k h) nil)))
+  (show (not (ksi-section h nil)) :by (no eq)))
+
+(lemma kcv-add-good
+  (implies (and (kcv-good p d) (kcv-user k) (ksi-row k nil)
+                (kp-safe (kcv-row k d) (kcv-pool p d)))
+           (kcv-good (kcv-add k p) d))
+  (abbrev ?q (kcv-add k p) ?h (caddr p) ?s (kcv-pool p d)
+          ?t (kcv-pool ?q d) ?row (kcv-row k d))
+  (assume g (kcv-good p d) user (kcv-user k) clean (ksi-row k nil) safe (kp-safe ?row ?s))
+  (have count (equal (car p) (len ?h)) :by (g kcv-good))
+  (have tree (equal (cadr p) (kcv-tree ?h)) :by (g kcv-good))
+  (have ok (kp-ok ?s) :by (g kcv-good))
+  (have zero (kcv-match nil 0 ?s) :by (g kcv-good))
+  (have one (kcv-match t 1 ?s) :by (g kcv-good))
+  (have prior (ksi-section ?h nil) :by (g kcv-good))
+  (have more (ksi-section (cons k ?h) nil) :by (kcv-lines-grow clean prior))
+  (have new (equal (caddr ?q) (cons k ?h)) :by (:open kcv-add :then car-cons cdr-cons))
+  (have ordered (ksi-section (caddr ?q) nil) :by (new more))
+  (have size (equal (car ?q) (len (caddr ?q)))
+        :by (:open kcv-add :then car-cons cdr-cons "consp-cons" count
+                   (:instance len (x (cons k ?h)))))
+  (have map (equal (cadr ?q) (kcv-tree (caddr ?q)))
+        :by (:open kcv-add kcv-tree :then car-cons cdr-cons "consp-cons" count tree))
+  (have both (and (kp-safe ?row ?s) (kp-ok ?s)) :by (:prop safe ok))
+  (have checked (kp-ok (cons ?row ?s)) :by (both kcv-prefix-ok))
+  (have valid (kp-ok ?t) :by (checked kcv-add-row))
+  (have zz (kcv-match nil 0 (cons ?row ?s)) :by (kcv-match-grow zero))
+  (have oo (kcv-match t 1 (cons ?row ?s)) :by (kcv-match-grow one))
+  (have z (kcv-match nil 0 ?t) :by (zz kcv-add-row))
+  (have o (kcv-match t 1 ?t) :by (oo kcv-add-row))
+  (show (kcv-good ?q d)
+    :by (calc (kcv-good ?q d)
+              = (:open kcv-good :then size map valid z o ordered "equal-same") t)))
+
+(proof kcv-start
+  (have text (equal (ksi-section '("t" "nil") nil) t) :by (:eval))
+  (show (kcv-good '(2 nil ("t" "nil")) d)
+  :by (calc (kcv-good '(2 nil ("t" "nil")) d)
+            = (:open kcv-good kcv-tree kcv-user kcv-pool kcv-lines kcv-row
+                     kcv-match kp-ok kp-safe kp-get kp-old len not
+                     :then car-cons cdr-cons "consp-cons" text :repeat) t)))
+
+(lemma kcv-current
+  (implies (and (kcv-good p d) (kc-get k (cadr p)))
+           (kcv-match (kp-value (kcv-row k d) (kcv-pool p d))
+                      (kc-get k (cadr p)) (kcv-pool p d)))
+  (assume good (kcv-good p d) cached (kc-get k (cadr p)))
+  (abbrev ?h (caddr p) ?i (kcv-link k ?h) ?row (kcv-row k d) ?s (kcv-lines ?h d))
+  (have tree (equal (cadr p) (kcv-tree ?h)) :by (good kcv-good))
+  (have ok (kp-ok (kcv-pool p d)) :by (good kcv-good))
+  (have lines (kp-ok ?s) :by (ok kcv-pool))
+  (have eqi (equal ?i (kc-get k (cadr p))) :by (tree kcv-link))
+  (have hit ?i :by (cached eqi))
+  (have h (kcv-hit ?row ?i ?s) :by (kcv-tree-sound hit lines))
+  (have v (kcv-match (kp-value ?row ?s) ?i ?s) :by (h kcv-hit))
+  (show (kcv-match (kp-value ?row (kcv-pool p d))
+                   (kc-get k (cadr p)) (kcv-pool p d))
+    :by (v eqi kcv-pool)))
+
+(lemma kcv-next
+  (implies (kcv-good p d)
+           (kcv-match (kp-value (kcv-row k d) (kcv-pool p d))
+                      (car p) (kcv-pool (kcv-add k p) d)))
+  (assume good (kcv-good p d))
+  (abbrev ?s (kcv-pool p d) ?row (kcv-row k d) ?q (kcv-pool (kcv-add k p) d))
+  (have lenp (equal (car p) (len (caddr p))) :by (good kcv-good))
+  (have count (equal (car p) (len ?s)) :by (lenp kcv-pool kcv-count))
+  (have new (kcv-match (kp-value ?row ?s) (len ?s) (cons ?row ?s))
+        :by (calc (kcv-match (kp-value ?row ?s) (len ?s) (cons ?row ?s))
+                  = (:open kcv-match :then kp-new kp-fresh "equal-same") t))
+  (show (kcv-match (kp-value ?row ?s) (car p) ?q) :by (new count kcv-add-row)))
+
+(proof kcv-record
+  (assume good (kcv-good p d) reads (kcv-reads xs r d)
+          safe (kp-safe r (kcv-pool p d)))
+  (abbrev ?s (kcv-pool p d) ?v (kp-value r ?s) ?k (kcv-key xs)
+          ?i (kc-get ?k (cadr p)) ?q (kcv-add ?k p)
+          ?g (kcv-done ?v (kc-record xs p) d))
+  (have user (kcv-user ?k) :by (reads kcv-reads))
+  (have clean (ksi-row ?k nil) :by (reads kcv-reads))
+  (have parsed (equal (kcv-row ?k d) r) :by (reads kcv-reads))
+  (have result (equal (kc-record xs p) (kc-id ?k p)) :by (kc-record kcv-key))
+  (cases
+    (case ?i
+      (have prior (kcv-match (kp-value (kcv-row ?k d) ?s) ?i ?s) :by kcv-current)
+      (have found (kcv-match ?v ?i ?s) :by (prior parsed))
+      (have done (kcv-done ?v (list ?i p) d) :by (kcv-ready found))
+      (have reuse (equal (kc-record xs p) (list ?i p)) :by (result kcv-reuse))
+      (show ?g :by (done reuse)))
+    (case (not ?i)
+      (have raw (kp-safe (kcv-row ?k d) ?s) :by (parsed safe))
+      (have next (kcv-good ?q d) :by (kcv-add-good user clean raw))
+      (have new (kcv-match (kp-value (kcv-row ?k d) ?s) (car p) (kcv-pool ?q d))
+            :by kcv-next)
+      (have found (kcv-match ?v (car p) (kcv-pool ?q d)) :by (new parsed))
+      (have done (kcv-done ?v (list (car p) ?q) d) :by (kcv-ready next found))
+      (have add (equal (kc-record xs p) (list (car p) ?q)) :by (result kcv-insert))
+      (show ?g :by (done add)))))
+
+(proof kcv-record-preserves
+  (abbrev ?s (kcv-pool p d) ?k (kcv-key xs) ?i (kc-get ?k (cadr p))
+          ?q (kcv-pool (mv-nth 1 (kc-record xs p)) d)
+          ?g (kp-preserves i ?s ?q))
+  (assume old (kp-old i ?s))
+  (have result (equal (kc-record xs p) (kc-id ?k p)) :by (kc-record kcv-key))
+  (cases
+    (case ?i
+      (have same (equal ?q ?s)
+            :by (:open :then result kcv-reuse kcv-second))
+      (show ?g :by (calc ?g = (:open kp-preserves :then same "equal-same") t)))
+    (case (not ?i)
+      (have change (equal ?q (cons (kcv-row ?k d) ?s))
+            :by (:open :then result kcv-insert kcv-second kcv-add-row))
+      (show ?g :by (calc ?g = (:open kp-preserves :then change kp-older kp-keep old "equal-same") t)))))

@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; Record each call with its already evaluated arguments. A strict
+; expression contributes all descendant calls before its own call.
+(defun KJ-SOURCE (M X E O)
+  (IF (CONSP X)
+      (IF M
+          (KS-JOIN (KJ-SOURCE (QUOTE NIL) (CAR X) E O)
+                   (KJ-SOURCE (QUOTE T) (CDR X) E O))
+        (KS-JOIN (KJ-SOURCE (QUOTE T) (CDR X) E O)
+                 (CONS (CONS (CAR X) (KS-EVAL (QUOTE T) (CDR X) E O))
+                       (QUOTE NIL))))
+    (QUOTE NIL)))
+
+(defun KJ-KEY (I B E)
+  (CONS (CAR (CDR I)) (KS-FETCH (CDR (CDR I)) B E)))
+
+(defun KJ-LOG (C B E O)
+  (IF (CONSP C)
+      (CONS (KJ-KEY (CAR C) B E)
+            (KJ-LOG (CDR C) (KS-EXEC (CAR C) B E O) E O))
+    (QUOTE NIL)))
+
+(defthm KJ-TRACE-CORRECT
+  (EQUAL (KJ-LOG (KS-ASSEMBLE M X H) B E O)
+         (KJ-SOURCE M X E O))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A non-NIL entry in BAD marks a refused call. Later entries in
+; the trace have no effect on the first refusal.
+(defun KJ-FIRST (TRACE BAD)
+  (IF (CONSP TRACE)
+      (IF (KS-FIND (CAR TRACE) BAD) (CAR TRACE) (KJ-FIRST (CDR TRACE) BAD))
+    (QUOTE NIL)))
+
+; Stop before executing a refused instruction. The absence of a
+; refusal is NIL, distinct from every call key.
+(defun KJ-STOP (C B E O BAD)
+  (IF (CONSP C)
+      (IF (KS-FIND (KJ-KEY (CAR C) B E) BAD)
+          (KJ-KEY (CAR C) B E)
+        (KJ-STOP (CDR C) (KS-EXEC (CAR C) B E O) E O BAD))
+    (QUOTE NIL)))
+
+(defthm KJ-REFUSAL
+  (EQUAL (KJ-STOP (KS-ASSEMBLE M X H) B E O BAD)
+         (KJ-FIRST (KJ-SOURCE M X E O) BAD))
+  KEYWORD::RULE-CLASSES NIL)

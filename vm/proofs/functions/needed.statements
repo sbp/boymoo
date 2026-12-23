@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; If the scheduler has yet to see a package operation, all recorded
+; sites are free of those operations. A nonempty source package table
+; distinguishes omission from emission of the empty table.
+(defun KFO-WAIT (USED H)
+  (IF USED (QUOTE T) (IF (KQB-FREE (KFA-OUT (KFI-TABLE H))) (QUOTE T) (QUOTE NIL))))
+
+(defun KFO-STATE (Z H)
+  (IF (CONSP (CAR Z))
+      (IF (CAR (CDR (CDR (CDR Z))))
+          (KFO-WAIT (CAR (CDR (CDR (CDR (CDR Z))))) H)
+        (QUOTE NIL))
+    (IF (CONSP Z) (KFO-WAIT (KRD-PACKAGES Z) H) (QUOTE T))))
+
+(defthm KFO-RECORD
+  (IMPLIES
+   (KFO-WAIT USED H)
+   (EQUAL (KFO-WAIT (MV-NTH (QUOTE 1) (KC-SHAPE CODE N USED))
+                    (KFI-RECORD NAME N WIDTH CODE H))
+          (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFO-STEP
+  (IMPLIES
+   (IF PS (KFO-WAIT USED H) (QUOTE NIL))
+   (EQUAL (KFO-STATE (KSG-STEP XS C W PS USED ACC DEPTH P)
+                     (KFI-ADD XS C W USED DEPTH H))
+          (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)

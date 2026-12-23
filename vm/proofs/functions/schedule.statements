@@ -1,0 +1,71 @@
+(in-package "ACL2")
+
+; P and ACC are the two reverse streams carried by KSG-STEP.
+; H remembers the name of each function together with its definition.
+(defun KFI-SYNC (P ACC H)
+  (IF (EQUAL P (KFI-NAMES H))
+      (IF (EQUAL (KFI-LOAD ACC (QUOTE NIL)) (KFI-TABLE H))
+          (IF (KSI-SECTION ACC (QUOTE (T))) (QUOTE T) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KFI-MATCH (S H)
+  (IF (CONSP (CAR S))
+      (KFI-SYNC (CAR (CDR S)) (CDR (CDR (CDR (CDR (CDR S))))) H)
+    (IF (CONSP S)
+        (KFI-SYNC (CAR (CDR (CDR S))) (CDR (CDR (CDR (CDR (CDR (CDR S)))))) H)
+      (QUOTE T))))
+
+(defun KFI-RECORD (NAME N WIDTH CODE H)
+  (CONS (CONS NAME (KFI-FUNCTION N WIDTH CODE)) H))
+
+(defthm KFI-STABLE
+  (IMPLIES
+   (IF (KFI-SYNC P ACC H)
+       (IF (KFI-CODE CODE)
+           (IF (INTEGERP N) (INTEGERP WIDTH) (QUOTE NIL)) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KFI-SYNC (CONS NAME P) (KFI-WRITE N WIDTH CODE ACC)
+                    (KFI-RECORD NAME N WIDTH CODE H))
+          (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The wrapper for a missing definition takes one input and calls NAME.
+(defun KFI-DEF (NAME W)
+  (IF (IF (NOT (KC-OP NAME)) (KC-GET NAME (CAR W)) (QUOTE NIL))
+      (IF (NOT (KC-OP NAME)) (KC-GET NAME (CAR W)) (QUOTE NIL))
+    (CONS (QUOTE ("input")) (CONS NAME (CONS (QUOTE "input") (QUOTE NIL))))))
+
+(defun KFI-ARITY (NAME W)
+  (LEN (CAR (KFI-DEF NAME W))))
+
+(defun KFI-LOWER (NAME C W DEPTH)
+  (KSC-RUN DEPTH (QUOTE NIL)
+           (CDR (KFI-DEF NAME W))
+           (KC-FORMALS (CAR (KFI-DEF NAME W)) (QUOTE 0))
+           (KFI-ARITY NAME W) (QUOTE T) W C (QUOTE 0)))
+
+(defun KFI-BODY (NAME C W DEPTH)
+  (MV-NTH (QUOTE 1) (KFI-LOWER NAME C W DEPTH)))
+
+(defun KFI-SHAPE (NAME C W NEEDED DEPTH)
+  (KC-SHAPE (KFI-BODY NAME C W DEPTH) (KFI-ARITY NAME W) NEEDED))
+
+(defun KFI-ADD (XS C W NEEDED DEPTH H)
+  (IF (CONSP XS)
+      (KFI-RECORD
+       (CAR XS) (KFI-ARITY (CAR XS) W)
+       (MV-NTH (QUOTE 0) (KFI-SHAPE (CAR XS) C W NEEDED DEPTH))
+       (KFI-BODY (CAR XS) C W DEPTH) H)
+    H))
+
+(defun KFI-OK (XS C W DEPTH)
+  (IF (CONSP XS) (KFI-CODE (KFI-BODY (CAR XS) C W DEPTH)) (QUOTE T)))
+
+(defthm KFI-STEP
+  (IMPLIES
+   (IF (KFI-SYNC P ACC H) (KFI-OK XS C W DEPTH) (QUOTE NIL))
+   (EQUAL (KFI-MATCH (KSG-STEP XS C W PS NEEDED ACC DEPTH P)
+                     (KFI-ADD XS C W NEEDED DEPTH H))
+          (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)

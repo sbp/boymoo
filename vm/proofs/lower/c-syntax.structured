@@ -1,0 +1,172 @@
+(in-package "ACL2")
+
+(lemma klw-not-if
+  (implies (klw-name f) (not (equal f 'if)))
+  (assume ok (klw-name f))
+  (cases
+    (case (equal f 'if)
+      (have bad (not (klw-name f)) :by (calc (not (klw-name f)) = (klw-name not) t))
+      (show (not (equal f 'if)) :by (:prop bad ok)))
+    (case (not (equal f 'if)) (show (not (equal f 'if)) :by (:prop)))))
+
+(lemma klw-not-lambda
+  (implies (klw-name f) (not (equal (car f) 'common-lisp::lambda)))
+  (assume ok (klw-name f))
+  (have avoid (not (equal f 'if)) :by (klw-not-if ok))
+  (cases
+    (case (equal (car f) 'common-lisp::lambda)
+      (have bad (not (klw-name f)) :by (calc (not (klw-name f)) = (klw-name avoid not) t))
+      (show (not (equal (car f) 'common-lisp::lambda)) :by (:prop bad ok)))
+    (case (not (equal (car f) 'common-lisp::lambda))
+      (show (not (equal (car f) 'common-lisp::lambda)) :by (:prop)))))
+
+(lemma klw-tag-call
+  (implies (klw-name f) (not (kdf-testp (cons f a))))
+  (assume ok (klw-name f))
+  (have avoid (not (equal f 'if)) :by (klw-not-if ok))
+  (show (not (kdf-testp (cons f a)))
+    :by (calc (not (kdf-testp (cons f a))) = (kdf-testp "consp-cons" car-cons avoid not) t)))
+
+(lemma klw-tag-head
+  (implies (klw-name f) (not (kdf-lambdap (cons f a))))
+  (assume ok (klw-name f))
+  (have avoid (not (equal f 'if)) :by (klw-not-if ok))
+  (have plain (not (equal (car f) 'common-lisp::lambda)) :by (klw-not-lambda ok))
+  (show (not (kdf-lambdap (cons f a)))
+    :by (calc (not (kdf-lambdap (cons f a))) = (kdf-lambdap "consp-cons" car-cons plain not) t)))
+
+(proof klw-form
+  (assume valid (klw-name f))
+  (have first (not (kdf-testp (cons f a))) :by (klw-tag-call valid))
+  (have second (not (kdf-lambdap (cons f a))) :by (klw-tag-head valid))
+  (abbrev ?r (klg-gen t a n h nil pc))
+  (show (equal (klg-gen nil (cons f a) n h tail pc)
+               (klc-prepend ?r (klg-call f (klc-s ?r) h tail)))
+    :by ((:instance klg-gen (m nil) (x (cons f a))) first second "consp-cons" car-cons cdr-cons)))
+
+(lemma klw-list
+  (equal (klg-gen t (cons x a) n h nil pc)
+         (klg-pair
+          (klg-gen nil x n h nil pc)
+          (klg-gen t a n (klg-next (klg-gen nil x n h nil pc) h)
+                   nil (klc-end (klg-gen nil x n h nil pc) pc))))
+  :by ((:instance klg-gen (m t) (x (cons x a))) "consp-cons" car-cons cdr-cons))
+
+(lemma klw-empty
+  (equal (klg-gen t nil n h nil pc) (klc-result nil nil h))
+  (have none (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (show (equal (klg-gen t nil n h nil pc) (klc-result nil nil h))
+    :by ((:instance klg-gen (m t) (x nil) (n n) (h h) (tail nil) (pc pc)) none)))
+
+(lemma klw-ref
+  (implies (and (atom x) (equal (klr-leaf x n) i))
+           (equal (klg-gen nil x n h tail pc) (klc-result i (kc-return i tail) nil)))
+  (assume leaf (atom x) valid (equal (klr-leaf x n) i))
+  (have bare (not (consp x)) :by (atom leaf))
+  (show (equal (klg-gen nil x n h tail pc) (klc-result i (kc-return i tail) nil))
+    :by ((:instance klg-gen (m nil)) bare klg-leaf valid)))
+
+(lemma klw-arity
+  (kdf-three (list x y z))
+  (have yes (consp (list z)) :by "consp-cons")
+  (have eq (equal (kdf-three (list x y z)) (consp (list z))) :by (kdf-three "consp-cons" cdr-cons))
+  (show (kdf-three (list x y z))
+    :by ((:instance kdf-equal (x (kdf-three (list x y z))) (y (consp (list z)))) eq yes)))
+
+(lemma klw-distinct
+  (not (equal (cons x y) 'if))
+  (have yes (consp (cons x y)) :by "consp-cons")
+  (have no (not (consp 'if)) :by (calc (not (consp 'if)) = (:eval) t))
+  (cases
+    (case (equal (cons x y) 'if)
+      (assume eq (equal (cons x y) 'if))
+      (have bad (consp 'if) :by (yes eq))
+      (show (not (equal (cons x y) 'if)) :by (:prop no bad)))
+    (case (not (equal (cons x y) 'if)) (show (not (equal (cons x y) 'if)) :by (:prop)))))
+
+(lemma klw-no-test
+  (not (kdf-testp (klw-bind v s a)))
+  (have unequal (not (equal (list 'common-lisp::lambda v s) 'if))
+    :by klw-distinct)
+  (show (not (kdf-testp (klw-bind v s a)))
+    :by (calc (not (kdf-testp (klw-bind v s a)))
+              = (klw-bind kdf-testp car-cons "consp-cons" unequal not) t)))
+
+(lemma klw-is-bind
+  (kdf-lambdap (klw-bind v s a))
+  (have triple (kdf-three (list 'common-lisp::lambda v s)) :by klw-arity)
+  (have eq (equal (kdf-lambdap (klw-bind v s a)) (kdf-three (list 'common-lisp::lambda v s)))
+    :by (klw-bind kdf-lambdap "consp-cons" car-cons "equal-same"))
+  (show (kdf-lambdap (klw-bind v s a))
+    :by ((:instance kdf-equal (x (kdf-lambdap (klw-bind v s a))) (y (kdf-three (list 'common-lisp::lambda v s)))) eq triple)))
+
+(lemma klw-is-test
+  (kdf-testp (klw-test a y z))
+  (have triple (kdf-three (list a y z)) :by klw-arity)
+  (have eq (equal (kdf-testp (klw-test a y z)) (kdf-three (list a y z)))
+    :by (klw-test kdf-testp "consp-cons" car-cons cdr-cons "equal-same"))
+  (show (kdf-testp (klw-test a y z))
+    :by ((:instance kdf-equal (x (kdf-testp (klw-test a y z))) (y (kdf-three (list a y z)))) eq triple)))
+
+(lemma klw-bind-pair
+  (consp (klw-bind v s a))
+  (have yes (consp (cons (list 'common-lisp::lambda v s) a)) :by "consp-cons")
+  (show (consp (klw-bind v s a)) :by (klw-bind yes)))
+
+(lemma klw-test-pair
+  (consp (klw-test a y z))
+  (have yes (consp (list 'if a y z)) :by "consp-cons")
+  (show (consp (klw-test a y z)) :by (klw-test yes)))
+
+(lemma klw-bind-args (equal (cdr (klw-bind v s a)) a)
+  :by (klw-bind cdr-cons))
+(lemma klw-bind-head (equal (kb-test (car (klw-bind v s a))) v)
+  :by (klw-bind kb-test car-cons cdr-cons))
+(lemma klw-bind-body (equal (kb-yes (car (klw-bind v s a))) s)
+  :by (klw-bind kb-yes car-cons cdr-cons))
+(lemma klw-test-input (equal (kb-test (klw-test a y z)) a)
+  :by (klw-test kb-test car-cons cdr-cons))
+(lemma klw-test-yes (equal (kb-yes (klw-test a y z)) y)
+  :by (klw-test kb-yes car-cons cdr-cons))
+(lemma klw-test-no (equal (kb-no (klw-test a y z)) z)
+  :by (klw-test kb-no car-cons cdr-cons))
+
+(lemma klw-bind-expand
+  (equal (klg-gen nil (klw-bind v s a) n h tail pc)
+         (klc-prepend
+          (klg-gen t a n h nil pc)
+          (klg-leave
+           (klg-gen nil s
+                    (kc-bind v (klc-s (klg-gen t a n h nil pc)) n)
+                    (klc-u (klg-gen t a n h nil pc)) tail
+                    (klc-end (klg-gen t a n h nil pc) pc))
+           h tail)))
+  :by ((:instance klg-gen (m nil) (x (klw-bind v s a)))
+       klw-bind-pair klw-no-test klw-is-bind klw-bind-args klg-e klw-bind-head klw-bind-body))
+
+(proof klw-lambda
+  (assume args (equal (klg-gen t a n h nil pc) r)
+          body (equal (klg-gen nil s (kc-bind v (klc-s r) n) (klc-u r) tail (klc-end r pc)) q))
+  (show (equal (klg-gen nil (klw-bind v s a) n h tail pc)
+               (klc-prepend r (klg-leave q h tail)))
+    :by (klw-bind-expand args body)))
+
+(lemma klw-test-expand
+  (equal (klg-gen nil (klw-test a y z) n h tail pc)
+         (klg-if (klg-gen nil a n h nil pc) h tail pc
+                 (klg-gen nil y n h tail (klg-start (klg-gen nil a n h nil pc) pc))
+                 (klg-gen nil z n h tail
+                          (klg-other (klg-start (klg-gen nil a n h nil pc) pc)
+                                     (klg-arm
+                                      (klg-gen nil y n h tail (klg-start (klg-gen nil a n h nil pc) pc))
+                                      h tail)
+                                     tail))))
+  :by ((:instance klg-gen (m nil) (x (klw-test a y z)))
+       klw-test-pair klw-is-test klw-test-input klw-test-yes klw-test-no))
+
+(proof klw-if
+  (assume test (equal (klg-gen nil a n h nil pc) r)
+          left (equal (klg-gen nil y n h tail (klg-start r pc)) u)
+          right (equal (klg-gen nil z n h tail (klg-other (klg-start r pc) (klg-arm u h tail) tail)) v))
+  (show (equal (klg-gen nil (klw-test a y z) n h tail pc) (klg-if r h tail pc u v))
+    :by (klw-test-expand test left right)))

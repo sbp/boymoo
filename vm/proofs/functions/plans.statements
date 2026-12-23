@@ -1,0 +1,27 @@
+(in-package "ACL2")
+
+; P is the prefix already present when the current batch began.
+; Each result carries both a normalized tree and the updated queue.
+(defun KFX-RESULT (M R P)
+  (IF (KFT-TREE M (CAR R))
+      (KXS-ALL (CDR (CDR R)) P)
+    (QUOTE NIL)))
+
+(defthm KFX-RESOLVE
+  (IMPLIES
+   (IF (KFT-TREE (QUOTE T) A) (KXS-ALL (CDR C) P) (QUOTE NIL))
+   (KFX-RESULT (QUOTE NIL) (KLN-RESOLVE F A W C) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFX-TARGET
+  (IMPLIES
+   (KFX-RESULT (QUOTE T) R P)
+   (KFX-RESULT (QUOTE NIL) (KLN-TARGET X W R) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+
+(defthm KFX-PLAN
+  (IMPLIES
+   (KXS-ALL (CDR C) P)
+   (KFX-RESULT (IF M (QUOTE T) (QUOTE NIL)) (KLN-PLAN D M X W C) P))
+  KEYWORD::RULE-CLASSES NIL)

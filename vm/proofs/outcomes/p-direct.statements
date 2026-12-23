@@ -1,0 +1,22 @@
+(in-package "ACL2")
+
+; For any fixed interpretation of the packages, termination of
+; direct evaluation implies the same observation on the module.
+(defthm KJO-GENERAL
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (CONSP (KJO-RESULT H X W P V PKG))
+     (QUOTE NIL))
+   (EQUAL (KJO-IR (KC-MAIN S) X V PKG)
+          (KJO-RESULT H X W P V PKG)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Use the package records of the source document.
+(defthm KJO-DIRECT
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (CONSP (KJO-SOURCE H X W P V))
+     (QUOTE NIL))
+   (EQUAL (KJO-IR (KC-MAIN S) X V (KQA-PACKAGES W V))
+          (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)

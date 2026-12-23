@@ -1,0 +1,11 @@
+(in-package "ACL2")
+
+; The right endpoint N stays fixed. Each active descent consumes at
+; least one character. The remaining fuel need not be an exact count.
+(defun KRB-AHEAD (I J)
+  (IF (EQUAL I J) (QUOTE T) (< I J)))
+(defun KRB-ROOM (FUEL I N)
+  (IF (INTEGERP FUEL) (< N (BINARY-+ I FUEL)) (QUOTE NIL)))
+(defthm KRB-LEN
+  (INTEGERP (LEN XS))
+  KEYWORD::RULE-CLASSES NIL)

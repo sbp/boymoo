@@ -1,0 +1,28 @@
+(in-package "ACL2")
+
+; A register index H is a unary number. Its successor is (CONS NIL H).
+; B contains the slots of the temporary region in ascending order.
+(defun KS-GET (H B)
+  (IF (CONSP H) (KS-GET (CDR H) (CDR B)) (CAR B)))
+
+(defun KS-SET (H V B)
+  (IF (CONSP H)
+      (CONS (CAR B) (KS-SET (CDR H) V (CDR B)))
+    (CONS V (CDR B))))
+
+; Read the live prefix in reverse order, keeping the old suffix R.
+(defun KS-DRAIN (H B R)
+  (IF (CONSP H)
+      (KS-DRAIN (CDR H) (CDR B) (CONS (CAR B) R))
+    R))
+
+(defun KS-VIEW (H B)
+  (KS-DRAIN H B (QUOTE NIL)))
+
+(defthm KS-GET-SET
+  (EQUAL (KS-GET H (KS-SET H V B)) V)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KS-DRAIN-SET
+  (EQUAL (KS-DRAIN H (KS-SET H V B) R) (KS-DRAIN H B R))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,70 @@
+(in-package "ACL2")
+
+; A history has one row for every instruction. The stack charge may
+; rise or fall. The newly allocated bytes on each row are nonnegative.
+(defun KAS-UP (X Y)
+  (IF (EQUAL X Y) (QUOTE T) (< X Y)))
+
+(defun KAS-WIDTHS (ROWS)
+  (IF (CONSP ROWS)
+      (IF (KAS-UP (QUOTE 0) (KX-TOTAL (CAR (CDR (CAR ROWS)))))
+          (KAS-WIDTHS (CDR ROWS))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Observe the last row, every collection and every stack decrease.
+; EXTRA permits any additional observation, for example on a slow
+; primitive or a return that does not decrease the stack charge.
+(defun KAS-OBSERVE (ROWS Z EXTRA)
+  (IF EXTRA (QUOTE T)
+    (IF (KAC-DUE (CAR ROWS) Z) (QUOTE T)
+      (IF (CONSP (CDR ROWS))
+          (NOT (KAS-UP (CAR (CAR ROWS)) (CAR (CAR (CDR ROWS)))))
+        (QUOTE T)))))
+
+(defun KAS-USED (ROWS Z)
+  (IF (CONSP ROWS)
+      (BINARY-+ (CAR (CAR ROWS)) (KAC-GROW (CAR ROWS) Z))
+    (QUOTE 0)))
+
+; The result supplies sampling flags and occupancies for KA-SAMPLED.
+; Each row gives the current decision and the following occupancy.
+(defun KAS-PLAN (LAYOUTS ROWS Z EXTRAS)
+  (IF (CONSP ROWS)
+      (CONS (CONS (KAS-OBSERVE ROWS Z (CAR EXTRAS))
+                  (KAS-USED (CDR ROWS) (KAC-NEXT (CAR LAYOUTS) (CAR ROWS) Z)))
+            (KAS-PLAN (CDR LAYOUTS) (CDR ROWS)
+                      (KAC-NEXT (CAR LAYOUTS) (CAR ROWS) Z) (CDR EXTRAS)))
+    (QUOTE NIL)))
+
+(defthm KAS-SCHEDULE
+  (IMPLIES (KAS-WIDTHS ROWS)
+           (KA-SCHEDULE (KAS-USED ROWS Z) (KAS-PLAN LAYOUTS ROWS Z EXTRAS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAS-FULL
+  (EQUAL (KA-PEAK (KAS-USED ROWS Z) (KAS-PLAN LAYOUTS ROWS Z EXTRAS))
+         (CAR (CDR (KAC-ACCOUNT LAYOUTS ROWS Z))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KAS-PEAK (LAYOUTS ROWS Z EXTRAS)
+  (KA-SAMPLED (KAS-USED ROWS Z) (KAS-PLAN LAYOUTS ROWS Z EXTRAS)))
+
+(defthm KAS-REDUCED
+  (IMPLIES (KAS-WIDTHS ROWS)
+           (EQUAL (KAS-PEAK LAYOUTS ROWS Z EXTRAS)
+                  (CAR (CDR (KAC-ACCOUNT LAYOUTS ROWS Z)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAS-EXACT
+  (IMPLIES (IF (KAC-VALID ROWS S) (KAS-WIDTHS ROWS) (QUOTE NIL))
+           (EQUAL (KAS-PEAK LAYOUTS ROWS (KAC-START S) EXTRAS)
+                  (CAR (CDR (KV-ACCOUNT ROWS S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Root selection never changes the fresh objects and renaming them
+; does not change any width.
+(defthm KAS-ADAPTED
+  (IMPLIES (KAS-WIDTHS ROWS)
+           (KAS-WIDTHS (KV-ADAPT (KV-HISTORY P ROWS) OPTIONS S)))
+  KEYWORD::RULE-CLASSES NIL)

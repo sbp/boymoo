@@ -1,0 +1,16 @@
+(in-package "ACL2")
+
+; Check every key in the attachment table using that table as the
+; budget. A name missing from the table needs no budget.
+(defun KUK-CHAINS (XS LINKS)
+  (IF (CONSP XS)
+      (IF (KZ-WALK LINKS (CAR (CAR XS)) LINKS)
+          (KUK-CHAINS (CDR XS) LINKS)
+          (QUOTE NIL))
+      (QUOTE T)))
+
+(defthm KUK-ANY
+  (IMPLIES
+    (KUK-CHAINS LINKS LINKS)
+    (KZ-WALK LINKS F LINKS))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,21 @@
+(in-package "ACL2")
+
+(defun KHE-PATH (Y I Z TAIL S O)
+  (KUD-OR
+   (KHE-FIND (KLC-C Y) I S O)
+   (KHE-FIND
+    (KLC-C Z) (KLG-OTHER I Y TAIL)
+    (KLI-SCAN (KLG-JUMP (KLG-OTHER I Y TAIL) Z TAIL)
+              (KLC-END Y I)
+              (KLI-SCAN (KLC-C Y) I S O) O)
+    O)))
+
+(defthm KHE-CHOICE
+  (IMPLIES
+   (KLC-GOOD (QUOTE NIL) TAIL Y H (BINARY-+ (QUOTE 1) PC) B O U)
+   (EQUAL
+    (KHE-RUN (KLG-CHOICE S H TAIL (BINARY-+ (QUOTE 1) PC) Y Z) PC B O)
+    (KUD-SELECT (KLR-READ S B)
+                (KHE-RUN Y (BINARY-+ (QUOTE 1) PC) B O)
+                (KHE-RUN Z (KLG-OTHER (BINARY-+ (QUOTE 1) PC) Y TAIL) B O))))
+  KEYWORD::RULE-CLASSES NIL)

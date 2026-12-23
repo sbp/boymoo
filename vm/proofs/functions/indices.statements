@@ -1,0 +1,33 @@
+(in-package "ACL2")
+
+; Project both functions and signatures to their arity fields.
+(defun KFE-HEADS (TABLE)
+  (IF (CONSP TABLE)
+      (CONS (CAR (CAR TABLE)) (KFE-HEADS (CDR TABLE)))
+    (QUOTE NIL)))
+
+(defun KFE-SCHEMA (P W)
+  (IF (CONSP P)
+      (CONS (KFI-ARITY (CAR P) W) (KFE-SCHEMA (CDR P) W))
+    (QUOTE NIL)))
+
+(defthm KFE-INDEX
+  (EQUAL (KFI-BY-INDEX I (KFE-HEADS TABLE))
+         (CAR (KFI-BY-INDEX I TABLE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFE-OUTPUT
+  (EQUAL (KFE-HEADS (KFA-OUT TABLE)) (KFE-HEADS TABLE))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFE-INPUT
+  (EQUAL (KFE-HEADS (KFA-INPUT (KRX-DIRECTORY P W D U V)))
+         (KFE-SCHEMA P W))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFE-NUMBER
+  (IMPLIES
+   (KQ-SLOT F P)
+   (EQUAL (KFI-BY-INDEX (KQ-SLOT F P) (KFE-SCHEMA P W))
+          (KFI-ARITY F W)))
+  KEYWORD::RULE-CLASSES NIL)

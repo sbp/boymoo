@@ -1,0 +1,43 @@
+(in-package "ACL2")
+
+; A validation requires a left field, a right field and the row linking
+; them. All three are local parsing obligations.
+(defun KCV-CHECKS (A B C)
+  (IF A (IF B C (QUOTE NIL)) (QUOTE NIL)))
+
+(defun KCV-INT (X)
+  (CONS (QUOTE "int") (CONS X (QUOTE NIL))))
+
+(defun KCV-INT-OK (X D)
+  (KCV-READS (KCV-INT X) (CONS (QUOTE NIL) (KCX-NUMBER X)) D))
+
+(defun KCV-SLASH (X)
+  (KC-THROUGH X (QUOTE 0) (QUOTE #\/)))
+
+(defun KCV-NUM (X)
+  (SUBSEQ X (QUOTE 0) (BINARY-+ (QUOTE -1) (KCV-SLASH X))))
+
+(defun KCV-DEN (X)
+  (SUBSEQ X (KCV-SLASH X) (QUOTE NIL)))
+
+(defun KCV-RAT-OK (X P D)
+  (IF (< (LENGTH X) (KCV-SLASH X))
+      (KCV-INT-OK X D)
+    (KCV-CHECKS
+      (KCV-INT-OK (KCV-NUM X) D)
+      (KCV-INT-OK (KCV-DEN X) D)
+      (KCV-TOKENS (QUOTE "frac")
+                  (KC-RECORD (KCV-INT (KCV-NUM X)) P)
+                  (KC-RECORD (KCV-INT (KCV-DEN X))
+                             (MV-NTH (QUOTE 1) (KC-RECORD (KCV-INT (KCV-NUM X)) P))) D))))
+
+(defun KCV-RATIONAL (X)
+  (IF (< (LENGTH X) (KCV-SLASH X))
+      (KCX-NUMBER X)
+    (BINARY-* (KCX-NUMBER (KCV-NUM X))
+              (UNARY-/ (KCX-NUMBER (KCV-DEN X))))))
+
+(defthm KCV-NUMBER
+  (IMPLIES (IF (KCV-GOOD P D) (KCV-RAT-OK X P D) (QUOTE NIL))
+           (KCV-EFFECT (KCV-RATIONAL X) P (KC-RATIONAL X P) D))
+  KEYWORD::RULE-CLASSES NIL)

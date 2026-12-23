@@ -1,0 +1,176 @@
+(in-package "ACL2")
+
+; Read the plan at an executed row or advance without charging a skipped row.
+(lemma kzl-start
+  (equal (kdn-plan (cons i c) nil pc b nil nil)
+         (cons pc (kdn-plan c (kn-skip i b nil) (+ 1 pc)
+                            (kn-alter i b nil nil) nil nil)))
+  :by (kdn-plan "consp-cons" car-cons cdr-cons))
+
+(lemma kzl-move
+  (equal (kdn-plan (cons (cons 'mov (cons d x)) c) nil pc b nil nil)
+         (cons pc (kdn-plan c nil (+ 1 pc)
+                            (ks-set d (kt-read x b nil) b) nil nil)))
+  :by (:open kn-alter kn-skip :then kzl-start car-cons cdr-cons :repeat))
+
+(lemma kzl-jump
+  (equal (kdn-plan (cons '(jmp nil) c) nil pc b nil nil)
+         (cons pc (kdn-plan c '(nil) (+ 1 pc) b nil nil)))
+  :by (:open kn-alter kn-skip :then kzl-start :repeat))
+
+(lemma kzl-one
+  (equal (kdn-plan (cons i c) '(nil) pc b nil nil)
+         (kdn-plan c nil (+ 1 pc) b nil nil))
+  :by (kdn-plan "consp-cons" cdr-cons))
+(lemma kzl-two
+  (equal (kdn-plan (cons i c) '(nil nil) pc b nil nil)
+         (kdn-plan c '(nil) (+ 1 pc) b nil nil))
+  :by (kdn-plan "consp-cons" cdr-cons))
+
+; The two paths have different lengths and reach the same next address.
+(lemma kzl-four
+  (equal (kdn-plan (kzl-quartet p d x y r) nil pc b nil nil)
+         (if (kt-read p b nil)
+             (cons pc (cons (+ 1 pc) (cons (+ 1 (+ 1 pc))
+               (kdn-plan r nil (+ 1 (+ 1 (+ 1 (+ 1 pc))))
+                         (ks-set d (kt-read x b nil) b) nil nil))))
+           (cons pc (cons (+ 1 (+ 1 (+ 1 pc)))
+               (kdn-plan r nil (+ 1 (+ 1 (+ 1 (+ 1 pc))))
+                         (ks-set d (kt-read y b nil) b) nil nil)))))
+  (abbrev ?c (kdn-plan (kzl-quartet p d x y r) nil pc b nil nil)
+          ?n (+ 1 (+ 1 (+ 1 (+ 1 pc))))
+          ?a (kdn-plan r nil ?n (ks-set d (kt-read x b nil) b) nil nil)
+          ?b (kdn-plan r nil ?n (ks-set d (kt-read y b nil) b) nil nil)
+          ?g (equal ?c (if (kt-read p b nil)
+                           (cons pc (cons (+ 1 pc) (cons (+ 1 (+ 1 pc)) ?a)))
+                         (cons pc (cons (+ 1 (+ 1 (+ 1 pc))) ?b)))))
+  (cases
+    (case (kt-read p b nil)
+      (show ?g :by (:open kzl-quartet kn-skip kn-alter
+                      :then kzl-move kzl-jump kzl-start kzl-one kzl-two
+                            "consp-cons" car-cons cdr-cons :repeat)))
+    (case (not (kt-read p b nil))
+      (show ?g :by (:open kzl-quartet kn-skip kn-alter
+                      :then kzl-move kzl-jump kzl-start kzl-one kzl-two
+                            "consp-cons" car-cons cdr-cons :repeat)))))
+
+; Start at the two final moves and work backwards through the three tests.
+(lemma kzl-at-12
+  (equal (kdn-plan '((mov (nil nil nil nil nil) nil nil nil nil nil nil nil)
+                     (mov (nil nil nil nil) nil nil nil nil nil nil)) nil 12 b nil nil)
+         '(12 13))
+  :by (:open kdn-plan kn-skip :repeat))
+
+(lemma kzl-third
+  (equal (kdn-plan (kzl-inner) nil 8 b nil nil)
+         (if (ks-get '(nil nil nil nil nil) b)
+             '(8 9 10 12 13) '(8 11 12 13)))
+  :by (:open kzl-inner kt-read :then kzl-four kzl-at-12 :repeat))
+
+(lemma kzl-second
+  (equal (kdn-plan (kzl-middle) nil 4 b nil nil)
+         (if (ks-get '(nil nil nil nil) b)
+            (cons 4 (cons 5 (cons 6
+                   (if (ks-get '(nil) b) '(8 9 10 12 13) '(8 11 12 13)))))
+          (cons 4 (cons 7
+                   (if (ks-get '(nil nil nil nil) b) '(8 9 10 12 13) '(8 11 12 13))))))
+  :by (:open kzl-middle kt-read :then kzl-four kzl-third ks-get-set :repeat))
+
+(lemma kzl-low
+  (equal (ks-get '(nil) (ks-set '(nil nil nil nil) v b)) (ks-get '(nil) b))
+  :by (:open ks-get ks-set :then car-cons cdr-cons :repeat))
+
+(lemma kzl-first
+  (equal (ks-get nil (kzl-registers p q)) p)
+  :by (ks-get kzl-registers car-cons))
+(lemma kzl-next
+  (equal (ks-get '(nil) (kzl-registers p q)) q)
+  :by (:open kzl-registers ks-get :then car-cons cdr-cons :repeat))
+(lemma kzl-x
+  (equal (ks-get '(nil nil) (kzl-registers p q)) "x")
+  :by (:open kzl-registers ks-get :then car-cons cdr-cons :repeat))
+
+(lemma kzl-break
+  (equal (kdn-plan (kzl-rows) nil 0 (kzl-registers p q) nil nil)
+         (if p
+             (cons 0 (cons 1 (cons 2 (cons 4 (cons 5 (cons 6
+                 (if q '(8 9 10 12 13) '(8 11 12 13))))))))
+           (cons 0 (cons 3
+              (if q (cons 4 (cons 5 (cons 6 (if q '(8 9 10 12 13) '(8 11 12 13)))))
+                (cons 4 (cons 7 (if q '(8 9 10 12 13) '(8 11 12 13)))))))))
+  :by (:open kzl-rows kt-read :then kzl-four kzl-second ks-get-set
+                    kzl-low kzl-first kzl-next kzl-x :repeat))
+
+(lemma kzl-plan
+  (equal (kdn-plan (kzl-rows) nil 0 (kzl-registers p q) nil nil)
+         (kzl-trace p q))
+  (abbrev ?g (equal (kdn-plan (kzl-rows) nil 0 (kzl-registers p q) nil nil)
+                    (kzl-trace p q)))
+  (cases
+    (case p
+      (cases
+        (case q
+          (show ?g :by (:open kzl-trace :then kzl-break)))
+        (case (not q)
+          (show ?g :by (:open kzl-trace :then kzl-break)))))
+    (case (not p)
+      (cases
+        (case q
+          (show ?g :by (:open kzl-trace :then kzl-break)))
+        (case (not q)
+          (show ?g :by (:open kzl-trace :then kzl-break)))))))
+
+; Check the symbolic rows against the static compiler result. KDX-MATCH
+; separately checks the numeric rows read from the compiled module.
+(lemma kzl-emitted
+  (equal (cdr (kdx-record '(nil nil nil nil))) (kzl-rows))
+  :by (:open kzl-rows kzl-middle kzl-inner kzl-quartet :then kdx-outer :repeat))
+
+(proof kzl-witness
+  (abbrev ?c (kzl-rows) ?b (kzl-registers p q) ?f (kzl-trace p q)
+          ?r (cdr (kdx-record '(nil nil nil nil))))
+  (calc (kdn-run ?f (kdx-pack (kdx-code 0)) 0 ?b nil nil)
+        = kdx-match (kdn-run ?f (kdn-code ?r 0 nil) 0 ?b nil nil)
+        = kzl-emitted (kdn-run ?f (kdn-code ?c 0 nil) 0 ?b nil nil)
+        = kzl-plan (kdn-run (kdn-plan ?c nil 0 ?b nil nil) (kdn-code ?c 0 nil) 0 ?b nil nil)
+        = kdn-execute (cons t (kn-scan ?c nil ?b nil nil))))
+
+; These four cases also check the lengths of the proposed lists of addresses.
+(lemma kzl-00 (equal (len '(0 3 4 7 8 11 12 13)) 8) :by (:eval))
+(lemma kzl-01 (equal (len '(0 3 4 5 6 8 9 10 12 13)) 10) :by (:eval))
+(lemma kzl-10 (equal (len '(0 1 2 4 5 6 8 11 12 13)) 10) :by (:eval))
+(lemma kzl-11 (equal (len '(0 1 2 4 5 6 8 9 10 12 13)) 11) :by (:eval))
+
+(lemma kzl-prices
+  (equal (cons (kdx-choose p q "x" "y") (len (kzl-trace p q)))
+         (cons (if q "x" "y") (if p (if q 11 10) (if q 10 8))))
+  (abbrev ?g (equal (cons (kdx-choose p q "x" "y") (len (kzl-trace p q)))
+                    (cons (if q "x" "y") (if p (if q 11 10) (if q 10 8)))))
+  (cases
+    (case p
+      (cases
+        (case q (show ?g :by (:open kdx-choose kzl-trace :then kzl-00 kzl-01 kzl-10 kzl-11)))
+        (case (not q) (show ?g :by (:open kdx-choose kzl-trace :then kzl-00 kzl-01 kzl-10 kzl-11)))))
+    (case (not p)
+      (cases
+        (case q (show ?g :by (:open kdx-choose kzl-trace :then kzl-00 kzl-01 kzl-10 kzl-11)))
+        (case (not q) (show ?g :by (:open kdx-choose kzl-trace :then kzl-00 kzl-01 kzl-10 kzl-11)))))))
+
+(proof kzl-price
+  (abbrev ?c (cdr (kdx-record '(nil nil nil nil))) ?b (kzl-registers p q)
+          ?x (kdx-finish (kdx-file ?b))
+          ?charge (kab-ticks (kaz-plan ?c nil 0 ?b nil nil nil nil)))
+  (have count (equal ?charge (len (kzl-trace p q)))
+        :by (calc ?charge
+                  = kaz-exact (len (kdn-plan ?c nil 0 ?b nil nil))
+                  = kzl-emitted (len (kdn-plan (kzl-rows) nil 0 ?b nil nil))
+                  = kzl-plan (len (kzl-trace p q))))
+  (have value (equal ?x (kdx-choose p q "x" "y"))
+        :by (calc ?x
+                  = kzl-registers (kdx-finish (kdx-file (cons p (cons q '("x" "y")))))
+                  = (:eval) (kdx-finish (kdx-file (cons p (cons q (cons "x" (cons "y" nil))))))
+                  = kdx-correct (kdx-choose p q "x" "y")))
+  (calc (kzl-view p q)
+        = kzl-view (cons ?x ?charge)
+        = (count value) (cons (kdx-choose p q "x" "y") (len (kzl-trace p q)))
+        = kzl-prices (cons (if q "x" "y") (if p (if q 11 10) (if q 10 8)))))

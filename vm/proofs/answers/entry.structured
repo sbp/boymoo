@@ -1,0 +1,61 @@
+(in-package "ACL2")
+
+(proof kqa-valid
+  (abbrev ?q (kqa-table h x w p v) ?pk (kqa-packages w v))
+  (have ok (kqa-graph (kqa-answers h (kut-call w p x) (kut-program w p v) ?pk) ?pk)
+        :by kqa-facts)
+  (have graph (kqa-graph ?q ?pk) :by (ok kqa-table))
+  (show (kcu-oracle ?q) :by ((:instance kqa-oracle (p ?pk)) graph)))
+
+(proof kqa-given
+  (assume ok (kut-given n d s w p nil) prims (kcu-oracle q))
+  (abbrev ?names (krd-p (krd-state n d s)))
+  (have main (kri-given n d s w nil) :by (ok kut-given))
+  (have names (equal p ?names) :by (ok kut-given))
+  (have valid (krh-valid s w) :by (main kri-given))
+  (have success (krd-main n d s) :by (main kri-given))
+  (have input (kcu-input n d s w nil) :by (main kri-given))
+  (have lex (kfp-lexical (krc-packages w)) :by (input kcu-input))
+  (have defs (kcu-defs ?names (krc-world s) d) :by (input kcu-input))
+  (have same (equal (kri-given n d s w q) (kcu-oracle q))
+        :by (:open kri-given kcu-input :then valid success lex defs :repeat))
+  (have reader (kri-given n d s w q)
+        :by ((:instance ksd-equal-true (x (kri-given n d s w q)) (y (kcu-oracle q))) same prims))
+  (show (kut-given n d s w p q)
+        :by (calc (kut-given n d s w p q)
+             = (:open kut-given :then reader names "equal-same") t)))
+
+(proof kqa-result
+  (show (equal (kut-eval h x w p v (kqa-table h x w p v)) (kqa-source h x w p v))
+        :by (:open kut-eval kqa-table kqa-source :then kqa-direct :repeat)))
+
+(proof kqa-route
+  (show (equal (kut-path h x w p v (kqa-table h x w p v)) (kqa-stop h x w p v))
+        :by (:open kut-path kqa-table kqa-stop :then kqa-exact :repeat)))
+
+(proof kqa-execute
+  (abbrev ?q (kqa-table h x w p v) ?a (kqa-source h x w p v)
+          ?run (khm-run (kut-keys h x w p v ?q) 0 (cons x nil) (kc-main s) v ?q))
+  (assume ok (kut-given n d s w p nil) value (consp ?a))
+  (have ops (kcu-oracle ?q) :by kqa-valid)
+  (have given (kut-given n d s w p ?q) :by (kqa-given ok ops))
+  (have same (equal (kut-eval h x w p v ?q) ?a) :by kqa-result)
+  (have yes (consp (kut-eval h x w p v ?q)) :by (same value))
+  (have run (equal ?run (kut-eval h x w p v ?q))
+        :by ((:instance kut-execute (n n) (d d)) given yes))
+  (calc ?run = run (kut-eval h x w p v ?q) = same ?a))
+
+(proof kqa-refuse
+  (abbrev ?q (kqa-table h x w p v) ?a (kqa-stop h x w p v) ?b (kut-path h x w p v ?q)
+          ?l (kut-done h x w p v ?q) ?x (cons x nil) ?m (kc-main s))
+  (assume ok (kut-given n d s w p nil) value (consp ?a))
+  (have ops (kcu-oracle ?q) :by kqa-valid)
+  (have given (kut-given n d s w p ?q) :by (kqa-given ok ops))
+  (have same (equal ?b ?a) :by kqa-route)
+  (have yes (consp ?b) :by (same value))
+  (have run (equal (khf-explain ?l ?b 0 ?x ?m v ?q) (khf-labels ?b))
+        :by ((:instance kut-refuse (n n) (d d)) given yes))
+  (calc (khf-explain ?l ?a 0 ?x ?m v ?q)
+        = same (khf-explain ?l ?b 0 ?x ?m v ?q)
+        = run (khf-labels ?b)
+        = same (khf-labels ?a)))

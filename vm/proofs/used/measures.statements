@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+; Proved by the compiled prover.
+(defthm KCF-COUNT-NATURAL (NATP (ACL2-COUNT X)) KEYWORD::RULE-CLASSES NIL)
+
+; The distance from I to J in whole steps, and one more, or 0 if I is not
+; below J. It measures the recursions that advance a position. ACL2 takes a
+; position to be any object, so the distance is one of real parts.
+(defun KCF-GAP (I J)
+  (IF (< I J)
+      (BINARY-+ (QUOTE 1)
+        (NONNEGATIVE-INTEGER-QUOTIENT
+          (NUMERATOR (BINARY-+ (REALPART J) (UNARY-- (REALPART I))))
+          (DENOMINATOR (BINARY-+ (REALPART J) (UNARY-- (REALPART I))))))
+    (QUOTE 0)))
+
+; Proved by the compiled prover.
+(defthm KCF-LEN-NATURAL (NATP (LEN X)) KEYWORD::RULE-CLASSES NIL)
+(defthm KCF-LENGTH-NATURAL (NATP (LENGTH X)) KEYWORD::RULE-CLASSES NIL)

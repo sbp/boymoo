@@ -1,0 +1,13 @@
+# The first procedure of the program, the gate, uses the first two. Code
+# that a back end writes uses the first eleven, at offsets 0 through 80.
+global extent
+global address
+global resume
+global frame
+global free
+global ticks
+global peak
+global threshold
+global base
+global ceiling
+global answer

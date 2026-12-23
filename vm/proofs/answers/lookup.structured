@@ -1,0 +1,86 @@
+(in-package "ACL2")
+
+(lemma kqa-missing
+  (implies (not (consp (kqa-answer k p))) (equal (kqa-answer k p) nil))
+  (assume none (not (consp (kqa-answer k p))))
+  (cases
+    (case (not (kqa-allowed k))
+      (show (equal (kqa-answer k p) nil) :by kqa-answer))
+    (case (kqa-allowed k)
+      (cases
+        (case (not (consp (kqa-op (car k) (cdr k) p)))
+          (show (equal (kqa-answer k p) nil) :by kqa-answer))
+        (case (consp (kqa-op (car k) (cdr k) p))
+          (have val (equal (kqa-answer k p) (cons t (cdr (kqa-op (car k) (cdr k) p))))
+                :by (:open kqa-answer kqa-return))
+          (have pair (consp (cons t (cdr (kqa-op (car k) (cdr k) p)))) :by "consp-cons")
+          (show (consp (kqa-answer k p)) :by (val pair)))))))
+
+(lemma kqa-covered
+  (implies (and (kqa-sub (kqa-leaf k p) q) (consp (kqa-answer k p)))
+           (kto-hit k q))
+  (assume sub (kqa-sub (kqa-leaf k p) q) some (consp (kqa-answer k p)))
+  (abbrev ?a (list (cons k (cdr (kqa-answer k p)))))
+  (have ok (kqa-sub ?a q) :by (sub kqa-leaf))
+  (have ne (consp ?a) :by "consp-cons")
+  (have lookup (kto-hit (car (car ?a)) q) :by (kqa-subhead ok ne))
+  (show (kto-hit k q) :by (lookup car-cons)))
+
+(lemma kqa-miss
+  (implies (and (kqa-sub (kqa-leaf k p) q) (not (kto-hit k q)))
+           (equal (kqa-answer k p) nil))
+  (assume sub (kqa-sub (kqa-leaf k p) q) no (not (kto-hit k q)))
+  (have atom (not (consp (kqa-answer k p)))
+        :by (:prop sub no (:instance kqa-covered (k k) (p p) (q q))))
+  (show (equal (kqa-answer k p) nil) :by (kqa-missing atom)))
+
+(proof kqa-logged
+  (cases
+    (case (kue-ask s)
+      (have graph (kqa-graph (kqa-leaf (cdr s) p) p) :by kqa-fact)
+      (show (kqa-graph (kqa-log s p) p) :by (graph kqa-log)))
+    (case (not (kue-ask s))
+      (show (kqa-graph (kqa-log s p) p)
+            :by (calc (kqa-graph (kqa-log s p) p) = (kqa-log kqa-graph) t)))))
+
+(proof kqa-base
+  (assume ok (kqa-graph q p) sub (kqa-sub (kqa-log s p) q))
+  (cases
+    (case (not (kue-ask s))
+      (show (equal (krx-answer s q) (kqa-read s p)) :by (:open kqa-read krx-answer)))
+    (case (kue-ask s)
+      (have yes (kqa-sub (kqa-leaf (cdr s) p) q) :by (sub kqa-log))
+      (cases
+        (case (kto-hit (cdr s) q)
+          (assume hit (kto-hit (cdr s) q))
+          (have good (equal (kqa-answer (cdr s) p) (kqa-return (ks-find (cdr s) q)))
+                :by (kqa-hit ok hit))
+          (show (equal (krx-answer s q) (kqa-read s p))
+                :by (:open kqa-read krx-answer kqa-return :then good :repeat)))
+        (case (not (kto-hit (cdr s) q))
+          (assume no (not (kto-hit (cdr s) q)))
+          (have bad (equal (kqa-answer (cdr s) p) nil) :by (kqa-miss yes no))
+          (show (equal (krx-answer s q) (kqa-read s p))
+                :by (:open kqa-read krx-answer :then bad)))))))
+
+(proof kqa-refusal
+  (assume ok (kqa-graph q p) sub (kqa-sub (kqa-log s p) q))
+  (cases
+    (case (not (kue-ask s))
+      (show (equal (kuf-leaf s q) (kqa-fail s p)) :by (kuf-leaf kqa-fail)))
+    (case (kue-ask s)
+      (have yes (kqa-sub (kqa-leaf (cdr s) p) q) :by (sub kqa-log))
+      (cases
+        (case (kto-hit (cdr s) q)
+          (assume hit (kto-hit (cdr s) q))
+          (have good (equal (kqa-answer (cdr s) p) (kqa-return (ks-find (cdr s) q)))
+                :by (kqa-hit ok hit))
+          (have value (consp (kqa-answer (cdr s) p))
+                :by ((:instance kqa-pair (y (ks-find (cdr s) q))) good))
+          (show (equal (kuf-leaf s q) (kqa-fail s p))
+                :by (:open kuf-leaf kqa-fail :then value hit)))
+        (case (not (kto-hit (cdr s) q))
+          (assume no (not (kto-hit (cdr s) q)))
+          (have bad (equal (kqa-answer (cdr s) p) nil) :by (kqa-miss yes no))
+          (show (equal (kuf-leaf s q) (kqa-fail s p))
+                :by (:open kuf-leaf kqa-fail :then no bad)))))))

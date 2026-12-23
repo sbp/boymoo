@@ -1,0 +1,20 @@
+(in-package "ACL2")
+
+(termination ke-run :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ke-keep
+  (equal (ks-view h (ks-set h v b)) (ks-view h b))
+  :by (ks-view ks-drain-set))
+
+(proof ke-atom
+  :by (:open kc-primitive ke-run ke-op kt-read
+             :then "consp-cons" car-cons cdr-cons ks-get-set ks-view-store ke-keep kp-atom :repeat))
+
+(proof ke-not
+  :by (:open kc-primitive ke-run ke-op kt-read
+             :then "consp-cons" car-cons cdr-cons ks-view-store kp-not :repeat))
+
+(proof ke-equal
+  :by (:open kc-primitive ke-run ke-op
+             :then "consp-cons" car-cons cdr-cons ks-view-store :repeat))

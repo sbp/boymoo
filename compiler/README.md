@@ -460,7 +460,7 @@ The measurements below use elapsed seconds and peak resident bytes on Apple sili
 # On macOS, after running compiler/bootstrap.sh and bootstrap/run.sh:
 . compiler/target.sh
 { cat build/compiler/compiler.input; target_statement x64; } | build/compiler/compiler-2 > compiler.x64
-{ cat build/bootstrap/core-to-native.core; entry_statement BOYMOO-COMPILER::COMPILE-TEXT; } > compiler.core
+{ cat build/bootstrap/core-to-native.core; compiler_entry_statement build/bootstrap/startup.lisp; } > compiler.core
 { cat compiler.core; target_statement x64; } > compiler-x64.core
 build/compiler/compiler-2 < compiler.core > compiler-core.macos
 build/compiler/compiler-2 < compiler-x64.core > compiler-core.x64
@@ -482,7 +482,7 @@ cp checker.x64 build/compiler/checker
 sh compiler/check.sh build/empty spec/example/statements.txt spec/example/proofs.txt
 ```
 
-The compiler for x86-64 made from `build/compiler/compiler.input` wrote `build/compiler/compiler-2` from that input byte for byte in 13 s. The one made from `compiler.core` wrote itself from `compiler-x64.core` byte for byte in 15 s and produced the same macOS executable from `compiler.core` in 17 s. `light-to-core.core` for x86-64 produced the same compiler program text as on macOS in 4 s.
+The compiler for x86-64 made from `build/compiler/compiler.input` wrote `build/compiler/compiler-2` from that input byte for byte in 13 s. On 2026-12-15, made and run on x86-64 Linux, the one made from `compiler.core` was `build/bootstrap/core-to-native.x64` byte for byte; it wrote itself from `compiler-x64.core` byte for byte in 6 s and produced the same macOS executable from `compiler.core` in 6 s. `light-to-core.core` for x86-64 produced the same compiler program text as on macOS in 4 s.
 
 The same target setting applies when compiling the prover. After building the prover's input on macOS with `sh compiler/build-prover.sh`, select x86-64 Linux with `target_statement x64` or AArch64 Linux with `target_statement a64`.
 

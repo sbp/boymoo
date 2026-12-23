@@ -1,0 +1,21 @@
+(in-package "ACL2")
+(proof kc-join
+  (abbrev ?d (cons nil h) ?out (ks-view ?d (kc-write (kc-move ?d r) b p))
+          ?want (cons (kt-read r b p) (ks-view h b)))
+  (cases
+    (case (equal ?d r)
+      (assume given (equal ?d r))
+      (have same (equal r ?d) :by given)
+      (show (equal ?out ?want)
+        :by (same kc-write kc-move not "equal-same" ks-view-next
+             kt-read "consp-cons" car-cons cdr-cons)))
+    (case (not (equal ?d r))
+      (show (equal ?out ?want)
+        :by (kc-write kc-move car-cons cdr-cons ks-view-store)))))
+
+(proof kc-result
+  (abbrev ?out (kc-resume (kc-return r tail) b p s)
+          ?want (if tail (kt-return (kt-read r b p) s) s))
+  (cases
+    (case tail (show (equal ?out ?want) :by (kc-return kc-resume car-cons cdr-cons)))
+    (case (not tail) (show (equal ?out ?want) :by (kc-return kc-resume)))))

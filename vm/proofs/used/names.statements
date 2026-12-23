@@ -1,0 +1,67 @@
+
+; KBT-NAMES lists the names defined by the events. The cost of the
+; forms plus one unit covers two units per name.
+
+; KBT-OWN puts the names defined by XS before REST.
+(defun KBT-OWN (XS REST)
+  (IF (CONSP XS)
+      (CONS (CAR (CDR (CAR XS))) (KBT-OWN (CDR XS) REST))
+    REST))
+
+; KBT-EVENT-NAMES puts the names defined by event X before REST.
+; The event keyword OP determines which names to include.
+(defun KBT-EVENT-NAMES (OP X REST)
+  (IF (MEMBER-EQUAL OP (QUOTE ("defun" "defund")))
+      (CONS (CAR (CDR X)) REST)
+    (IF (EQUAL OP (QUOTE "mutual-recursion"))
+        (KBT-OWN (CDR X) REST)
+      (IF (EQUAL OP (QUOTE "defstobj"))
+          (CONS (KRE-TEST-NAME (CAR (CDR X))) (CONS (KRE-MAKE-NAME (CAR (CDR X))) REST))
+        REST))))
+
+(defun KBT-NAMES (FORMS)
+  (IF (CONSP FORMS)
+      (KBT-EVENT-NAMES (KC-KEYWORD (CAR FORMS)) (CAR FORMS) (KBT-NAMES (CDR FORMS)))
+    (QUOTE NIL)))
+
+(defthm KBT-FIND-NAMED
+  (IMPLIES (KRE-FIND K XS) (MEMBER-EQUAL K (KBT-OWN XS REST)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-EVENT-NAMED
+  (IMPLIES (IF (KRE-UPDATE K OP X OLD) (NOT OLD) (QUOTE NIL))
+           (MEMBER-EQUAL K (KBT-EVENT-NAMES OP X REST)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-NAMED
+  (IMPLIES (IF (CAR (CAR (KRE-RESULT K FORMS OLD PS LINKS ENTRY))) (NOT OLD) (QUOTE NIL))
+           (MEMBER-EQUAL K (KBT-NAMES FORMS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-DEFINED
+  (IMPLIES (IF (KRC-VALID S W) (KC-GET K (CAR (KRC-WORLD S))) (QUOTE NIL))
+           (MEMBER-EQUAL K (KBT-NAMES (KRT-NODES W))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-NAMES-COST
+  (KRU-COVERS (KBT-P-DOUBLE (KBT-NAMES FORMS)) (KBT-PAY FORMS (QUOTE (NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A list of distinct names drawn from M is no longer than M.
+(defun KBT-WITHIN (XS M)
+  (IF (CONSP XS)
+      (IF (MEMBER-EQUAL (CAR XS) M) (KBT-WITHIN (CDR XS) M) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KBT-DROP (X M)
+  (IF (CONSP M)
+      (IF (EQUAL X (CAR M)) (CDR M) (CONS (CAR M) (KBT-DROP X (CDR M))))
+    (QUOTE NIL)))
+
+(defun KBT-RETIRE (XS M)
+  (IF (CONSP XS) (KBT-RETIRE (CDR XS) (KBT-DROP (CAR XS) M)) M))
+
+(defthm KBT-PIGEONS
+  (IMPLIES (IF (KXS-UNIQUE XS) (KBT-WITHIN XS M) (QUOTE NIL))
+           (KRU-COVERS XS M))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,57 @@
+(in-package "ACL2")
+
+(termination kqa-eval :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kqa-path :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kqa-answers :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kqa-walk :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kqa-none
+  (kqa-graph nil p)
+  (show (kqa-graph nil p) :by (calc (kqa-graph nil p) = kqa-graph t)))
+
+(proof kqa-facts
+  (induct (kqa-walk d s r p)
+    (case (and (consp d) (not (krx-split s)) (not (kue-user s r)))
+      (have base (kqa-graph (kqa-log s p) p) :by kqa-logged)
+      (show (kqa-graph (kqa-answers d s r p) p) :by (base kqa-answers)))
+    (case (not (consp d))
+      (show (kqa-graph (kqa-answers d s r p) p) :by (kqa-answers kqa-none)))
+    (case (and (consp d) (krx-split s))
+      (assume left (kqa-graph (kqa-answers (cdr d) (kue-left s) r p) p)
+              right (kqa-graph (kqa-answers (cdr d) (kqa-second (cdr d) s r p) r p) p))
+      (abbrev ?a (kqa-answers (cdr d) (kue-left s) r p)
+              ?b (kqa-answers (cdr d) (kqa-second (cdr d) s r p) r p))
+      (cases
+        (case (consp (kqa-first (cdr d) s r p))
+          (have both (kqa-graph (binary-append ?a ?b) p) :by (kqa-join left right))
+          (show (kqa-graph (kqa-answers d s r p) p) :by (both kqa-answers)))
+        (case (not (consp (kqa-first (cdr d) s r p)))
+          (have one (kqa-graph (binary-append ?a nil) p) :by (kqa-join left kqa-none))
+          (show (kqa-graph (kqa-answers d s r p) p) :by (one kqa-answers)))))
+    (case (and (consp d) (not (krx-split s)) (kue-user s r))
+      (assume ih (kqa-graph (kqa-answers (cdr d) (krx-enter s r) r p) p))
+      (show (kqa-graph (kqa-answers d s r p) p) :by (ih kqa-answers)))))
+
+(proof kqa-before
+  (assume ne (consp d) split (krx-split s) sub (kqa-sub (kqa-answers d s r p) q))
+  (abbrev ?a (kqa-answers (cdr d) (kue-left s) r p)
+          ?b (kqa-answers (cdr d) (kqa-second (cdr d) s r p) r p))
+  (cases
+    (case (consp (kqa-first (cdr d) s r p))
+      (have both (kqa-sub (binary-append ?a ?b) q) :by (sub kqa-answers))
+      (show (kqa-sub ?a q) :by ((:instance kqa-left (b ?b)) both)))
+    (case (not (consp (kqa-first (cdr d) s r p)))
+      (have one (kqa-sub (binary-append ?a nil) q) :by (sub kqa-answers))
+      (show (kqa-sub ?a q) :by ((:instance kqa-left (b nil)) one)))))
+
+(proof kqa-after
+  (assume ne (consp d) split (krx-split s) sub (kqa-sub (kqa-answers d s r p) q)
+          success (consp (kqa-first (cdr d) s r p)))
+  (abbrev ?a (kqa-answers (cdr d) (kue-left s) r p)
+          ?b (kqa-answers (cdr d) (kqa-second (cdr d) s r p) r p))
+  (have both (kqa-sub (binary-append ?a ?b) q) :by (sub kqa-answers))
+  (show (kqa-sub ?b q) :by ((:instance kqa-right (a ?a)) both)))

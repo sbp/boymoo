@@ -1,0 +1,61 @@
+(in-package "ACL2")
+
+(termination kfa-terms :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"
+       kdf-count-test kdf-count-yes kdf-count-no kdf-count-body))
+
+(termination kfa-code :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kfa-nil
+  (equal (kz-append nil k) k)
+  :by (:open kz-append endp atom not :repeat))
+
+(lemma kfa-cons
+  (equal (kz-append (cons r c) k) (cons r (kz-append c k)))
+  :by (kli-append-more "consp-cons" car-cons cdr-cons))
+
+(lemma kfa-code-nil
+  (equal (kfa-code nil) nil)
+  :by kfa-code)
+
+(lemma kfa-code-cons
+  (equal (kfa-code (cons r c))
+         (if (consp (kfa-row r)) (cons (kfa-row r) (kfa-code c)) (kfa-code c)))
+  (abbrev ?x (cons r c))
+  (calc (kfa-code ?x)
+        = (:rewrite kfa-code) (if (consp ?x)
+              (if (consp (kfa-row (car ?x)))
+                  (cons (kfa-row (car ?x)) (kfa-code (cdr ?x)))
+                (kfa-code (cdr ?x))) nil)
+        = ("consp-cons" car-cons cdr-cons)
+          (if (consp (kfa-row r)) (cons (kfa-row r) (kfa-code c)) (kfa-code c))))
+
+(proof kfa-append
+  (induct (len c)
+    (case (not (consp c))
+      (show (equal (kfa-code (kz-append c k)) (kz-append (kfa-code c) (kfa-code k)))
+            :by (kli-append-empty kfa-code kfa-nil)))
+    (case (consp c)
+      (assume ih (equal (kfa-code (kz-append (cdr c) k))
+                        (kz-append (kfa-code (cdr c)) (kfa-code k))))
+      (abbrev ?g (equal (kfa-code (kz-append c k)) (kz-append (kfa-code c) (kfa-code k))))
+      (cases
+        (case (consp (kfa-row (car c)))
+          (show ?g :by (kli-append-more kfa-code-cons kfa-code kfa-cons ih)))
+        (case (not (consp (kfa-row (car c))))
+          (show ?g :by (kli-append-more kfa-code-cons kfa-code ih)))))))
+
+(proof kfa-empty
+  (induct (len c)
+    (case (not (consp c))
+      (show (equal (kz-append (kfa-code c) nil) (kfa-code c)) :by (kfa-code kfa-nil)))
+    (case (consp c)
+      (assume ih (equal (kz-append (kfa-code (cdr c)) nil) (kfa-code (cdr c))))
+      (abbrev ?g (equal (kz-append (kfa-code c) nil) (kfa-code c)))
+      (cases
+        (case (consp (kfa-row (car c))) (show ?g :by (kfa-code kfa-cons ih)))
+        (case (not (consp (kfa-row (car c)))) (show ?g :by (kfa-code ih)))))))
+
+(proof kfa-prefix
+  :by (kfa-gen klc-c-prepend kfa-append))

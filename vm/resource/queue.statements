@@ -1,0 +1,81 @@
+(in-package "ACL2")
+
+; A snapshot D contains the allocation records, the active registers
+; and the suspended frames. Only collections consult a snapshot.
+(defun KRV-KEYS (D)
+  (KD-STACK-KEYS (CDR (CDR D)) (KD-KEYS (CAR (CDR D)) (QUOTE NIL))))
+
+(defun KRV-PENDING (D)
+  (KD-STACK-ROOTS (CDR (CDR D)) (KD-ROOTS (CAR (CDR D)) (QUOTE NIL))))
+
+(defun KRV-LIVE (D)
+  (CAR (KD-TRAVEL (KD-UNITS (CAR D) (QUOTE NIL)) (CAR D) (KRV-PENDING D) (QUOTE 0))))
+
+; The records have descending references. Every dynamic register
+; value is present. The two sets of roots reach the same identities.
+(defun KRV-FRAMES (D)
+  (IF (KD-LINKS (CAR D))
+      (IF (KD-VALID-FRAME (CAR D) (CAR (CDR D)))
+          (KD-VALID-STACK (CAR D) (CDR (CDR D)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KRV-CHECK (D H R)
+  (IF (EQUAL (CAR D) H)
+      (IF (KRV-FRAMES D) (KV-COVER H (KRV-KEYS D) R) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KRV-CHARGE
+  (IMPLIES
+   (IF (KH-ORDERED (CAR D)) (KRV-FRAMES D) (QUOTE NIL))
+   (EQUAL (KRV-LIVE D)
+          (KX-TOTAL (CAR (KX-COLLECT (CAR D) (KRV-KEYS D))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRV-SNAPSHOT
+  (IMPLIES
+   (IF (KH-ORDERED H) (KRV-CHECK D H R) (QUOTE NIL))
+   (EQUAL (KRV-LIVE D) (KX-TOTAL (CAR (KX-COLLECT H R)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Allocate before testing the threshold. Only a due collection
+; consults the snapshot or changes the reclamation counter.
+(defun KRV-DUE (A)
+  (NOT (< (KRV-BYTES A) (CDR (CDR A)))))
+
+(defun KRV-AFTER (D A)
+  (IF (KRV-DUE A) (KRV-RESET A (KRV-LIVE D)) A))
+
+(defun KRV-ROW (D ROW S)
+  (IF (KH-ORDERED (KV-BEFORE ROW S))
+      (IF (KV-DUE ROW S)
+          (KRV-CHECK D (KV-BEFORE ROW S) (CDR (CDR ROW)))
+        (QUOTE T))
+    (QUOTE NIL)))
+
+(defthm KRV-DUE-EXACT
+  (IMPLIES (EQUAL (KRV-VIEW A) (CONS (KX-TOTAL (KV-BEFORE ROW S)) (CDR S)))
+           (EQUAL (KRV-DUE A) (KV-DUE ROW S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRV-STEP
+  (IMPLIES
+   (IF (KRV-ROW D ROW S)
+       (EQUAL (KRV-VIEW A) (CONS (KX-TOTAL (KV-BEFORE ROW S)) (CDR S)))
+     (QUOTE NIL))
+   (EQUAL (KRV-VIEW (KRV-AFTER D A)) (KRV-GAUGE (KV-NEXT ROW S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The sample contains the stack and heap total before collection,
+; the decision, the final heap charge and the new limit.
+(defun KRV-SAMPLE (D STACK A)
+  (CONS (BINARY-+ STACK (KRV-BYTES A))
+        (CONS (KRV-DUE A) (KRV-VIEW (KRV-AFTER D A)))))
+
+(defthm KRV-OBSERVATION
+  (IMPLIES
+   (IF (KRV-ROW D ROW S)
+       (EQUAL (KRV-VIEW A) (CONS (KX-TOTAL (KV-BEFORE ROW S)) (CDR S)))
+     (QUOTE NIL))
+   (EQUAL (KRV-SAMPLE D (CAR ROW) A) (KV-SAMPLE ROW S)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,46 @@
+(in-package "ACL2")
+
+; Replicate the multiple values of KC-TERM and KC-ARGS. In either
+; case the last value is the output pool and function directory.
+(defun KLW-PACK (M R C)
+  (CONS (KLC-S R)
+        (CONS (KLC-C R)
+              (IF M
+                  (CONS (KLC-U R) (CONS C (QUOTE NIL)))
+                (CONS C (QUOTE NIL))))))
+
+(defun KLW-FIRST (R H)
+  (IF (EQUAL (MV-NTH (QUOTE 0) R) H) (BINARY-+ (QUOTE 1) H) H))
+
+(defun KLW-END (PC R)
+  (BINARY-+ PC (LEN (MV-NTH (QUOTE 1) R))))
+
+(defun KLW-JOIN (R S)
+  (CONS (CONS (MV-NTH (QUOTE 0) R) (MV-NTH (QUOTE 0) S))
+        (CONS (KZ-APPEND (MV-NTH (QUOTE 1) R) (MV-NTH (QUOTE 1) S))
+              (CONS (MV-NTH (QUOTE 2) S)
+                    (CONS (MV-NTH (QUOTE 3) S) (QUOTE NIL))))))
+
+(defun KLW-PREFIX (R S)
+  (CONS (MV-NTH (QUOTE 0) S)
+        (CONS (KZ-APPEND (MV-NTH (QUOTE 1) R) (MV-NTH (QUOTE 1) S))
+              (CONS (MV-NTH (QUOTE 2) S) (QUOTE NIL)))))
+
+(defun KLW-SCOPE (R S H TAIL)
+  (IF (IF (NOT TAIL) (< H (MV-NTH (QUOTE 0) S)) (QUOTE NIL))
+      (CONS H
+            (CONS (KZ-APPEND
+                   (MV-NTH (QUOTE 1) R)
+                   (KZ-APPEND (MV-NTH (QUOTE 1) S) (KC-MOVE H (MV-NTH (QUOTE 0) S))))
+                  (CONS (MV-NTH (QUOTE 2) S) (QUOTE NIL))))
+    (KLW-PREFIX R S)))
+
+(defthm KLW-PAIR
+  (EQUAL (KLW-JOIN (KLW-PACK (QUOTE NIL) R C) (KLW-PACK (QUOTE T) S D))
+         (KLW-PACK (QUOTE T) (KLG-PAIR R S) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLW-LEAVE
+  (EQUAL (KLW-SCOPE (KLW-PACK (QUOTE T) R C) (KLW-PACK (QUOTE NIL) S D) H TAIL)
+         (KLW-PACK (QUOTE NIL) (KLC-PREPEND R (KLG-LEAVE S H TAIL)) D))
+  KEYWORD::RULE-CLASSES NIL)

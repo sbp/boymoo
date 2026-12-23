@@ -1,0 +1,63 @@
+(in-package "ACL2")
+
+; P lists the names in reverse emission order. Each directory entry
+; retains exactly that definition, its world and the expression bound.
+(defun KFN-MATCH (A P W DEPTH)
+  (IF (CONSP P)
+      (IF (CONSP A)
+          (IF (EQUAL (CAR A)
+                     (CONS (LEN (CDR P))
+                           (KFD-RECORD (CAR P) (KHB-C (CDR (CAR A))) W DEPTH
+                                       (KHB-N (CDR (CAR A))))))
+              (KFN-MATCH (CDR A) (CDR P) W DEPTH)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (EQUAL A (QUOTE NIL)) (EQUAL P (QUOTE NIL)) (QUOTE NIL))))
+
+(defun KFN-LIVE (S A W DEPTH)
+  (IF (CONSP (CAR S))
+      (IF (EQUAL (CAR (CDR (CDR S))) W)
+          (KFN-MATCH A (CAR (CDR S)) W DEPTH)
+        (QUOTE NIL))
+    (IF (CONSP S)
+        (KFN-MATCH A (CAR (CDR (CDR S))) W DEPTH)
+      (QUOTE T))))
+
+(defthm KFN-LENGTH
+  (IMPLIES
+   (KFN-MATCH A P W DEPTH)
+   (EQUAL (LEN A) (LEN P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFN-PUSH
+  (IMPLIES
+   (KFN-MATCH A P W DEPTH)
+   (KFN-MATCH (CONS (CONS (LEN A) (KFD-RECORD NAME C W DEPTH MAP)) A)
+              (CONS NAME P) W DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFN-STEP
+  (IMPLIES
+   (KFN-MATCH A P W DEPTH)
+   (KFN-LIVE (KSG-STEP XS C W PS NEEDED ACC DEPTH P)
+             (KFD-ADD XS C W DEPTH MAP A) W DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFN-ADVANCE
+  (IMPLIES
+   (KFN-LIVE S A W DEPTH)
+   (KFN-LIVE (KSG-ADVANCE S DEPTH) (KFD-NEXT S DEPTH MAP A) W DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFN-SCAN
+  (IMPLIES
+   (KFN-LIVE S A W DEPTH)
+   (KFN-LIVE (KSG-RUN N S DEPTH) (KFD-RUN N S DEPTH A) W DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFN-COMPLETE
+  (IMPLIES
+   (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH)
+          (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+   (KFN-MATCH (KFD-DIRECTORY N J W PS DEPTH) P W DEPTH))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; Calls to ordinary primitives need no package information.
+; The condition also holds for user indices and missing functions.
+(defun KQB-LOCAL (F)
+  (IF (KLG-OP F)
+      (IF (ACL2-NUMBERP F) (QUOTE T) (NOT (KQB-NEEDS F)))
+    (QUOTE T)))
+
+(defun KQB-TASK (S)
+  (IF (KUE-ASK S)
+      (KQB-LOCAL (KUE-X S))
+    (KQB-SIMPLE (KFA-TERMS (CAR S) (KUE-X S)))))
+
+(defthm KQB-SITE
+  (IMPLIES (KQB-SIMPLE (KFA-SITE F XS)) (KQB-LOCAL F))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-ANSWER
+  (IMPLIES (KQB-LOCAL (CAR K))
+           (EQUAL (KQA-ANSWER K P) (KQA-ANSWER K B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-READ
+  (IMPLIES (KQB-TASK S) (EQUAL (KQA-READ S P) (KQA-READ S B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-FAIL
+  (IMPLIES (KQB-TASK S) (EQUAL (KQA-FAIL S P) (KQA-FAIL S B)))
+  KEYWORD::RULE-CLASSES NIL)

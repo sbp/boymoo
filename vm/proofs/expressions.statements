@@ -1,0 +1,74 @@
+(in-package "ACL2")
+
+; E is the environment, O is the operation table and C is code.
+; A table is a list of key and value pairs. In the environment the
+; keys are resolved leaves. In the interpretation they are calls with
+; their evaluated arguments.
+(defun KS-FIND (X TABLE)
+  (IF (CONSP TABLE)
+      (IF (EQUAL X (CAR (CAR TABLE))) (CDR (CAR TABLE))
+        (KS-FIND X (CDR TABLE)))
+    (QUOTE NIL)))
+
+; In expression mode (M is NIL), an atom reads its binding and a cons
+; applies its operator to its operands. In list mode evaluate the
+; expressions in order. The interpretation gives the value of a call.
+(defun KS-EVAL (M X E O)
+  (IF (CONSP X)
+      (IF M
+          (CONS (KS-EVAL (QUOTE NIL) (CAR X) E O)
+                (KS-EVAL (QUOTE T) (CDR X) E O))
+        (KS-FIND (CONS (CAR X) (KS-EVAL (QUOTE T) (CDR X) E O)) O))
+    (IF M (QUOTE NIL) (KS-FIND X E))))
+
+; Register vectors are shown from the newest live temporary back to
+; the oldest. A leaf already has a source and reserves no temporary.
+(defun KS-EXTEND (X R E O)
+  (IF (CONSP X) (CONS (KS-EVAL (QUOTE NIL) X E O) R) R))
+
+(defun KS-LIVE (X R E O)
+  (IF (CONSP X)
+      (KS-LIVE (CDR X) (KS-EXTEND (CAR X) R E O) E O)
+    R))
+
+; In the instruction's source vector, NIL takes one temporary. A pair
+; holds a leaf operand, which is read directly from the environment.
+(defun KS-SOURCE (X)
+  (IF (CONSP X) (QUOTE NIL) (CONS X (QUOTE NIL))))
+
+(defun KS-REFS (X)
+  (IF (CONSP X)
+      (CONS (KS-SOURCE (CAR X)) (KS-REFS (CDR X)))
+    (QUOTE NIL)))
+
+; Pack the actuals from right to left. The result is a pair of the
+; argument list and the old register vector below all the temporaries.
+(defun KS-FRONT (S P E)
+  (IF (CONSP S)
+      (CONS (CONS (KS-FIND (CAR S) E) (CAR P)) (CDR P))
+    (CONS (CONS (CAR (CDR P)) (CAR P)) (CDR (CDR P)))))
+
+(defun KS-PACK (S R E)
+  (IF (CONSP S)
+      (KS-FRONT (CAR S) (KS-PACK (CDR S) R E) E)
+    (CONS (QUOTE NIL) R)))
+
+(defthm KS-PACK-LIVE
+  (EQUAL (KS-PACK (KS-REFS X) (KS-LIVE X R E O) E)
+         (CONS (KS-EVAL (QUOTE T) X E O) R))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A strict instruction names an operator and a source vector. Execution
+; first reads every source and then writes one result in the register
+; immediately above the surviving prefix.
+(defun KS-WRITE (OP P O)
+  (CONS (KS-FIND (CONS OP (CAR P)) O) (CDR P)))
+
+(defun KS-STEP (I R E O)
+  (KS-WRITE (CAR I) (KS-PACK (CDR I) R E) O))
+
+(defun KS-JOIN (X Y)
+  (IF (CONSP X) (CONS (CAR X) (KS-JOIN (CDR X) Y)) Y))
+
+(defun KS-RESULT (M X R E O)
+  (IF M (KS-LIVE X R E O) (KS-EXTEND X R E O)))

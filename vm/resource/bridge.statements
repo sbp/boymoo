@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; Every input string starts with a strictly positive charge.
+(defthm K-INPUT-POSITIVE
+  (< (QUOTE 0) (K-STORAGE S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-STRING-EXACT
+  (EQUAL (KX-PROGRAM (K-STORAGE S))
+         (CONS (QUOTE 3)
+               (IF (< (BINARY-+ (K-STORAGE S) (K-STORAGE S)) (QUOTE 8388608))
+                   (BINARY-+ (KX-DOUBLE (K-STORAGE S)) (K-STORAGE S))
+                 (KX-DOUBLE (K-STORAGE S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Heap of the last coerce instruction, including both strings.
+(defun KR-LAST-HEAP (S)
+  (CONS (KX-OBJECT (QUOTE 1) (K-STORAGE S))
+        (KR-HEAP (K-CHARS S)
+                 (K-FINISH (K-CHARS S) (QUOTE NIL))
+                 (K-STORAGE S))))
+
+(defthm KR-CHAIN-BYTES
+  (EQUAL (KX-TOTAL (KR-CHAIN TAG X H))
+         (BINARY-+ (BINARY-* (QUOTE 16) (K-SIZE X)) (KX-TOTAL H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KR-PEAK-AT-OUTPUT
+  (EQUAL (CDR (K-PROGRAM S))
+         (BINARY-+ (BINARY-+ (K-FRAME (QUOTE 3)) (K-FRAME (QUOTE 4)))
+                   (KX-TOTAL (KR-LAST-HEAP S))))
+  KEYWORD::RULE-CLASSES NIL)

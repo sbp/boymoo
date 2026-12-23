@@ -1,0 +1,105 @@
+(in-package "ACL2")
+
+; Resolve every read in an instruction. Preserve jump displacements,
+; destination registers and operation names.
+(defun KN-ROW (I N)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (CONS (QUOTE OP) (CONS (CAR (CDR I)) (CONS (CAR (CDR (CDR I)))
+             (KT-RESOLVE-ALL (CDR (CDR (CDR I))) N))))
+    (IF (EQUAL (CAR I) (QUOTE MOV))
+        (CONS (QUOTE MOV) (CONS (CAR (CDR I)) (KT-RESOLVE (CDR (CDR I)) N)))
+      (IF (EQUAL (CAR I) (QUOTE BRNIL))
+          (CONS (QUOTE BRNIL) (CONS (KT-RESOLVE (CAR (CDR I)) N) (CDR (CDR I))))
+        I))))
+
+(defun KN-LOWER (C N)
+  (IF (CONSP C)
+      (CONS (KN-ROW (CAR C) N) (KN-LOWER (CDR C) N))
+    (QUOTE NIL)))
+
+; The executor has no name environment. All reads select either the
+; current register file B or the constant pool P.
+(defun KN-SKIP (I B P)
+  (IF (EQUAL (CAR I) (QUOTE JMP))
+      (CDR I)
+    (IF (EQUAL (CAR I) (QUOTE BRNIL))
+        (IF (KT-READ (CAR (CDR I)) B P) (QUOTE NIL) (CDR (CDR I)))
+      (QUOTE NIL))))
+
+(defun KN-ALTER (I B P O)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (KS-SET (CAR (CDR I))
+              (KS-FIND (CONS (CAR (CDR (CDR I))) (KT-ARGS (CDR (CDR (CDR I))) B P)) O)
+              B)
+    (IF (EQUAL (CAR I) (QUOTE MOV))
+        (KS-SET (CAR (CDR I)) (KT-READ (CDR (CDR I)) B P) B)
+      B)))
+
+(defun KN-SCAN (C SKIP B P O)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (KN-SCAN (CDR C) (CDR SKIP) B P O)
+        (KN-SCAN (CDR C) (KN-SKIP (CAR C) B P)
+                 (KN-ALTER (CAR C) B P O) P O))
+    B))
+
+; Only OP and MOV write registers. Their destinations must be
+; above all the registers used by names.
+(defun KN-OK (I N)
+  (IF (IF (EQUAL (CAR I) (QUOTE OP)) (QUOTE T) (EQUAL (CAR I) (QUOTE MOV)))
+      (KT-PROTECTED (CAR (CDR I)) N)
+    (QUOTE T)))
+
+(defun KN-SAFE (C N)
+  (IF (CONSP C)
+      (IF (KN-OK (CAR C) N) (KN-SAFE (CDR C) N) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KN-STATIC
+  (IMPLIES
+   (IF (KN-SAFE C N) (EQUAL (KT-ENV N B P) E) (QUOTE NIL))
+   (EQUAL (KN-SCAN (KN-LOWER C N) SKIP B P O)
+          (KB-SCAN C SKIP B E O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-GENERATED
+  (IMPLIES (KT-PROTECTED H N) (KN-SAFE (KB-GEN D M X H) N))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KN-FRAGMENT (D M X H B N P O)
+  (KN-SCAN (KN-LOWER (KS-JOIN (KB-GEN D M X H) (QUOTE NIL)) N)
+           (QUOTE NIL) B P O))
+
+(defthm KN-FRAGMENT-CORRECT
+  (IMPLIES (KT-PROTECTED H N)
+           (EQUAL (KN-FRAGMENT D M X H B N P O)
+                  (KL-RUN D M X H B N P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each fragment runs with resolved operands, including reads inside
+; nested branches. Extend the map only after all arguments are evaluated.
+(defun KN-BODY (D Y J H A N P O)
+  (KL-FINISH (KT-RESOLVE (KS-LOC Y J) N) H
+             (KN-FRAGMENT D (QUOTE NIL) Y J A N P O) P))
+
+(defun KN-EXEC (L D V X Y H B N P O)
+  (IF (CONSP L)
+      (KN-LEAVE (KN-EXEC (CDR L) D V X Y (KS-TOP (CDR (CAR L)) H)
+                         (KN-FRAGMENT D (QUOTE ARGS) (CDR (CAR L)) H B N P O)
+                         (KL-NAMES (CAR (CAR L)) (CDR (CAR L)) H N) P O)
+                H P)
+    (KN-BODY D Y (KS-TOP X H) H (KN-FRAGMENT D (QUOTE ARGS) X H B N P O)
+             (KL-NAMES V X H N) P O)))
+
+(defthm KN-RESOLVED
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KN-EXEC L D V X Y H B N P O) (KN-RUN L D V X Y H B N P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-CORRECT
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KL-OBS (KN-EXEC L D V X Y H B N P O) H P)
+          (CONS (KN-DIRECT L D V X Y (KT-ENV N B P) O) (KS-VIEW H B))))
+  KEYWORD::RULE-CLASSES NIL)

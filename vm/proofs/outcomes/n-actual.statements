@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+; Resolve functions with W and P and compute primitives using PKG.
+(defun KJO-RESULT (H X W P V PKG)
+  (KJO-STATUS (KQA-EVAL H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG)
+              (KQA-PATH H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG)))
+
+(defun KJO-SOURCE (H X W P V)
+  (KJO-STATUS (KQA-SOURCE H X W P V) (KQA-STOP H X W P V)))
+
+; Q can be any table checked against direct primitive computation
+; and containing at least the successful applications that occurred.
+(defthm KJO-ACTUAL
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (IF (CONSP (KJO-RESULT H X W P V PKG))
+           (IF (KQA-GRAPH Q PKG)
+               (KQA-SUB (KQA-ANSWERS H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG) Q)
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KJO-BEHAVIOR (KC-MAIN S) X V Q) (KJO-RESULT H X W P V PKG)))
+  KEYWORD::RULE-CLASSES NIL)

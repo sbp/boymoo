@@ -1,0 +1,27 @@
+(in-package "ACL2")
+
+; A typed row with a tag and at least one following field meets all
+; three parser obligations for KC-RECORD.
+(defthm KCX-READS
+  (IMPLIES (KCX-READY XS)
+           (KCV-READS XS (KCX-FIELDS XS D) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KCX-LINK (OP)
+  (IF (EQUAL OP (QUOTE "cons")) (QUOTE T)
+    (IF (EQUAL OP (QUOTE "frac")) (QUOTE T) (EQUAL OP (QUOTE "complex")))))
+
+(defthm KCX-LINK-ROW
+  (IMPLIES
+    (IF (KCX-LINK OP) (IF (INTEGERP I) (INTEGERP J) (QUOTE NIL)) (QUOTE NIL))
+    (KCV-READS (CONS OP (CONS I (CONS J (QUOTE NIL))))
+               (CONS (KCV-JOIN-TAG OP) (CONS I J)) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-LINKS
+  (IMPLIES
+    (IF (KCX-LINK OP)
+        (IF (KCV-EFFECT X P A D) (KCV-EFFECT Y (MV-NTH (QUOTE 1) A) B D) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCV-TOKENS OP A B D))
+  KEYWORD::RULE-CLASSES NIL)

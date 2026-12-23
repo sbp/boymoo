@@ -1,0 +1,152 @@
+(in-package "ACL2")
+
+; Every atom in the document of a text without a fault is one that the
+; constants of a module can hold, and the packages of the document are
+; lexically sound. This part follows reading. An atom is a part of the text,
+; so the proofs first give the characters and the length of a part, then
+; what the text of a number, a character, a string and a symbol gives, and
+; then follow the reader once more. KCF-DATA is defined in terms.
+; KCR-MARKED recognizes the initial characters of strings, characters
+; and numbers. KCR-LISTING gives the imports that the check examines.
+
+; Digits and signs at the N positions from I, and characters that are
+; neither a space nor a line feed.
+(defun KCR-FIGURE (C)
+  (IF (KC-DIGIT C) (QUOTE T) (EQUAL C (KRL-MINUS))))
+(defun KCR-SPREAD (N S I)
+  (IF (ZP N) (QUOTE T)
+    (IF (KCR-FIGURE (CHAR S I))
+        (KCR-SPREAD (BINARY-+ (QUOTE -1) N) S (BINARY-+ (QUOTE 1) I))
+      (QUOTE NIL))))
+(defun KCR-CLEAN (N S I)
+  (IF (ZP N) (QUOTE T)
+    (IF (KSE-OK (CHAR S I))
+        (KCR-CLEAN (BINARY-+ (QUOTE -1) N) S (BINARY-+ (QUOTE 1) I))
+      (QUOTE NIL))))
+
+; The text from I to E is N1 figures, or N1 figures, a slash and N2
+; figures.
+(defun KCR-NUMERAL (S I E N1 N2)
+  (IF (ZP N1) (QUOTE NIL)
+    (IF (KCR-SPREAD N1 S I)
+        (IF (EQUAL E (BINARY-+ I N1)) (QUOTE T)
+          (IF (EQUAL (CHAR S (BINARY-+ I N1)) (KCR-SLASH))
+              (IF (ZP N2) (QUOTE NIL)
+                (IF (KCR-SPREAD N2 S (BINARY-+ (QUOTE 1) (BINARY-+ I N1)))
+                    (EQUAL E (BINARY-+ (BINARY-+ (QUOTE 1) (BINARY-+ I N1)) N2))
+                  (QUOTE NIL)))
+            (QUOTE NIL)))
+      (QUOTE NIL))))
+
+; A character that no search for a slash or a space stops at.
+(defun KCR-DIGITS NIL (QUOTE (#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9)))
+(defun KCR-SOLID (C)
+  (IF (CHARACTERP C)
+      (IF (KSE-OK C)
+          (IF (KRN-STOP C (KCR-SLASH)) (QUOTE NIL) (NOT (KRN-STOP C (KCR-SPACE))))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+(defun KCR-SOLIDS (XS)
+  (IF (CONSP XS) (IF (KCR-SOLID (CAR XS)) (KCR-SOLIDS (CDR XS)) (QUOTE NIL)) (QUOTE T)))
+(defun KCR-GAP-END (D) (IF (EQUAL D (KCR-SLASH)) (QUOTE T) (EQUAL D (KCR-SPACE))))
+
+; An atom that the check of a datum passes without reading it as a symbol.
+(defun KCR-MARKS NIL (QUOTE (#\" #\#)))
+(defun KCR-LED (X)
+  (KC-DIGIT (CHAR X (IF (EQUAL (CHAR X (QUOTE 0)) (KRL-MINUS)) (QUOTE 1) (QUOTE 0)))))
+(defun KCR-MARKED (X)
+  (IF (MEMBER-EQL-EXEC (CHAR X (QUOTE 0)) (KCR-MARKS)) (QUOTE T) (KCR-LED X)))
+; What the reader makes of the text of an atom.
+(defun KCR-LEAF (X)
+  (IF X (IF (STRINGP X) (IF (KCR-MARKED X) (KCX-ATOM X) (QUOTE T)) (QUOTE NIL)) (QUOTE T)))
+
+(defun KCR-SYMBOLS (XS)
+  (IF (CONSP XS)
+      (IF (KC-SYMBOL (CAR XS)) (KCR-SYMBOLS (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+; A package of the reader has its own prefix, imports only symbols, and
+; finds them by its index. There can be no current package, which is NIL.
+(defun KCR-RECORD (P)
+  (IF P
+      (IF (EQUAL (CAR (CDR P)) (STRING-APPEND (KC-SPELL (KC-DECODE (CAR P))) (QUOTE "::")))
+          (IF (KCR-SYMBOLS (CAR (CDR (CDR (CDR P)))))
+              (EQUAL (CAR (CDR (CDR (CDR (CDR P)))))
+                     (KC-IMPORTS (CAR (CDR (CDR (CDR P)))) (QUOTE NIL)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Every character of XS can stand in a plain part.
+(defun KCR-PLAINS (XS)
+  (IF (CONSP XS) (IF (KCR-PLAIN (CAR XS)) (KCR-PLAINS (CDR XS)) (QUOTE NIL)) (QUOTE T)))
+(defun KCR-ALPHABET NIL
+  (COERCE (QUOTE "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+*/<=>!?$%&_^~.@") (QUOTE LIST)))
+(defun KCR-DOT NIL (QUOTE #\.))
+
+; A datum as the reader builds it: every list ends in NIL, and every atom
+; comes from the text of one. TAIL is true of what follows an item.
+(defun KCR-TREE (X TAIL)
+  (IF (CONSP X)
+      (IF (KCR-TREE (CAR X) (QUOTE NIL)) (KCR-TREE (CDR X) (QUOTE T)) (QUOTE NIL))
+    (IF TAIL (EQUAL X (QUOTE NIL)) (KCR-LEAF X))))
+
+(defun KCR-RECORDS (PS)
+  (IF (CONSP PS)
+      (IF (KCR-RECORD (CAR PS)) (KCR-RECORDS (CDR PS)) (QUOTE NIL))
+    (QUOTE T)))
+
+; Every word of XS is an atom that a constant can hold.
+(defun KCR-ATOMS (XS)
+  (IF (CONSP XS) (IF (KCX-ATOM (CAR XS)) (KCR-ATOMS (CDR XS)) (QUOTE NIL)) (QUOTE T)))
+
+; Induction over the check of a datum. F is true inside a list.
+(defun KCR-FACE (X F FIRST)
+  (IF (CONSP X)
+      (CONS (KCR-FACE (CAR X) (QUOTE NIL) (QUOTE NIL)) (KCR-FACE (CDR X) (QUOTE T) (QUOTE NIL)))
+    (CONS F FIRST)))
+(defun KCR-FACE-FAULT (X F FIRST PS)
+  (IF F (KC-DATA-FAULT X FIRST PS) (KC-DATUM-FAULT X PS)))
+
+(defun KCR-LISTING (X)
+  (IF (CONSP (CAR (CDR (CDR X)))) (KC-ELEMENTS (CAR (CDR (CAR (CDR (CDR X)))))) (QUOTE NIL)))
+
+; Induction schemes.
+(defun KCR-SEEN (XS SEEN)
+  (IF (CONSP XS) (KCR-SEEN (CDR XS) (KC-PUT (KC-NAME (CAR XS)) (CAR XS) SEEN)) SEEN))
+
+; An induction along the events, with all that they change.
+(defun KCR-FOLD (K XS OLD PS LINKS ENTRY DEFS AS)
+  (IF (CONSP XS)
+      (KCR-FOLD K (CDR XS)
+        (KRE-UPDATE K (KC-KEYWORD (CAR XS)) (CAR XS) OLD)
+        (KRE-PACKAGES (CAR XS) PS)
+        (KRE-LINK (CAR XS) LINKS)
+        (KRE-START (CAR XS) ENTRY)
+        (KC-BODIES (KC-KEYWORD (CAR XS)) (CAR XS) DEFS)
+        (KC-ALIASES (KC-KEYWORD (CAR XS)) (CAR XS) AS))
+    (CONS OLD (CONS PS (CONS LINKS (CONS ENTRY (CONS DEFS AS)))))))
+
+; The end of a search for D over the characters XS, which begin at I.
+(defun KCR-REACH (XS I D)
+  (IF (CONSP XS)
+      (IF (KRN-STOP (CAR XS) D) (KRN-END I D) (KCR-REACH (CDR XS) (BINARY-+ (QUOTE 1) I) D))
+    (KRN-END I D)))
+; Characters among which there is no slash, space or line feed.
+(defun KCR-FREE-LIST (XS)
+  (IF (CONSP XS)
+      (IF (KSE-OK (CAR XS))
+          (IF (KRN-STOP (CAR XS) (KCR-SLASH)) (QUOTE NIL) (KCR-FREE-LIST (CDR XS)))
+        (QUOTE NIL))
+    (EQUAL XS (QUOTE NIL))))
+(defun KCR-ONWARD (I XS)
+  (IF (CONSP XS) (KCR-ONWARD (BINARY-+ (QUOTE 1) I) (CDR XS)) I))
+
+; Every atom of the document is one that the constants of a module can hold.
+(defthm KCF-LITERALS
+  (IMPLIES (NOT (KC-FAULT S)) (KCF-DATA (KRT-NODES (KUK-DOCUMENT S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The packages of the document are lexically sound.
+(defthm KCF-PACKAGES
+  (IMPLIES (NOT (KC-FAULT S)) (KFP-LEXICAL (KRC-PACKAGES (KUK-DOCUMENT S))))
+  KEYWORD::RULE-CLASSES NIL)

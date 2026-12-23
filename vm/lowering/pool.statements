@@ -1,0 +1,100 @@
+(in-package "ACL2")
+
+; P is the prefix already emitted, newest record first. A record with
+; nonempty tag is a pair of earlier indices. A NIL tag carries a literal.
+(defun KP-OLD (I P)
+  (IF (CONSP P)
+      (IF (EQUAL I (LEN (CDR P))) (QUOTE T) (KP-OLD I (CDR P)))
+    (QUOTE NIL)))
+
+(defun KP-BUILD (TAG X Y)
+  (IF (EQUAL TAG (QUOTE FRAC))
+      (BINARY-* X (UNARY-/ Y))
+    (IF (EQUAL TAG (QUOTE COMPLEX))
+        (COMPLEX X Y)
+      (CONS X Y))))
+
+(defun KP-GET (I P)
+  (IF (CONSP P)
+      (IF (EQUAL I (LEN (CDR P)))
+          (IF (CAR (CAR P))
+              (KP-BUILD (CAR (CAR P))
+                        (KP-GET (CAR (CDR (CAR P))) (CDR P))
+                        (KP-GET (CDR (CDR (CAR P))) (CDR P)))
+            (CDR (CAR P)))
+        (KP-GET I (CDR P)))
+    (QUOTE NIL)))
+
+(defun KP-VALUE (R P)
+  (IF (CAR R)
+      (KP-BUILD (CAR R) (KP-GET (CAR (CDR R)) P) (KP-GET (CDR (CDR R)) P))
+    (CDR R)))
+
+(defun KP-SAFE (R P)
+  (IF (CAR R)
+      (IF (KP-OLD (CAR (CDR R)) P) (KP-OLD (CDR (CDR R)) P) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KP-OK (P)
+  (IF (CONSP P)
+      (IF (KP-SAFE (CAR P) (CDR P)) (KP-OK (CDR P)) (QUOTE NIL))
+    (QUOTE T)))
+
+; A search returns the suffix beginning at a matching row. Its index is
+; the number of records preceding it in emission order.
+(defun KP-SEARCH (R P)
+  (IF (CONSP P)
+      (IF (EQUAL R (CAR P)) P (KP-SEARCH R (CDR P)))
+    (QUOTE NIL)))
+
+(defun KP-ENTRY (R Q P)
+  (IF (KP-OLD (LEN (CDR Q)) P)
+      (IF (KP-SAFE R P)
+          (EQUAL (KP-GET (LEN (CDR Q)) P) (KP-VALUE R P))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; A result is the index of the selected record paired with the pool.
+(defun KP-PUT (R P)
+  (IF (CONSP (KP-SEARCH R P))
+      (CONS (LEN (CDR (KP-SEARCH R P))) P)
+    (CONS (LEN P) (CONS R P))))
+
+(defun KP-RESULT (X S)
+  (IF (KP-OK (CDR S))
+      (IF (KP-OLD (CAR S) (CDR S))
+          (EQUAL (KP-GET (CAR S) (CDR S)) X)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KP-PRESERVES (I P Q)
+  (IF (KP-OLD I Q) (EQUAL (KP-GET I Q) (KP-GET I P)) (QUOTE NIL)))
+
+(defthm KP-BINARY-CORRECT
+  (IMPLIES
+   (IF TAG
+       (IF (KP-OK P)
+           (IF (KP-OLD I P) (KP-OLD J P) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KP-RESULT (KP-BUILD TAG (KP-GET I P) (KP-GET J P))
+              (KP-PUT (CONS TAG (CONS I J)) P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Compile the cdr first. The car is compiled in the resulting pool.
+(defun KP-LINK (A D)
+  (KP-PUT (CONS (QUOTE T) (CONS (CAR A) (CAR D))) (CDR A)))
+
+(defun KP-ENCODE (X P)
+  (IF (CONSP X)
+      (KP-LINK (KP-ENCODE (CAR X) (CDR (KP-ENCODE (CDR X) P)))
+               (KP-ENCODE (CDR X) P))
+    (KP-PUT (CONS (QUOTE NIL) X) P)))
+
+(defthm KP-ENCODE-PRESERVES
+  (IMPLIES (KP-OLD I P) (KP-PRESERVES I P (CDR (KP-ENCODE X P))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-ENCODE-CORRECT
+  (IMPLIES (KP-OK P) (KP-RESULT X (KP-ENCODE X P)))
+  KEYWORD::RULE-CLASSES NIL)

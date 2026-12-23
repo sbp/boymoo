@@ -1,0 +1,85 @@
+(in-package "ACL2")
+
+; X is at most Y in the order of allocation identities.
+(defun KD-LE (X Y)
+  (IF (EQUAL X Y) (QUOTE T) (IF (< X Y) (QUOTE T) (QUOTE NIL))))
+
+; A parent dominates the key at the top of each nonempty subqueue.
+(defun KD-ABOVE (X Q)
+  (IF (KD-NODE Q) (KD-LE (CAR (CAR Q)) X) (QUOTE T)))
+
+(defun KD-FAMILY (X L R)
+  (IF (ACL2-NUMBERP X)
+      (IF (KD-ABOVE X L) (IF (KD-ABOVE X R) (QUOTE T) (QUOTE NIL)) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KD-SORTED (HERE LEFT RIGHT)
+  (IF HERE (IF LEFT (IF RIGHT (QUOTE T) (QUOTE NIL)) (QUOTE NIL)) (QUOTE NIL)))
+
+(defun KD-PRIORITY (Q)
+  (IF (KD-NODE Q)
+      (KD-SORTED (KD-FAMILY (CAR (CAR Q)) (CAR (CDR Q)) (CDR (CDR Q)))
+                 (KD-PRIORITY (CAR (CDR Q)))
+                 (KD-PRIORITY (CDR (CDR Q))))
+    (EQUAL Q (QUOTE NIL))))
+
+(defthm KD-GREATEST
+  (IMPLIES (IF (KD-PRIORITY Q) (KD-HAS K Q) (QUOTE NIL))
+           (KD-LE K (CAR (CAR Q))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-MELD-PRIORITY
+  (IMPLIES (IF (KD-PRIORITY A) (KD-PRIORITY B) (QUOTE NIL))
+           (KD-PRIORITY (KD-MELD A B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KD-IDS (XS)
+  (IF (CONSP XS)
+      (IF (ACL2-NUMBERP (CAR XS)) (KD-IDS (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KD-INSERT-PRIORITY
+  (IMPLIES (IF (KD-PRIORITY Q) (KD-IDS XS) (QUOTE NIL))
+           (KD-PRIORITY (KD-INSERT-ALL XS Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; If K bounds the queue from above, membership can be checked at
+; the head alone. Greater identities have already been processed.
+(defun KD-HIT (K Q)
+  (IF (KD-NODE Q) (IF (EQUAL K (CAR (CAR Q))) (QUOTE T) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KD-HEAD-EXACT
+  (IMPLIES (IF (KD-PRIORITY Q) (KD-ABOVE K Q) (QUOTE NIL))
+           (EQUAL (KD-HIT K Q) (KD-HAS K Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Advance by inspecting only the head. No traversal of the queue is
+; required to decide whether to pay for a given allocation.
+(defun KD-PROCEED (D OBJ Q)
+  (IF (KD-HIT (KH-ID OBJ) Q)
+      (KD-INSERT-ALL (KH-EDGES OBJ) (KD-DISCARD D (KH-ID OBJ) Q))
+    Q))
+
+(defun KD-READY (D H Q)
+  (IF (CONSP H)
+      (IF (KD-ABOVE (KH-ID (CAR H)) Q)
+          (IF (KD-IDS (KH-EDGES (CAR H)))
+              (KD-READY D (CDR H) (KD-PROCEED D (CAR H) Q))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KD-HEAD-SCAN (D H Q)
+  (IF (CONSP H)
+      (KH-PAY (CAR H) (KD-HIT (KH-ID (CAR H)) Q)
+              (KD-HEAD-SCAN D (CDR H) (KD-PROCEED D (CAR H) Q)))
+    (QUOTE 0)))
+
+(defthm KD-HEAD-CHARGE
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KD-IDS R) (KD-READY D H (KD-INSERT-ALL R (QUOTE NIL))) (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KD-HEAD-SCAN D H (KD-INSERT-ALL R (QUOTE NIL)))
+                  (KH-CHARGE H (KH-MARK H R))))
+  KEYWORD::RULE-CLASSES NIL)

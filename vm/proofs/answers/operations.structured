@@ -1,0 +1,9 @@
+(in-package "ACL2")
+
+(proof kqa-legal
+  (assume ok (consp (kqa-answer k p)))
+  (cases
+    (case (kqa-allowed k)
+      (show (kqa-allowed k) :by (:prop)))
+    (case (not (kqa-allowed k))
+      (show (not (consp (kqa-answer k p))) :by (calc (not (consp (kqa-answer k p))) = (kqa-answer not) t)))))

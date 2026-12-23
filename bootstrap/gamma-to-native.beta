@@ -226,12 +226,12 @@ rv64_backend = (
     )
     save_address = push_value
     heap_setup = (
-        (The arena of 3,970 MiB begins at s1.)
-        | addi a0,zero,0
+        (The arena of 3,970 MiB begins at s1. It is mapped with MAP_NORESERVE, so that Linux does not refuse it on a machine with less memory and swap together. a0 is only a hint for the address, so it can hold anything.)
         | addi a1,zero,1985
         | slli a1,a1,21
         | addi a2,zero,3
-        | addi a3,zero,34
+        | lui a3,4
+        | addi a3,a3,34
         | addi a4,zero,-1
         | addi a5,zero,0
         | addi a7,zero,222

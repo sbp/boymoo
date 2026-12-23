@@ -1,0 +1,4 @@
+; Record the six arguments passed by the compiler to the scheduler.
+; The seventh field is the empty history used in KSG-START.
+(defun KRC-BUILD (XS C W PS NEEDED ACC)
+  (KSG-CALL XS C W PS NEEDED ACC (QUOTE NIL)))

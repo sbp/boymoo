@@ -1,0 +1,95 @@
+(in-package "ACL2")
+
+(lemma kfr-valid
+  (implies (kfr-pass a b p u ok) (kxs-all b p))
+  (assume pass (kfr-pass a b p u ok))
+  (show (kxs-all b p) :by (pass kfr-pass)))
+
+(lemma kfr-grown
+  (implies (kfr-pass a b p u ok) (kfr-before a b))
+  (assume pass (kfr-pass a b p u ok))
+  (show (kfr-before a b) :by (pass kfr-pass)))
+
+(lemma kfr-correct
+  (implies (and (kfr-pass a b p u ok) (kfr-before b u)) ok)
+  (assume pass (kfr-pass a b p u ok) end (kfr-before b u))
+  (show ok :by (pass kfr-pass end)))
+
+(lemma kfr-finish
+  (implies (and (kxs-all b p) (kfr-before a b) (if (kfr-before b u) ok t))
+           (kfr-pass a b p u ok))
+  (assume valid (kxs-all b p) more (kfr-before a b) yes (if (kfr-before b u) ok t))
+  (have eq (equal (kfr-pass a b p u ok) (if (kfr-before b u) ok t))
+        :by (:open kfr-pass :then valid more))
+  (show (kfr-pass a b p u ok)
+        :by ((:instance ksd-equal-true
+               (x (kfr-pass a b p u ok)) (y (if (kfr-before b u) ok t))) eq yes)))
+
+(lemma kfr-pair
+  (implies (and x y) (klv-both x y))
+  (assume yes x ok y)
+  (have eq (equal (klv-both x y) y) :by (:open klv-both :then yes))
+  (show (klv-both x y) :by ((:instance ksd-equal-true (x (klv-both x y)) (y y)) eq ok)))
+
+(proof kfr-sequence
+  (assume one (kfr-pass a b p u x) two (kfr-pass b c p u y))
+  (have valid (kxs-all c p) :by (two kfr-pass))
+  (have ab (kfr-before a b) :by (one kfr-pass))
+  (have bc (kfr-before b c) :by (two kfr-pass))
+  (have ac (kfr-before a c) :by ((:instance kfr-transitive (b b)) ab bc))
+  (abbrev ?g (if (kfr-before c u) (klv-both x y) t))
+  (cases
+    (case (kfr-before c u)
+      (assume end (kfr-before c u))
+      (have bu (kfr-before b u) :by ((:instance kfr-transitive (a b) (b c) (c u)) bc end))
+      (have hx x :by (one kfr-pass bu))
+      (have hy y :by (two kfr-pass end))
+      (have both (klv-both x y) :by (kfr-pair hx hy))
+      (have ok ?g :by (:prop both))
+      (show (kfr-pass a c p u (klv-both x y)) :by (kfr-finish valid ac ok)))
+    (case (not (kfr-before c u))
+      (have ok ?g :by (:prop))
+      (show (kfr-pass a c p u (klv-both x y)) :by (kfr-finish valid ac ok)))))
+
+(lemma kfr-skip
+  (implies (kxs-all a p) (kfr-pass a a p u t))
+  (assume valid (kxs-all a p))
+  (have same (kfr-before a a) :by kfr-same)
+  (have ok (if (kfr-before a u) t t) :by (:prop))
+  (show (kfr-pass a a p u t) :by (kfr-finish valid same ok)))
+
+(lemma kfr-request
+  (implies (kxs-all (cdr c) p)
+           (kfr-pass (cdr c) (cdr (kln-add f c)) p u (equal (kln-number f c) (kx-find f u))))
+  (assume valid (kxs-all (cdr c) p))
+  (abbrev ?a (cdr c) ?b (cdr (kln-add f c)) ?eq (equal (kln-number f c) (kx-find f u))
+          ?g (kfr-pass ?a ?b p u ?eq))
+  (have inserted (kxs-all (cadr (kc-id f ?a)) p) :by (kxs-insert valid))
+  (have next (kxs-all ?b p) :by (kln-add cdr-cons krc-one inserted))
+  (have more (kfr-before ?a ?b) :by ((:instance kfr-add (p p)) valid))
+  (cases
+    (case (kfr-before ?b u)
+      (assume end (kfr-before ?b u))
+      (have value ?eq :by ((:instance kfr-number (p p)) valid end))
+      (have ok (if (kfr-before ?b u) ?eq t) :by (:prop value))
+      (show ?g :by (kfr-finish next more ok)))
+    (case (not (kfr-before ?b u))
+      (have ok (if (kfr-before ?b u) ?eq t) :by (:prop))
+      (show ?g :by (kfr-finish next more ok)))))
+
+(proof kfr-resolve
+  (assume valid (kxs-all (cdr c) p))
+  (abbrev ?g (kfr-pass (cdr c) (cddr (kln-resolve f a w c)) p u (kfr-call f w c u)))
+  (have same (kfr-pass (cdr c) (cdr c) p u t) :by (kfr-skip valid))
+  (cases
+    (case (kc-op f)
+      (show ?g :by (kln-resolve kfr-call cdr-cons same)))
+    (case (not (kc-op f))
+      (cases
+        (case (kc-get f (car w))
+          (have inserted (kfr-pass (cdr c) (cdr (kln-add f c)) p u
+                                   (equal (kln-number f c) (kx-find f u)))
+                :by (kfr-request valid))
+          (show ?g :by (kln-resolve kfr-call cdr-cons inserted)))
+        (case (not (kc-get f (car w)))
+          (show ?g :by (kln-resolve kfr-call cdr-cons same)))))))

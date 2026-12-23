@@ -1,0 +1,16 @@
+(in-package "ACL2")
+
+; The induction of a walk that moves one step at a time.
+(defun KCF-WALK (FUEL I)
+  (IF (ZP FUEL) I (KCF-WALK (BINARY-+ (QUOTE -1) FUEL) (BINARY-+ (QUOTE 1) I))))
+
+; The characters of a part of a symbol that is not between bars.
+(defun KCF-PLAIN (C)
+  (IF C
+      (IF (IF (NOT (< (CHAR-CODE C) (QUOTE 45))) (NOT (< (QUOTE 57) (CHAR-CODE C))) (QUOTE NIL))
+          (IF (NOT (< (CHAR-CODE C) (QUOTE 45))) (NOT (< (QUOTE 57) (CHAR-CODE C))) (QUOTE NIL))
+        (IF (IF (NOT (< (CHAR-CODE C) (QUOTE 60))) (NOT (< (QUOTE 90) (CHAR-CODE C))) (QUOTE NIL))
+            (IF (NOT (< (CHAR-CODE C) (QUOTE 60))) (NOT (< (QUOTE 90) (CHAR-CODE C))) (QUOTE NIL))
+          (MEMBER-EQL-EXEC (CHAR-CODE C) (QUOTE (33 36 37 38 42 43 94 95 126)))))
+    (QUOTE NIL)))
+(defun KCF-DOT NIL (QUOTE #\.))

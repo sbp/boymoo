@@ -1,0 +1,59 @@
+
+; The number of names processed bounds the steps of a pending run.
+; KRU-COVERS compares the lengths of the corresponding counters.
+
+(defun KBT-P-DOUBLE (P)
+  (IF (CONSP P)
+      (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KBT-P-DOUBLE (CDR P))))
+    (QUOTE NIL)))
+
+(defun KBT-P-TICKS (N B)
+  (IF (CONSP N) (KBT-P-TICKS (CDR N) (CONS (QUOTE NIL) B)) B))
+
+; The bound allows two ticks per processed name. It adds none while
+; waiting for a batch, one while processing a batch and two when both
+; the batch and the queue are empty.
+(defun KBT-P-LIMIT (XS C P)
+  (IF (CONSP XS)
+      (CONS (QUOTE NIL) (KBT-P-DOUBLE P))
+    (IF (CAR (CDR (CDR (CDR C))))
+        (KBT-P-DOUBLE P)
+      (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KBT-P-DOUBLE P))))))
+
+(defun KBT-P-BOUND (B S)
+  (IF (CONSP (CAR S))
+      (KRU-COVERS B (KBT-P-LIMIT (CAR (CAR S)) (CDR (CAR S)) (CAR (CDR S))))
+    (QUOTE T)))
+
+(defthm KBT-P-STEP
+  (IMPLIES
+    (KRU-COVERS B (KBT-P-LIMIT XS C P))
+    (KBT-P-BOUND (CONS (QUOTE NIL) B) (KSG-STEP XS C W PS NEEDED ACC DEPTH P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-P-ADVANCE
+  (IMPLIES
+    (KBT-P-BOUND B S)
+    (KBT-P-BOUND (CONS (QUOTE NIL) B) (KSG-ADVANCE S DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-P-WALK tracks the scheduler state and tick count together.
+(defun KBT-P-WALK (N S DEPTH B)
+  (IF (CONSP N)
+      (KBT-P-WALK (CDR N) (KSG-ADVANCE S DEPTH) DEPTH (CONS (QUOTE NIL) B))
+    (KBT-P-BOUND B S)))
+
+(defthm KBT-P-RUN
+  (IMPLIES
+    (KBT-P-BOUND B S)
+    (KBT-P-BOUND (KBT-P-TICKS N B) (KSG-RUN N S DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; While the run is pending, the number of steps is at most twice
+; the number of processed names plus one.
+(defthm KBT-P-PROGRESS
+  (IMPLIES
+    (IF (EQUAL S (KSG-RUN N (KSG-START J W PS) DEPTH)) (CONSP (CAR S)) (QUOTE NIL))
+    (KRU-COVERS (KBT-P-TICKS N (QUOTE (NIL)))
+               (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KBT-P-DOUBLE (CAR (CDR S)))))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,170 @@
+(in-package "ACL2")
+
+; The compiler uses lists as counters. The length of D in KSC-RUN limits
+; recursion depth, and the length of N in KSG-RUN limits scheduler steps.
+
+; KBT-DEEP tests whether D suffices to process X as an expression, or as
+; an argument list when M is true. It follows the recursive calls without
+; requiring X to be well formed.
+(defun KBT-DEEP (D M X)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH (KBT-DEEP (CDR D) (QUOTE NIL) (CAR X))
+                      (KBT-DEEP (CDR D) (QUOTE T) (CDR X))))
+        (IF (ATOM X)
+            (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH (KBT-DEEP (CDR D) (QUOTE NIL) (KB-TEST X))
+                          (KLV-BOTH (KBT-DEEP (CDR D) (QUOTE NIL) (KB-YES X))
+                                    (KBT-DEEP (CDR D) (QUOTE NIL) (KB-NO X))))
+              (IF (KLN-SUGAR X)
+                  (KBT-DEEP (CDR D) (QUOTE NIL) (KLN-EXPAND X))
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH (KBT-DEEP (CDR D) (QUOTE T) (CDR X))
+                              (KBT-DEEP (CDR D) (QUOTE NIL) (KB-YES (CAR X))))
+                  (KBT-DEEP (CDR D) (QUOTE T) (CDR X))))))))
+    (QUOTE NIL)))
+
+; KBT-TRIPLE adds three elements to D for each unit of N.
+(defun KBT-TRIPLE (N D)
+  (IF (ZP N)
+      D
+    (CONS (QUOTE NIL)
+          (CONS (QUOTE NIL)
+                (CONS (QUOTE NIL) (KBT-TRIPLE (BINARY-+ (QUOTE -1) N) D))))))
+
+; KBT-LIMIT allows three units per character of text and seven more.
+; The same bound serves for expression depth and scheduler steps.
+(defun KBT-LIMIT (S)
+  (KBT-TRIPLE (LENGTH S) (QUOTE (NIL NIL NIL NIL NIL NIL NIL))))
+
+; KBT-PAY adds three elements to D for each pair in X. This allowance
+; covers the nested CONS calls in the expansion of an MV form.
+(defun KBT-PAY (X D)
+  (IF (CONSP X)
+      (CONS (QUOTE NIL)
+            (CONS (QUOTE NIL)
+                  (CONS (QUOTE NIL)
+                        (KBT-PAY (CAR X) (KBT-PAY (CDR X) D)))))
+    D))
+
+; KBT-THREE shortens three counters together until A runs out.
+(defun KBT-THREE (A B C)
+  (IF (CONSP A)
+      (KBT-THREE (CDR A) (CDR B) (CDR C))
+    (CONS B C)))
+
+(defthm KBT-BETWEEN
+  (IMPLIES (IF (KRU-COVERS A B) (KRU-COVERS B C) (QUOTE NIL))
+           (KRU-COVERS A C))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-LONGER
+  (IMPLIES (KRU-COVERS A B) (KRU-COVERS A (CONS X B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-PAY-KEEPS
+  (KRU-COVERS D (KBT-PAY X D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KBT-PAY-BOTH (X D G)
+  (IF (CONSP X)
+      (CONS (KBT-PAY-BOTH (CAR X) (KBT-PAY (CDR X) D) (KBT-PAY (CDR X) G))
+            (KBT-PAY-BOTH (CDR X) D G))
+    (CONS D G)))
+
+(defthm KBT-PAY-COVERS
+  (IMPLIES (KRU-COVERS D G)
+           (KRU-COVERS (KBT-PAY X D) (KBT-PAY X G)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-PAY-ONE
+  (EQUAL (KBT-PAY X (CONS (QUOTE NIL) D))
+         (CONS (QUOTE NIL) (KBT-PAY X D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-BESIDE follows each possible recursive call of KBT-DEEP with two
+; counters so that induction can compare the depths they allow.
+(defun KBT-BESIDE (D G M X)
+  (IF (CONSP D)
+      (CONS M
+        (CONS (KBT-BESIDE (CDR D) (CDR G) (QUOTE NIL) (CAR X))
+          (CONS (KBT-BESIDE (CDR D) (CDR G) (QUOTE T) (CDR X))
+            (CONS (KBT-BESIDE (CDR D) (CDR G) (QUOTE NIL) (KB-TEST X))
+              (CONS (KBT-BESIDE (CDR D) (CDR G) (QUOTE NIL) (KB-YES X))
+                (CONS (KBT-BESIDE (CDR D) (CDR G) (QUOTE NIL) (KB-NO X))
+                  (CONS (KBT-BESIDE (CDR D) (CDR G) (QUOTE NIL) (KLN-EXPAND X))
+                    (KBT-BESIDE (CDR D) (CDR G) (QUOTE NIL) (KB-YES (CAR X))))))))))
+    (CONS G X)))
+
+; If D suffices for X, any counter at least as long also suffices.
+(defthm KBT-WIDER
+  (IMPLIES (IF (KRU-COVERS D G) (KBT-DEEP D M X) (QUOTE NIL))
+           (KBT-DEEP G M X))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-FITS tests whether one unit plus three per pair suffices for X
+; as an expression, as an argument list and as the values of an MV form.
+(defun KBT-FITS (X)
+  (IF (KBT-DEEP (KBT-PAY X (QUOTE (NIL))) (QUOTE NIL) X)
+      (IF (KBT-DEEP (KBT-PAY X (QUOTE (NIL))) (QUOTE T) X)
+          (KBT-DEEP (KBT-PAY X (QUOTE (NIL))) (QUOTE NIL) (KC-VALUES X))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KBT-ALL-FIT (X)
+  (IF (CONSP X)
+      (IF (KBT-FITS X)
+          (IF (KBT-ALL-FIT (CAR X)) (KBT-ALL-FIT (CDR X)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; MV-LET supplies one call of MV-NTH per variable in XS. Four levels
+; suffice for each such call.
+(defun KBT-ALONG (XS I D)
+  (IF (CONSP XS)
+      (KBT-ALONG (CDR XS) (BINARY-+ (QUOTE 1) I) (CDR D))
+    (CONS I D)))
+
+(defthm KBT-PROJECT
+  (IMPLIES (KRU-COVERS (KBT-PAY XS (QUOTE (NIL NIL NIL NIL))) D)
+           (KBT-DEEP D (QUOTE T) (KC-PROJECT XS I)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-EVERY
+  (KBT-ALL-FIT X)
+  KEYWORD::RULE-CLASSES NIL)
+
+; One unit plus three per pair bounds the depth required for X.
+(defthm KBT-DEPTH
+  (IMPLIES (KRU-COVERS (KBT-PAY X (QUOTE (NIL))) D)
+           (KBT-DEEP D (QUOTE NIL) X))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each part of a pair costs at most as much as the pair.
+(defthm KBT-PAY-CAR
+  (IMPLIES (CONSP X) (KRU-COVERS (KBT-PAY (CAR X) (QUOTE (NIL))) (KBT-PAY X (QUOTE (NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-PAY-CDR
+  (IMPLIES (CONSP X) (KRU-COVERS (KBT-PAY (CDR X) (QUOTE (NIL))) (KBT-PAY X (QUOTE (NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-PAY-FIRST
+  (IMPLIES (CONSP X)
+           (KRU-COVERS (CONS (QUOTE NIL) (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KBT-PAY (CAR X) (QUOTE (NIL))))))
+                       (KBT-PAY X (QUOTE (NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The recognizer generated by DEFSTOBJ compares its argument X with NIL.
+(defthm KBT-DEEP-TEST
+  (IMPLIES
+    (KRU-COVERS (CONS (QUOTE NIL) (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KBT-PAY X (QUOTE (NIL)))))) D)
+    (KBT-DEEP D (QUOTE NIL)
+              (CONS (QUOTE "COMMON-LISP::EQUAL")
+                    (CONS X (QUOTE (("COMMON-LISP::QUOTE" "COMMON-LISP::NIL")))))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,52 @@
+(in-package "ACL2")
+
+; KQA-GRAPH checks every entry by direct computation. In particular
+; two entries with the same key cannot give distinct values.
+(defun KQA-GRAPH (Q P)
+  (IF (CONSP Q)
+      (IF (EQUAL (KQA-ANSWER (CAR (CAR Q)) P) (KQA-RETURN (CDR (CAR Q))))
+          (KQA-GRAPH (CDR Q) P)
+        (QUOTE NIL))
+    (EQUAL Q (QUOTE NIL))))
+
+(defun KQA-LEAF (K P)
+  (IF (CONSP (KQA-ANSWER K P))
+      (CONS (CONS K (CDR (KQA-ANSWER K P))) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KQA-SUB (A Q)
+  (IF (CONSP A)
+      (IF (KTO-HIT (CAR (CAR A)) Q) (KQA-SUB (CDR A) Q) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KQA-ORACLE
+  (IMPLIES (KQA-GRAPH Q P) (KCU-ORACLE Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-HIT
+  (IMPLIES
+    (IF (KQA-GRAPH Q P) (KTO-HIT K Q) (QUOTE NIL))
+    (EQUAL (KQA-ANSWER K P) (KQA-RETURN (KS-FIND K Q))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-LEFT
+  (IMPLIES (KQA-SUB (BINARY-APPEND A B) Q) (KQA-SUB A Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-RIGHT
+  (IMPLIES (KQA-SUB (BINARY-APPEND A B) Q) (KQA-SUB B Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-SELF
+  (KQA-SUB Q Q)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-JOIN
+  (IMPLIES
+    (IF (KQA-GRAPH A P) (KQA-GRAPH B P) (QUOTE NIL))
+    (KQA-GRAPH (BINARY-APPEND A B) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-FACT
+  (KQA-GRAPH (KQA-LEAF K P) P)
+  KEYWORD::RULE-CLASSES NIL)

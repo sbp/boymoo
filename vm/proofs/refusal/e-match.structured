@@ -1,0 +1,171 @@
+(in-package "ACL2")
+
+(lemma khe-scalar
+  (implies (klt-ready n h pc o)
+           (klc-good nil tail (klg-gen nil x n h tail pc) h pc b o
+                     (kue-check nil x (klr-env n b) o)))
+  (assume ready (klt-ready n h pc o))
+  (have ok (klc-good (if nil t nil) (if nil nil tail)
+                     (klg-gen nil x n h tail pc) h pc b o
+                     (kue-check (if nil t nil) x (klr-env n b) o))
+    :by (klg-correct ready))
+  (show (klc-good nil tail (klg-gen nil x n h tail pc) h pc b o
+                  (kue-check nil x (klr-env n b) o)) :by ok))
+
+(lemma khe-vector
+  (implies (klt-ready n h pc o)
+           (klc-good t nil (klg-gen t x n h nil pc) h pc b o
+                     (kue-check t x (klr-env n b) o)))
+  (assume ready (klt-ready n h pc o))
+  (have ok (klc-good (if t t nil) (if t nil nil)
+                     (klg-gen t x n h nil pc) h pc b o
+                     (kue-check (if t t nil) x (klr-env n b) o))
+    :by (klg-correct ready))
+  (show (klc-good t nil (klg-gen t x n h nil pc) h pc b o
+                  (kue-check t x (klr-env n b) o)) :by ok))
+
+(lemma khe-more
+  (implies (and (klr-safe n h)
+                (klc-good nil nil r h pc b o (kue-check nil u (klr-env n b) o))
+                (equal w (khe-select (kud-source t x (klr-env n (klc-out r pc b o)) o))))
+           (if (kud-source nil u (klr-env n b) o) t
+             (equal w (khe-select (kud-source t x (klr-env n b) o)))))
+  (assume safe (klr-safe n h)
+          one (klc-good nil nil r h pc b o (kue-check nil u (klr-env n b) o))
+          two (equal w (khe-select (kud-source t x (klr-env n (klc-out r pc b o)) o))))
+  (abbrev ?e (klr-env n b) ?k (kud-source nil u ?e o) ?a (kue-check nil u ?e o)
+          ?g (if ?k t (equal w (khe-select (kud-source t x ?e o)))))
+  (cases
+    (case ?k (show ?g :by (:prop)))
+    (case (not ?k)
+      (have yes (consp ?a) :by khe-ok)
+      (have same (equal (klr-env n (klc-out r pc b o)) ?e)
+        :by ((:instance klt-lexical (m nil) (h h) (a ?a)) one safe yes))
+      (show ?g :by (calc ?g = (same two "equal-same") t)))))
+
+(lemma khe-actuals
+  (implies (and (klc-good t nil r h pc b o (kue-check t x e o))
+                (not (kud-source t x e o)))
+           (equal (klr-args (klc-s r) (klc-out r pc b o)) (kdf-direct t x e o)))
+  (assume one (klc-good t nil r h pc b o (kue-check t x e o))
+          clear (not (kud-source t x e o)))
+  (abbrev ?a (kue-check t x e o))
+  (have yes (consp ?a) :by (khe-ok clear))
+  (calc (klr-args (klc-s r) (klc-out r pc b o))
+        = ((:instance klt-args (h h)) one yes) (cdr ?a)
+        = (khe-direct clear) (kdf-direct t x e o)))
+
+(lemma khe-call-match
+  (implies (klc-good t nil r h pc b o (kue-check t x e o))
+           (if (kud-source t x e o) t
+             (equal (khe-run (klg-call f (klc-s r) h tail) (klc-end r pc) (klc-out r pc b o) o)
+                    (khe-select (kud-missing (cons f (kdf-direct t x e o)) o)))))
+  (assume one (klc-good t nil r h pc b o (kue-check t x e o)))
+  (abbrev ?b (klc-out r pc b o) ?k (kud-source t x e o)
+          ?g (if ?k t
+               (equal (khe-run (klg-call f (klc-s r) h tail) (klc-end r pc) ?b o)
+                      (khe-select (kud-missing (cons f (kdf-direct t x e o)) o)))))
+  (cases
+    (case ?k (show ?g :by (:prop)))
+    (case (not ?k)
+      (have args (equal (klr-args (klc-s r) ?b) (kdf-direct t x e o))
+        :by ((:instance khe-actuals (h h)) one))
+      (have eq (equal (khe-run (klg-call f (klc-s r) h tail) (klc-end r pc) ?b o)
+                      (khe-select (kud-missing (cons f (kdf-direct t x e o)) o)))
+        :by (calc (khe-run (klg-call f (klc-s r) h tail) (klc-end r pc) ?b o)
+                  = khe-call (khe-select (khe-key f (klc-s r) ?b o))
+                  = (khe-key args) (khe-select (kud-missing (cons f (kdf-direct t x e o)) o))))
+      (show ?g :by (:prop eq)))))
+
+(lemma khe-scope-match
+  (implies (and (klr-safe n h)
+                (klc-good t nil r h pc b o (kue-check t u (klr-env n b) o))
+                (equal w (khe-select (kud-source nil x
+                                       (klr-env (kc-bind vars (klc-s r) n) (klc-out r pc b o)) o))))
+           (if (kud-source t u (klr-env n b) o) t
+             (equal w (khe-select (kud-source nil x (kl-bind vars (kdf-direct t u (klr-env n b) o)
+                                                             (klr-env n b)) o)))))
+  (assume safe (klr-safe n h)
+          one (klc-good t nil r h pc b o (kue-check t u (klr-env n b) o))
+          two (equal w (khe-select (kud-source nil x
+                                     (klr-env (kc-bind vars (klc-s r) n) (klc-out r pc b o)) o))))
+  (abbrev ?e (klr-env n b) ?b (klc-out r pc b o) ?k (kud-source t u ?e o)
+          ?a (kue-check t u ?e o)
+          ?g (if ?k t (equal w (khe-select (kud-source nil x (kl-bind vars (kdf-direct t u ?e o) ?e) o)))))
+  (cases
+    (case ?k (show ?g :by (:prop)))
+    (case (not ?k)
+      (have yes (consp ?a) :by khe-ok)
+      (have same (equal (klr-env n ?b) ?e)
+        :by ((:instance klt-lexical (m t) (h h) (a ?a)) one safe yes))
+      (have args (equal (klr-args (klc-s r) ?b) (kdf-direct t u ?e o))
+        :by ((:instance khe-actuals (h h)) one))
+      (show ?g :by (calc ?g = (two klr-bind args same "equal-same") t)))))
+
+(lemma khe-test-value
+  (implies (and (klc-good nil nil r h pc b o (kue-check nil x e o))
+                (not (kud-source nil x e o)))
+           (equal (klr-read (klc-s r) (klc-out r pc b o)) (kdf-direct nil x e o)))
+  (assume one (klc-good nil nil r h pc b o (kue-check nil x e o))
+          clear (not (kud-source nil x e o)))
+  (abbrev ?a (kue-check nil x e o) ?v (klr-read (klc-s r) (klc-out r pc b o)))
+  (have yes (consp ?a) :by (khe-ok clear))
+  (have match (if (consp ?a) (equal ?v (cdr ?a)) t)
+    :by ((:instance klm-scalar (h h)) one))
+  (calc ?v = (yes match) (cdr ?a) = (khe-direct clear) (kdf-direct nil x e o)))
+
+(lemma khe-select-choice
+  (equal (kud-select u (khe-select v) (khe-select w))
+         (khe-select (kud-select u v w)))
+  (abbrev ?g (equal (kud-select u (khe-select v) (khe-select w)) (khe-select (kud-select u v w))))
+  (cases
+    (case u (show ?g :by kud-select))
+    (case (not u) (show ?g :by kud-select))))
+
+(lemma khe-path-match
+  (implies (and (klr-safe n h)
+                (klc-good nil nil r h pc b o (kue-check nil (kb-test x) (klr-env n b) o))
+                (equal w
+                       (kud-select (klr-read (klc-s r) (klc-out r pc b o))
+                                   (khe-select (kud-source nil (kb-yes x)
+                                                            (klr-env n (klc-out r pc b o)) o))
+                                   (khe-select (kud-source nil (kb-no x)
+                                                            (klr-env n (klc-out r pc b o)) o)))))
+           (if (kud-source nil (kb-test x) (klr-env n b) o) t
+             (equal w (khe-select (kud-select (kdf-direct nil (kb-test x) (klr-env n b) o)
+                                               (kud-source nil (kb-yes x) (klr-env n b) o)
+                                               (kud-source nil (kb-no x) (klr-env n b) o))))))
+  (assume safe (klr-safe n h)
+          one (klc-good nil nil r h pc b o (kue-check nil (kb-test x) (klr-env n b) o))
+          two (equal w
+                     (kud-select (klr-read (klc-s r) (klc-out r pc b o))
+                                 (khe-select (kud-source nil (kb-yes x)
+                                                          (klr-env n (klc-out r pc b o)) o))
+                                 (khe-select (kud-source nil (kb-no x)
+                                                          (klr-env n (klc-out r pc b o)) o)))))
+  (abbrev ?e (klr-env n b) ?b (klc-out r pc b o) ?k (kud-source nil (kb-test x) ?e o)
+          ?a (kue-check nil (kb-test x) ?e o) ?v (kdf-direct nil (kb-test x) ?e o)
+          ?yes (kud-source nil (kb-yes x) ?e o) ?no (kud-source nil (kb-no x) ?e o)
+          ?g (if ?k t (equal w (khe-select (kud-select ?v ?yes ?no)))))
+  (cases
+    (case ?k (show ?g :by (:prop)))
+    (case (not ?k)
+      (have yes (consp ?a) :by khe-ok)
+      (have same (equal (klr-env n ?b) ?e)
+        :by ((:instance klt-lexical (m nil) (h h) (a ?a)) one safe yes))
+      (have val (equal (klr-read (klc-s r) ?b) ?v)
+        :by ((:instance khe-test-value (h h)) one))
+      (show ?g :by (calc ?g = (two val same khe-select-choice "equal-same") t)))))
+
+(lemma khe-center
+  (implies (klc-good nil tail y h (klg-start r pc) b o u)
+           (equal (khe-run (klg-choice s h tail (klg-start r pc) y z) (klc-end r pc) b o)
+                  (kud-select (klr-read s b)
+                              (khe-run y (klg-start r pc) b o)
+                              (khe-run z (klg-other (klg-start r pc) y tail) b o))))
+  (assume ok (klc-good nil tail y h (klg-start r pc) b o u))
+  (abbrev ?i (klg-start r pc) ?p (klc-end r pc))
+  (have good (klc-good nil tail y h (+ 1 ?p) b o u) :by (ok klg-start))
+  (show (equal (khe-run (klg-choice s h tail ?i y z) ?p b o)
+               (kud-select (klr-read s b) (khe-run y ?i b o) (khe-run z (klg-other ?i y tail) b o)))
+    :by ((:instance khe-choice (u u)) klg-start good)))

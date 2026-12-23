@@ -1,0 +1,56 @@
+; The test stream contains a little-endian source length, the source,
+; and preorder records. Zero opens a list. One closes it and supplies
+; its end offset. Two supplies a leaf offset and a length-prefixed name.
+(in-package "ACL2")
+
+(defun KRY-U16 (X I)
+  (BINARY-+ (CHAR-CODE (CHAR X I))
+    (BINARY-* (QUOTE 256) (CHAR-CODE (CHAR X (BINARY-+ (QUOTE 1) I))))))
+
+(defun KRY-U32 (X I)
+  (BINARY-+ (KRY-U16 X I) (BINARY-* (QUOTE 65536) (KRY-U16 X (BINARY-+ (QUOTE 2) I)))))
+
+(defun KRY-OPEN (W J)
+  ((LAMBDA (NODES J)
+     (CONS (KRT-NODES NODES) (CONS J (CONS NODES (QUOTE NIL)))))
+   (REVERSE W) J))
+
+(defun KRY-LOAD (X I STACK W)
+  (DECLARE (XARGS KEYWORD::MODE KEYWORD::PROGRAM))
+  (IF (< I (LENGTH X))
+      (IF (EQUAL (CHAR-CODE (CHAR X I)) (QUOTE 0))
+          (KRY-LOAD X (BINARY-+ (QUOTE 1) I) (CONS W STACK) (QUOTE NIL))
+        (IF (EQUAL (CHAR-CODE (CHAR X I)) (QUOTE 1))
+            (KRY-LOAD X (BINARY-+ (QUOTE 5) I) (CDR STACK)
+              (CONS (KRY-OPEN W (KRY-U32 X (BINARY-+ (QUOTE 1) I))) (CAR STACK)))
+          ((LAMBDA (J K X STACK W I)
+             (KRY-LOAD X K STACK
+               (CONS (CONS (SUBSEQ X (BINARY-+ (QUOTE 9) I) K) (CONS J (QUOTE NIL))) W)))
+           (KRY-U32 X (BINARY-+ (QUOTE 1) I))
+           (BINARY-+ (BINARY-+ (QUOTE 9) I) (KRY-U32 X (BINARY-+ (QUOTE 5) I)))
+           X STACK W I)))
+    (REVERSE W)))
+
+; Query the actual entry, retaining the attachment list and packages.
+(defun KRY-AGREE (W RESULT)
+  ((LAMBDA (KEY W RESULT)
+     (EQUAL (KRE-OBSERVE KEY RESULT)
+            (KRE-RESULT KEY (KRT-NODES W)
+                        (QUOTE NIL) (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN"))))
+   (CAR (CDR (CDR RESULT))) W RESULT))
+
+(defun KRY-TEST (S W)
+  (IF (KRG-DOCUMENT W S (QUOTE 0) (QUOTE NIL) (QUOTE NIL))
+      (IF (KRY-AGREE W (KC-EVENTS S (QUOTE 0) (QUOTE NIL) (QUOTE NIL)
+                                    (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+          (QUOTE "ok")
+        (QUOTE "world"))
+    (QUOTE "syntax")))
+
+(defun KRY-MAIN (X)
+  ((LAMBDA (X I)
+     (KRY-TEST (SUBSEQ X (QUOTE 4) I) (KRY-LOAD X I (QUOTE NIL) (QUOTE NIL))))
+   X (BINARY-+ (QUOTE 4) (KRY-U32 X (QUOTE 0)))))
+
+(table BOYMOO-PROGRAM KEYWORD::ENTRY (QUOTE KRY-MAIN))
+(table BOYMOO-PROGRAM KEYWORD::TARGET KEYWORD::X64)

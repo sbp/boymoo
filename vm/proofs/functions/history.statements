@@ -1,0 +1,49 @@
+(in-package "ACL2")
+
+; The history is computed from the scheduler inputs. It does not
+; inspect the serialized module or read the function accumulator.
+(defun KFI-NEXT (S DEPTH H)
+  (IF (CONSP (CAR S))
+      (KFI-ADD (CAR (CAR S)) (CDR (CAR S)) (CAR (CDR (CDR S)))
+               (CAR (CDR (CDR (CDR (CDR S))))) DEPTH H)
+    H))
+
+(defun KFI-VALID (S DEPTH)
+  (IF (CONSP (CAR S))
+      (KFI-OK (CAR (CAR S)) (CDR (CAR S)) (CAR (CDR (CDR S))) DEPTH)
+    (QUOTE T)))
+
+(defun KFI-STEPS (N S DEPTH)
+  (IF (CONSP N)
+      (IF (KFI-VALID S DEPTH)
+          (KFI-STEPS (CDR N) (KSG-ADVANCE S DEPTH) DEPTH)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KFI-HISTORY (N S DEPTH H)
+  (IF (CONSP N)
+      (KFI-HISTORY (CDR N) (KSG-ADVANCE S DEPTH) DEPTH (KFI-NEXT S DEPTH H))
+    H))
+
+(defthm KFI-ADVANCE
+  (IMPLIES
+   (IF (KFI-MATCH S H) (KFI-VALID S DEPTH) (QUOTE NIL))
+   (KFI-MATCH (KSG-ADVANCE S DEPTH) (KFI-NEXT S DEPTH H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFI-ITERATE
+  (IMPLIES
+   (IF (KFI-MATCH S H) (KFI-STEPS N S DEPTH) (QUOTE NIL))
+   (KFI-MATCH (KSG-RUN N S DEPTH) (KFI-HISTORY N S DEPTH H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KFI-LOG (N J W PS DEPTH)
+  (KFI-HISTORY N (KSG-START J W PS) DEPTH (QUOTE NIL)))
+
+(defthm KFI-IMAGE
+  (IMPLIES
+   (IF (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH)
+              (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+       (KFI-STEPS N (KSG-START J W PS) DEPTH) (QUOTE NIL))
+   (KFI-SYNC P ACC (KFI-LOG N J W PS DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)

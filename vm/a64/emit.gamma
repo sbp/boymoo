@@ -1,0 +1,961 @@
+# Translate a module to AArch64 and link it with the Gamma runtime, as an
+# ELF executable for Linux or as a signed Mach-O executable for macOS.
+# The input is the runtime and then the module.
+#
+# X28 is the arena base, X27 the address of the branch vector and X26
+# that of the register file. X25 is the free offset, X24 the step count,
+# X23 the peak and X22 the collection threshold. X21 is the stack base
+# address plus the heap base offset, X20 the heap limit and X19 the stack
+# limit. X15 is the return address. X0 to X17 without it are temporary.
+# X17 holds a displacement or an amount that does not fit its instruction.
+global pc
+global filesize
+global locals
+global mac
+global vector
+global datacode
+global gatecode
+global exhausted
+global finishing
+global spilling
+global pending
+global computing
+global comparing
+
+# What the shared text on routines needs to know: the first four bytes of
+# a procedure and a trap.
+const prologue = 0xd10283ff
+const filler = 0
+
+# PC is an offset in the executable, which is built at TEXT. Pages of
+# the file are pages of memory, so offsets also serve for page addresses.
+proc field x
+    p = text + pc
+    if p + 4 > work
+        stop 3
+    end
+    e = put32(p, x)
+    pc = pc + 4
+end
+
+# WORD reads from a multiple of eight. The 32 bits at P, a multiple of
+# four, are in its low or its high half.
+proc get32 p
+    return (word(p & -8) >> (8 * (p & 4))) & 0xffffffff
+end
+
+# Forward branches wait in a list of pairs, a label and a position. The
+# labels are local to one instruction and are small numbers.
+const atslow = 1
+const atend = 2
+const atnext = 3
+const atelse = 4
+
+proc wait label, at
+    p = pending
+    while word(p)
+        p = p + 16
+    end
+    store p, label
+    store p + 8, at
+    store p + 16, 0
+end
+
+# The displacement N of the branch or address instruction at AT.
+proc reach at, n
+    p = text + at
+    x = get32(p)
+    k = (x >> 24) & 127
+    if (k & 31) == 16
+        x = x | ((n & 3) << 29) | (((n >> 2) & 0x7ffff) << 5)
+    else
+        if n & 3
+            stop 2
+        end
+        limit = 0x8000000
+        if k != 20
+            limit = 0x100000
+            if (k & 126) == 54
+                limit = 0x8000
+            end
+        end
+        if (n < -limit) | (n >= limit)
+            stop 2
+        end
+        n = (n >> 2) & ((limit >> 1) - 1)
+        if k != 20
+            n = n << 5
+        end
+        x = x | n
+    end
+    save = pc
+    pc = at
+    e = field(x)
+    pc = save
+end
+
+proc land label
+    p = pending
+    q = p
+    while word(p)
+        if word(p) == label
+            e = reach(word(p + 8), pc - word(p + 8))
+        else
+            store q, word(p)
+            store q + 8, word(p + 8)
+            q = q + 16
+        end
+        p = p + 16
+    end
+    store q, 0
+end
+
+proc go to
+    at = pc
+    e = field(0x14000000)
+    return reach(at, to - at)
+end
+
+# A branch that leaves its return address in X30.
+proc visit to
+    at = pc
+    e = field(0x94000000)
+    return reach(at, to - at)
+end
+
+proc leap label
+    e = wait(label, pc)
+    return field(0x14000000)
+end
+
+# Condition codes of the branch, selection and comparison instructions.
+const eq = 0
+const ne = 1
+const hs = 2
+const lo = 3
+const vs = 6
+const vc = 7
+const hi = 8
+const ls = 9
+const lt = 11
+const gt = 12
+const le = 13
+
+proc when cc, label
+    e = wait(label, pc)
+    return field(0x54000000 | cc)
+end
+
+# A branch to LABEL unless bit zero of register X is set.
+proc odd x, label
+    e = wait(label, pc)
+    return field(0x36000000 | x)
+end
+
+# OP with registers D, X and Y, or with an unsigned amount of 12 bits.
+proc rr op, d, x, y
+    return field(op | d | (x << 5) | (y << 16))
+end
+
+proc ri op, d, x, n
+    if (n < 0) | (n > 4095)
+        stop 2
+    end
+    return field(op | d | (x << 5) | (n << 10))
+end
+
+const addi = 0x91000000
+const subi = 0xd1000000
+const addsi = 0xb1000000
+const subsi = 0xf1000000
+const addr = 0x8b000000
+const subr = 0xcb000000
+const addsr = 0xab000000
+const subsr = 0xeb000000
+const orr = 0xaa000000
+const eor = 0xca000000
+const ldr = 0xf9400000
+const str = 0xf9000000
+const ldrr = 0xf8606800
+const strr = 0xf8206800
+const ldp = 0xa9400000
+const stp = 0xa9000000
+const leave = 0xd65f03c0
+const exit = 0xd65f01e0
+const br16 = 0xd61f0200
+
+proc movz d, n, half
+    return field(0xd2800000 | d | (n << 5) | (half << 21))
+end
+
+proc compare x, n
+    return ri(subsi, 31, x, n)
+end
+
+# The low K bits of X.
+proc bits d, x, k
+    return field(0x92400000 | d | (x << 5) | ((k - 1) << 10))
+end
+
+proc testbits x, k
+    return field(0xf240001f | (x << 5) | ((k - 1) << 10))
+end
+
+proc lsl3 d, x
+    return field(0xd37df000 | d | (x << 5))
+end
+
+proc lsr d, x, n
+    return field(0xd340fc00 | d | (x << 5) | (n << 16))
+end
+
+proc asr d, x, n
+    return field(0x9340fc00 | d | (x << 5) | (n << 16))
+end
+
+# D is X if CC holds and Y otherwise.
+proc select d, x, y, cc
+    return field(0x9a800000 | d | (x << 5) | (y << 16) | (cc << 12))
+end
+
+# D is one if CC holds and zero otherwise.
+proc set d, cc
+    return field(0x9a9f07e0 | d | ((cc ^ 1) << 12))
+end
+
+proc truth cc
+    e = set(0, cc)
+    return lsl3(0, 0)
+end
+
+proc two op, a, b, x, n
+    return field(op | a | (x << 5) | (b << 10) | (((n >> 3) & 127) << 15))
+end
+
+proc fixed d, x
+    if (x < 0) & (x >= -65536)
+        return field(0x92800000 | d | (((-1 - x) & 65535) << 5))
+    end
+    e = movz(d, x & 65535, 0)
+    half = 1
+    while half < 4
+        x = x >> 16
+        if x & 65535
+            e = field(0xf2800000 | d | ((x & 65535) << 5) | (half << 21))
+        end
+        half = half + 1
+    end
+end
+
+# A register slot or a constant slot is an index of eight-byte words.
+proc slot write, reg, baseptr, index
+    if index < 0
+        stop 2
+    end
+    op = ldr
+    if write
+        op = str
+    end
+    if index < 4096
+        return ri(op, reg, baseptr, index)
+    end
+    e = fixed(17, 8 * index)
+    op = ldrr
+    if write
+        op = strr
+    end
+    return rr(op, reg, baseptr, 17)
+end
+
+proc add d, x, n
+    if n < 4096
+        return ri(addi, d, x, n)
+    end
+    e = fixed(17, n)
+    return rr(addr, d, x, 17)
+end
+
+proc sub d, x, n
+    if n < 4096
+        return ri(subi, d, x, n)
+    end
+    e = fixed(17, n)
+    return rr(subr, d, x, 17)
+end
+
+proc fetch reg, x
+    if x < 0
+        return fixed(reg, value(-x - 1))
+    end
+    if x >= locals
+        stop 2
+    end
+    return slot(0, reg, 26, x)
+end
+
+proc dest d
+    if (d < 0) | (d >= locals)
+        stop 2
+    end
+    return slot(1, 0, 26, d)
+end
+
+# ADRP and ADD give the address of the position TO.
+proc far d, to
+    n = (to >> 12) - (pc >> 12)
+    e = field(0x90000000 | d | ((n & 3) << 29) | (((n >> 2) & 0x7ffff) << 5))
+    return ri(addi, d, d, to & 4095)
+end
+
+# The branch at AT, an address in TEXT, goes to the address TO.
+proc link at, to
+    return reach(at - text, to - at)
+end
+
+# The gate replaces the reserved first procedure of the runtime. Requests
+# zero and one read and write, two installs the initialized tables, and any
+# other enters the compiled program at that offset of the branch vector.
+proc gatebody count
+    gatecode = pc
+    e = compare(0, 2)
+    e = when(eq, atend)
+    e = when(hi, atelse)
+    e = two(ldp, 2, 1, 28, 0)
+    e = rr(addr, 1, 1, 28)
+    if mac
+        e = ri(addi, 16, 0, 3)
+        e = field(0xd4001001)
+        e = when(lo, atnext)
+        e = rr(subr, 0, 31, 0)
+    else
+        e = ri(addi, 8, 0, 63)
+        e = field(0xd4000001)
+    end
+    e = land(atnext)
+    e = field(leave)
+    e = land(atend)
+    e = far(1, datacode)
+    e = fixed(2, payload)
+    e = fixed(3, count)
+    e = rr(addr, 2, 2, 28)
+    loop = pc
+    e = ri(ldr, 4, 1, 0)
+    e = ri(str, 4, 2, 0)
+    e = ri(addi, 1, 1, 8)
+    e = ri(addi, 2, 2, 8)
+    e = ri(subsi, 3, 3, 8)
+    at = pc
+    e = field(0x54000000 | ne)
+    e = reach(at, loop - at)
+    e = movz(0, 0, 0)
+    e = field(leave)
+    e = land(atelse)
+    e = rr(orr, 15, 31, 30)
+    e = far(27, vector)
+    e = two(ldp, 16, 26, 28, 16)
+    e = rr(addr, 26, 26, 28)
+    e = two(ldp, 25, 24, 28, 32)
+    e = two(ldp, 23, 22, 28, 48)
+    e = two(ldp, 21, 20, 28, 64)
+    e = rr(addr, 21, 21, 28)
+    e = movz(19, stack >> 16, 1)
+    e = rr(addr, 21, 21, 19)
+    e = movz(19, topmost >> 16, 1)
+    e = rr(addr, 19, 19, 28)
+    e = rr(addr, 16, 27, 16)
+    e = field(br16)
+    exhausted = pc
+    e = movz(0, 1, 0)
+    e = field(exit)
+    finishing = pc
+    e = ri(str, 0, 28, 10)
+    e = movz(0, 0, 0)
+    e = leap(atend)
+    # For an equality and for an operation of arithmetic that needs the
+    # runtime. Both can end in the code after this, with the row in X0.
+    comparing = pc
+    computing = pc + 92
+    at = text + pc
+    pc = write(at, "030001aa830208378303008b8403018b668440f8878440f8c21c40925f3800f1441856fa81010054df0007eb01010054c6fc48d3678440f8888440f8ff0008eb61000054c60400f161ffff54e2179f9ac0035fd6e00305aa9e0000148e03008bc21d40f98203028b420840f9420f028b420015cb4200198b5f0017eb5780979a991300f9835740f98303038bc18141a93f0000f124a081da45a3839aa17864f81f0000f104a080da45a3839aa07864f8c20540f95f0800f100149f9aea0300aae00301aa5b0000946b0e00b5e30306aae40307aae50308aae0030aaa55000094ab0d00b55f1800f100070054880100545f0800f1c8050054a0000054c60003abe70004ba0801059a0a000014c60003ebe70004fa080105da060000145f2000f1a0030054c60003cae70004ca080105cac9fc7f933ff986eb200147fa200148fa81000054200080d20004068b5700001409fd7f93490000942b6300917f0114eb009940fa810900548c03198b869d00a9e00319aac34180d2630c09cb670000b5630004d16b2100d1830100f98b1300f9460000147f0006eb9f0007fabf0008fae0a79f9a00f07dd340000014840005aae70008aa840007aae40600b5677cc69b667c069bdbffff176a060036090880d2290106cb3ffd02f1e8050054ff0fbda9e41701a9e51300f92bfd46d3eb6f2b8b661d40a9680940f9ffc300910b0105caab04f8b7eb0329aae3f87fd36320cb9ac624c99ac60003aa03f97fd36320cb9ae724c99ae70003aa0829c99ac1ffff1706fc419307fc7f9308fc7f930b0080d2800200372b0080d21f0840f2040848fa0d02005409001c8b269d40a9280140f909114493080d098b083904f1e703879a0bf97792080080d2c60009cae70009ca080109cac60009ebe70009fa080109dac0035fd6e0030aaae10f1ef8e20b00f900000094ff830091c20940f9407b22f8991340f9d02140f97003108bc0011ccb000400913f0316eb4200005400021fd6") # entry
+    e = link(at + 672, procedure(-21)) # arithmetic
+    pc = pc - text
+    e = land(atend)
+    spilling = pc
+    e = rr(subr, 26, 26, 28)
+    e = ri(str, 26, 28, 3)
+    e = two(stp, 25, 24, 28, 32)
+    e = ri(str, 23, 28, 6)
+    e = field(exit)
+end
+
+# Sample just before a decrease in the stack or before termination.
+proc high unused
+    e = rr(subr, 2, 26, 21)
+    e = rr(addr, 2, 2, 25)
+    e = add(2, 2, 8 * locals)
+    e = rr(subsr, 31, 2, 23)
+    return select(23, 2, 23, hi)
+end
+
+# Leave for host exhaustion unless CC holds.
+proc unless cc
+    e = when(cc, atnext)
+    e = go(exhausted)
+    return land(atnext)
+end
+
+proc charge n
+    if n < 4096
+        e = ri(addsi, 24, 24, n)
+    else
+        e = fixed(17, n)
+        e = rr(addsr, 24, 24, 17)
+    end
+    return unless(vc)
+end
+
+proc defer row
+    e = fixed(0, row)
+    return go(spilling)
+end
+
+# Clear every spare register on entry, including entry by a tail call.
+proc clear arity
+    if locals - arity >= 12
+        e = add(2, 26, 8 * arity)
+        e = fixed(3, locals - arity)
+        e = ri(str, 31, 2, 0)
+        e = ri(addi, 2, 2, 8)
+        e = ri(subsi, 3, 3, 1)
+        at = pc
+        e = field(0x54000000 | ne)
+        return reach(at, -12)
+    end
+    while arity < locals
+        e = slot(1, 31, 26, arity)
+        arity = arity + 1
+    end
+end
+
+# Whether argument I keeps its register in a tail transfer.
+proc kept xs, i, offset
+    return (offset == 0) & (word(xs + 8 * i) == i)
+end
+
+# A normal call writes above the old frame. A tail transfer stages all
+# changed arguments before storing any. Up to eleven fit in X4 to X14.
+# Larger parallel moves use the arithmetic workspace between operations.
+proc arguments xs, n, offset
+    staged = (offset == 0) & (n > 11)
+    i = 0
+    while i < n
+        if kept(xs, i, offset) == 0
+            reg = 4 + i
+            if offset | staged
+                reg = 0
+            end
+            e = fetch(reg, word(xs + 8 * i))
+            if offset
+                e = slot(1, 0, 26, i + offset)
+            end
+            if staged
+                e = slot(1, 0, 3, i)
+            end
+        end
+        i = i + 1
+    end
+    # Store the staged arguments, the last one first.
+    while (i > 0) & (offset == 0)
+        i = i - 1
+        if kept(xs, i, offset) == 0
+            reg = 4 + i
+            if staged
+                reg = 0
+                e = slot(0, 0, 3, i)
+            end
+            e = slot(1, reg, 26, i)
+        end
+    end
+end
+
+# The code position of a function or an instruction row.
+proc codeof f
+    return heap + 8 * ((f - functions) >> 3)
+end
+
+proc rowcode row
+    return work + 2 * (word(row) - 8)
+end
+
+# The first header word is the continuation's offset in the vector. The
+# second is NIL. The continuation knows the width of the suspended caller
+# and the slot that receives the return value.
+proc transfer row, op
+    f = word(row + 24)
+    args = word(f + 8)
+    xs = word(row + 32)
+    if args != word(row + 40)
+        stop 2
+    end
+    offset = 0
+    if op == call
+        offset = locals + 2
+    end
+    room = offset + word(f + 16)
+    if room < locals
+        e = high(0)
+    end
+    if room > locals
+        e = add(2, 26, 8 * room)
+        e = rr(subsr, 31, 2, 19)
+        e = unless(ls)
+    end
+    if (offset == 0) & (args > 11)
+        e = movz(3, work >> 16, 1)
+        e = rr(addr, 3, 28, 3)
+    end
+    e = arguments(xs, args, offset)
+    if offset == 0
+        return go(word(codeof(f)))
+    end
+    at = pc
+    e = field(0x10000010)
+    e = rr(subr, 16, 16, 27)
+    e = slot(1, 16, 26, locals)
+    e = slot(1, 31, 26, locals + 1)
+    e = add(26, 26, 8 * offset)
+    e = go(word(codeof(f)))
+    e = reach(at, pc - at)
+    e = sub(26, 26, 8 * offset)
+    return dest(word(row + 16))
+end
+
+# No guard that can fail follows a write to the destination or an
+# allocation, so the slow path can reread the original operands.
+proc construct row, d
+    e = ri(addi, 2, 25, 16)
+    e = rr(subsr, 31, 2, 20)
+    e = unless(ls)
+    e = rr(addr, 3, 28, 25)
+    e = two(stp, 0, 1, 3, 0)
+    e = ri(addi, 0, 25, 2)
+    e = rr(orr, 25, 31, 2)
+    e = dest(d)
+    e = rr(subsr, 31, 25, 22)
+    e = when(lo, atend)
+    e = defer(row + 1)
+    return land(atend)
+end
+
+# Compare the low three bits of X0 with a tag.
+proc tagged tag
+    e = bits(2, 0, 3)
+    return compare(2, tag)
+end
+
+proc project op
+    e = tagged(2)
+    if op == ispair
+        return truth(eq)
+    end
+    if op == gethead
+        e = ri(subi, 2, 0, 2)
+    else
+        e = ri(addi, 2, 0, 6)
+    end
+    e = movz(0, 0, 0)
+    e = when(ne, atend)
+    e = rr(ldrr, 0, 28, 2)
+    return land(atend)
+end
+
+proc same row
+    e = rr(subsr, 31, 0, 1)
+    e = set(2, eq)
+    e = when(eq, atend)
+    e = compare(0, 8)
+    e = when(ls, atend)
+    e = compare(1, 8)
+    e = when(ls, atend)
+    e = rr(orr, 3, 0, 1)
+    e = movz(4, 5, 0)
+    e = rr(0xea000000, 31, 3, 4)
+    e = when(ne, atend)
+    e = fixed(5, row)
+    e = visit(comparing)
+    e = land(atend)
+    return lsl3(0, 2)
+end
+
+# A small integer n has signed representation 2*n+1. Shifting that
+# number right and setting the low bit rounds down for negative n too.
+# Reverse a left shift to test for overflow before retagging.
+proc shifts unused
+    e = asr(1, 1, 1)
+    e = compare(1, 62)
+    e = when(gt, atslow)
+    e = ri(addsi, 31, 1, 63)
+    e = when(lt, atslow)
+    e = compare(1, 0)
+    e = when(lt, atelse)
+    e = ri(subi, 0, 0, 1)
+    e = rr(0x9ac02000, 2, 0, 1)
+    e = rr(0x9ac02800, 3, 2, 1)
+    e = rr(subsr, 31, 3, 0)
+    e = when(ne, atslow)
+    e = ri(addi, 0, 2, 1)
+    e = leap(atend)
+    e = land(atelse)
+    e = rr(subr, 1, 31, 1)
+    e = rr(0x9ac02800, 0, 0, 1)
+    e = movz(2, 1, 0)
+    e = rr(orr, 0, 0, 2)
+    return land(atend)
+end
+
+proc numeric op, both
+    e = odd(0, atslow)
+    if both
+        e = odd(1, atslow)
+    end
+    if op == shift
+        return shifts(0)
+    end
+    if op == less
+        e = rr(subsr, 31, 0, 1)
+        return truth(lt)
+    end
+    if op == zero
+        e = compare(0, 1)
+        return truth(le)
+    end
+    if op == bitxor
+        e = rr(eor, 0, 0, 1)
+        return ri(addi, 0, 0, 1)
+    end
+    if op > less
+        return movz(0, 8, 0)
+    end
+    e = ri(subi, 0, 0, 1)
+    if op == plus
+        e = rr(addsr, 0, 0, 1)
+        return when(vs, atslow)
+    end
+    if op == negate
+        e = rr(subsr, 0, 31, 0)
+        e = when(vs, atslow)
+        return ri(addi, 0, 0, 1)
+    end
+    e = asr(1, 1, 1)
+    e = rr(0x9b407c00, 2, 0, 1)
+    e = rr(0x9b007c00, 0, 0, 1)
+    e = asr(3, 0, 63)
+    e = rr(subsr, 31, 2, 3)
+    e = when(ne, atslow)
+    return ri(addi, 0, 0, 1)
+end
+
+# A canonical boxed integer lies wholly on one side of the immediate
+# range. With a literal on either side, the other operand's tag can
+# therefore suffice for comparison, regardless of the number of limbs.
+proc large x
+    if x < 0
+        k = kind(value(-x - 1))
+        if (k == 14) | (k == 22)
+            return k
+        end
+    end
+    return 0
+end
+
+proc order x, y
+    k = large(y)
+    if k
+        e = odd(0, atslow)
+        return movz(0, 8 * (k == 14), 0)
+    end
+    k = large(x)
+    if k
+        e = odd(1, atslow)
+        return movz(0, 8 * (k == 22), 0)
+    end
+    return numeric(less, 1)
+end
+
+proc characterop op
+    if op == char
+        e = testbits(0, 1)
+        e = movz(2, 1, 0)
+        e = select(0, 0, 2, ne)
+        e = compare(0, 512)
+        e = select(0, 0, 2, lo)
+        return field(0xd37ef400)
+    end
+    e = tagged(4)
+    if op == ischar
+        return truth(eq)
+    end
+    e = lsr(0, 0, 2)
+    e = movz(2, 1, 0)
+    return select(0, 0, 2, eq)
+end
+
+proc stringop op
+    e = compare(0, 8)
+    e = when(ls, atslow)
+    e = testbits(0, 3)
+    e = when(ne, atslow)
+    e = rr(ldrr, 2, 28, 0)
+    e = bits(3, 2, 8)
+    e = compare(3, 6)
+    e = when(ne, atslow)
+    if op == isstring
+        return movz(0, 8, 0)
+    end
+    if op == length
+        e = lsr(0, 2, 7)
+        return ri(addi, 0, 0, 1)
+    end
+    e = odd(1, atslow)
+    e = lsr(2, 2, 8)
+    e = asr(1, 1, 1)
+    e = rr(subsr, 31, 1, 2)
+    e = when(hs, atslow)
+    e = rr(addr, 0, 0, 1)
+    e = ri(addi, 0, 0, 8)
+    e = rr(0x38606800, 0, 28, 0)
+    e = lsl3(0, 0)
+    return ri(addi, 0, 0, 4)
+end
+
+proc listitem unused
+    e = odd(0, atslow)
+    loop = pc
+    e = bits(2, 1, 3)
+    e = compare(2, 2)
+    e = when(ne, atelse)
+    e = compare(0, 1)
+    e = when(le, atnext)
+    e = ri(subi, 0, 0, 2)
+    e = ri(addi, 1, 1, 6)
+    e = rr(ldrr, 1, 28, 1)
+    e = go(loop)
+    e = land(atelse)
+    e = movz(0, 0, 0)
+    e = leap(atend)
+    e = land(atnext)
+    e = ri(subi, 1, 1, 2)
+    e = rr(ldrr, 0, 28, 1)
+    return land(atend)
+end
+
+proc guarded op, x, y
+    pairwise = (op <= times) & (op != negate)
+    pairwise = pairwise | ((op >= shift) & (op <= less))
+    pairwise = pairwise | (op == atchar) | (op == nth)
+    e = fetch(0, x)
+    if pairwise
+        e = fetch(1, y)
+    end
+    if op == less
+        return order(x, y)
+    end
+    if (op == isstring) | (op == length) | (op == atchar)
+        return stringop(op)
+    end
+    if op == nth
+        return listitem(0)
+    end
+    return numeric(op, pairwise)
+end
+
+proc instruction row
+    op = word(row + 8)
+    d = word(row + 16)
+    x = word(row + 24)
+    y = word(row + 32)
+    if op >= call
+        return transfer(row, op)
+    end
+    if op == ret
+        e = high(0)
+        e = fetch(0, d)
+        e = field(0xf85f0350)
+        e = rr(addr, 16, 27, 16)
+        return field(br16)
+    end
+    if op == jump
+        return go(word(rowcode(word(word(row + 56) + 24) + 64 * d)))
+    end
+    if op == branch
+        e = fetch(0, d)
+        e = field(0xb5000040)
+        return go(word(rowcode(word(word(row + 56) + 24) + 64 * x)))
+    end
+    if op == move
+        e = fetch(0, x)
+        return dest(d)
+    end
+    if op == makepair
+        e = fetch(0, x)
+        e = fetch(1, y)
+        return construct(row, d)
+    end
+    if op == equal
+        e = fetch(0, x)
+        e = fetch(1, y)
+        e = same(row)
+        return dest(d)
+    end
+    if (op >= gethead) & (op <= ispair)
+        e = fetch(0, x)
+        e = project(op)
+        return dest(d)
+    end
+    if (op >= ischar) & (op <= char)
+        e = fetch(0, x)
+        e = characterop(op)
+        return dest(d)
+    end
+    fast = (op <= times) | ((op >= shift) & (op <= less))
+    fast = fast | ((op >= zero) & (op <= israt)) | (op == isstring)
+    if fast | ((op >= length) & (op <= nth))
+        e = guarded(op, x, y)
+        e = dest(d)
+        # Every other wait is over, so this label can be used again.
+        e = leap(atend)
+        e = land(atslow)
+        if op <= less
+            # The runtime reads a second operand for a negation too.
+            if op == negate
+                store row + 32, 0
+            end
+            e = fixed(0, row)
+            e = go(computing)
+        else
+            e = defer(row)
+        end
+        return land(atend)
+    end
+    return defer(row)
+end
+
+# Each traversal assigns the position of every function and row. The
+# second must find those of the first, which filled the references in.
+proc place at, first
+    if first
+        store at, pc
+    end
+    if word(at) != pc
+        stop 2
+    end
+end
+
+proc translate first, start, count
+    pc = start
+    e = gatebody(count)
+    vector = pc
+    e = go(word(codeof(functions)))
+    e = go(finishing)
+    i = 0
+    while i < nf
+        row = word(function(i) + 24)
+        limit = row + 64 * word(function(i) + 32)
+        while row < limit
+            e = go(word(rowcode(row)))
+            row = row + 64
+        end
+        i = i + 1
+    end
+    i = 0
+    while i < nf
+        f = function(i)
+        e = place(codeof(f), first)
+        locals = word(f + 16)
+        e = clear(word(f + 8))
+        row = word(f + 24)
+        limit = row + 64 * word(f + 32)
+        while row < limit
+            e = place(rowcode(row), first)
+            if word(row + 48)
+                e = charge(word(row + 48))
+            end
+            e = instruction(row)
+            row = row + 64
+        end
+        i = i + 1
+    end
+    datacode = pc
+end
+
+# Each row gets one branch in the vector, after one to the entry and one
+# to the final return. A continuation is an offset in this vector.
+proc rows unused
+    i = 0
+    n = 8
+    while i < nf
+        f = function(i)
+        e = blocks(f)
+        row = word(f + 24)
+        limit = row + word(f + 32) * 64
+        while row < limit
+            store row, n
+            n = n + 4
+            row = row + 64
+        end
+        i = i + 1
+    end
+end
+
+# Write the register code of vm/a64/routines over the procedures of the
+# runtime, and the addresses of the procedures that it goes to.
+proc routines unused
+    at = overwrite(20, "e903002ae00340f9e40b40f9e31340f9e23340b9e14340b9e55340b942001c8b21001c8ba5001c8bc90100b4468440f8278440f8c87c039bc67cc39be70004ca080107abc634869a080100abc034869a080104caa88400f8290500f181feff54c0035fd6") # nrow
+end
+
+proc main unused
+    e = input(0)
+    mac = get32(source) == 0xfeedfacf
+    begin = 120
+    prefix = word(source + 96)
+    limit = prefix
+    sum = 0xff1d3c46
+    if mac
+        begin = 4096
+        sum = 0xa65028b3
+        limit = get32(source + 360)
+        prefix = limit + get32(source + 364)
+    end
+    if (prefix < begin + 76) | (prefix >= endinput - source)
+        stop 2
+    end
+    cursor = source + prefix
+    e = load(0)
+    if (cursor != endinput) | (nf == 0)
+        stop 2
+    end
+    e = rows(0)
+    n = pack(0, 4)
+    # The runtime keeps its place, but for the first word of the gate.
+    e = copybytes(text + 4096, source + begin, limit - begin)
+    limit = 4096 + limit - begin
+    e = scan(text + 4096 + 72, text + limit, sum)
+    e = routines(0)
+    start = (limit + 3) & -4
+    pending = second
+    e = translate(1, start, n)
+    e = translate(0, start, n)
+    pc = 4096 + 72
+    e = go(gatecode)
+    if text + datacode + n > work
+        stop 3
+    end
+    e = copybytes(text + datacode, payload, n)
+    filesize = datacode + n
+    if mac
+        e = macho(0)
+    else
+        e = elf(0)
+    end
+    return writeall(text, filesize)
+end

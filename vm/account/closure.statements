@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; Lists represent sets by membership. Repetition and order do not matter.
+(defun KC-SUB (XS YS)
+  (IF (CONSP XS)
+      (IF (KH-IN (CAR XS) YS) (KC-SUB (CDR XS) YS) (QUOTE NIL))
+    (QUOTE T)))
+
+; A set is closed if it contains every identity in the fields of each
+; object whose identity it contains.
+(defun KC-ROW (OBJ S)
+  (IF (KH-IN (KH-ID OBJ) S) (KC-SUB (KH-EDGES OBJ) S) (QUOTE T)))
+
+(defun KC-CLOSED (H S)
+  (IF (CONSP H)
+      (IF (KC-ROW (CAR H) S) (KC-CLOSED (CDR H) S) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KC-ROOTS
+  (KC-SUB R (KH-MARK H R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KC-CLOSURE
+  (IMPLIES (KH-ORDERED H) (KC-CLOSED H (KH-MARK H R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KC-LEAST
+  (IMPLIES (IF (KC-SUB R S) (KC-CLOSED H S) (QUOTE NIL))
+           (KC-SUB (KH-MARK H R) S))
+  KEYWORD::RULE-CLASSES NIL)

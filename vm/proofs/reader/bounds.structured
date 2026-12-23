@@ -1,0 +1,148 @@
+(in-package "ACL2")
+
+(proof krb-len
+  (induct (len xs)
+    (case (not (consp xs)) (show (integerp (len xs)) :by (len integer-0)))
+    (case (consp xs)
+      (assume ih (integerp (len (cdr xs))))
+      (have up (integerp (+ 1 (len (cdr xs)))) :by ("integerp-binary-+" integer-1 ih))
+      (have eq (equal (len xs) (+ 1 (len (cdr xs)))) :by len)
+      (show (integerp (len xs)) :by (eq up)))))
+
+(lemma krb-number
+  (implies (integerp x) (acl2-numberp x))
+  (assume ix (integerp x))
+  (have rat (rationalp x) :by integer-implies-rational)
+  (show (acl2-numberp x) :by ("rationalp-acl2-numberp" rat)))
+
+(lemma krb-positive
+  (implies (integerp x) (equal (< i (+ i x)) (< 0 x)))
+  (assume int (integerp x))
+  (have n (acl2-numberp x) :by krb-number)
+  (calc (< i (+ i x))
+    = ka-order (< 0 (+ (+ i x) (- i)))
+    = commutativity-of-+ (< 0 (+ (+ x i) (- i)))
+    = associativity-of-+ (< 0 (+ x (+ i (- i))))
+    = inverse-of-+ (< 0 (+ x 0))
+    = commutativity-of-+ (< 0 (+ 0 x))
+    = (ka-zero-left n) (< 0 x)))
+
+(lemma krb-increase
+  (implies (and (krb-ahead i j) (< j k)) (< i k))
+  (assume le (krb-ahead i j) lt (< j k))
+  (cases
+    (case (equal i j) (assume eq (equal i j)) (show (< i k) :by (eq lt)))
+    (case (not (equal i j))
+      (have up (< i j) :by (krb-ahead le))
+      (show (< i k) :by (:prop up lt (:instance ka-transitive (x i) (y j) (z k)))))))
+
+(lemma krb-have
+  (implies (and (krb-ahead i n) (krb-room fuel i n)) (not (zp fuel)))
+  (assume valid (krb-ahead i n) room (krb-room fuel i n))
+  (have int (integerp fuel) :by (krb-room room))
+  (have more (< n (+ i fuel)) :by (krb-room room int))
+  (have advance (< i (+ i fuel))
+    :by (:prop valid more (:instance krb-increase (j n) (k (+ i fuel)))))
+  (have pos (< 0 fuel) :by (krb-positive advance int))
+  (show (not (zp fuel)) :by (calc (not (zp fuel)) = (:open not zp :then pos int) t)))
+
+(lemma krb-permute
+  (equal (+ x (+ y z)) (+ y (+ x z)))
+  (calc (+ x (+ y z))
+    = associativity-of-+ (+ (+ x y) z)
+    = commutativity-of-+ (+ (+ y x) z)
+    = associativity-of-+ (+ y (+ x z))))
+
+(lemma krb-add
+  (implies (and (integerp i) (integerp j) (< i j))
+           (< (+ i d) (+ j d)))
+  (assume left (integerp i) right (integerp j) lt (< i j))
+  (have int (integerp (+ j (- i))) :by ("integerp-binary-+" "integerp-unary--"))
+  (have greater (< 0 (+ j (- i))) :by (ka-order lt))
+  (have high (< (+ i d) (+ (+ i d) (+ j (- i)))) :by (krb-positive greater int))
+  (have num (acl2-numberp (+ j d)) :by closure)
+  (have same (equal (+ (+ i d) (+ j (- i))) (+ j d))
+    :by (calc (+ (+ i d) (+ j (- i)))
+      = commutativity-of-+ (+ (+ i d) (+ (- i) j))
+      = associativity-of-+ (+ i (+ d (+ (- i) j)))
+      = krb-permute (+ i (+ (- i) (+ d j)))
+      = associativity-of-+ (+ (+ i (- i)) (+ d j))
+      = inverse-of-+ (+ 0 (+ d j))
+      = commutativity-of-+ (+ 0 (+ j d))
+      = (ka-zero-left num) (+ j d)))
+  (show (< (+ i d) (+ j d)) :by (same high)))
+
+(lemma krb-true
+  (implies (and (equal x y) y) x)
+  (assume same (equal x y) ok y)
+  (assume no (not x))
+  (show (not y) :by (same no)))
+
+(lemma krb-slide
+  (implies (and (krb-room fuel i n) (integerp i) (integerp j) (krb-ahead i j))
+           (krb-room fuel j n))
+  (assume space (krb-room fuel i n) left (integerp i) right (integerp j)
+          step (krb-ahead i j))
+  (have int (integerp fuel) :by (space krb-room))
+  (have low (< n (+ i fuel)) :by (space krb-room int))
+  (cases
+    (case (equal i j)
+      (assume same (equal i j))
+      (show (krb-room fuel j n) :by (same space)))
+    (case (not (equal i j))
+      (have lt (< i j) :by (krb-ahead step))
+      (have grow (< (+ i fuel) (+ j fuel)) :by (krb-add left right lt))
+      (have bound (< n (+ j fuel))
+        :by (:prop low grow (:instance ka-transitive (x n) (y (+ i fuel)) (z (+ j fuel)))))
+      (have test (equal (krb-room fuel j n) (< n (+ j fuel))) :by (:open krb-room :then int))
+      (show (krb-room fuel j n) :by (:prop test bound (:instance krb-true (x (krb-room fuel j n)) (y (< n (+ j fuel)))))))))
+
+(lemma krb-one
+  (implies (krb-room fuel i n)
+           (krb-room (+ -1 fuel) (+ 1 i) n))
+  (assume space (krb-room fuel i n))
+  (have int (integerp fuel) :by (space krb-room))
+  (have more (< n (+ i fuel)) :by (space krb-room int))
+  (have m (integerp -1) :by (calc (integerp -1) = (:eval) t))
+  (have prev (integerp (+ -1 fuel)) :by ("integerp-binary-+" m int))
+  (have num (acl2-numberp fuel) :by (krb-number int))
+  (have eq (equal (+ (+ 1 i) (+ -1 fuel)) (+ i fuel))
+    :by (calc (+ (+ 1 i) (+ -1 fuel))
+      = commutativity-of-+ (+ (+ i 1) (+ -1 fuel))
+      = associativity-of-+ (+ i (+ 1 (+ -1 fuel)))
+      = associativity-of-+ (+ i (+ (+ 1 -1) fuel))
+      = (:eval) (+ i (+ 0 fuel))
+      = (ka-zero-left num) (+ i fuel)))
+  (have test (equal (krb-room (+ -1 fuel) (+ 1 i) n) (< n (+ i fuel)))
+    :by (:open krb-room :then prev eq))
+  (show (krb-room (+ -1 fuel) (+ 1 i) n) :by (:prop test more (:instance krb-true (x (krb-room (+ -1 fuel) (+ 1 i) n)) (y (< n (+ i fuel)))))))
+
+(lemma krb-length
+  (integerp (length s))
+  (cases
+    (case (stringp s)
+      (have eq (equal (length s) (len (coerce s 'list))) :by length)
+      (have int (integerp (len (coerce s 'list))) :by krb-len)
+      (show (integerp (length s)) :by (eq int)))
+    (case (not (stringp s))
+      (have eq (equal (length s) (len s)) :by length)
+      (have int (integerp (len s)) :by krb-len)
+      (show (integerp (length s)) :by (eq int)))))
+
+(lemma krb-succ
+  (implies (integerp x) (integerp (+ 1 x)))
+  (assume int (integerp x))
+  (show (integerp (+ 1 x)) :by ("integerp-binary-+" integer-1 int)))
+
+(lemma krb-base
+  (krb-room (kc-budget s) 0 (length s))
+  (have int (integerp (+ 1 (length s))) :by (krb-succ krb-length))
+  (have num (acl2-numberp (+ 1 (length s))) :by (krb-number int))
+  (have one (< 0 1) :by (calc (< 0 1) = (:eval) t))
+  (have pos (< (length s) (+ (length s) 1)) :by (krb-positive integer-1 one))
+  (abbrev ?g (krb-room (kc-budget s) 0 (length s)) ?p (< (length s) (+ (length s) 1)))
+  (have test (equal ?g ?p)
+    :by (calc ?g
+      = (:open krb-room kc-budget :then int ka-zero-left num) (< (length s) (+ 1 (length s)))
+      = commutativity-of-+ ?p))
+  (show ?g :by (:prop test pos (:instance krb-true (x ?g) (y ?p)))))

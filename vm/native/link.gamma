@@ -1,0 +1,84 @@
+# Assign addresses in the first traversal. The second traversal
+# checks every address and fills in the forward references.
+proc translate first, start
+    pc = start
+    e = interface(0)
+    i = 0
+    while i < nf
+        f = function(i)
+        if first
+            e = blocks(f)
+        else
+            if word(f) != pc
+                stop 2
+            end
+        end
+        store f, pc
+        locals = word(f + 16)
+        e = initialize(word(f + 8))
+        row = word(f + 24)
+        n = word(f + 32)
+        while n
+            if (first == 0) & (word(row) != pc)
+                stop 2
+            end
+            store row, pc
+            e = instruction(row)
+            row = row + 64
+            n = n - 1
+        end
+        i = i + 1
+    end
+    return pc
+end
+
+proc writeall start, count
+    address = start
+    extent = count
+    while extent
+        n = gate(1)
+        if n <= 0
+            stop 2
+        end
+        address = address + n
+        extent = extent - n
+    end
+end
+
+proc main unused
+    e = input(0)
+    prefix = word(source + 96)
+    if (prefix < 512) | (prefix >= endinput - source)
+        stop 2
+    end
+    if (word(source + 80) != 65536) | (word(source + 104) != prefix)
+        stop 2
+    end
+    cursor = source + prefix
+    e = load(0)
+    mark = free
+    distinct = checkdistinct(source + prefix)
+    free = mark
+    if (cursor != endinput) | (nf == 0)
+        stop 2
+    end
+    e = scan(source + opening, source + prefix, checksum)
+    start = 65536 + prefix
+    bias = text - start
+    limit = translate(1, start)
+    if limit != translate(0, start)
+        stop 2
+    end
+    # Pad the code to a word boundary. The fresh arena is zero filled.
+    data = (limit + 7) & -8
+    count = pack(word(functions), finish)
+    total = data + count - 65536
+    store source + 96, total
+    store source + 104, total
+    bias = 0
+    e = patch(start, data, count)
+    e = writeall(source, prefix)
+    e = writeall(text, data - start)
+    e = writeall(payload, count)
+    return 0
+end

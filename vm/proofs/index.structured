@@ -1,0 +1,44 @@
+(in-package "ACL2")
+
+(termination ki-get :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ki-put :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof ki-correct
+  (induct (ki-put d j v q)
+    (case (not (consp d))
+      (abbrev ?g (equal (ki-get d k (ki-put d j v q)) (if (equal k j) v (ki-get d k q))))
+      (cases
+        (case (equal k j)
+          (show ?g :by (:open ki-get ki-put :then "consp-cons" car-cons cdr-cons
+                               (:instance ks-find (table (cons (cons j v) q))))))
+        (case (not (equal k j))
+          (show ?g :by (:open ki-get ki-put :then "consp-cons" car-cons cdr-cons
+                               (:instance ks-find (table (cons (cons j v) q))))))))
+    (case (and (consp d) (ks-find j (car d)))
+      (assume ih (equal (ki-get (cdr d) k (ki-put (cdr d) j v (car q)))
+                        (if (equal k j) v (ki-get (cdr d) k (car q)))))
+      (abbrev ?g (equal (ki-get d k (ki-put d j v q)) (if (equal k j) v (ki-get d k q))))
+      (cases
+        (case (ks-find k (car d)) (show ?g :by (ki-get ki-put car-cons ih)))
+        (case (not (ks-find k (car d)))
+          (cases
+            (case (equal k j)
+              (assume same (equal k j) y (ks-find j (car d)))
+              (have no (ks-find k (car d)) :by (same y))
+              (show ?g :by (:prop no)))
+            (case (not (equal k j)) (show ?g :by (ki-get ki-put cdr-cons)))))))
+    (case (and (consp d) (not (ks-find j (car d))))
+      (assume ih (equal (ki-get (cdr d) k (ki-put (cdr d) j v (cdr q)))
+                        (if (equal k j) v (ki-get (cdr d) k (cdr q)))))
+      (abbrev ?g (equal (ki-get d k (ki-put d j v q)) (if (equal k j) v (ki-get d k q))))
+      (cases
+        (case (ks-find k (car d))
+          (cases
+            (case (equal k j)
+              (assume same (equal k j) y (ks-find k (car d)))
+              (have no (ks-find j (car d)) :by (same y))
+              (show ?g :by (:prop no)))
+            (case (not (equal k j)) (show ?g :by (ki-get ki-put car-cons)))))
+        (case (not (ks-find k (car d))) (show ?g :by (ki-get ki-put cdr-cons ih)))))))

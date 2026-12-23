@@ -25,6 +25,7 @@ root=$1
 
 sh bootstrap/test/light-build.sh "$root"
 sh bootstrap/test/light-cases.sh "$root"
+sh bootstrap/test/join-books.sh
 sh bootstrap/test/light-library.sh "$root"
 sh bootstrap/test/light-run.sh "$root" compiler
 echo "light-test.sh: all passed"

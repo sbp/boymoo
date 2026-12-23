@@ -1,0 +1,47 @@
+(in-package "ACL2")
+
+; A hexadecimal digit is an ASCII digit or a lowercase letter.
+(defun KXH-READ (C)
+  (IF (< (CHAR-CODE C) (QUOTE 97))
+      (BINARY-+ (QUOTE -48) (CHAR-CODE C))
+    (BINARY-+ (QUOTE -87) (CHAR-CODE C))))
+
+(defun KXH-GLYPH (C I)
+  (IF (CHARACTERP C)
+      (IF (KSE-OK C) (EQUAL (KXH-READ C) I) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KXH-TABLE (XS N)
+  (IF (CONSP XS)
+      (IF (KXH-GLYPH (CAR XS) N)
+          (KXH-TABLE (CDR XS) (BINARY-+ N (QUOTE 1))) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KXH-WALK (XS I N)
+  (IF (CONSP XS)
+      (KXH-WALK (CDR XS) (BINARY-+ (QUOTE -1) I) (BINARY-+ N (QUOTE 1)))
+    (CONS I N)))
+
+(defun KXH-DIGIT (I)
+  (CHAR (QUOTE "0123456789abcdef") I))
+
+(defthm KXH-ALPHABET
+  (KXH-TABLE (COERCE (QUOTE "0123456789abcdef") (QUOTE LIST)) (QUOTE 0))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXH-DIGIT-OK
+  (IMPLIES (KSD-RANGE I (QUOTE 16)) (KXH-GLYPH (KXH-DIGIT I) I))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KXH-HIGH (C)
+  (NONNEGATIVE-INTEGER-QUOTIENT (CHAR-CODE C) (QUOTE 16)))
+(defun KXH-LOW (C)
+  (KSD-REM (CHAR-CODE C) (QUOTE 16)))
+
+(defun KXH-PAIR (A B)
+  (CODE-CHAR (BINARY-+ (KXH-READ B) (BINARY-* (QUOTE 16) (KXH-READ A)))))
+
+(defthm KXH-BYTE
+  (EQUAL (KXH-PAIR (KXH-DIGIT (KXH-HIGH C)) (KXH-DIGIT (KXH-LOW C)))
+         (CODE-CHAR (CHAR-CODE C)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,106 @@
+(in-package "ACL2")
+
+; A quoted field ends just past its delimiter. XS lists the decoded
+; characters in order. Only the delimiter and backslash admit escapes.
+(defun KRQ-DELIM (D)
+  (IF (EQUAL D (QUOTE #\|)) (EQUAL D (QUOTE #\|)) (EQUAL D (QUOTE #\"))))
+(defun KRQ-ESCAPES (D)
+  (MEMBER-EQL-EXEC D (QUOTE (#\| #\"))))
+(defun KRQ-CODES (D)
+  (MEMBER-EQL-EXEC (CHAR-CODE D) (QUOTE (34 124))))
+(defun KRQ-BAR NIL (QUOTE #\|))
+(defun KRQ-DOUBLE NIL (QUOTE #\"))
+(defun KRQ-SLASH NIL (QUOTE #\\))
+(defun KRQ-INDEX (S I)
+  (IF (EQUAL (CHAR S I) (KRQ-SLASH)) (BINARY-+ (QUOTE 1) I) I))
+(defun KRQ-NEXT (S I)
+  (BINARY-+ (QUOTE 1) (KRQ-INDEX S I)))
+(defun KRQ-LETTER (S I D X)
+  (IF (EQUAL X (CHAR S (KRQ-INDEX S I)))
+      (IF (EQUAL (CHAR S I) (KRQ-SLASH))
+          (IF (EQUAL X (KRQ-SLASH)) (QUOTE T) (EQUAL X D))
+        (QUOTE T))
+    (QUOTE NIL)))
+(defun KRQ-INSIDE (S I D END)
+  (IF (CHAR S I)
+      (IF (EQUAL (CHAR S I) D) (QUOTE NIL)
+        (< I (BINARY-+ (QUOTE -1) END)))
+    (QUOTE NIL)))
+(defun KRQ-LAST (S I D END)
+  (IF (EQUAL (CHAR S I) D) (EQUAL END (BINARY-+ (QUOTE 1) I)) (QUOTE NIL)))
+
+(defun KRQ-FIELD (XS S I D END)
+  (IF (CONSP XS)
+      (IF (KRG-HERE S I)
+          (IF (KRQ-INSIDE S I D END)
+              (IF (KRQ-LETTER S I D (CAR XS))
+                  (KRQ-FIELD (CDR XS) S (KRQ-NEXT S I) D END)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (KRG-HERE S I)
+        (IF (EQUAL XS (QUOTE NIL)) (KRQ-LAST S I D END) (QUOTE NIL))
+      (QUOTE NIL))))
+
+(defun KRQ-PATH (XS S I D FUEL ACC)
+  (IF (CONSP XS)
+      (KRQ-PATH (CDR XS) S (KRQ-NEXT S I) D (BINARY-+ (QUOTE -1) FUEL)
+                (CONS (CAR XS) ACC))
+    (CONS S (CONS I (CONS D (CONS FUEL ACC))))))
+
+(defthm KRQ-UNQUOTE
+  (IMPLIES
+    (IF (KRQ-FIELD XS S I D (LENGTH S))
+        (IF (KRB-ROOM FUEL I (LENGTH S)) (NOT (STRINGP ACC)) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KC-UNQUOTE FUEL S I ACC) (COERCE (REVAPPEND ACC XS) (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+
+(defthm KRQ-DECODE
+  (IMPLIES
+    (IF (KRQ-DELIM (CHAR S (QUOTE 0)))
+        (KRQ-FIELD XS S (QUOTE 1) (CHAR S (QUOTE 0)) (LENGTH S)) (QUOTE NIL))
+    (EQUAL (KC-DECODE S) (COERCE XS (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KRS-HOP (S I D)
+  (BINARY-+ I (IF (IF (EQUAL (CHAR S I) (KRQ-SLASH)) (KRQ-ESCAPES D) (QUOTE NIL))
+                  (QUOTE 2) (QUOTE 1))))
+
+(defun KRS-BREAK (N)
+  (IF (< N (QUOTE 60))
+      (IF (< N (QUOTE 33)) (< N (QUOTE 33))
+        (IF (< (QUOTE 57) N) (< (QUOTE 57) N)
+          (IF (EQUAL N (QUOTE 40)) (EQUAL N (QUOTE 40)) (EQUAL N (QUOTE 41)))))
+    (QUOTE NIL)))
+(defun KRS-SPEC (FUEL S I D)
+  (IF (ZP FUEL) I
+    (IF D
+        (IF (IF (NOT (CHAR S I)) (NOT (CHAR S I)) (EQUAL (CHAR S I) D))
+            (BINARY-+ (QUOTE 1) I)
+          (KC-SPAN (BINARY-+ (QUOTE -1) FUEL) S (KRS-HOP S I D) D))
+      (IF (KRS-BREAK (CHAR-CODE (CHAR S I))) I
+        (KC-SPAN (BINARY-+ (QUOTE -1) FUEL) S (BINARY-+ (QUOTE 1) I) (QUOTE NIL))))))
+
+(defun KRS-PATH (XS S I FUEL)
+  (IF (CONSP XS) (KRS-PATH (CDR XS) S (KRQ-NEXT S I) (BINARY-+ (QUOTE -1) FUEL))
+    (CONS S (CONS I FUEL))))
+
+(defthm KRQ-SPAN
+  (IMPLIES
+    (IF (KRQ-FIELD XS S I D END)
+        (IF (KRQ-DELIM D) (KRB-ROOM FUEL I (LENGTH S)) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KC-SPAN FUEL S I D) END))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRQ-PART
+  (IMPLIES
+    (IF (KRQ-DELIM (CHAR S I))
+        (IF (KRQ-FIELD XS S (BINARY-+ (QUOTE 1) I) (CHAR S I) END)
+            (IF (INTEGERP I) (KRB-AHEAD (QUOTE 0) (BINARY-+ (QUOTE 1) I)) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KC-PART S I) END))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,44 @@
+(in-package "ACL2")
+
+; L lists the names in scope, innermost first. E is the lexical
+; environment of the compiler. N also contains constant bindings.
+(defun KCS-HEAD (X E N)
+  (IF (CONSP E)
+      (IF (CONSP N)
+          (IF (EQUAL X (CAR (CAR E)))
+              (IF (EQUAL (CAR E) (CAR N)) (CDR (CAR E)) (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCS-ALIGNED (L E N)
+  (IF (CONSP L)
+      (KLV-BOTH (KCS-HEAD (CAR L) E N) (KCS-ALIGNED (CDR L) (CDR E) (CDR N)))
+    (QUOTE T)))
+
+(defun KCS-VISIBLE (X L)
+  (IF (CONSP L)
+      (IF (EQUAL X (CAR L)) (QUOTE T) (KCS-VISIBLE X (CDR L)))
+    (QUOTE NIL)))
+
+; KC-BIND uses one formal per actual, including a possible NIL name.
+(defun KCS-STACK (V XS L)
+  (IF (CONSP XS)
+      (CONS (CAR V) (KCS-STACK (CDR V) (CDR XS) L))
+    L))
+
+(defthm KCS-REF
+  (IMPLIES
+    (IF (KCS-ALIGNED L E N) (KCS-VISIBLE X L) (QUOTE NIL))
+    (KLV-REF X E N))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-INITIAL
+  (KCS-ALIGNED L (KC-FORMALS L (QUOTE 0)) (KCP-NAMES (KC-FORMALS L (QUOTE 0)) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-ALIGN-BIND
+  (IMPLIES
+    (IF (KCS-ALIGNED L E N) (KLR-SLOTS SS H) (QUOTE NIL))
+    (KCS-ALIGNED (KCS-STACK V SS L) (KC-BIND V SS E) (KC-BIND V SS N)))
+  KEYWORD::RULE-CLASSES NIL)

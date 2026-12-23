@@ -1,0 +1,271 @@
+proc next unused
+    start = cursor
+    while (cursor < endinput) & (byte(cursor) > 32)
+        cursor = cursor + 1
+    end
+    if cursor >= endinput
+        stop 2
+    end
+    cursor = cursor + 1
+    return start
+end
+
+proc number unused
+    negative = byte(cursor) == 45
+    cursor = cursor + negative
+    n = 0
+    while byte(cursor) >= 48
+        if n > 0x7fffffff
+            stop 2
+        end
+        n = n * 10 + byte(cursor) - 48
+        cursor = cursor + 1
+    end
+    cursor = cursor + 1
+    return n * (1 - 2 * negative)
+end
+
+# The module and emitter both use lowercase hexadecimal. After
+# subtracting the code of 0, the code of a exceeds 10 by 39.
+proc digit c
+    return c - 48 - 39 * (c > 57)
+end
+
+proc hexstring unused
+    a = next(0)
+    n = (cursor - a - 1) >> 1
+    p = string(n)
+    i = 0
+    while i < n
+        poke p + 8 + i, digit(byte(a)) * 16 + digit(byte(a + 1))
+        a = a + 2
+        i = i + 1
+    end
+    return p
+end
+
+# The first byte selects NIL, T, integers, strings or symbols.
+# A second or third byte distinguishes tags with a common prefix.
+# Every reference points to an earlier entry in the constant pool.
+proc constant unused
+    a = next(0)
+    h = byte(a)
+    if h == 110
+        return 0
+    end
+    if h == 116
+        return 8
+    end
+    if h == 105
+        a = next(0)
+        return decimal(a, cursor - 1)
+    end
+    if h == 115
+        x = hexstring(0)
+        if byte(a + 1) == 116
+            return x
+        end
+        return newsymbol(hexstring(0), x)
+    end
+    if byte(a + 1) == 104
+        return number(0) * 8 + 4
+    end
+    x = value(number(0))
+    y = value(number(0))
+    if h == 102
+        return box(30, x, y)
+    end
+    if byte(a + 2) == 110
+        return pair(x, y)
+    end
+    return box(38, x, y)
+end
+
+# The low byte of this rolling hash distinguishes the names in ops.
+# Check this property when loading the table. Each entry packs a name
+# address and an opcode into one word.
+proc mnemonic p, define
+    n = 0
+    h = 0
+    while byte(p + n) > 32
+        h = (h * 143 + byte(p + n)) & 255
+        n = n + 1
+    end
+    slot = names + 8 * h
+    entry = word(slot)
+    if define
+        if entry
+            stop 2
+        end
+        store slot, (p << 8) | define
+        return p + n + 1
+    end
+    cursor = p + n + 1
+    q = entry >> 8
+    if (cursor > endinput) | (entry == 0) | (byte(q + n) != 32)
+        stop 2
+    end
+    while n
+        n = n - 1
+        if byte(p + n) != byte(q + n)
+            stop 2
+        end
+    end
+    return entry & 255
+end
+
+proc function i
+    if (i < 0) | (i >= nf)
+        stop 2
+    end
+    return functions + i * 40
+end
+
+# A function record contains its entry, arity, register count, code and
+# instruction count. A row is 64 bytes. Its last word names its function.
+# The first word receives the instruction address. The next
+# five hold the operation and its operands. The seventh holds
+# the block charge. A call or tail transfer uses the operands
+# for a destination, function, operand vector and arity.
+proc readfunction f
+    skip = next(0)
+    args = number(0)
+    regs = number(0)
+    n = number(0)
+    if (regs < args) | (regs > 0x1000000) | (n <= 0)
+        stop 2
+    end
+    ins = alloc(n * 64)
+    store f + 8, args
+    store f + 16, regs
+    store f + 24, ins
+    store f + 32, n
+    while n
+        op = mnemonic(cursor, 0)
+        store ins + 8, op
+        store ins + 56, f
+        if op >= call
+            if op == call
+                store ins + 16, number(0)
+            end
+            store ins + 24, function(number(0))
+            store ins + 32, free
+            while byte(cursor - 1) == 32
+                p = alloc(8)
+                store p, number(0)
+            end
+            store ins + 40, (free - word(ins + 32)) >> 3
+        else
+            p = ins + 16
+            while byte(cursor - 1) == 32
+                if p >= ins + 48
+                    stop 2
+                end
+                store p, number(0)
+                p = p + 8
+            end
+        end
+        ins = ins + 64
+        n = n - 1
+    end
+end
+
+proc load unused
+    free = table
+    ceiling = text
+    cl = literal(clpkg)
+    staticnil = box(46, literal("NIL"), cl)
+    statict = box(46, literal("T"), cl)
+    acl = literal("ACL2")
+    witnessname = literal("ACL2-PKG-WITNESS")
+    empty = literal("")
+    names = alloc(2048)
+    p = ops
+    i = 1
+    while p < ops + word(ops - 8)
+        p = mnemonic(p, i)
+        i = i + 1
+    end
+    skip = next(0)
+    if number(0) != 1
+        stop 2
+    end
+    nc = number(0)
+    np = number(0)
+    nf = number(0)
+    constants = alloc(nc * 8)
+    packages = alloc(np * 24)
+    functions = alloc(nf * 40)
+    i = 0
+    while i < nc
+        store constants + i * 8, constant(0)
+        i = i + 1
+    end
+    i = 0
+    while i < np
+        skip = next(0)
+        p = packages + i * 24
+        store p, hexstring(0)
+        store p + 8, number(0)
+        store p + 16, value(number(0))
+        i = i + 1
+    end
+    i = 0
+    while i < nf
+        done = readfunction(function(i))
+        i = i + 1
+    end
+end
+
+# Mark block starts at branch targets and after transfers or potential
+# refusals. Count each span from the end back to its marked first row.
+proc blocks f
+    start = word(f + 24)
+    p = start
+    n = word(f + 32)
+    store start + 48, 1
+    while n
+        op = word(p + 8)
+        if (op >= branch) | ((op >= sympkg) & (op <= intern))
+            if n > 1
+                store p + 112, 1
+            end
+        end
+        if (op == branch) | (op == jump)
+            i = word(p + 16 + 8 * (op == branch))
+            if (i < 0) | (i >= word(f + 32))
+                stop 2
+            end
+            store start + 64 * i + 48, 1
+        end
+        p = p + 64
+        n = n - 1
+    end
+    while p > start
+        p = p - 64
+        n = n + 1
+        if word(p + 48)
+            store p + 48, n
+            n = 0
+        end
+    end
+end
+
+# The data segment starts 256 bytes before the constant area.
+# The header mirrors the global offsets of the two continuations,
+# static values and module directories. Continuations are target
+# addresses or indices. No address belongs to the compiler process.
+proc pack entry, exitpc
+    i = 0
+    while i < 256
+        v = 0
+        if ((i >= 112) & (i < 152)) | ((i >= 168) & (i < 216))
+            v = word(i)
+        end
+        store payload + i, v
+        i = i + 8
+    end
+    store payload + 16, entry
+    store payload + 224, exitpc
+    return free - payload
+end

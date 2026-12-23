@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; The input string, first cons, copy of the input and second cons
+; have identities 1, 2, 3 and 4 respectively. Each pair of roots
+; lists the values occupying the two registers in register order.
+(defun KAT-A NIL (QUOTE (32 ((1 8388592)) 1)))
+(defun KAT-B NIL (QUOTE (32 ((2 16 1 1)) 1 2)))
+(defun KAT-C NIL (QUOTE (32 ((3 8388592)) 3 2)))
+(defun KAT-D NIL (QUOTE (32 ((4 16 3)) 3 4)))
+(defun KAT-ROWS NIL (CONS (KAT-A) (CONS (KAT-B) (CONS (KAT-C) (CONS (KAT-D) (QUOTE NIL))))))
+
+; The heap is in allocation order and the tail of the pair is
+; the collection threshold on entry to the next row.
+(defun KAT-INITIAL NIL (QUOTE (NIL . 8388608)))
+(defun KAT-ONE NIL (QUOTE (((1 8388592)) . 8388608)))
+(defun KAT-TWO NIL (QUOTE (((2 16 1 1) (1 8388592)) . 16777216)))
+(defun KAT-THREE NIL (QUOTE (((3 8388592) (2 16 1 1) (1 8388592)) . 16777216)))
+(defun KAT-FOUR NIL (QUOTE (((4 16 3) (3 8388592)) . 16777216)))
+
+(defun KAT-FIRST NIL (QUOTE (8388624 NIL 8388592 . 8388608)))
+(defun KAT-SECOND NIL (QUOTE (8388640 T 8388608 . 16777216)))
+(defun KAT-THIRD NIL (QUOTE (16777232 NIL 16777200 . 16777216)))
+(defun KAT-FOURTH NIL (QUOTE (16777248 T 8388608 . 16777216)))
+
+(defun KAT-REPORT NIL
+  (QUOTE (4 16777248 (8388624 NIL 8388592 . 8388608)
+                    (8388640 T 8388608 . 16777216)
+                    (16777232 NIL 16777200 . 16777216)
+                    (16777248 T 8388608 . 16777216))))
+
+(defun KAT-CHECK (ROWS S)
+  (CONS (KAC-VALID ROWS S) (KV-ACCOUNT ROWS S)))
+
+(defun KAT-ADD (SAMPLE REST)
+  (CONS (CAR REST) (KV-ADD SAMPLE (CDR REST))))
+
+(defthm KAT-EXACT
+  (EQUAL (KAC-ACCOUNT LAYOUTS
+                      (KV-ADAPT (KV-HISTORY P (KAT-ROWS)) OPTIONS (KV-STATE P (KAT-INITIAL)))
+                      (KAC-START (KV-STATE P (KAT-INITIAL))))
+         (KAT-REPORT))
+  KEYWORD::RULE-CLASSES NIL)

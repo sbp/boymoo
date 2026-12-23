@@ -1,0 +1,60 @@
+(in-package "ACL2")
+
+; Resolve source terms under the definition and attachment tables
+; W, the completed name map U and the symbol interpretation V.
+; Quotes retain their denotations, including NIL. The two derived
+; primitives have the same strict expansion as in the language
+; of primitive facts.
+(defun KRX-OP (OP A)
+  (IF (EQUAL OP (QUOTE "atom"))
+      (KRX-APPLY (QUOTE "equal")
+        (CONS (KRX-APPLY (QUOTE "consp") A) (CONS (KRX-QUOTE (QUOTE NIL)) (QUOTE NIL))))
+    (IF (EQUAL OP (QUOTE "not"))
+        (KRX-APPLY (QUOTE "equal")
+          (CONS (CAR A) (CONS (KRX-QUOTE (QUOTE NIL)) (QUOTE NIL))))
+      (KRX-APPLY OP A))))
+
+(defun KRX-RESOLVE (F A W U)
+  (IF (KC-OP F)
+      (KRX-OP (KC-OP F) A)
+    (IF (KC-GET F (CAR W))
+        (KRX-APPLY (KX-FIND F U) A)
+      (KRX-APPLY (QUOTE NIL) A))))
+
+(defun KRX-PLAN (D M X W U V)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE NIL)
+            (CONS (KRX-PLAN (CDR D) (QUOTE NIL) (CAR X) W U V)
+                  (KRX-PLAN (CDR D) (QUOTE T) (CDR X) W U V)))
+        (IF (ATOM X)
+            X
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (KRX-QUOTE (KCV-VALUE (KB-TEST X) (QUOTE NIL) V))
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLW-TEST (KRX-PLAN (CDR D) (QUOTE NIL) (KB-TEST X) W U V)
+                          (KRX-PLAN (CDR D) (QUOTE NIL) (KB-YES X) W U V)
+                          (KRX-PLAN (CDR D) (QUOTE NIL) (KB-NO X) W U V))
+              (IF (KLN-SUGAR X)
+                  (KRX-PLAN (CDR D) (QUOTE NIL) (KLN-EXPAND X) W U V)
+                (IF (CONSP (CAR X))
+                    (KLW-BIND (KB-TEST (CAR X))
+                              (KRX-PLAN (CDR D) (QUOTE NIL) (KB-YES (CAR X)) W U V)
+                              (KRX-PLAN (CDR D) (QUOTE T) (CDR X) W U V))
+                  (KRX-RESOLVE (KC-TARGET (CAR X) (CDR W))
+                               (KRX-PLAN (CDR D) (QUOTE T) (CDR X) W U V)
+                               W U)))))))
+    (QUOTE NIL)))
+
+(defun KRX-FIT (M A X S)
+  (IF (KRX-FRESH M X) (EQUAL (KRX-LIFT M X S) A) (QUOTE NIL)))
+
+(defthm KRX-LITERAL
+  (IMPLIES
+   (IF (KCV-GOOD (CAR C) V)
+       (IF (KCX-LEXICAL X (QUOTE NIL)) (KCP-LATER X C V S) (QUOTE NIL))
+     (QUOTE NIL))
+   (KRX-FIT (QUOTE NIL) (KRX-QUOTE (KCV-VALUE X (QUOTE NIL) V))
+            (CAR (KLN-LITERAL X C)) S))
+  KEYWORD::RULE-CLASSES NIL)

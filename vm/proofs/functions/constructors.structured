@@ -1,0 +1,102 @@
+(in-package "ACL2")
+
+(lemma kfx-and
+  (implies (and x y) (kft-and x y))
+  (assume one x two y)
+  (have eq (equal (kft-and x y) y) :by (:open kft-and :then one))
+  (show (kft-and x y) :by ((:instance ksd-equal-true (x (kft-and x y)) (y y)) eq two)))
+
+(proof kfx-apply
+  (assume ok (kfx-name f) args (kft-tree t a))
+  (have tag (klw-name f) :by (ok kfx-name))
+  (have op (kft-op f) :by (ok kfx-name))
+  (have call (not (kdf-testp (cons f a))) :by (klw-tag-call tag))
+  (have head (not (kdf-lambdap (cons f a))) :by (klw-tag-head tag))
+  (have both (kft-and (kft-tree t a) (kft-op f)) :by (kfx-and args op))
+  (have eq (equal (kft-tree nil (cons f a)) (kft-and (kft-tree t a) (kft-op f)))
+        :by (:open kft-tree :then "consp-cons" car-cons cdr-cons call head))
+  (show (kft-tree nil (cons f a))
+        :by ((:instance ksd-equal-true (x (kft-tree nil (cons f a)))
+                       (y (kft-and (kft-tree t a) (kft-op f)))) eq both)))
+
+(proof kfx-pair
+  (assume hd (kft-tree nil x) tl (kft-tree t a))
+  (have both (kft-and (kft-tree nil x) (kft-tree t a)) :by (kfx-and hd tl))
+  (have eq (equal (kft-tree t (cons x a)) (kft-and (kft-tree nil x) (kft-tree t a)))
+        :by (:open kft-tree :then "consp-cons" car-cons cdr-cons))
+  (show (kft-tree t (cons x a))
+        :by ((:instance ksd-equal-true (x (kft-tree t (cons x a)))
+                       (y (kft-and (kft-tree nil x) (kft-tree t a)))) eq both)))
+
+(proof kfx-test
+  (assume test (kft-tree nil a) yes (kft-tree nil y) no (kft-tree nil z))
+  (abbrev ?x (klw-test a y z) ?arms (kft-and (kft-tree nil y) (kft-tree nil z))
+          ?all (kft-and (kft-tree nil a) ?arms))
+  (have arms ?arms :by (kfx-and yes no))
+  (have all ?all :by (kfx-and test arms))
+  (have tag (kdf-testp ?x) :by klw-is-test)
+  (have pair (consp ?x) :by klw-test-pair)
+  (have eq (equal (kft-tree nil ?x) ?all)
+        :by (:open kft-tree :then tag pair klw-test-input klw-test-yes klw-test-no))
+  (show (kft-tree nil ?x) :by ((:instance ksd-equal-true
+    (x (kft-tree nil ?x)) (y ?all)) eq all)))
+
+(proof kfx-bind
+  (assume args (kft-tree t a) term (kft-tree nil s))
+  (abbrev ?x (klw-bind v s a) ?all (kft-and (kft-tree t a) (kft-tree nil s)))
+  (have all ?all :by (kfx-and args term))
+  (have tag (kdf-lambdap ?x) :by klw-is-bind)
+  (have pair (consp ?x) :by klw-bind-pair)
+  (have plain (not (kdf-testp ?x)) :by klw-no-test)
+  (have eq (equal (kft-tree nil ?x) ?all)
+        :by (:open kft-tree :then tag pair plain klw-bind-args klw-bind-body))
+  (show (kft-tree nil ?x) :by ((:instance ksd-equal-true
+    (x (kft-tree nil ?x)) (y ?all)) eq all)))
+
+(lemma kfx-atom
+  (implies (not (consp x)) (kft-tree m x))
+  (assume leaf (not (consp x)))
+  (show (kft-tree m x) :by (calc (kft-tree m x) = (:open kft-tree :then leaf) t)))
+
+(lemma kfx-first
+  (implies (kft-tree t a) (kft-tree nil (car a)))
+  (assume args (kft-tree t a))
+  (cases
+    (case (consp a)
+      (have both (kft-and (kft-tree nil (car a)) (kft-tree t (cdr a))) :by (args kft-tree))
+      (show (kft-tree nil (car a)) :by (both kft-and)))
+    (case (not (consp a))
+      (have eq (equal (car a) nil) :by completion-of-car)
+      (have nil-tree (equal (kft-tree nil nil) t) :by (:eval))
+      (show (kft-tree nil (car a)) :by (calc (kft-tree nil (car a)) = eq (kft-tree nil nil)
+                                              = nil-tree t)))))
+
+(lemma kfx-negate
+  (implies (kft-tree nil x) (kft-tree nil (list "equal" x -1)))
+  (assume tree (kft-tree nil x))
+  (have eq (equal (kft-tree t (list -1)) t) :by (:eval))
+  (have tail (kft-tree t (list -1)) :by (krv-assert eq))
+  (have args (kft-tree t (list x -1)) :by (kfx-pair tree tail))
+  (have name (equal (kfx-name "equal") t) :by (:eval))
+  (have op (kfx-name "equal") :by (krv-assert name))
+  (show (kft-tree nil (list "equal" x -1)) :by (kfx-apply op args)))
+
+(proof kfx-prim
+  (assume valid (kfx-name op) args (kft-tree t a))
+  (abbrev ?g (kft-tree nil (klx-op op a)))
+  (cases
+    (case (equal op "atom")
+      (have name (equal (kfx-name "consp") t) :by (:eval))
+      (have head (kfx-name "consp") :by (krv-assert name))
+      (have term (kft-tree nil (cons "consp" a)) :by (kfx-apply head args))
+      (have ok (kft-tree nil (list "equal" (cons "consp" a) -1)) :by (kfx-negate term))
+      (show ?g :by (klx-op ok)))
+    (case (not (equal op "atom"))
+      (cases
+        (case (equal op "not")
+          (have term (kft-tree nil (car a)) :by (kfx-first args))
+          (have ok (kft-tree nil (list "equal" (car a) -1)) :by (kfx-negate term))
+          (show ?g :by (klx-op ok)))
+        (case (not (equal op "not"))
+          (have ok (kft-tree nil (cons op a)) :by (kfx-apply valid args))
+          (show ?g :by (klx-op ok)))))))

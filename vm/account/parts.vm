@@ -1,0 +1,36 @@
+kestrel 1 9 0 1
+nil
+t
+int 18446744073709551617
+int 18446744073709551619
+frac 2 3
+str -
+int 0
+int 8388400
+int 8388600
+fn 1 8 25
+complex 1 -5 -5
+realpart 2 1
+imagpart 3 1
+denominator 4 2
+denominator 5 3
+numerator 6 2
+mov 1 -1
+mov 2 -1
+mov 3 -1
+subseq 7 -6 -7 -8
+mov 7 -1
+cons 6 6 4
+subseq 7 -6 -7 -9
+equal 7 4 5
+brnil 7 24
+car 7 6
+equal 7 7 -3
+brnil 7 24
+cdr 7 6
+equal 7 7 -4
+brnil 7 24
+equal 7 5 -4
+brnil 7 24
+ret 0
+trap

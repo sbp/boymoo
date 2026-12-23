@@ -1,0 +1,89 @@
+(in-package "ACL2")
+
+; An image state contains the four writer arguments after its
+; directory and completed names. Both exhaustion and refusal give NIL.
+(defun KRD-PRINT (S)
+  (IF (CONSP S)
+      (IF (CONSP (CAR S))
+          (QUOTE NIL)
+          (KC-IMAGE (CAR (CDR (CDR (CDR (CDR S)))))
+                    (CAR (CDR (CDR (CDR (CDR (CDR S))))))
+                    (CAR (CDR (CDR (CDR S))))
+                    (CDR (CDR (CDR (CDR (CDR (CDR S))))))))
+      (QUOTE NIL)))
+
+(defun KRD-CONTINUE (N D S)
+  (IF (CONSP (CAR S))
+      (KRD-FUNCTIONS N D
+          (CAR (CAR S)) (CDR (CAR S))
+          (CAR (CDR (CDR S)))
+          (CAR (CDR (CDR (CDR S))))
+          (CAR (CDR (CDR (CDR (CDR S)))))
+          (CDR (CDR (CDR (CDR (CDR S))))))
+      (KRD-PRINT S)))
+
+(defthm KRD-PRINT-IMAGE
+  (EQUAL (KRD-PRINT (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+         (KC-IMAGE POOL PACKAGES COUNT ACC))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRD-TICK
+  (IMPLIES (CONSP N)
+           (EQUAL (KRD-FUNCTIONS N D XS C W PS NEEDED ACC)
+                  (KRD-CONTINUE (CDR N) D (KSG-STEP XS C W PS NEEDED ACC D P))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRD-RUN
+  (EQUAL (KRD-CONTINUE N D S) (KRD-PRINT (KSG-RUN N S D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRD-MAIN-EQUAL
+  (EQUAL (KRD-MAIN N D S) (KRD-PRINT (KSG-RUN N (KRC-MAIN S) D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; W describes the parsed source text. PATH resolves its entry through
+; the list of attachments. N bounds the queue loop and D the term pass.
+(defun KRD-ENTRY (PATH W)
+  (KRC-TARGET PATH (KRC-ENTRY W) W))
+
+(defun KRD-START (S PATH W)
+  (KSG-START (KRD-ENTRY PATH W) (KRC-WORLD S) (KRC-PACKAGES W)))
+
+(defun KRD-SOURCE (S PATH W)
+  (IF (KRC-VALID S W) (KRC-WALK PATH (KRC-ENTRY W) W) (QUOTE NIL)))
+
+(defthm KRD-IMAGE
+  (IMPLIES
+    (IF (KRD-SOURCE S PATH W)
+        (EQUAL (KSG-RUN N (KRD-START S PATH W) D)
+               (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+        (QUOTE NIL))
+    (EQUAL (KRD-MAIN N D S) (KC-IMAGE POOL PACKAGES COUNT ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRD-DELIVER
+  (IMPLIES
+    (IF (KRD-SOURCE S PATH W)
+        (IF (EQUAL (KSG-RUN N (KRD-START S PATH W) D)
+                   (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+            (IF (KFI-STEPS N (KRD-START S PATH W) D)
+                (KFI-DATA POOL PACKAGES)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KFI-FETCH K U (KRD-MAIN N D S))
+           (KFI-BY-NAME K (KFI-LOG N (KRD-ENTRY PATH W) (KRC-WORLD S) (KRC-PACKAGES W) D))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRD-COUNT
+  (IMPLIES
+    (IF (KRD-SOURCE S PATH W)
+        (IF (EQUAL (KSG-RUN N (KRD-START S PATH W) D)
+                   (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+            (IF (KFI-STEPS N (KRD-START S PATH W) D)
+                (KFI-DATA POOL PACKAGES)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (LEN (KFI-FUNCTIONS (KRD-MAIN N D S))) COUNT))
+  KEYWORD::RULE-CLASSES NIL)

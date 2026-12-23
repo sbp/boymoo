@@ -1,0 +1,107 @@
+(in-package "ACL2")
+
+; A history P contains the names of all functions processed or in
+; the current batch, newest first. U contains all pending names.
+(defun KXS-CHECK (U P K)
+  (IF (EQUAL (CAR U) (LEN (KX-ROWS U P)))
+      (EQUAL (KX-FIND K U) (KQ-SLOT K (KX-ROWS U P)))
+    (QUOTE NIL)))
+
+(defchoose KXS-BAD (K) (U P) (NOT (KXS-CHECK U P K)))
+
+(defun KXS-ALL (U P)
+  (KXS-CHECK U P (KXS-BAD U P)))
+
+(defthm KXS-EVERY
+  (IMPLIES (KXS-ALL U P) (KXS-CHECK U P K))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXS-START
+  (KXS-ALL (CONS (QUOTE 1)
+                 (CONS (KC-PUT J (QUOTE 0) (QUOTE NIL)) (CONS (QUOTE NIL) (QUOTE NIL))))
+           (CONS J (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXS-INSERT
+  (IMPLIES (KXS-ALL U P)
+           (KXS-ALL (CAR (CDR (KC-ID J U))) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The startup functions REVAPPEND and REVERSE.
+(defun KXS-REV (X Y)
+  (IF (ENDP X) Y (KXS-REV (CDR X) (CONS (CAR X) Y))))
+
+(defun KXS-REVERSE (X)
+  (IF (STRINGP X)
+      (COERCE (KXS-REV (COERCE X (QUOTE LIST)) (QUOTE NIL)) (QUOTE STRING))
+    (KXS-REV X (QUOTE NIL))))
+
+(defun KXS-UNIQUE (L)
+  (IF (CONSP L)
+      (IF (NOT (CONSP (KP-SEARCH (CAR L) (CDR L)))) (KXS-UNIQUE (CDR L)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KXS-EXTEND
+  (IMPLIES
+   (IF (KXS-ALL U P) (KXS-UNIQUE (KX-ROWS U P)) (QUOTE NIL))
+   (KXS-UNIQUE (KX-ROWS (CAR (CDR (KC-ID J U))) P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; X names the functions to be visited in this batch, in order.
+; P names the functions already emitted, newest first.
+(defun KXS-PLAN (X U P)
+  (IF (KXS-ALL U (KXS-REV X P))
+      (KXS-UNIQUE (KX-ROWS U (KXS-REV X P)))
+    (QUOTE NIL)))
+
+(defthm KXS-ENTRY
+  (KXS-PLAN (CONS J (QUOTE NIL))
+            (CONS (QUOTE 1)
+                  (CONS (KC-PUT J (QUOTE 0) (QUOTE NIL)) (CONS (QUOTE NIL) (QUOTE NIL))))
+            (QUOTE NIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXS-REQUEST
+  (IMPLIES (KXS-PLAN X U P)
+           (KXS-PLAN X (CAR (CDR (KC-ID J U))) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXS-NEXT
+  (IMPLIES (CONSP X)
+           (EQUAL (KXS-PLAN (CDR X) U (CONS (CAR X) P))
+                  (KXS-PLAN X U P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXS-BATCH
+  (IMPLIES
+   (IF (KXS-PLAN (QUOTE NIL) U P)
+       (NOT (STRINGP (CAR (CDR (CDR U)))))
+     (QUOTE NIL))
+   (KXS-PLAN (KXS-REVERSE (CAR (CDR (CDR U)))) (KX-CLEAR U) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXS-DONE
+  (IMPLIES
+   (IF (KXS-PLAN (QUOTE NIL) U P) (NOT (CAR (CDR (CDR U)))) (QUOTE NIL))
+   (IF (EQUAL (CAR U) (LEN P))
+       (EQUAL (KX-FIND K U) (KQ-SLOT K P))
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each block contributes its header and then the instructions of CODE.
+(defthm KXS-EMIT
+  (EQUAL (KXS-REV (KXS-REV CODE (CONS H ACC)) (QUOTE NIL))
+         (KXS-REV ACC (CONS H (KS-JOIN CODE (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; S is at the head of L or follows some prefix of L.
+(defun KXS-SUFFIX (S L)
+  (IF (CONSP L)
+      (IF (EQUAL S L) (QUOTE T) (KXS-SUFFIX S (CDR L)))
+    (QUOTE NIL)))
+
+(defthm KXS-SLOT
+  (IMPLIES
+   (KXS-PLAN (CONS J X) U P)
+   (EQUAL (KX-FIND J U) (LEN P)))
+  KEYWORD::RULE-CLASSES NIL)

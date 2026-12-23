@@ -1,0 +1,207 @@
+(in-package "ACL2")
+
+(lemma klc-s-result
+  (equal (klc-s (klc-result s c u)) s)
+  :by (klc-s klc-result car-cons))
+
+(lemma klc-c-result
+  (equal (klc-c (klc-result s c u)) c)
+  :by (klc-c klc-result car-cons cdr-cons))
+
+(lemma klc-u-result
+  (equal (klc-u (klc-result s c u)) u)
+  :by (klc-u klc-result cdr-cons))
+
+(lemma klc-s-prepend
+  (equal (klc-s (klc-prepend r s)) (klc-s s))
+  :by (klc-prepend klc-s-result))
+
+(lemma klc-c-prepend
+  (equal (klc-c (klc-prepend r s)) (kz-append (klc-c r) (klc-c s)))
+  :by (klc-prepend klc-c-result))
+
+(lemma klc-u-prepend
+  (equal (klc-u (klc-prepend r s)) (klc-u s))
+  :by (klc-prepend klc-u-result))
+
+(lemma klc-number
+  (acl2-numberp (klc-end r pc))
+  (have ok (acl2-numberp (kli-end pc (klc-c r))) :by kli-plus-end)
+  (show (acl2-numberp (klc-end r pc)) :by (ok klc-end)))
+
+(lemma klc-end-prepend
+  (implies (acl2-numberp pc)
+           (equal (klc-end (klc-prepend r s) pc) (klc-end s (klc-end r pc))))
+  (assume num (acl2-numberp pc))
+  (show (equal (klc-end (klc-prepend r s) pc) (klc-end s (klc-end r pc)))
+    :by (klc-end klc-c-prepend kli-end-join num)))
+
+(lemma klc-progress
+  (implies (klc-live m r h pc b o v)
+           (equal (klc-run r pc b o) (kli-go (klc-end r pc) (klc-out r pc b o))))
+  (assume ok (klc-live m r h pc b o v))
+  (show (equal (klc-run r pc b o) (kli-go (klc-end r pc) (klc-out r pc b o)))
+    :by (ok klc-live)))
+
+(lemma klc-preserved
+  (implies (klc-live m r h pc b o v) (klr-keep h b (klc-out r pc b o)))
+  (assume ok (klc-live m r h pc b o v))
+  (have at (equal (klc-run r pc b o) (kli-go (klc-end r pc) (klc-out r pc b o)))
+    :by (klc-progress ok))
+  (show (klr-keep h b (klc-out r pc b o)) :by (ok klc-live at)))
+
+(lemma klc-result-value
+  (implies (klc-live m r h pc b o v)
+           (equal (klc-read m r (klc-out r pc b o)) v))
+  (assume ok (klc-live m r h pc b o v))
+  (have at (equal (klc-run r pc b o) (kli-go (klc-end r pc) (klc-out r pc b o)))
+    :by (klc-progress ok))
+  (have kept (klr-keep h b (klc-out r pc b o)) :by (klc-preserved ok))
+  (show (equal (klc-read m r (klc-out r pc b o)) v) :by (ok klc-live at kept)))
+
+(lemma klc-build
+  (implies (and (equal (klc-run r pc b o) (kli-go (klc-end r pc) a))
+                (klr-keep h b a) (equal (klc-read m r a) v))
+           (klc-live m r h pc b o v))
+  (assume at (equal (klc-run r pc b o) (kli-go (klc-end r pc) a))
+          kept (klr-keep h b a) value (equal (klc-read m r a) v))
+  (have actual (equal (klc-out r pc b o) a)
+    :by (calc (klc-out r pc b o) = klc-out (kli-bank (klc-run r pc b o))
+              = at (kli-bank (kli-go (klc-end r pc) a))
+              = (kli-bank kli-go cdr-cons) a))
+  (show (klc-live m r h pc b o v)
+    :by (calc (klc-live m r h pc b o v)
+              = (klc-live at actual kept "equal-same" value) t)))
+
+(lemma klc-success
+  (implies (and (klc-good m nil r h pc b o a) (consp a))
+           (klc-live m r h pc b o (cdr a)))
+  (assume ok (klc-good m nil r h pc b o a) done (consp a))
+  (show (klc-live m r h pc b o (cdr a)) :by (klc-good ok done)))
+
+(lemma klc-failed
+  (implies (and (klc-good m tail r h pc b o a) (not (consp a)))
+           (equal (klc-run r pc b o) (kli-halt nil)))
+  (assume ok (klc-good m tail r h pc b o a) bad (not (consp a)))
+  (show (equal (klc-run r pc b o) (kli-halt nil)) :by (klc-good ok bad)))
+
+(lemma klc-tail-result
+  (implies (and (klc-good m tail r h pc b o a) (consp a) tail)
+           (equal (klc-run r pc b o) (kli-halt (cons t (cdr a)))))
+  (assume ok (klc-good m tail r h pc b o a) done (consp a) last tail)
+  (show (equal (klc-run r pc b o) (kli-halt (cons t (cdr a)))) :by (klc-good ok done last)))
+
+(lemma klc-follow
+  (implies (acl2-numberp pc)
+           (equal (klc-run (klc-prepend r s) pc b o)
+                  (kli-scan (klc-c s) (klc-end r pc) (klc-run r pc b o) o)))
+  (assume num (acl2-numberp pc))
+  (show (equal (klc-run (klc-prepend r s) pc b o)
+               (kli-scan (klc-c s) (klc-end r pc) (klc-run r pc b o) o))
+    :by (klc-run klc-end klc-c-prepend kli-join num)))
+
+(lemma klc-run-later
+  (implies (and (acl2-numberp pc) (klc-live m r h pc b o v))
+           (equal (klc-run (klc-prepend r s) pc b o)
+                  (klc-run s (klc-end r pc) (klc-out r pc b o) o)))
+  (assume num (acl2-numberp pc) ok (klc-live m r h pc b o v))
+  (abbrev ?i (klc-end r pc) ?a (klc-out r pc b o))
+  (have at (equal (klc-run r pc b o) (kli-go ?i ?a)) :by (klc-progress ok))
+  (calc (klc-run (klc-prepend r s) pc b o)
+        = (klc-follow num) (kli-scan (klc-c s) ?i (klc-run r pc b o) o)
+        = at (kli-scan (klc-c s) ?i (kli-go ?i ?a) o)
+        = klc-run (klc-run s ?i ?a o)))
+
+
+(lemma klc-live-later
+  (implies (and (acl2-numberp pc) (kd-le h j)
+                (klc-live m r h pc b o u)
+                (klc-live n s j (klc-end r pc) (klc-out r pc b o) o v))
+           (klc-live n (klc-prepend r s) h pc b o v))
+  (assume num (acl2-numberp pc) wide (kd-le h j)
+          first (klc-live m r h pc b o u)
+          second (klc-live n s j (klc-end r pc) (klc-out r pc b o) o v))
+  (abbrev ?i (klc-end r pc) ?a (klc-out r pc b o)
+          ?z (klc-out s ?i ?a o) ?w (klc-prepend r s))
+  (have join (equal (klc-run ?w pc b o) (klc-run s ?i ?a o))
+    :by ((:instance klc-run-later (m m) (h h) (v u)) num first))
+  (have at (equal (klc-run s ?i ?a o) (kli-go (klc-end s ?i) ?z))
+    :by ((:instance klc-progress (h j) (m n) (v v)) second))
+  (have final (equal (klc-run ?w pc b o) (kli-go (klc-end ?w pc) ?z))
+    :by (calc (klc-run ?w pc b o) = join (klc-run s ?i ?a o)
+              = at (kli-go (klc-end s ?i) ?z)
+              = (klc-end-prepend num) (kli-go (klc-end ?w pc) ?z)))
+  (have early (klr-keep h b ?a) :by ((:instance klc-preserved (m m) (v u)) first))
+  (have late (klr-keep j ?a ?z) :by ((:instance klc-preserved (m n) (v v)) second))
+  (have kept (klr-keep h b ?z) :by ((:instance klr-sequence (a ?a) (n j)) early wide late))
+  (have value (equal (klc-read n s ?z) v) :by ((:instance klc-result-value (h j)) second))
+  (have same (equal (klc-read n ?w ?z) v)
+    :by (calc (klc-read n ?w ?z) = (klc-read klc-s-prepend) (klc-read n s ?z) = value v))
+  (show (klc-live n ?w h pc b o v)
+    :by ((:instance klc-build (a ?z) (r ?w) (m n) (h h) (pc pc) (b b) (o o) (v v)) final kept same)))
+
+(lemma klc-stopped
+  (implies (and (not (consp a)) (equal (klc-run r pc b o) (kli-halt nil)))
+           (klc-good m tail r h pc b o a))
+  (assume bad (not (consp a)) stop (equal (klc-run r pc b o) (kli-halt nil)))
+  (show (klc-good m tail r h pc b o a)
+    :by (calc (klc-good m tail r h pc b o a) = (klc-good bad stop "equal-same") t)))
+
+(lemma klc-given
+  (implies (and (consp a) tail
+                (equal (klc-run r pc b o) (kli-halt (cons t (cdr a)))))
+           (klc-good m tail r h pc b o a))
+  (assume done (consp a) last tail stop (equal (klc-run r pc b o) (kli-halt (cons t (cdr a)))))
+  (show (klc-good m tail r h pc b o a)
+    :by (calc (klc-good m tail r h pc b o a) = (klc-good done last stop "equal-same") t)))
+
+(lemma klc-active
+  (implies (and (consp a) (not tail) (klc-live m r h pc b o (cdr a)))
+           (klc-good m tail r h pc b o a))
+  (assume done (consp a) more (not tail) live (klc-live m r h pc b o (cdr a)))
+  (have eq (equal (klc-good m tail r h pc b o a) (klc-live m r h pc b o (cdr a)))
+    :by (klc-good done more))
+  (show (klc-good m tail r h pc b o a)
+    :by ((:instance kdf-equal (x (klc-good m tail r h pc b o a))
+                              (y (klc-live m r h pc b o (cdr a)))) eq live)))
+
+(proof klc-sequence
+  (assume num (acl2-numberp pc) wide (kd-le h j)
+          first (klc-good m nil r h pc b o a)
+          second (klc-good n tail s j (klc-end r pc) (klc-out r pc b o) o v))
+  (abbrev ?w (klc-prepend r s) ?i (klc-end r pc) ?b (klc-out r pc b o)
+          ?g (klc-good n tail ?w h pc b o (klc-then a v)))
+  (cases
+    (case (not (consp a))
+      (assume bad (not (consp a)))
+      (have stop (equal (klc-run r pc b o) (kli-halt nil)) :by (klc-failed first bad))
+      (have failed (equal (klc-run ?w pc b o) (kli-halt nil))
+        :by (calc (klc-run ?w pc b o) = (klc-follow num) (kli-scan (klc-c s) ?i (klc-run r pc b o) o)
+                  = (stop kli-inactive) (kli-halt nil)))
+      (show ?g :by (calc ?g = (klc-good klc-then failed "equal-same" bad) t)))
+    (case (consp a)
+      (assume done (consp a))
+      (have early (klc-live m r h pc b o (cdr a)) :by (klc-success first done))
+      (have join (equal (klc-run ?w pc b o) (klc-run s ?i ?b o))
+        :by ((:instance klc-run-later (m m) (h h) (v (cdr a))) num early))
+      (cases
+        (case (not (consp v))
+          (have stop (equal (klc-run s ?i ?b o) (kli-halt nil))
+            :by ((:instance klc-failed (m n) (tail tail) (h j) (a v)) second))
+          (have final (equal (klc-run ?w pc b o) (kli-halt nil)) :by (join stop))
+          (show ?g :by (calc ?g = (klc-then klc-good done final "equal-same") t)))
+        (case (consp v)
+          (assume yes (consp v))
+          (cases
+            (case tail
+              (have result (equal (klc-run s ?i ?b o) (kli-halt (cons t (cdr v))))
+                :by ((:instance klc-tail-result (m n) (tail tail) (h j)) second yes))
+              (have final (equal (klc-run ?w pc b o) (kli-halt (cons t (cdr v)))) :by (join result))
+              (show ?g :by (calc ?g = (klc-then klc-good done yes final "equal-same") t)))
+            (case (not tail)
+              (assume more (not tail))
+              (have late (klc-live n s j ?i ?b o (cdr v)) :by (second klc-good yes more))
+              (have kept (klc-live n ?w h pc b o (cdr v))
+                :by ((:instance klc-live-later (m m) (u (cdr a)) (j j)) num wide early late))
+              (have good (klc-good n tail ?w h pc b o v) :by (klc-active yes more kept))
+              (show ?g :by (klc-then done good)))))))))

@@ -1,0 +1,56 @@
+(in-package "ACL2")
+(define km-pos (n) (and (integerp n) (< 0 n)))
+
+(lemma km-succ
+  (km-pos (+ 1 (len p)))
+  (induct (len p)
+    (case (not (consp p))
+      (show (km-pos (+ 1 (len p)))
+        :by (calc (km-pos (+ 1 (len p))) = len (km-pos (+ 1 0)) = (:eval) t)))
+    (case (consp p)
+      (assume ih (km-pos (+ 1 (len (cdr p)))))
+      (abbrev ?n (+ 1 (len (cdr p))))
+      (have h (< 0 ?n) :by (ih km-pos))
+      (have pos (< 0 1) :by (calc (< 0 1) = (:eval) t))
+      (have q (< 0 (+ 1 ?n)) :by (kp-add pos h))
+      (have i (integerp ?n) :by (ih km-pos))
+      (have one (integerp 1) :by (calc (integerp 1) = (:eval) t))
+      (have j (integerp (+ 1 ?n)) :by ("integerp-binary-+" one i))
+      (show (km-pos (+ 1 (len p))) :by (q len km-pos j)))))
+
+(lemma km-dec
+  (equal (+ -1 (+ 1 (len p))) (len p))
+  (cases
+    (case (consp p)
+      (calc (+ -1 (+ 1 (len p)))
+            = associativity-of-+ (+ (+ -1 1) (len p))
+            = len (+ (+ -1 1) (+ 1 (len (cdr p))))
+            = associativity-of-+ (+ (+ (+ -1 1) 1) (len (cdr p)))
+            = (:eval) (+ 1 (len (cdr p)))
+            = len (len p)))
+    (case (not (consp p))
+      (calc (+ -1 (+ 1 (len p))) = len (+ -1 (+ 1 0)) = (:eval) 0 = len (len p)))))
+
+(lemma km-zero (equal (mv-nth 0 (cons x y)) x)
+  :by (:open mv-nth :then atom not "consp-cons" car-cons zp))
+
+(lemma km-next
+  (equal (mv-nth (+ 1 (len p)) (cons x y)) (mv-nth (len p) y))
+  (abbrev ?n (+ 1 (len p)))
+  (have q (km-pos ?n) :by km-succ)
+  (have i (integerp ?n) :by (q km-pos))
+  (have j (< 0 ?n) :by (q km-pos))
+  (show (equal (mv-nth ?n (cons x y)) (mv-nth (len p) y))
+    :by (:open mv-nth :then atom not "consp-cons" kp-zp i j cdr-cons km-dec)))
+
+(proof km-projection
+  (induct (len p)
+    (case (not (consp p))
+      (show (equal (mv-nth (len p) (ks-join p (cons v tail))) v)
+        :by (len ks-join km-zero)))
+    (case (consp p)
+      (assume ih (equal (mv-nth (len (cdr p)) (ks-join (cdr p) (cons v tail))) v))
+      (show (equal (mv-nth (len p) (ks-join p (cons v tail))) v)
+        :by (len ks-join km-next ih)))))
+
+(proof km-select :by (kp-nth km-projection))

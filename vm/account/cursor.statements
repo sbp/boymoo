@@ -1,0 +1,83 @@
+(in-package "ACL2")
+
+; Z is a cursor in bytes, a logical heap and a collection threshold.
+; H gives the allocation order of all objects in the current space.
+; The traversal sees those same objects in the order given by PS.
+(defun KAC-START (S)
+  (CONS (KX-TOTAL (CAR S)) S))
+
+(defun KAC-SURVIVORS (H G R F)
+  (KX-RETAIN H (KAF-WALK F G R (QUOTE NIL))))
+
+(defun KAC-RESET (LIVE OBJECTS)
+  (CONS LIVE (CONS OBJECTS (KX-LIMIT LIVE))))
+
+(defun KAC-TRAVERSE (H G R F)
+  (KAC-RESET (KAF-BYTES F G R (QUOTE NIL)) (KAC-SURVIVORS H G R F)))
+
+(defun KAC-COPY (PS H R)
+  (KAC-TRAVERSE H (KAP-PERMUTE PS H) R (KAF-LIMIT (KAP-PERMUTE PS H) R (QUOTE NIL))))
+
+(defthm KAC-COPY-EXACT
+  (IMPLIES (KH-ORDERED H)
+           (EQUAL (KAC-COPY PS H R) (KAC-START (KX-COLLECT H R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Count only the new objects in the row. The amount already charged
+; is available in the cursor even when some objects are unreachable.
+(defun KAC-GROW (ROW Z)
+  (BINARY-+ (KX-TOTAL (CAR (CDR ROW))) (CAR Z)))
+
+(defun KAC-DUE (ROW Z)
+  (NOT (< (KAC-GROW ROW Z) (CDR (CDR Z)))))
+
+(defun KAC-NEXT (PS ROW Z)
+  (IF (KAC-DUE ROW Z)
+      (KAC-COPY PS (KV-BEFORE ROW (CDR Z)) (CDR (CDR ROW)))
+    (CONS (KAC-GROW ROW Z) (CONS (KV-BEFORE ROW (CDR Z)) (CDR (CDR Z))))))
+
+(defun KAC-SAMPLE (PS ROW Z)
+  (CONS (BINARY-+ (CAR ROW) (KAC-GROW ROW Z))
+        (CONS (KAC-DUE ROW Z)
+              (CONS (CAR (KAC-NEXT PS ROW Z)) (CDR (CDR (KAC-NEXT PS ROW Z)))))))
+
+(defthm KAC-STEP
+  (IMPLIES (KH-ORDERED (KV-BEFORE ROW S))
+           (EQUAL (KAC-NEXT PS ROW (KAC-START S)) (KAC-START (KV-NEXT ROW S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAC-OBSERVATION
+  (IMPLIES (KH-ORDERED (KV-BEFORE ROW S))
+           (EQUAL (KAC-SAMPLE PS ROW (KAC-START S)) (KV-SAMPLE ROW S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KAC-VALID (ROWS S)
+  (IF (CONSP ROWS)
+      (IF (KH-ORDERED (KV-BEFORE (CAR ROWS) S))
+          (KAC-VALID (CDR ROWS) (KV-NEXT (CAR ROWS) S))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KAC-ACCOUNT (LAYOUTS ROWS Z)
+  (IF (CONSP ROWS)
+      (KV-ADD (KAC-SAMPLE (CAR LAYOUTS) (CAR ROWS) Z)
+              (KAC-ACCOUNT (CDR LAYOUTS) (CDR ROWS)
+                           (KAC-NEXT (CAR LAYOUTS) (CAR ROWS) Z)))
+    (QUOTE (0 0))))
+
+(defthm KAC-HISTORY
+  (IMPLIES (KAC-VALID ROWS S)
+           (EQUAL (KAC-ACCOUNT LAYOUTS ROWS (KAC-START S)) (KV-ACCOUNT ROWS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The physical traversal may use another naming of the allocations,
+; other root lists with the same reachability at each collection and
+; a different physical order for each visit to the collector.
+(defthm KAC-PHYSICAL
+  (IMPLIES
+   (KAC-VALID ROWS S)
+   (EQUAL (KAC-ACCOUNT LAYOUTS
+                       (KV-ADAPT (KV-HISTORY P ROWS) OPTIONS (KV-STATE P S))
+                       (KAC-START (KV-STATE P S)))
+          (KV-ACCOUNT ROWS S)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,64 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; Resolve source forms using their binding structure and a name order.
+; No compiler lookup tree, pool, registers or operand maps occur here.
+(defun KUT-PLAN (G M X W P V)
+  (IF (CONSP G)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE NIL)
+            (CONS (KUT-PLAN (CDR G) (QUOTE NIL) (CAR X) W P V)
+                  (KUT-PLAN (CDR G) (QUOTE T) (CDR X) W P V)))
+        (IF (ATOM X)
+            X
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (KRX-QUOTE (KCV-VALUE (KB-TEST X) (QUOTE NIL) V))
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLW-TEST (KUT-PLAN (CDR G) (QUOTE NIL) (KB-TEST X) W P V)
+                          (KUT-PLAN (CDR G) (QUOTE NIL) (KB-YES X) W P V)
+                          (KUT-PLAN (CDR G) (QUOTE NIL) (KB-NO X) W P V))
+              (IF (KLN-SUGAR X)
+                  (KUT-PLAN (CDR G) (QUOTE NIL) (KLN-EXPAND X) W P V)
+                (IF (CONSP (CAR X))
+                    (KLW-BIND (KB-TEST (CAR X))
+                              (KUT-PLAN (CDR G) (QUOTE NIL) (KB-YES (CAR X)) W P V)
+                              (KUT-PLAN (CDR G) (QUOTE T) (CDR X) W P V))
+                  (KUT-RESOLVE (KUT-TARGET (CAR X) W)
+                               (KUT-PLAN (CDR G) (QUOTE T) (CDR X) W P V)
+                               W P)))))))
+    (QUOTE NIL)))
+
+; Follow both depth parameters while descending the same source forms.
+(defun KUT-WALK (D G M X)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X) (QUOTE T)
+            (KLV-BOTH
+              (KUT-WALK (CDR D) (CDR G) (QUOTE NIL) (CAR X))
+              (KUT-WALK (CDR D) (CDR G) (QUOTE T) (CDR X))))
+        (IF (ATOM X) (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE")) (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                  (KUT-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-TEST X))
+                  (KLV-BOTH
+                    (KUT-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-YES X))
+                    (KUT-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-NO X))))
+              (IF (KLN-SUGAR X)
+                  (KUT-WALK (CDR D) (CDR G) (QUOTE NIL) (KLN-EXPAND X))
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                      (KUT-WALK (CDR D) (CDR G) (QUOTE T) (CDR X))
+                      (KUT-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-YES (CAR X))))
+                  (KUT-WALK (CDR D) (CDR G) (QUOTE T) (CDR X))))))))
+    (QUOTE NIL)))
+
+(defthm KUT-EXPRESSION
+  (IMPLIES
+    (IF (KUT-OK N B S W)
+        (IF (KCS-VARS D M X) (KCS-VARS G M X) (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KRX-PLAN D M X (KRC-WORLD S) (KRD-U (KRD-STATE N B S)) V)
+           (KUT-PLAN G M X W (KRD-P (KRD-STATE N B S)) V)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,40 @@
+(in-package "ACL2")
+
+
+; KCT-OVER denotes the slash character and KCT-HASH denotes the number sign.
+(defun KCT-OVER NIL (CODE-CHAR (QUOTE 47)))
+(defun KCT-HASH NIL (CODE-CHAR (QUOTE 35)))
+
+; KCT-LISTED compares the elements of YS with successive elements of L,
+; starting at position I and ending when L ends.
+(defun KCT-LISTED (L I YS)
+  (IF (CONSP YS)
+      (IF (EQUAL (NTH I L) (CAR YS)) (KCT-LISTED L (BINARY-+ (QUOTE 1) I) (CDR YS)) (QUOTE NIL))
+    (EQUAL I (LEN L))))
+
+; KCT-ALONG appends the elements of YS to PRE one at a time.
+(defun KCT-ALONG (PRE YS)
+  (IF (CONSP YS) (KCT-ALONG (BINARY-APPEND PRE (CONS (CAR YS) (QUOTE NIL))) (CDR YS)) PRE))
+
+(defthm KCT-WHOLE
+  (KCT-LISTED (BINARY-APPEND PRE YS) (LEN PRE) YS)
+  KEYWORD::RULE-CLASSES NIL)
+
+; The compiler writes the index of an MV-LET projection in decimal. The
+; resulting string represents a constant.
+(defthm KCT-SPELLED
+  (IMPLIES (IF (CONSP YS) (KSD-DIGITS YS) (QUOTE NIL))
+           (KCF-DATA (COERCE YS (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-NUMERAL
+  (IMPLIES (NATP I) (KCF-DATA (COERCE (KC-DECIMAL I (QUOTE NIL)) (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-LEXICAL
+  (IMPLIES (KCF-DATA X) (KCX-LEXICAL X DOTTED))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-CONSTANTS
+  (IMPLIES (IF (KCF-DATA X) (KBT-DEEP D M X) (QUOTE NIL)) (KCS-VARS D M X))
+  KEYWORD::RULE-CLASSES NIL)

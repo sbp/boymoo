@@ -1,0 +1,38 @@
+(in-package "BOYMOO-ISA")
+
+(lemma kap-completed
+  (equal (kap-next (list nil m)) (a64-cpu-step m))
+  :by (:open kap-next :then car-cons cdr-cons :repeat))
+
+(proof kap-brnil-nonzero
+  (assume ready (kap-at 4181721920 m))
+  (assume frame (kap-frame v m))
+  (assume second (kap-at 3036676160 (kap-loaded v m)))
+  (assume nonzero (not (equal v 0)))
+  (have loaded (equal (a64-cpu-step m) (list nil (kap-loaded v m)))
+    :by ((:instance kap-load (v v)) ready frame))
+  (have read (not (equal (a64-read-reg 0 64 nil (kap-loaded v m)) 0))
+    :by (kap-value frame nonzero))
+  (calc (kap-next (a64-cpu-step m))
+    = (loaded kap-completed) (a64-cpu-step (kap-loaded v m))
+    = (kap-skip second read kap-forward) (list nil (kap-forward 8 (kap-loaded v m)))))
+
+(proof kap-brnil-zero
+  (assume ready (kap-at 4181721920 m))
+  (assume frame (kap-frame 0 m))
+  (assume second (kap-at 3036676160 (kap-loaded 0 m)))
+  (assume third (kap-at 335544325 (kap-forward 4 (kap-loaded 0 m))))
+  (have loaded (equal (a64-cpu-step m) (list nil (kap-loaded 0 m)))
+    :by ((:instance kap-load (v 0)) ready frame))
+  (have read (equal (a64-read-reg 0 64 nil (kap-loaded 0 m)) 0)
+    :by (kap-value frame))
+  (have take (equal (a64-cpu-step (kap-loaded 0 m))
+                    (list nil (kap-forward 4 (kap-loaded 0 m))))
+    :by (kap-take second read kap-forward))
+  (calc (kap-next (kap-next (a64-cpu-step m)))
+    = (loaded kap-completed) (kap-next (a64-cpu-step (kap-loaded 0 m)))
+    = (take kap-completed) (a64-cpu-step (kap-forward 4 (kap-loaded 0 m)))
+    = (kap-to-trap third) (list nil (a64-set-pc
+       (+ (a64-pc (kap-forward 4 (kap-loaded 0 m))) 20)
+       (kap-forward 4 (kap-loaded 0 m))))
+    = kap-forward (list nil (kap-forward 20 (kap-forward 4 (kap-loaded 0 m))))))

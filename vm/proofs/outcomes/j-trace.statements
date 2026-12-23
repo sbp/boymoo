@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+; A trace can follow only a missing key. If the root already
+; has a completed derivation elsewhere, each missing child also
+; has such a derivation and the trace cannot end in refusal.
+(defun KJO-WALK (N K CODE P R)
+  (IF (CONSP N)
+      (KJO-WALK (CDR N) (KHF-NEXT K CODE P R) CODE P R)
+    K))
+
+(defthm KJO-TRACE
+  (IMPLIES
+   (IF (KJO-CODE CODE)
+       (IF (KJO-VALID O CODE P Q)
+           (IF (KJO-VALID R CODE P Q)
+               (IF (KJO-COVER (QUOTE NIL) O R)
+                   (IF (CONSP K) (KTO-HIT K O) (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHF-TRACE N K CODE P R) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

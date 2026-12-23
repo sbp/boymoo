@@ -1,0 +1,14 @@
+(in-package "ACL2")
+
+(proof kb-apply
+  (assume run (equal a (kb-run (ks-join (kb-gen d 'args x h) nil) b e o)))
+  (abbrev ?j (ks-top x h) ?p (kc-bind v (ks-fetch (ks-slots x h) a e) e)
+          ?q (kl-bind v (kb-direct d 'args x e o) e))
+  (have same (equal ?p ?q)
+    :by (calc ?p
+              = (kb-seen ks-pack-slots car-cons kd-bind)
+              (kl-bind v (car (kb-seen 'args x h a e)) e)
+              = (run kb-compile-correct car-cons) ?q))
+  (calc (kb-body d y ?j a ?p o)
+        = (same kb-body kb-compile-correct)
+        (cons (kb-direct d nil y ?q o) (ks-view ?j a))))

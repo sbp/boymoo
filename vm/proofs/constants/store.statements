@@ -1,0 +1,57 @@
+(in-package "ACL2")
+
+; Move the decoded history into the physical operand map.
+(defun KCV-SLOT (I)
+  (BINARY-+ (QUOTE -1) (UNARY-- I)))
+
+(defun KCV-UNSLOT (N)
+  (UNARY-- (BINARY-+ (QUOTE 1) N)))
+
+(defun KCV-MAP (S)
+  (IF (CONSP S)
+      (CONS (CONS (KCV-SLOT (LEN (CDR S))) (KP-VALUE (CAR S) (CDR S)))
+            (KCV-MAP (CDR S)))
+    (QUOTE NIL)))
+
+(defun KCV-STORE (P D)
+  (KCV-MAP (KCV-POOL P D)))
+
+(defthm KCV-MAPPED
+  (IMPLIES (KP-OLD I S)
+           (EQUAL (KS-FIND (KCV-SLOT I) (KCV-MAP S)) (KP-GET I S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-READ
+  (IMPLIES (IF (KCV-GOOD P D) (KP-OLD I (KCV-POOL P D)) (QUOTE NIL))
+           (EQUAL (KLR-READ (KCV-SLOT I) (KCV-STORE P D))
+                  (KP-GET I (KCV-POOL P D))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-QUOTED
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCV-VALID X P (QUOTE NIL) D V) (QUOTE NIL))
+    (EQUAL (KLR-READ (BINARY-+ (QUOTE -1)
+                               (UNARY-- (MV-NTH (QUOTE 0) (KC-CONSTANT X P))))
+                     (KCV-STORE (MV-NTH (QUOTE 1) (KC-CONSTANT X P)) D))
+           (KCV-VALUE X (QUOTE NIL) V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-STABLE
+  (IMPLIES
+    (IF (KCV-GOOD P D)
+        (IF (KCV-VALID X P (QUOTE NIL) D V)
+            (KP-OLD I (KCV-POOL P D)) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KLR-READ (KCV-SLOT I) (KCV-STORE (MV-NTH (QUOTE 1) (KC-CONSTANT X P)) D))
+           (KLR-READ (KCV-SLOT I) (KCV-STORE P D))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-NEGATIVE
+  (IMPLIES (KP-OLD I S) (< (KCV-SLOT I) (QUOTE 0)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-OPERAND
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCV-VALID X P (QUOTE NIL) D V) (QUOTE NIL))
+    (< (BINARY-+ (QUOTE -1) (UNARY-- (MV-NTH (QUOTE 0) (KC-CONSTANT X P)))) (QUOTE 0)))
+  KEYWORD::RULE-CLASSES NIL)

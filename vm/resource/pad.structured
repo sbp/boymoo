@@ -1,0 +1,77 @@
+(in-package "ACL2")
+
+(termination kz-skip :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kz-positive
+  (< 0 (+ 1 (k-size x)))
+  (induct (k-size x)
+    (case (not (consp x))
+      (show (< 0 (+ 1 (k-size x))) :by (calc (< 0 (+ 1 (k-size x))) = k-size t)))
+    (case (consp x)
+      (assume ih (< 0 (+ 1 (k-size (cdr x)))))
+      (have one (< 0 1) :by (calc (< 0 1) = (:eval) t))
+      (have step (< 0 (+ 1 (+ 1 (k-size (cdr x))))) :by (ka-positive one ih))
+      (show (< 0 (+ 1 (k-size x))) :by (step k-size)))))
+
+(lemma kz-empty
+  (implies (and (not (consp x)) (equal (k-size x) (k-size y))) (not (consp y)))
+  (assume a (not (consp x)) h (equal (k-size x) (k-size y)))
+  (cases
+    (case (not (consp y)) (assume b (not (consp y))) (show (not (consp y)) :by b))
+    (case (consp y)
+      (have pos (< 0 (+ 1 (k-size (cdr y)))) :by kz-positive)
+      (have wrong (equal 0 (+ 1 (k-size (cdr y))))
+        :by (calc 0 = (k-size a) (k-size x)
+                    = h (k-size y)
+                    = k-size (+ 1 (k-size (cdr y)))))
+      (have no (not (< 0 (+ 1 (k-size (cdr y)))))
+        :by (calc (not (< 0 (+ 1 (k-size (cdr y))))) = wrong (not (< 0 0)) = (:eval) t))
+      (show (not (consp y)) :by (:prop pos no)))))
+
+(lemma kz-full
+  (implies (and (consp x) (equal (k-size x) (k-size y))) (consp y))
+  (assume a (consp x) same (equal (k-size x) (k-size y)))
+  (have rev (equal (k-size y) (k-size x)) :by same)
+  (cases
+    (case (consp y) (assume b (consp y)) (show (consp y) :by b))
+    (case (not (consp y))
+      (assume b (not (consp y)))
+      (have no (not (consp x)) :by (kz-empty b rev))
+      (show (consp y) :by (:prop a no)))))
+
+(lemma kz-cancel
+  (equal (+ -1 (+ 1 (k-size x))) (k-size x))
+  (calc (+ -1 (+ 1 (k-size x)))
+        = associativity-of-+ (+ (+ -1 1) (k-size x))
+        = (:eval) (+ 0 (k-size x))
+        = (unicity-of-0 k-size-fixed) (k-size x)))
+
+(proof kz-equal-payload
+  (induct (kz-skip x y free)
+    (case (not (consp x))
+      (assume a (not (consp x)) same (equal (k-size x) (k-size y)))
+      (have b (not (consp y)) :by (kz-empty a same))
+      (show (equal (k-payload x free) (k-payload y free)) :by (b k-payload)))
+    (case (consp x)
+      (assume a (consp x) same (equal (k-size x) (k-size y))
+              ih (implies (equal (k-size (cdr x)) (k-size (cdr y)))
+                          (equal (k-payload (cdr x) (if (equal free 0) 7 (+ -1 free)))
+                                 (k-payload (cdr y) (if (equal free 0) 7 (+ -1 free))))))
+      (have b (consp y) :by (kz-full a same))
+      (have tails (equal (k-size (cdr x)) (k-size (cdr y)))
+        :by (calc (k-size (cdr x))
+                  = kz-cancel (+ -1 (+ 1 (k-size (cdr x))))
+                  = k-size (+ -1 (k-size x))
+                  = same (+ -1 (k-size y))
+                  = (k-size b) (+ -1 (+ 1 (k-size (cdr y))))
+                  = kz-cancel (k-size (cdr y))))
+      (abbrev ?next (if (equal free 0) 7 (+ -1 free)))
+      (have rest (equal (k-payload (cdr x) ?next) (k-payload (cdr y) ?next)) :by (ih tails))
+      (show (equal (k-payload x free) (k-payload y free)) :by (b k-payload rest)))))
+
+(proof kz-output
+  (abbrev ?x (k-chars s) ?a (k-finish ?x nil))
+  (have len (equal (k-size ?a) (k-size ?x)) :by kr-list-size)
+  (have payload (equal (k-payload ?a 0) (k-payload ?x 0)) :by (kz-equal-payload len))
+  (show (equal (kz-string ?a) (k-storage s)) :by (kz-string k-storage payload)))

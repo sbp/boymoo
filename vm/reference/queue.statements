@@ -1,0 +1,91 @@
+(in-package "ACL2")
+
+; A pending node contains a reference followed by its left and right
+; subqueues. The empty queue is NIL.
+(defun KD-NODE (A)
+  (IF (CONSP A) (IF (CONSP (CDR A)) (QUOTE T) (QUOTE NIL)) (QUOTE NIL)))
+
+(defun KD-MELD (A B)
+  (DECLARE (XARGS KEYWORD::MEASURE (ACL2-COUNT (CONS A B))))
+  (IF (KD-NODE A)
+      (IF (KD-NODE B)
+          (IF (< (CAR (CAR A)) (CAR (CAR B)))
+              (CONS (CAR B) (CONS (KD-MELD (CDR (CDR B)) A) (CAR (CDR B))))
+            (CONS (CAR A) (CONS (KD-MELD (CDR (CDR A)) B) (CAR (CDR A)))))
+        A)
+    B))
+
+(defun KD-HAS (K A)
+  (IF (KD-NODE A)
+      (IF (EQUAL K (CAR (CAR A))) (QUOTE T)
+        (IF (KD-HAS K (CAR (CDR A))) (QUOTE T) (KD-HAS K (CDR (CDR A)))))
+    (QUOTE NIL)))
+
+(defthm KD-MEMBER
+  (EQUAL (KD-HAS K (KD-MELD A B))
+         (IF (KD-HAS K A) (QUOTE T) (KD-HAS K B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Install each identity using a singleton queue. Only the identity
+; participates in the priority comparison.
+(defun KD-INSERT-ALL (XS Q)
+  (IF (CONSP XS)
+      (KD-MELD (CONS (CONS (CAR XS) (QUOTE NIL)) (CONS (QUOTE NIL) (QUOTE NIL)))
+               (KD-INSERT-ALL (CDR XS) Q))
+    Q))
+
+(defthm KD-INSERT-MEMBER
+  (EQUAL (KD-HAS K (KD-INSERT-ALL XS Q))
+         (IF (KH-IN K XS) (QUOTE T) (KD-HAS K Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KD-POP (Q)
+  (KD-MELD (CAR (CDR Q)) (CDR (CDR Q))))
+
+; Remove at most one matching root per element of D. The proof does
+; not require knowing how many copies of a reference were inserted.
+(defun KD-DISCARD (D ID Q)
+  (IF (CONSP D)
+      (IF (KD-NODE Q)
+          (IF (EQUAL ID (CAR (CAR Q)))
+              (KD-DISCARD (CDR D) ID (KD-POP Q))
+            Q)
+        Q)
+    Q))
+
+(defthm KD-DISCARD-OTHER
+  (IMPLIES (NOT (EQUAL K ID))
+           (EQUAL (KD-HAS K (KD-DISCARD D ID Q)) (KD-HAS K Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The observers are the identities of the remaining allocation
+; records. Pending entries for a processed identity are irrelevant.
+(defun KD-MATCH (H Q R)
+  (IF (CONSP H)
+      (IF (EQUAL (KD-HAS (KH-ID (CAR H)) Q) (KH-IN (KH-ID (CAR H)) R))
+          (KD-MATCH (CDR H) Q R)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KD-NEXT (D OBJ Q)
+  (IF (KD-HAS (KH-ID OBJ) Q)
+      (KD-INSERT-ALL (KH-EDGES OBJ) (KD-DISCARD D (KH-ID OBJ) Q))
+    Q))
+
+(defun KD-SWEEP (D H Q)
+  (IF (CONSP H)
+      (KH-PAY (CAR H) (KD-HAS (KH-ID (CAR H)) Q)
+              (KD-SWEEP D (CDR H) (KD-NEXT D (CAR H) Q)))
+    (QUOTE 0)))
+
+; The induction follows the queue and list scans together.
+(defun KD-FOLLOW (D H Q R)
+  (IF (CONSP H)
+      (KD-FOLLOW D (CDR H) (KD-NEXT D (CAR H) Q) (KH-STEP (CAR H) R))
+    (CONS Q R)))
+
+(defthm KD-SWEEP-EXACT
+  (IMPLIES (KH-ORDERED H)
+           (EQUAL (KD-SWEEP D H (KD-INSERT-ALL R (QUOTE NIL)))
+                  (KH-CHARGE H (KH-MARK H R))))
+  KEYWORD::RULE-CLASSES NIL)

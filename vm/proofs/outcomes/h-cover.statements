@@ -1,0 +1,21 @@
+(in-package "ACL2")
+
+; Compare a fixed valid table O to each prefix of a successful
+; construction. The induction fixes the answers of the new keys.
+(defthm KJO-BOTH
+  (IMPLIES
+   (IF (KJO-CODE CODE)
+       (IF (KJO-COVER (QUOTE NIL) O R)
+           (IF (CONSP (KJO-RUN K CODE P O)) (CONSP (KJO-RUN K CODE P R)) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KJO-RUN K CODE P O) (KJO-RUN K CODE P R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-COMPARE
+  (IMPLIES
+   (IF (KJO-CODE CODE)
+       (IF (KJO-VALID O CODE P Q) (CONSP (KHC-BUILD L CODE P Q)) (QUOTE NIL))
+     (QUOTE NIL))
+   (KJO-COVER (QUOTE NIL) O (CDR (KHC-BUILD L CODE P Q))))
+  KEYWORD::RULE-CLASSES NIL)

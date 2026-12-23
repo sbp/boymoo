@@ -1,0 +1,39 @@
+(in-package "ACL2")
+
+; Execution reads the package records from the bytes of the module.
+(defun KUM-RUN (TEXT X)
+  (KJD-IR TEXT X (QUOTE T) (KFP-PACKAGES TEXT (QUOTE T))))
+
+; Whether every call in a module has its number of arguments.
+(defun KUM-ARITIES (TEXT)
+  (KFA-VALID (KFA-OUT (KFI-FUNCTIONS TEXT))))
+
+; Direct IR semantics reads the module, computes primitives at
+; individual instructions and uses only completed calls for user code.
+(defun KUM-IR (TEXT X)
+  (KJE-IR TEXT X (QUOTE T) (KFP-PACKAGES TEXT (QUOTE T))))
+
+(defthm KUM-REFERENCE
+  (EQUAL (KUM-IR TEXT X) (KUM-RUN TEXT X))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The finite replay contains no logical choices. The source directory
+; determines the call order and refusal bound. Every result of a call
+; is computed from the IR rows, constants and decoded package records.
+(defun KUM-ORDER (H A R PKG)
+  (IF (CONSP (KQA-EVAL H A R PKG))
+      (KJD-KEYS H A R PKG (QUOTE NIL))
+    (KJD-DONE H A R PKG (QUOTE NIL))))
+
+(defun KUM-TRIAL (H A R TEXT X V)
+  ((LAMBDA (H A R TEXT X V PKG)
+     (KJE-TRIAL (KUM-ORDER H A R PKG) (KQA-PATH H A R PKG) TEXT X V PKG))
+   H A R TEXT X V (KFP-PACKAGES TEXT V)))
+
+(defthm KUM-PLAN
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+        (CONSP (KJO-SOURCE H X W P V)) (QUOTE NIL))
+    (EQUAL (KUM-TRIAL H (KUT-CALL W P X) (KUT-PROGRAM W P V) (KC-MAIN S) X V)
+           (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; Check the scope of source variables and the admissible arities of
+; compiled expressions. These checks do not refer to a register map.
+(defun KRH-SCOPE (N D S W V Q)
+  (IF (KFP-LEXICAL (KRD-PACKAGES (KRD-STATE N D S)))
+      (IF (KCS-CHECKS N (KRC-MAIN S) D)
+          (KHM-PRIMS (KRH-TERMS N D S W V) Q)
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+(defthm KRH-LEGAL
+  (IMPLIES (KRH-SCOPE N D S W V Q) (KRH-CHECKS N D S W V Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRH-NAMES
+  (IMPLIES
+    (IF (KRH-VALID S W) (KRH-SCOPE N D S W V Q) (QUOTE NIL))
+    (KCS-DIRECTORY (KRH-TERMS N D S W V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Every resolved user call uses its final index, with index zero for
+; the resolved source entry.
+(defthm KRH-LINKED
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S) (KRH-SCOPE N D S W V Q) (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (KFR-DIRECTORY (KRH-TERMS N D S W V) (KRD-U (KRD-STATE N D S)))
+        (EQUAL (KX-FIND (KRD-ENTRY (KRC-LINKS W) W) (KRD-U (KRD-STATE N D S))) (QUOTE 0))
+        (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,39 @@
+(in-package "ACL2")
+
+; A zero position is a hit too. KM-DEC writes LEN as a sum.
+(lemma kq-numeric (len x)
+  (assume no (not (len x)))
+  (have z (equal (len x) nil) :by (no kp-not))
+  (have n (acl2-numberp (+ -1 (+ 1 (len x)))) :by (closure))
+  (have m (acl2-numberp (len x)) :by (n km-dec))
+  (show nil :by (m z)))
+
+(proof kq-directory
+  (assume a (equal (ki-get d j q) (kq-slot j p))
+          b (equal (ki-get d k q) (kq-slot k p)))
+  (abbrev ?i (ki-get d j q) ?r (kp-put j p) ?s (kp-search j p)
+          ?v (if ?i ?i (len p))
+          ?g (equal (cons ?v (ki-get d k (kq-cache d j q p)))
+                    (cons (car ?r) (kq-slot k (cdr ?r)))))
+  (cases
+    (case (consp ?s)
+      (have n (len (cdr ?s)) :by kq-numeric)
+      (have z (equal ?i (len (cdr ?s))) :by (a kq-slot))
+      (have h ?i :by (n z))
+      (have id (equal ?v (car ?r))
+        :by (calc ?v = h ?i = z (len (cdr ?s)) = (kp-put car-cons) (car ?r)))
+      (have f (equal (ki-get d k (kq-cache d j q p)) (kq-slot k (cdr ?r)))
+        :by (h kq-cache b kp-put cdr-cons))
+      (show ?g :by (id f)))
+    (case (not (consp ?s))
+      (have m (equal ?i nil) :by (a kq-slot))
+      (cases
+        (case (equal k j)
+          (assume e (equal k j))
+          (show ?g :by (e m kq-cache kp-put kq-slot kp-search ki-correct
+                         "consp-cons" car-cons cdr-cons "equal-same")))
+        (case (not (equal k j))
+          (have u (equal (kp-search k (cons j p)) (kp-search k p))
+            :by (kp-search "consp-cons" car-cons cdr-cons))
+          (have v (equal (kq-slot k (cons j p)) (kq-slot k p)) :by (kq-slot u))
+          (show ?g :by (m kq-cache ki-correct b kp-put car-cons cdr-cons v)))))))

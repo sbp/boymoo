@@ -1,0 +1,99 @@
+(in-package "ACL2")
+
+(lemma kfw-no-prefix
+  (implies (not (ky-fits (klc-c r) b))
+           (kfw-law m tail (klc-prepend r s) b))
+  (assume bad (not (ky-fits (klc-c r) b)))
+  (have no (not (ky-fits (klc-c (klc-prepend r s)) b))
+        :by (calc (not (ky-fits (klc-c (klc-prepend r s)) b))
+                  = (klc-c-prepend kfw-fits-append bad not) t))
+  (show (kfw-law m tail (klc-prepend r s) b) :by (kfw-law-not no)))
+
+(lemma kfw-mov
+  (implies (kfw-read i b)
+           (kfw-law nil nil (klc-result h (list (list "mov" h i)) nil) b))
+  (assume src (kfw-read i b))
+  (abbrev ?row (list "mov" h i) ?code (list ?row)
+          ?r (klc-result h ?code nil) ?g (kfw-law nil nil ?r b))
+  (have eq (equal (ky-inputs ?row) (list i))
+        :by (:open ky-inputs member-equal endp atom not :then car-cons cdr-cons :repeat))
+  (have args (ky-reads (list i) b) :by (kfw-one src))
+  (have inputs (ky-reads (ky-inputs ?row) b) :by (eq args))
+  (have code (kfw-check ?code b) :by (kfw-single inputs))
+  (cases
+    (case (not (ky-fits (klc-c ?r) b))
+      (assume bad (not (ky-fits (klc-c ?r) b)))
+      (show ?g :by (kfw-law-not bad)))
+    (case (ky-fits (klc-c ?r) b)
+      (assume ok (ky-fits (klc-c ?r) b))
+      (have fit (ky-fits ?code b) :by (ok klc-c-result))
+      (have write (not (ky-skip ?row))
+            :by (calc (not (ky-skip ?row))
+                      = (:open not ky-skip member-equal endp atom :then car-cons :repeat) t))
+      (have low (kfw-read h b)
+            :by ((:instance kfw-destination (f "mov") (ss (list i)) (c nil)) fit write))
+      (have out (kfw-out nil nil h b) :by (kfw-out-one low))
+      (show ?g :by (kfw-result code out)))))
+
+(lemma kfw-copy
+  (implies (kfw-read i b) (kfw-law nil nil (klc-result h (kc-move h i) nil) b))
+  (assume src (kfw-read i b))
+  (abbrev ?g (kfw-law nil nil (klc-result h (kc-move h i) nil) b))
+  (cases
+    (case (equal h i)
+      (assume same (equal h i))
+      (have low (kfw-read h b) :by (src same))
+      (have out (kfw-out nil nil h b) :by (kfw-out-one low))
+      (have clear (kfw-check nil b) :by kfw-clear)
+      (have empty (kfw-law nil nil (klc-result h nil nil) b) :by (kfw-result clear out))
+      (have eq (equal (kc-move h i) nil) :by (:open kc-move not))
+      (show ?g :by (eq empty)))
+    (case (not (equal h i))
+      (have move (kfw-law nil nil (klc-result h (list (list "mov" h i)) nil) b)
+            :by (kfw-mov src))
+      (have eq (equal (kc-move h i) (list (list "mov" h i))) :by (:open kc-move not))
+      (show ?g :by (eq move)))))
+
+(proof kfw-move
+  (assume law (kfw-law nil nil r b))
+  (abbrev ?s (klc-result h (kc-move h (klc-s r)) nil)
+          ?g (kfw-law nil nil (klg-move r h) b))
+  (cases
+    (case (not (ky-fits (klc-c r) b))
+      (assume bad (not (ky-fits (klc-c r) b)))
+      (have yes (kfw-law nil nil (klc-prepend r ?s) b) :by (kfw-no-prefix bad))
+      (show ?g :by (klg-move yes)))
+    (case (ky-fits (klc-c r) b)
+      (assume fits (ky-fits (klc-c r) b))
+      (have ok (kfw-ok nil nil r b) :by (kfw-use law fits))
+      (have src (kfw-read (klc-s r) b) :by (kfw-out-src ok))
+      (have move (kfw-law nil nil ?s b) :by (kfw-copy src))
+      (have both (kfw-law nil nil (klc-prepend r ?s) b)
+            :by ((:instance kfw-prefix (m nil) (tail nil)) law move))
+      (show ?g :by (klg-move both)))))
+
+(proof kfw-arm
+  (assume law (kfw-law nil tail r b))
+  (cases
+    (case tail
+      (show (kfw-law nil tail (klg-arm r h tail) b) :by (klg-arm law)))
+    (case (not tail)
+      (assume no (not tail))
+      (have eq (equal tail nil) :by (no kp-not))
+      (have body (kfw-law nil nil r b) :by (law eq))
+      (have move (kfw-law nil nil (klg-move r h) b) :by (kfw-move body))
+      (show (kfw-law nil tail (klg-arm r h tail) b) :by (klg-arm eq move)))))
+
+(proof kfw-leave
+  (assume law (kfw-law nil tail r b))
+  (abbrev ?g (kfw-law nil tail (klg-leave r h tail) b))
+  (cases
+    (case tail (show ?g :by (klg-leave law)))
+    (case (not tail)
+      (assume no (not tail))
+      (have eq (equal tail nil) :by (no kp-not))
+      (have body (kfw-law nil nil r b) :by (law eq))
+      (have move (kfw-law nil nil (klg-move r h) b) :by (kfw-move body))
+      (cases
+        (case (< h (klc-s r)) (show ?g :by (klg-leave eq move)))
+        (case (not (< h (klc-s r))) (show ?g :by (klg-leave law)))))))

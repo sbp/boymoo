@@ -1,0 +1,46 @@
+(in-package "ACL2")
+
+; A trace lists missing numeric calls, including a final missing
+; target if present. A NIL marker denotes refusal by a trap or
+; primitive within the preceding body.
+(defun KHF-LABELS (R)
+  (IF (CONSP R)
+      (CONS (KHE-SELECT (CAR R)) (KHF-LABELS (CDR R)))
+    (QUOTE NIL)))
+
+(defun KHF-STACK (K R)
+  (IF (CONSP R) (CONS K R) (QUOTE NIL)))
+
+; R serves only as a depth bound. Each recursive step scans the
+; failed frame from its entry and reads the new key from the frame.
+(defun KHF-TRACE (R K CODE S O)
+  (IF (CONSP R)
+      (IF (CONSP K)
+          (IF (KTO-HIT K O) (QUOTE NIL)
+            (IF (CONSP (KS-FIND (CAR K) CODE))
+                (IF (EQUAL (KHC-EXEC K CODE S O) (KLI-HALT (QUOTE NIL)))
+                    (KHF-STACK K (KHF-TRACE (CDR R) (KHF-NEXT K CODE S O) CODE S O))
+                  (QUOTE NIL))
+              (CONS K (QUOTE NIL))))
+        (CONS (QUOTE NIL) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+; The induction follows only the source request, with no tests
+; involving the physical trace.
+(defun KHF-WALK (R K M P O)
+  (IF (CONSP R)
+      (KHF-WALK (CDR R) (KUF-NEXT K M P O) M P O)
+    K))
+
+(defthm KHF-REPLAY
+  (IMPLIES
+   (IF (KHB-ALL A)
+       (IF (KHA-POOL P S)
+           (IF (KLG-TABLE O)
+               (CONSP (KUF-REPLAY R K (KHB-SOURCE A) P O))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHF-TRACE R (KHE-SELECT K) (KHB-EMIT A) S O)
+          (KHF-LABELS (KUF-REPLAY R K (KHB-SOURCE A) P O))))
+  KEYWORD::RULE-CLASSES NIL)

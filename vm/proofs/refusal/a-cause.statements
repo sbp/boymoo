@@ -1,0 +1,47 @@
+(in-package "ACL2")
+
+; Record the first user request which could not be answered. A trap
+; or a primitive failure has no further user body to inspect.
+(defun KHE-SELECT (K) (IF (ACL2-NUMBERP (CAR K)) K (QUOTE NIL)))
+
+(defun KHE-KEY (F SS B O)
+  (KUD-MISSING (CONS F (KLR-ARGS SS B)) O))
+
+(defun KHE-STEP (F XS B O)
+  (IF (EQUAL F (QUOTE "call"))
+      (KHE-KEY (CAR (CDR XS)) (CDR (CDR XS)) B O)
+    (IF (EQUAL F (QUOTE "tail"))
+        (KHE-KEY (CAR XS) (CDR XS) B O)
+      (QUOTE NIL))))
+
+(defun KHE-VISIT (I PC S O)
+  (IF (CAR S)
+      (IF (EQUAL PC (KLI-PC S))
+          (KHE-STEP (CAR I) (CDR I) (KLI-BANK S) O)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KHE-FIND (C PC S O)
+  (IF (CONSP C)
+      (KUD-OR (KHE-VISIT (CAR C) PC S O)
+              (KHE-FIND (CDR C) (BINARY-+ (QUOTE 1) PC)
+                        (KLI-VISIT (CAR C) PC S O) O))
+    (QUOTE NIL)))
+
+(defthm KHE-JOIN
+  (IMPLIES
+   (ACL2-NUMBERP PC)
+   (EQUAL (KHE-FIND (KZ-APPEND C K) PC S O)
+          (KUD-OR (KHE-FIND C PC S O)
+                  (KHE-FIND K (KLI-END PC C) (KLI-SCAN C PC S O) O))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHE-INACTIVE
+  (EQUAL (KHE-FIND C PC (KLI-HALT A) O) (QUOTE NIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHE-SKIP
+  (IMPLIES
+   (KD-LE (KLI-END PC C) TARGET)
+   (EQUAL (KHE-FIND C PC (KLI-GO TARGET B) O) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

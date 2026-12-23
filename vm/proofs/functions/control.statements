@@ -1,0 +1,21 @@
+(in-package "ACL2")
+
+(defthm KFW-CHOICE
+  (IMPLIES
+   (IF (KFW-READ S B)
+       (IF (KFW-LAW (QUOTE NIL) TAIL Y B)
+           (IF (KFW-LAW (QUOTE NIL) TAIL Z B)
+               (IF TAIL (QUOTE T) (EQUAL (KLC-S Y) H))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KFW-LAW (QUOTE NIL) TAIL (KLG-CHOICE S H TAIL I Y Z) B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-IF
+  (IMPLIES
+   (IF (KFW-LAW (QUOTE NIL) (QUOTE NIL) R B)
+       (IF (KFW-LAW (QUOTE NIL) TAIL Y B) (KFW-LAW (QUOTE NIL) TAIL Z B) (QUOTE NIL))
+     (QUOTE NIL))
+   (KFW-LAW (QUOTE NIL) TAIL (KLG-IF R H TAIL PC Y Z) B))
+  KEYWORD::RULE-CLASSES NIL)

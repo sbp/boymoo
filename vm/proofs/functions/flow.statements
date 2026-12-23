@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+(defthm KFR-FLOW
+  (IMPLIES
+   (KXS-ALL (CDR C) P)
+   (KFR-PASS (CDR C) (CDR (CDR (KLN-PLAN D M X W C))) P U (KFR-PLAN D M X W C U)))
+  KEYWORD::RULE-CLASSES NIL)

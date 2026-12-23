@@ -1,0 +1,44 @@
+(in-package "ACL2")
+
+; Define the source expression and formals for each name in the list.
+(defun KUT-DEFINITION (NAME W P V)
+  (CONS (KUT-PLAN (KRU-DEPTH (QUOTE NIL) (CDR (KUT-DEF NAME W))) (QUOTE NIL)
+                  (CDR (KUT-DEF NAME W)) W P V)
+        (CAR (KUT-DEF NAME W))))
+
+(defun KUT-LIST (NAMES W P V)
+  (IF (CONSP NAMES)
+      (CONS (CONS (LEN (CDR NAMES)) (KUT-DEFINITION (CAR NAMES) W P V))
+            (KUT-LIST (CDR NAMES) W P V))
+      (QUOTE NIL)))
+
+(defun KUT-PROGRAM (W P V) (KUT-LIST P W P V))
+(defun KUT-INDEX (W P) (KQ-SLOT (KUT-TARGET (KRC-ENTRY W) W) P))
+
+; P supplies only a list of names, checked against the order of
+; discovery. It contains neither source bodies nor compiled code.
+(defun KUT-GIVEN (N D S W P Q)
+  (IF (KRI-GIVEN N D S W Q)
+      (EQUAL P (KRD-P (KRD-STATE N D S)))
+      (QUOTE NIL)))
+
+(defthm KUT-DIRECTORY
+  (IMPLIES
+    (IF (KUT-OK N D S W)
+        (KCU-DEFS NAMES (KRC-WORLD S) D)
+        (QUOTE NIL))
+    (EQUAL (KRX-DIRECTORY NAMES (KRC-WORLD S) D (KRD-U (KRD-STATE N D S)) V)
+           (KUT-LIST NAMES W (KRD-P (KRD-STATE N D S)) V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-PROGRAM-EQUAL
+  (IMPLIES
+    (KUT-GIVEN N D S W P Q)
+    (EQUAL (KRX-PROGRAM N D S V) (KUT-PROGRAM W P V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-ENTRY
+  (IMPLIES
+    (KUT-GIVEN N D S W P Q)
+    (EQUAL (KUT-INDEX W P) (QUOTE 0)))
+  KEYWORD::RULE-CLASSES NIL)

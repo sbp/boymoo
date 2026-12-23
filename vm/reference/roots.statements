@@ -1,0 +1,101 @@
+(in-package "ACL2")
+
+; One unfolding of the executable meld, using the logical operation
+; for the recursive call. An empty queue is NIL.
+(defun KD-MELD-BODY (A B)
+  (IF (NOT A) B
+    (IF (NOT B) A
+      (IF (< (CAR (CAR A)) (CAR (CAR B)))
+          (CONS (CAR B) (CONS (KD-MELD (CDR (CDR B)) A) (CAR (CDR B))))
+        (CONS (CAR A) (CONS (KD-MELD (CDR (CDR A)) B) (CAR (CDR A))))))))
+
+(defthm KD-MELD-BODY-EXACT
+  (IMPLIES (IF (KD-PRIORITY A) (KD-PRIORITY B) (QUOTE NIL))
+           (EQUAL (KD-MELD-BODY A B) (KD-MELD A B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Extract dynamic references from the active registers and the
+; register lists stored at the front of suspended frames.
+(defun KD-ADD-ROOT (X PENDING)
+  (IF (IF (CONSP X) (< (QUOTE 0) (CAR X)) (QUOTE NIL))
+      (KD-MELD (CONS X (CONS (QUOTE NIL) (QUOTE NIL))) PENDING)
+    PENDING))
+
+(defun KD-ROOTS (REGS PENDING)
+  (IF (ENDP REGS) PENDING
+    (KD-ROOTS (CDR REGS) (KD-ADD-ROOT (CAR REGS) PENDING))))
+
+(defun KD-STACK-ROOTS (STACK PENDING)
+  (IF (ENDP STACK) PENDING
+    (KD-STACK-ROOTS (CDR STACK) (KD-ROOTS (CAR (CAR STACK)) PENDING))))
+
+; The abstract root list retains only positive identities of wrapped
+; objects. Immediate values and static objects have no dynamic charge.
+(defun KD-DYNAMIC (X)
+  (IF (CONSP X) (< (QUOTE 0) (CAR X)) (QUOTE NIL)))
+
+(defun KD-EXTEND (X R)
+  (IF (KD-DYNAMIC X) (CONS (CAR X) R) R))
+
+(defun KD-KEYS (REGS R)
+  (IF (ENDP REGS) R
+    (KD-KEYS (CDR REGS) (KD-EXTEND (CAR REGS) R))))
+
+(defun KD-STACK-KEYS (STACK R)
+  (IF (ENDP STACK) R
+    (KD-STACK-KEYS (CDR STACK) (KD-KEYS (CAR (CAR STACK)) R))))
+
+(defun KD-VALID-VALUE (H X)
+  (IF (KD-DYNAMIC X)
+      (IF (ACL2-NUMBERP (CAR X)) (KD-FITS H (CAR X)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KD-VALID-FRAME (H REGS)
+  (IF (ENDP REGS) (QUOTE T)
+    (IF (KD-VALID-VALUE H (CAR REGS)) (KD-VALID-FRAME H (CDR REGS)) (QUOTE NIL))))
+
+(defun KD-VALID-STACK (H STACK)
+  (IF (ENDP STACK) (QUOTE T)
+    (IF (KD-VALID-FRAME H (CAR (CAR STACK))) (KD-VALID-STACK H (CDR STACK)) (QUOTE NIL))))
+
+; Pending objects carry their full payload. Membership depends on
+; the identity alone.
+(defun KD-PAIRED (H Q R)
+  (IF (KD-PRIORITY Q) (IF (KD-PLACED H Q) (KD-MATCH H Q R) (QUOTE NIL)) (QUOTE NIL)))
+
+; Follow the two enumerations together.
+(defun KD-ENUMERATE (REGS Q R)
+  (IF (ENDP REGS) (CONS Q R)
+    (KD-ENUMERATE (CDR REGS) (KD-ADD-ROOT (CAR REGS) Q) (KD-EXTEND (CAR REGS) R))))
+
+(defun KD-FRAMES (STACK Q R)
+  (IF (ENDP STACK) (CONS Q R)
+    (KD-FRAMES (CDR STACK)
+               (KD-ROOTS (CAR (CAR STACK)) Q)
+               (KD-KEYS (CAR (CAR STACK)) R))))
+
+(defthm KD-ROOTS-PAIRED
+  (IMPLIES (IF (KD-PAIRED H Q R) (KD-VALID-FRAME H REGS) (QUOTE NIL))
+           (KD-PAIRED H (KD-ROOTS REGS Q) (KD-KEYS REGS R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-STACK-PAIRED
+  (IMPLIES (IF (KD-PAIRED H Q R) (KD-VALID-STACK H STACK) (QUOTE NIL))
+           (KD-PAIRED H (KD-STACK-ROOTS STACK Q) (KD-STACK-KEYS STACK R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The initial queue contains the full objects from the active frame
+; and every suspended frame. The result is a byte total and an empty
+; queue. The specification takes only their identities as roots.
+(defthm KD-FRAMES-EXACT
+  (IMPLIES
+   (IF (KH-ORDERED H)
+       (IF (KD-LINKS H)
+           (IF (KD-VALID-FRAME H REGS) (KD-VALID-STACK H STACK) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KD-TRAVEL (KD-UNITS H (QUOTE NIL)) H
+                     (KD-STACK-ROOTS STACK (KD-ROOTS REGS (QUOTE NIL))) (QUOTE 0))
+          (CONS (KH-CHARGE H (KH-MARK H (KD-STACK-KEYS STACK (KD-KEYS REGS (QUOTE NIL)))))
+                (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,195 @@
+# Each block has type 5, () -> i64. It returns the next table slot,
+# or zero for the final return. Local 0 is the frame offset as i32.
+# Locals 1 through 3 are i64 temporaries.
+proc assign unused
+    i = 0
+    count = 0
+    while i < nf
+        f = function(i)
+        e = blocks(f)
+        row = word(f + 24)
+        limit = row + 64 * word(f + 32)
+        store f, count + 1
+        while row < limit
+            count = count + 1
+            store row, count
+            row = row + 64 * word(row + 48)
+        end
+        i = i + 1
+    end
+end
+
+proc fetch index
+    if index < 0
+        return wide(value(-index - 1))
+    end
+    e = seq("2000")
+    return readword(8 * index)
+end
+
+proc charge cost
+    e = small(0)
+    e = field(40)
+    e = wide(cost)
+    # Add, save the sum and check for signed counter overflow.
+    e = seq("7c 2201")
+    e = writeword(40)
+    e = seq("2001 4200 53")
+    e = requirezero(0)
+    e = field(24)
+    return seq("a7 2100")
+end
+
+# The sample procedure follows width in the fixed Gamma prelude.
+proc measure widthbytes
+    e = seq("2000 ad")
+    e = wide(widthbytes)
+    e = octet(124)
+    return invoke(24)
+end
+
+# Materialize every source before any destination changes. This
+# also implements permutations in tail transfers. For high arities,
+# stage the arguments in an uncharged region outside the heap.
+proc arguments row, delta, n
+    v = word(row + 32)
+    i = 0
+    while i < n
+        if n <= 64
+            e = seq("2000")
+        else
+            e = small(work)
+        end
+        e = fetch(word(v + 8 * i))
+        if n > 64
+            e = writeword(8 * i)
+        end
+        i = i + 1
+    end
+    while i
+        i = i - 1
+        if n > 64
+            e = seq("2000")
+            e = small(work)
+            e = readword(8 * i)
+        end
+        e = writeword(delta + 8 * i)
+    end
+end
+
+proc transfer row, widthbytes, push
+    f = word(row + 24)
+    n = word(f + 8)
+    regs = word(f + 16)
+    if n != word(row + 40)
+        stop 2
+    end
+    delta = (widthbytes + 16) * push
+    e = measure(widthbytes)
+    e = seq("2000")
+    e = small(topmost - delta - regs * 8)
+    e = octet(75)
+    e = requirezero(0)
+    if push
+        # The continuation packs a byte offset above a table slot.
+        # The other control word holds the caller's frame pointer.
+        e = seq("2000")
+        e = wide((word(row + 16) << 35) | word(row + 64))
+        e = writeword(widthbytes)
+        e = seq("2000 2000 ad")
+        e = writeword(widthbytes + 8)
+    end
+    e = arguments(row, delta, n)
+    if regs > n + 4
+        e = seq("2000")
+        e = small(arena + delta + n * 8)
+        e = seq("6a 4100")
+        e = small((regs - n) * 8)
+        e = seq("fc0b00")
+    else
+        while n < regs
+            e = seq("2000 4200")
+            e = writeword(delta + n * 8)
+            n = n + 1
+        end
+    end
+    if push
+        e = seq("4100 2000")
+        e = small(delta)
+        e = seq("6a ad")
+        e = writeword(24)
+    end
+    return wide(word(f))
+end
+
+proc popframe index, widthbytes
+    e = measure(widthbytes)
+    e = fetch(index)
+    e = seq("2102 2000")
+    e = readword(-16)
+    e = seq("2201 50 047e")
+    # At the outer return, publish the result and end the dispatch.
+    e = seq("4100 2002")
+    e = writeword(80)
+    e = seq("4200 05")
+    # Restore the caller. Add the upper 32 bits to find its result.
+    e = seq("4100 2000")
+    e = readword(-8)
+    e = seq("2203")
+    e = writeword(24)
+    e = seq("2003 2001 4220 88 7c a7 2002")
+    e = writeword(0)
+    return seq("2001 a7 ad 0b")
+end
+
+proc body row
+    sizeptr = reserve(0)
+    e = seq("02 017f 037e")
+    f = word(row + 56)
+    widthbytes = word(f + 16) * 8
+    n = word(row + 48)
+    e = charge(n)
+    while n
+        op = word(row + 8)
+        d = word(row + 16)
+        x = word(row + 24)
+        if op == move
+            e = seq("2000")
+            e = fetch(x)
+            e = writeword(d * 8)
+        else
+            if (op < move) | (op == trap)
+                e = operation(row, op, d, x, word(row + 32))
+            end
+        end
+        row = row + 64
+        n = n - 1
+    end
+    if op >= call
+        e = transfer(row - 64, widthbytes, op == call)
+    else
+        if op == ret
+            e = popframe(d, widthbytes)
+        else
+            if op == jump
+                e = wide(word(word(f + 24) + 64 * d))
+            else
+                if op == branch
+                    e = wide(word(word(f + 24) + 64 * x))
+                    e = wide(word(row))
+                    e = fetch(d)
+                    e = seq("50 1b")
+                else
+                    if op == trap
+                        e = octet(0)
+                    else
+                        e = wide(word(row))
+                    end
+                end
+            end
+        end
+    end
+    e = octet(11)
+    e = seal(sizeptr)
+    return row
+end

@@ -1,0 +1,644 @@
+# RV64I with Zmmul. Registers x1, x2 and x8 keep the Gamma caller's
+# link, stack and frame. The arena base in x9 is constant. x10 holds
+# the first operand and result. x11 holds a second operand. A deferred
+# primitive passes its row in x17. Temporary registers are x5 to x7,
+# x12 to x16, and x29 to x31.
+const arena = 9
+const rb = 18
+const hp = 19
+const timecount = 20
+const maxbytes = 21
+const bound = 22
+const origin = 23
+const endheap = 24
+const endstack = 25
+const pool = 26
+const deferred = 27
+const abortpc = 28
+
+# What the shared text on routines needs to know: where the first
+# procedure begins in the runtime image, its first four bytes, a trap
+# and the checksum of the runtime.
+const opening = 196
+const prologue = 0xf6010113
+const filler = 0
+const checksum = 0xf26a88c8
+
+# Each instruction occupies four bytes. OP contains the opcode and
+# function bits. The S and B formats split the immediate into fields.
+proc ri op, d, x, n
+    return field(op | (d << 7) | (x << 15) | (n << 20))
+end
+
+proc rr op, d, x, y
+    return ri(op, d, x, y)
+end
+
+proc sd y, x, n
+    return field(0x3023 | ((n & 31) << 7) | (x << 15) | (y << 20) | ((n & 4064) << 20))
+end
+
+proc test cc, x, y, n
+    if (n < -4096) | (n >= 4096) | (n & 3)
+        stop 2
+    end
+    u = ((n & 30) << 7) | ((n & 2048) >> 4) | ((n & 2016) << 20) | ((n & 4096) << 19)
+    return field(0x63 | u | (cc << 12) | (x << 15) | (y << 20))
+end
+
+# Fill a local forward branch whose destination is the next instruction.
+proc land at, cc, x, y
+    save = pc
+    pc = at
+    e = test(cc, x, y, save - at)
+    pc = save
+end
+
+# LUI and ADDIW sign extend the assembled 32-bit value. Adding half
+# a page before extracting the high part corrects a negative low part.
+proc upper d, n
+    return field(0x37 | (d << 7) | ((n + 2048) & -4096))
+end
+
+proc fixed d, n
+    e = upper(d, n)
+    return ri(0x1b, d, d, n)
+end
+
+proc small d, n
+    if (n >= -2048) & (n < 2048)
+        return ri(0x13, d, 0, n)
+    end
+    return fixed(d, n)
+end
+
+proc adjust d, x, n
+    if (n >= -2048) & (n < 2048)
+        return ri(0x13, d, x, n)
+    end
+    e = fixed(31, n)
+    return rr(0x33, d, x, 31)
+end
+
+# All code addresses fit below the positive signed 32-bit limit.
+# An absolute transfer occupies the same two words at every distance.
+proc go targetpc
+    e = upper(31, targetpc)
+    return ri(0x67, 0, 31, targetpc)
+end
+
+proc unless cc, x, y, reg
+    e = test(cc, x, y, 8)
+    return ri(0x67, 0, reg, 0)
+end
+
+# The first procedure of numbers.gamma, nrow, in register code. The
+# source is vm/rv64/routines/nrow.s.
+proc fastnumbers unused
+    at = overwrite(20, "833501050336010483360103033701028337010103380100b385950033069600b386960013153500b388a5006384150583b2060003330600b3b3e202b382e2023343f300b382620033b36200b3836300b382020133b8020133087800b3c2f20023b05500130686009386860093858500e39015fd1305080067800000") # nrow
+end
+
+# Replace the reserved first procedure. A read or write uses x10
+# both as request and file descriptor. Request two installs aligned
+# words from the executable in the arena. All other requests enter
+# the compiled program, which returns to Gamma through x1.
+proc patch start, data, count
+    e = fastnumbers(0)
+    pc = source + opening
+    e = ri(0x3013, 5, 10, 2)
+    more = pc
+    e = field(0)
+    e = ri(0x3003, 11, arena, 8)
+    e = rr(0x33, 11, 11, arena)
+    e = ri(0x3003, 12, arena, 0)
+    e = ri(0x13, 17, 10, 63)
+    e = field(0x73)
+    e = ri(0x67, 0, 1, 0)
+    e = land(more, 0, 5, 0)
+    e = ri(0x13, 10, 10, -2)
+    run = pc
+    e = field(0)
+    e = fixed(5, data)
+    e = fixed(6, payload)
+    e = rr(0x33, 6, 6, arena)
+    e = fixed(7, count)
+    loop = pc
+    e = ri(0x3003, 11, 5, 0)
+    e = sd(11, 6, 0)
+    e = ri(0x13, 5, 5, 8)
+    e = ri(0x13, 6, 6, 8)
+    e = ri(0x13, 7, 7, -8)
+    e = test(1, 7, 0, loop - pc)
+    e = ri(0x67, 0, 1, 0)
+    e = land(run, 1, 10, 0)
+    return go(start)
+end
+
+# Jump and link to an address within a megabyte.
+proc jal d, targetpc
+    n = targetpc - pc
+    return field(0x6f | (d << 7) | (n & 0xff000) | ((n & 2048) << 9) | ((n & 2046) << 20) | ((n & 0x100000) << 11))
+end
+
+# A successful outer return stores the answer and returns zero.
+# A slow operation publishes its row and the updated registers.
+# Returning one signals host exhaustion without a guest report.
+# Arithmetic, and equality of integers, need not return: the code of
+# vm/rv64/routines/entry.s completes their rows, calls the procedure
+# arithmetic for that and goes to spill with the rest. The part for
+# equality begins it, and operate is where any other row enters.
+global operate
+proc interface unused
+    start = pc
+    e = field(0)
+    exhausted = pc
+    e = small(10, 1)
+    e = ri(0x67, 0, 1, 0)
+    finish = pc
+    e = sd(10, arena, 80)
+    e = small(17, 0)
+    spill = pc
+    e = rr(0x40000033, rb, rb, arena)
+    e = sd(rb, arena, 24)
+    e = sd(hp, arena, 32)
+    e = sd(timecount, arena, 40)
+    e = sd(maxbytes, arena, 48)
+    e = ri(0x13, 10, 17, 0)
+    e = ri(0x67, 0, 1, 0)
+    operate = pc + 84
+    at = write(pc + bias, "b362b50093f22200e39e02fc33039500b383950083320300938522ff93f5750fe39205fcb38e98001305000093d25200b38262008335030003b60300639ac5001303830093838300e3f662fe130580006306002e93f21800e39602f8b38e980003b68e0093329600e38e02f683b28e03b382920083b2020193923200b3822201b3823201b382724163f45a00938a020083b28e011303090063d6020093c2f2ff13030d0093923200b382620083b5020083b20e021303090063d6020093c2f2ff13030d0093923200b382620003b502009302e6ff93f2d2ff6394020013051000930205006f0fc01b1388060093080700938f0700938205006f0f801a9302f6ff638a02049382f2ff638e02029382f2ff638c02069382d2ff638a021063ca021e9382f2ff6380020833a5f7016398f701333517016314170133b50601131535006f00c01f93c6f6ff1347f7ff93c7f7ff93021000b3865600b3b25600b386060133b30601b382620033075700b33257003307170133331701b3826200b387f701b38757006f00c002b362f700b3e21201b3e2f201639e021633b70603b38606036f000001b3c6060133471701b3c7f70193d2f743639e5714b3c656003347570013d3e6033363e300631a0300b3c6560013951600130515006f004016b386564013b31600337353003307670033e3e6006300031213f382001303e3109383090163060700130303109383830063f28311b382990023b0620023b4d20023b8e20013850900938903006f004011137315006300030e13030004330303419333030c6388030c9382070013080000930303fc63cc0300138303001388060093060700138707006ff09ffe9343f3ff93971700b3977700335f6700b3e7e701131717003317770033df66003367e70193961600b3967600335f6800b3e6e6016ff09ff113f37200630e030013f312006302030693d6124093d7f2431387070067000f0013b3920063160304b382920003b3020083b68200130323ef9317c30393d7f74313070000937303106384030003b70201137373ef631e0300638a0700b306d0401347f7ff13b316003307670067000f00130101fe233cd1012338c100233411002330b10023b034030000000083b9040283308100833e81011301010283b20e0193923200b382220123b0a20063e86901b3889e4093881800e30600c883b20e0467800200") # entry
+    pc = operate + 724
+    e = jal(1, procedure(-21) - source + 65536)
+    pc = at - bias
+    e = land(start, 0, 0, 0)
+    e = ri(0x3003, rb, arena, 24)
+    e = rr(0x33, rb, rb, arena)
+    e = ri(0x3003, hp, arena, 32)
+    e = ri(0x3003, timecount, arena, 40)
+    e = ri(0x3003, maxbytes, arena, 48)
+    e = ri(0x3003, bound, arena, 56)
+    e = ri(0x3003, origin, arena, 64)
+    e = rr(0x33, origin, origin, arena)
+    e = ri(0x3003, endheap, arena, 72)
+    # Stack offsets have their high bit set. Build them in 64 bits.
+    e = small(5, stack >> 22)
+    e = ri(0x1013, 5, 5, 22)
+    e = rr(0x33, origin, origin, 5)
+    e = small(endstack, topmost >> 22)
+    e = ri(0x1013, endstack, endstack, 22)
+    e = rr(0x33, endstack, endstack, arena)
+    e = ri(0x3003, pool, arena, 168)
+    e = rr(0x33, pool, pool, arena)
+    e = fixed(deferred, operate)
+    e = fixed(abortpc, exhausted)
+    e = ri(0x3003, 5, arena, 16)
+    return ri(0x67, 0, 5, 0)
+end
+
+# The difference rb + hp - origin counts every word below the
+# active registers and every allocated byte in the current space.
+proc high unused
+    e = rr(0x33, 5, rb, hp)
+    e = rr(0x40000033, 5, 5, origin)
+    e = adjust(5, 5, 8 * locals)
+    e = test(7, maxbytes, 5, 8)
+    return ri(0x13, maxbytes, 5, 0)
+end
+
+# Register and constant slots are indexed by eight-byte words.
+# Select long addressing before forming the twelve-bit displacement.
+proc slot loadop, reg, baseptr, index
+    if index < 0
+        stop 2
+    end
+    n = 8 * index
+    if n > 2047
+        e = upper(31, n)
+        e = rr(0x33, 31, 31, baseptr)
+        baseptr = 31
+    end
+    if loadop
+        return ri(0x3003, reg, baseptr, n)
+    end
+    return sd(reg, baseptr, n)
+end
+
+proc fetch reg, x
+    if x < 0
+        n = -x - 1
+        v = value(n)
+        if (v >= -2048) & (v < 2048)
+            return small(reg, v)
+        end
+        return slot(1, reg, pool, n)
+    end
+    if x >= locals
+        stop 2
+    end
+    return slot(1, reg, rb, x)
+end
+
+proc dest d
+    if (d >= locals) | (d < 0)
+        stop 2
+    end
+    return slot(0, 10, rb, d)
+end
+
+proc initialize arity
+    if locals - arity > 16
+        e = adjust(5, rb, arity * 8)
+        e = adjust(6, rb, locals * 8)
+        e = sd(0, 5, 0)
+        e = ri(0x13, 5, 5, 8)
+        return test(1, 5, 6, -8)
+    end
+    while arity < locals
+        e = slot(0, 0, rb, arity)
+        arity = arity + 1
+    end
+end
+
+# An ordinary call copies into a fresh frame. Tail arguments can
+# overlap the old slots in any order. If a changed argument reads
+# a slot written earlier, stage all changed arguments in scratch.
+proc transfer row, op
+    f = word(row + 24)
+    args = word(f + 8)
+    regs = word(f + 16)
+    xs = word(row + 32)
+    if args != word(row + 40)
+        stop 2
+    end
+    offset = 0
+    if op == call
+        offset = locals + 2
+    end
+    if regs + offset > locals
+        e = adjust(5, rb, 8 * (regs + offset))
+        e = unless(7, endstack, 5, abortpc)
+    end
+    if regs + offset < locals
+        e = high(0)
+    end
+    destbase = rb
+    if offset == 0
+        i = 0
+        while i < args
+            x = word(xs + 8 * i)
+            if (x >= 0) & (x < i)
+                if word(xs + 8 * x) != x
+                    destbase = 29
+                end
+            end
+            i = i + 1
+        end
+        if destbase == 29
+            e = adjust(29, arena, work)
+        end
+    end
+    i = 0
+    while i < args
+        x = word(xs + 8 * i)
+        if offset | (i != x)
+            e = fetch(10, x)
+            e = slot(0, 10, destbase, offset + i)
+        end
+        i = i + 1
+    end
+    if offset == 0
+        if destbase == 29
+            i = 0
+            while i < args
+                if i != word(xs + 8 * i)
+                    e = slot(1, 10, destbase, i)
+                    e = slot(0, 10, rb, i)
+                end
+                i = i + 1
+            end
+        end
+        return go(word(f))
+    end
+    # Reserve two words of code for the exact continuation address.
+    at = pc
+    e = fixed(5, 0)
+    e = slot(0, 5, rb, locals)
+    e = slot(0, 0, rb, locals + 1)
+    e = adjust(rb, rb, offset * 8)
+    e = go(word(f))
+    label = pc
+    pc = at
+    e = fixed(5, label)
+    pc = label
+    e = adjust(rb, rb, -offset * 8)
+    return dest(word(row + 16))
+end
+
+# Only tagged immediates follow this arithmetic path. On a type
+# mismatch or an overflow, Gamma reads the original source slots.
+proc odd reg, x
+    if x < 0
+        if value(-x - 1) & 1
+            return 0
+        end
+        return ri(0x67, 0, deferred, 0)
+    end
+    e = ri(0x7013, 5, reg, 1)
+    return unless(1, 5, 0, deferred)
+end
+
+proc truth unused
+    return ri(0x1013, 10, 10, 3)
+end
+
+proc shiftcode y
+    if y < 0
+        v = value(-y - 1)
+        if (v & 1) == 0
+            return ri(0x67, 0, deferred, 0)
+        end
+        if v < 0
+            k = -fix(v)
+            if k > 63
+                k = 63
+            end
+            e = ri(0x5013, 10, 10, 1024 + k)
+            return ri(0x6013, 10, 10, 1)
+        end
+        if v > 125
+            return ri(0x67, 0, deferred, 0)
+        end
+        e = small(11, v >> 1)
+    else
+        e = fetch(11, y)
+        e = odd(11, y)
+        e = ri(0x5013, 11, 11, 1025)
+        e = ri(0x13, 5, 11, 63)
+        e = ri(0x3013, 5, 5, 126)
+        e = unless(1, 5, 0, deferred)
+        # A negative count selects arithmetic right shift. Restore
+        # the tag because it may have been shifted out.
+        e = test(5, 11, 0, 20)
+        e = rr(0x40000033, 11, 0, 11)
+        e = rr(0x40005033, 10, 10, 11)
+        e = ri(0x6013, 10, 10, 1)
+        done = pc
+        e = field(0)
+    end
+    # Undo the shift to check that no significant bit was lost.
+    e = ri(0x13, 10, 10, -1)
+    e = rr(0x1033, 5, 10, 11)
+    e = rr(0x40005033, 6, 5, 11)
+    e = unless(0, 6, 10, deferred)
+    e = ri(0x13, 10, 5, 1)
+    if y >= 0
+        return land(done, 0, 0, 0)
+    end
+end
+
+proc numeric op, x, y
+    e = fetch(10, x)
+    e = odd(10, x)
+    if op == zero
+        e = ri(0x2013, 10, 10, 2)
+        return truth(0)
+    end
+    if op == isint
+        return small(10, 8)
+    end
+    if op == negate
+        # The tagged negative is 2 minus the tagged operand.
+        e = small(5, 2)
+        e = rr(0x40000033, 5, 5, 10)
+        e = rr(0x7033, 6, 5, 10)
+        e = unless(5, 6, 0, deferred)
+        return ri(0x13, 10, 5, 0)
+    end
+    if op == shift
+        return shiftcode(y)
+    end
+    if (op == less) & (y < 0)
+        k = kind(value(-y - 1))
+        if (k == 14) | (k == 22)
+            return small(10, (k == 14) * 8)
+        end
+    end
+    e = fetch(11, y)
+    e = odd(11, y)
+    if op == less
+        e = rr(0x2033, 10, 10, 11)
+        return truth(0)
+    end
+    if op == bitxor
+        e = rr(0x4033, 10, 10, 11)
+        return ri(0x6013, 10, 10, 1)
+    end
+    e = ri(0x13, 10, 10, -1)
+    if op == plus
+        # Overflow means that the sum and both operands differ in sign.
+        e = rr(0x33, 5, 10, 11)
+        e = rr(0x4033, 6, 5, 10)
+        e = rr(0x4033, 7, 5, 11)
+        e = rr(0x7033, 6, 6, 7)
+        e = unless(5, 6, 0, deferred)
+        return ri(0x13, 10, 5, 0)
+    end
+    # The high half of twice the product must sign extend the low half.
+    e = ri(0x5013, 11, 11, 1025)
+    e = rr(0x02001033, 5, 10, 11)
+    e = rr(0x02000033, 10, 10, 11)
+    e = ri(0x5013, 6, 10, 1087)
+    e = unless(0, 5, 6, deferred)
+    return ri(0x13, 10, 10, 1)
+end
+
+proc simple x
+    if x >= 0
+        return 0
+    end
+    v = value(-x - 1)
+    return (v <= 8) | (v & 5)
+end
+
+proc compare x, y
+    e = fetch(10, x)
+    e = fetch(11, y)
+    e = rr(0x4033, 5, 10, 11)
+    if (simple(x) | simple(y)) == 0
+        # Distinct conses or boxes may be structurally equal.
+        e = rr(0x6033, 6, 10, 11)
+        e = ri(0x7013, 6, 6, 5)
+        e = test(1, 6, 0, 28)
+        e = ri(0x3013, 6, 10, 9)
+        e = test(1, 6, 0, 20)
+        e = ri(0x3013, 6, 11, 9)
+        e = test(1, 6, 0, 12)
+        e = test(0, 5, 0, 8)
+        e = ri(0x67, 0, deferred, -84)
+    end
+    e = ri(0x3013, 10, 5, 1)
+    return truth(0)
+end
+
+# Only a pair has low bits 010. Addressing its fields with offsets
+# -2 and 6 cancels the tag and gives naturally aligned loads.
+proc project op
+    e = ri(0x7013, 5, 10, 7)
+    e = ri(0x4013, 5, 5, 2)
+    if op == ispair
+        e = ri(0x3013, 10, 5, 1)
+        return truth(0)
+    end
+    e = test(1, 5, 0, 16)
+    e = rr(0x33, 10, 10, arena)
+    e = ri(0x3003, 10, 10, 8 * (op == gettail) - 2)
+    e = test(0, 0, 0, 8)
+    return small(10, 0)
+end
+
+proc listitem x, y
+    e = fetch(10, y)
+    e = fetch(11, x)
+    e = odd(11, x)
+    loop = pc
+    e = ri(0x2013, 5, 11, 2)
+    e = test(1, 5, 0, 32)
+    e = ri(0x7013, 5, 10, 7)
+    e = ri(0x4013, 5, 5, 2)
+    e = test(1, 5, 0, 20)
+    e = rr(0x33, 10, 10, arena)
+    e = ri(0x3003, 10, 10, 6)
+    e = ri(0x13, 11, 11, -2)
+    e = test(0, 0, 0, loop - pc)
+    return project(gethead)
+end
+
+proc construct row, d, x, y
+    e = fetch(10, x)
+    e = fetch(11, y)
+    e = ri(0x13, 5, hp, 16)
+    e = unless(7, endheap, 5, abortpc)
+    e = rr(0x33, 6, hp, arena)
+    e = sd(10, 6, 0)
+    e = sd(11, 6, 8)
+    e = ri(0x13, 10, hp, 2)
+    e = ri(0x13, hp, 5, 0)
+    e = dest(d)
+    # Once the destination is installed the odd row requests collection.
+    e = test(6, hp, bound, 16)
+    e = fixed(17, row + 1)
+    return ri(0x67, 0, deferred, 0)
+end
+
+proc stringop op, x, y
+    e = fetch(10, x)
+    e = ri(0x7013, 5, 10, 7)
+    e = unless(0, 5, 0, deferred)
+    e = ri(0x3013, 5, 10, 9)
+    e = unless(0, 5, 0, deferred)
+    e = rr(0x33, 10, 10, arena)
+    e = ri(0x3003, 5, 10, 0)
+    e = ri(0x7013, 6, 5, 255)
+    e = ri(0x4013, 6, 6, 6)
+    if op == isstring
+        e = ri(0x3013, 10, 6, 1)
+        return truth(0)
+    end
+    e = unless(0, 6, 0, deferred)
+    if op == length
+        e = ri(0x5013, 10, 5, 7)
+        return ri(0x6013, 10, 10, 1)
+    end
+    e = ri(0x5013, 6, 5, 8)
+    e = fetch(11, y)
+    e = odd(11, y)
+    # Unsigned comparison also sends negative indices to Gamma.
+    e = ri(0x5013, 11, 11, 1)
+    e = unless(6, 11, 6, deferred)
+    e = rr(0x33, 10, 10, 11)
+    e = ri(0x4003, 10, 10, 8)
+    e = ri(0x1013, 10, 10, 3)
+    return ri(0x6013, 10, 10, 4)
+end
+
+proc characterop op, x
+    e = fetch(10, x)
+    if op == char
+        e = odd(10, x)
+        e = ri(0x3013, 5, 10, 512)
+        e = unless(1, 5, 0, deferred)
+        return ri(0x1013, 10, 10, 2)
+    end
+    e = ri(0x7013, 5, 10, 7)
+    e = ri(0x4013, 5, 5, 4)
+    if op == ischar
+        e = ri(0x3013, 10, 5, 1)
+        return truth(0)
+    end
+    e = unless(0, 5, 0, deferred)
+    return ri(0x5013, 10, 10, 2)
+end
+
+proc instruction row
+    op = word(row + 8)
+    d = word(row + 16)
+    x = word(row + 24)
+    y = word(row + 32)
+    f = word(row + 56)
+    cost = word(row + 48)
+    if cost
+        e = adjust(timecount, timecount, cost)
+        e = unless(5, timecount, 0, abortpc)
+    end
+    if op >= call
+        return transfer(row, op)
+    end
+    if op == ret
+        e = high(0)
+        e = fetch(10, d)
+        e = ri(0x3003, 5, rb, -16)
+        return ri(0x67, 0, 5, 0)
+    end
+    if op == jump
+        return go(target(f, d))
+    end
+    if op == branch
+        e = fetch(10, d)
+        e = test(1, 10, 0, 12)
+        return go(target(f, x))
+    end
+    if op == move
+        e = fetch(10, x)
+        return dest(d)
+    end
+    if op == makepair
+        return construct(row, d, x, y)
+    end
+    if (op >= gethead) & (op <= ispair)
+        e = fetch(10, x)
+        e = project(op)
+        return dest(d)
+    end
+    e = fixed(17, row)
+    if (op <= times) | ((op >= shift) & (op <= less)) | (op == zero) | (op == isint)
+        e = numeric(op, x, y)
+        return dest(d)
+    end
+    if op == equal
+        e = compare(x, y)
+        return dest(d)
+    end
+    if (op == isstring) | (op == length) | (op == atchar)
+        e = stringop(op, x, y)
+        return dest(d)
+    end
+    if (op >= ischar) & (op <= char)
+        e = characterop(op, x)
+        return dest(d)
+    end
+    if op == nth
+        e = listitem(x, y)
+        return dest(d)
+    end
+    return ri(0x67, 0, deferred, 0)
+end

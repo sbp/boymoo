@@ -1,0 +1,15 @@
+(in-package "ACL2")
+
+; KRU-RHS-ARGS and KRU-RHS-TERM have the translated bodies of the
+; two mutually recursive definitions, calling KC-ARGS and KC-TERM.
+(defthm KRU-ARGS-EQUATION
+  (IMPLIES
+    (KCS-VARS D (QUOTE T) X)
+    (EQUAL (KC-ARGS X E H W C PC) (KRU-RHS-ARGS X E H W C PC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-TERM-EQUATION
+  (IMPLIES
+    (KCS-VARS D (QUOTE NIL) X)
+    (EQUAL (KC-TERM X E H TAIL W C PC) (KRU-RHS-TERM X E H TAIL W C PC)))
+  KEYWORD::RULE-CLASSES NIL)

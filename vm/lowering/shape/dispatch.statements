@@ -1,0 +1,177 @@
+(in-package "ACL2")
+
+; P bounds the number of links followed by one element per step.
+; Return a singleton containing the last name, or NIL on exhaustion.
+(defun KZ-WALK (P F LINKS)
+  (IF (KX-ASSOC F LINKS)
+      (IF (CONSP P)
+          (KZ-WALK (CDR P) (CDR (KX-ASSOC F LINKS)) LINKS)
+        (QUOTE NIL))
+    (CONS F (QUOTE NIL))))
+
+(defchoose KZ-PATH (P) (F LINKS)
+  (KZ-WALK P F LINKS))
+
+(defun KC-TARGET (F LINKS)
+  (CAR (KZ-WALK (KZ-PATH F LINKS) F LINKS)))
+
+; Traverse two bounds at once, advancing along the same links.
+(defun KZ-BOTH (P Q F LINKS)
+  (IF (CONSP P)
+      (KZ-BOTH (CDR P) (CDR Q) (CDR (KX-ASSOC F LINKS)) LINKS)
+    (CONS Q F)))
+
+(defthm KZ-STABLE
+  (IMPLIES (IF (KZ-WALK P F LINKS) (KZ-WALK Q F LINKS) (QUOTE NIL))
+           (EQUAL (KZ-WALK P F LINKS) (KZ-WALK Q F LINKS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KZ-RESULT
+  (IMPLIES (KZ-WALK P F LINKS)
+           (EQUAL (KC-TARGET F LINKS) (CAR (KZ-WALK P F LINKS))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The right hand side is the translated executable body.
+(defthm KZ-EQUATION
+  (IMPLIES
+   (KZ-WALK P F LINKS)
+   (EQUAL (KC-TARGET F LINKS)
+          ((LAMBDA (NEXT F LINKS)
+             (IF NEXT (KC-TARGET (CDR NEXT) LINKS) F))
+           (KX-ASSOC F LINKS) F LINKS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KZ-APPEND and KX-ASSOC are the startup functions BINARY-APPEND and
+; ASSOC-EQUAL. The table contains qualified Core spellings.
+(defun KZ-APPEND (X Y)
+  (IF (ENDP X) Y (CONS (CAR X) (KZ-APPEND (CDR X) Y))))
+
+(defun KC-OP (F)
+  (CDR (KX-ASSOC F
+          (QUOTE (("ACL2::ACL2-NUMBERP" . "numberp")
+                   ("ACL2::BAD-ATOM<=" . "badatom")
+                   ("ACL2::BINARY-*" . "mul")
+                   ("ACL2::BINARY-+" . "add")
+                   ("ACL2::UNARY--" . "neg")
+                   ("ACL2::UNARY-/" . "recip")
+                   ("ACL2::COMPLEX-RATIONALP" . "complexp")
+                   ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . "intern")
+                   ("ACL2::PKG-IMPORTS" . "imports")
+                   ("ACL2::PKG-WITNESS" . "witness")
+                   ("ACL2::SYMBOL-PACKAGE-NAME" . "symbolpackage")
+                   ("ACL2::BINARY-LOGXOR" . "xor")
+                   ("ACL2::ZP" . "zp")
+                   ("ACL2::MV-NTH" . "nth")
+                   ("COMMON-LISP::<" . "lt")
+                   ("COMMON-LISP::CAR" . "car")
+                   ("COMMON-LISP::CDR" . "cdr")
+                   ("COMMON-LISP::CHAR-CODE" . "charcode")
+                   ("COMMON-LISP::CHARACTERP" . "characterp")
+                   ("COMMON-LISP::CODE-CHAR" . "codechar")
+                   ("COMMON-LISP::COMPLEX" . "complex")
+                   ("COMMON-LISP::COERCE" . "coerce")
+                   ("COMMON-LISP::CONS" . "cons")
+                   ("COMMON-LISP::CONSP" . "consp")
+                   ("COMMON-LISP::DENOMINATOR" . "denominator")
+                   ("COMMON-LISP::EQUAL" . "equal")
+                   ("COMMON-LISP::IMAGPART" . "imagpart")
+                   ("COMMON-LISP::INTEGERP" . "integerp")
+                   ("COMMON-LISP::NUMERATOR" . "numerator")
+                   ("COMMON-LISP::RATIONALP" . "rationalp")
+                   ("COMMON-LISP::REALPART" . "realpart")
+                   ("COMMON-LISP::STRINGP" . "stringp")
+                   ("COMMON-LISP::SYMBOL-NAME" . "symbolname")
+                   ("COMMON-LISP::SYMBOLP" . "symbolp")
+                   ("COMMON-LISP::ASH" . "ash")
+                   ("COMMON-LISP::LENGTH" . "length")
+                   ("COMMON-LISP::CHAR" . "char")
+                   ("COMMON-LISP::SUBSEQ" . "subseq")
+                   ("COMMON-LISP::NTH" . "nth")
+                   ("COMMON-LISP::EQ" . "equal")
+                   ("COMMON-LISP::EQL" . "equal")
+                   ("COMMON-LISP::=" . "equal")
+                   ("COMMON-LISP::NOT" . "not")
+                   ("COMMON-LISP::NULL" . "not")
+                   ("COMMON-LISP::ATOM" . "atom")
+                   ("COMMON-LISP::ENDP" . "atom"))))))
+
+(defun KC-CALL (NAME XS H TAIL W C)
+  ((LAMBDA (F H XS TAIL C W)
+     ((LAMBDA (OP W F C TAIL XS H)
+        (IF OP
+            (CONS H (CONS (KZ-APPEND (KC-PRIMITIVE OP H XS) (KC-RETURN H TAIL))
+                          (CONS C (QUOTE NIL))))
+          (IF (NOT (KC-GET F (CAR W)))
+              (CONS (QUOTE -1) (CONS (QUOTE (("trap"))) (CONS C (QUOTE NIL))))
+            ((LAMBDA (MV C XS TAIL H)
+               ((LAMBDA (I Q C XS TAIL H)
+                  (CONS H
+                    (CONS
+                     (CONS (IF TAIL
+                               (CONS (QUOTE "tail") (CONS I XS))
+                             (CONS (QUOTE "call") (CONS H (CONS I XS))))
+                           (QUOTE NIL))
+                     (CONS (CONS (CAR C) Q) (QUOTE NIL)))))
+                (MV-NTH (QUOTE 0) MV) (MV-NTH (QUOTE 1) MV) C XS TAIL H))
+             (KC-ID F (CDR C)) C XS TAIL H))))
+      (KC-OP F) W F C TAIL XS H))
+   (KC-TARGET NAME (CDR W)) H XS TAIL C W))
+
+; A single transfer has a destination only in value position.
+(defun KZ-ROW (I H TAIL XS)
+  (IF TAIL
+      (CONS (QUOTE "tail") (CONS I XS))
+    (CONS (QUOTE "call") (CONS H (CONS I XS)))))
+
+(defun KZ-WRAP (ANSWER H TAIL XS POOL)
+  (CONS H
+        (CONS (CONS (KZ-ROW (CAR (CAR ANSWER)) H TAIL XS) (QUOTE NIL))
+              (CONS POOL ANSWER))))
+
+; Observe the compiler result, recording the index from the emitted
+; instruction together with the updated directory observations.
+(defun KZ-INDEX (CODE TAIL)
+  (IF TAIL (CAR (CDR (CAR CODE))) (CAR (CDR (CDR (CAR CODE))))))
+
+(defun KZ-VIEW (RESULT TAIL K P)
+  (CONS (CAR RESULT)
+        (CONS (CAR (CDR RESULT))
+              (CONS (CAR (CAR (CDR (CDR RESULT))))
+                    (KX-SEEN (KZ-INDEX (CAR (CDR RESULT)) TAIL)
+                             (CDR (CAR (CDR (CDR RESULT)))) K P)))))
+
+(defthm KZ-PRIMITIVE
+  (IMPLIES
+   (IF (EQUAL (KC-TARGET NAME (CDR W)) F) (KC-OP F) (QUOTE NIL))
+   (EQUAL (KC-CALL NAME XS H TAIL W C)
+          (CONS H (CONS (KZ-APPEND (KC-PRIMITIVE (KC-OP F) H XS)
+                                   (KC-RETURN H TAIL))
+                        (CONS C (QUOTE NIL))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KZ-TRAP
+  (IMPLIES
+   (IF (EQUAL (KC-TARGET NAME (CDR W)) F)
+       (IF (NOT (KC-OP F)) (NOT (KC-GET F (CAR W))) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KC-CALL NAME XS H TAIL W C)
+          (CONS (QUOTE -1) (CONS (QUOTE (("trap"))) (CONS C (QUOTE NIL))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KZ-TRANSFER
+  (IMPLIES
+   (IF (EQUAL (KC-TARGET NAME (CDR W)) F)
+       (IF (NOT (KC-OP F))
+           (IF (KC-GET F (CAR W))
+               (IF (EQUAL (CAR (CDR C)) (LEN (KX-ROWS (CDR C) P)))
+                   (IF (EQUAL (KX-FIND F (CDR C)) (KQ-SLOT F (KX-ROWS (CDR C) P)))
+                       (EQUAL (KX-FIND K (CDR C)) (KQ-SLOT K (KX-ROWS (CDR C) P)))
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KZ-VIEW (KC-CALL NAME XS H TAIL W C) TAIL K P)
+          (KZ-WRAP (KX-EXPECT (KP-PUT F (KX-ROWS (CDR C) P)) K)
+                   H TAIL XS (CAR C))))
+  KEYWORD::RULE-CLASSES NIL)

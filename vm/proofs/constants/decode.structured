@@ -1,0 +1,29 @@
+(in-package "ACL2")
+
+(lemma kcx-nonempty
+  (consp (kcx-format op))
+  (cases
+    (case (equal op "sym")
+      (show (consp (kcx-format op)) :by (calc (consp (kcx-format op)) = kcx-format t)))
+    (case (not (equal op "sym"))
+      (cases
+        (case (equal op "str")
+          (show (consp (kcx-format op)) :by (calc (consp (kcx-format op)) = kcx-format t)))
+        (case (not (equal op "str"))
+          (cases
+            (case (equal op "int")
+              (show (consp (kcx-format op)) :by (calc (consp (kcx-format op)) = kcx-format t)))
+            (case (not (equal op "int"))
+              (show (consp (kcx-format op)) :by (calc (consp (kcx-format op)) = kcx-format t)))))))))
+
+(proof kcx-restore
+  (assume ok (kcx-ready xs))
+  (abbrev ?fmt (kcx-format (car xs)) ?k (ksi-key-text xs))
+  (have head (consp xs) :by (ok kcx-ready))
+  (have ready (ksi-typed xs ?fmt) :by (ok kcx-ready))
+  (have fmt (consp ?fmt) :by kcx-nonempty)
+  (have op (equal (coerce (car (ksi-tokens ?k)) 'string) (car xs))
+        :by ((:instance ksi-tag (fmt ?fmt) (xs xs)) ready head fmt))
+  (calc (kcx-parse ?k)
+        = (kcx-parse op) (ksi-parse ?k ?fmt)
+        = (ksi-key ready head) xs))

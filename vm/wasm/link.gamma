@@ -1,0 +1,240 @@
+# The runtime has three WASI imports. Read and write each use a
+# one-element iovec at address 16 and receive their byte count at 24.
+# Addresses 0 through 15 belong to Gamma's character output routine.
+proc gatebody unused
+    p = reserve(0)
+    e = seq("01 017f")
+    # Request 2 has no work. The module has an active data segment.
+    e = seq("2000 4202 51 0440 4200 0f 0b")
+    # The execution request runs the block table until a zero result.
+    e = seq("2000")
+    e = wide(text)
+    e = seq("51 0440")
+    e = field(16)
+    e = seq("a7 2101 0340 2001 110500 a7 2201 0d00 0b 4200 0f 0b")
+    e = small(16)
+    e = field(8)
+    e = octet(167)
+    e = small(arena)
+    e = seq("6a 360200 4114")
+    e = field(0)
+    e = seq("a7 360200")
+    # Request 0 reads stdin. Request 1 writes stdout. Return -1
+    # to the runtime on a nonzero WASI error.
+    e = seq("2000 50 047f 4100 4110 4101 4118 1002")
+    e = seq("05 4101 4110 4101 4118 1000 0b")
+    e = seq("047e 427f 05 4118 280200 ad 0b 0b")
+    return seal(p)
+end
+
+proc uleb unused
+    n = 0
+    shiftbits = 0
+    more = 1
+    while more
+        if (cursor >= endinput) | (shiftbits > 28)
+            stop 2
+        end
+        b = byte(cursor)
+        cursor = cursor + 1
+        n = n | ((b & 127) << shiftbits)
+        more = b & 128
+        shiftbits = shiftbits + 7
+    end
+    return n
+end
+
+proc section id
+    if byte(cursor) != id
+        stop 2
+    end
+    cursor = cursor + 1
+    lengthbytes = uleb(0)
+    if lengthbytes > endinput - cursor
+        stop 2
+    end
+    return cursor + lengthbytes
+end
+
+proc beginsection id
+    e = octet(id)
+    return reserve(0)
+end
+
+# Append a type index for each block, a funcref table with slot zero
+# reserved and an active element segment in block-number order.
+proc directory unused
+    limit = section(3)
+    n = uleb(0)
+    firstblock = n + 3
+    if (n != limit - cursor) | (byte(cursor + 3) != 4)
+        stop 2
+    end
+    p = beginsection(3)
+    e = unsigned(n + count)
+    e = span(cursor, n)
+    cursor = limit
+    i = 0
+    while i < count
+        e = octet(5)
+        i = i + 1
+    end
+    e = seal(p)
+    p = beginsection(4)
+    e = seq("01 70 00")
+    e = unsigned(count + 1)
+    e = seal(p)
+    start = cursor
+    cursor = section(5)
+    cursor = section(7)
+    e = span(start, cursor - start)
+    p = beginsection(9)
+    e = seq("01 00 4101 0b")
+    e = unsigned(count)
+    i = 0
+    while i < count
+        e = unsigned(firstblock + i)
+        i = i + 1
+    end
+    return seal(p)
+end
+
+# Replace the first Gamma procedure, immediately after _start and
+# the character helpers. All original function numbers stay fixed.
+proc codepart unused
+    limit = section(10)
+    n = uleb(0)
+    if n + 3 != firstblock
+        stop 2
+    end
+    p = beginsection(10)
+    e = unsigned(n + count)
+    i = 0
+    while i < 4
+        start = cursor
+        bytes = uleb(0)
+        cursor = cursor + bytes
+        if i < 3
+            e = span(start, cursor - start)
+        end
+        i = i + 1
+    end
+    e = gatebody(0)
+    e = span(cursor, limit - cursor)
+    cursor = limit
+    i = 0
+    while i < nf
+        f = function(i)
+        row = word(f + 24)
+        limit = row + 64 * word(f + 32)
+        while row < limit
+            row = body(row)
+        end
+        i = i + 1
+    end
+    return seal(p)
+end
+
+# The runtime ends at LAST. A body written by hand stands for the Gamma
+# text of one runtime, so refuse one with another checksum than SUM. It
+# guards against a change made by accident.
+proc known last, sum
+    p = source
+    h = 0
+    while p < last
+        h = (h * 131 + byte(p)) & 0xffffffff
+        p = p + 1
+    end
+    if h != sum
+        e = message("The runtime differs from the one that the code of the emitter stands for. See vm/FAST.md.")
+        err 10
+        stop 2
+    end
+end
+
+# Write the code that the hexadecimal digits of S give over the body of
+# procedure K of the runtime, which counts from the gate, 0. It ends in a
+# return. Fill the rest with traps up to the last byte, the end of both.
+proc overwrite k, s
+    limit = section(10)
+    n = uleb(0)
+    k = k + 4
+    while k
+        k = k - 1
+        n = uleb(0)
+        cursor = cursor + n
+    end
+    p = cursor - n
+    if 2 * n < word(s - 8) + 2
+        stop 2
+    end
+    i = 0
+    while i < n - 1
+        x = 0
+        if 2 * i < word(s - 8)
+            x = digit(byte(s + 2 * i)) * 16 + digit(byte(s + 2 * i + 1))
+        end
+        poke p + i, x
+        i = i + 1
+    end
+    cursor = limit
+end
+
+proc datapart unused
+    limit = section(11)
+    n = uleb(0)
+    p = beginsection(11)
+    e = unsigned(n + 1)
+    e = span(cursor, limit - cursor)
+    e = octet(0)
+    e = small(arena + payload)
+    e = octet(11)
+    n = pack(word(functions), 0)
+    e = unsigned(n)
+    e = span(payload, n)
+    return seal(p)
+end
+
+proc main unused
+    e = input(0)
+    if word(source) != 0x000000016d736100
+        stop 2
+    end
+    cursor = source + 8
+    cursor = section(1)
+    cursor = section(2)
+    start = cursor
+    cursor = section(3)
+    cursor = section(5)
+    cursor = section(7)
+    functioncode = cursor
+    cursor = section(10)
+    cursor = section(11)
+    e = known(cursor, 0xc96cc850)
+    module = cursor
+    cursor = functioncode
+    e = overwrite(20, "02047f067e200650044020050f0b2000a722072006a74103746a21082001a721092002a7210a2003422088210c200342ffffffff0f83210b0340200a2903808004210d200a41086a210a2003420158047e200d20037e210e420005200d42ffffffff0f83210e200d422088210d200e200b7e210f200d200b7e200f4220887c2110200e200c7e201042ffffffff0f837c210e200d200c7e20104220887c200e4220887c200e422086200f42ffffffff0f8384210e0b200929038080042004852110200941086a2109200e20107c210e200e201054ad7c200e20057c210e200e200554ad7c21052007200e2004853703808004200741086a22072008470d000b20050f") # nrow
+    cursor = module
+    e = load(0)
+    if (nf == 0) | (cursor != endinput)
+        stop 2
+    end
+    e = assign(0)
+    pc = text
+    e = span(source, start - source)
+    cursor = start
+    e = directory(0)
+    e = codepart(0)
+    e = datapart(0)
+    address = text
+    extent = pc - text
+    while extent
+        n = gate(1)
+        if n <= 0
+            stop 2
+        end
+        address = address + n
+        extent = extent - n
+    end
+    return 0
+end

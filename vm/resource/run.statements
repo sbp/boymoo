@@ -1,0 +1,149 @@
+(in-package "ACL2")
+
+; A state pairs a heap with its next collection threshold.
+(defun KY-CHECK (H R LIMIT)
+  (IF (< (KX-TOTAL H) LIMIT) (CONS H LIMIT) (KX-COLLECT H R)))
+
+; A list contributes one root precisely when it has a first cons.
+(defun KY-ROOT (TAG X R)
+  (IF (CONSP X) (CONS (CONS TAG X) R) R))
+
+; The entry holds the input and its list. The active frame holds the
+; newest accumulator. EXTRA accounts for other register references.
+(defun KY-REGS (FULL A EXTRA)
+  (KY-ROOT (QUOTE 1) A
+           (KY-ROOT (QUOTE 0) FULL (CONS (QUOTE 0) EXTRA))))
+
+(defthm KY-ALL
+  (KR-ROOTS FULL A (KY-REGS FULL A EXTRA))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-KEPT
+  (EQUAL (CAR (KY-CHECK (KR-HEAP FULL A B) (KY-REGS FULL A EXTRA) LIMIT))
+         (KR-HEAP FULL A B))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The new cons goes in slot 3. Slots 0, 1 and 2 hold the remaining
+; input, the old accumulator and the tail of the remaining input.
+(defun KY-ACC (X A)
+  (CONS (CAR X) A))
+
+(defun KY-PUSH (X A S)
+  (CONS (KR-CELL (QUOTE 1) (KY-ACC X A)) (CAR S)))
+
+(defun KY-EXTRA (X A)
+  (KY-ROOT (QUOTE 0) X
+           (KY-ROOT (QUOTE 1) A
+                    (KY-ROOT (QUOTE 0) (CDR X) (QUOTE NIL)))))
+
+(defun KY-NEXT (FULL X A S)
+  (KY-CHECK (KY-PUSH X A S)
+            (KY-REGS FULL (KY-ACC X A) (KY-EXTRA X A))
+            (CDR S)))
+
+(defun KY-USED (H)
+  (BINARY-+ (QUOTE 88) (KX-TOTAL H)))
+
+(defun KY-TIME (CODE)
+  (CAR (K-BLOCK CODE (QUOTE 0) (QUOTE 0))))
+
+(defun KY-FOLLOW (CODE H REST)
+  (CONS (BINARY-+ (KY-TIME CODE) (CAR REST))
+        (KA-HIGH (KY-USED H) (CDR REST))))
+
+; Sample before collection at the cons. At exit, only the conversion
+; allocates and no stack growth follows it.
+(defun KY-WALK (FULL X A B S)
+  (IF (CONSP X)
+      (KY-FOLLOW (K-STEP-CODE) (KY-PUSH X A S)
+                 (KY-WALK FULL (CDR X) (KY-ACC X A) B
+                          (KY-NEXT FULL X A S)))
+    (CONS (KY-TIME (K-EXIT-CODE))
+          (KY-USED (CONS (KX-OBJECT (QUOTE 1) B) (CAR S))))))
+
+(defthm KY-PUSH-SHAPE
+  (IMPLIES (EQUAL (CAR S) (KR-HEAP FULL A B))
+           (EQUAL (KY-PUSH X A S) (KR-HEAP FULL (KY-ACC X A) B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-STEP-HEAP
+  (IMPLIES (EQUAL (CAR S) (KR-HEAP FULL A B))
+           (EQUAL (CAR (KY-NEXT FULL X A S)) (KY-PUSH X A S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-BOUND
+  (IMPLIES (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+           (NOT (< (CDR (KY-WALK FULL X A B S)) (KY-USED (CAR S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The remaining cost has the block count and the final heap charge.
+; This holds for any initial collection threshold.
+(defthm KY-WALK-EXACT
+  (IMPLIES
+   (IF (EQUAL (CAR S) (KR-HEAP FULL A B))
+       (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KY-WALK FULL X A B S)
+          (CONS
+           (CAR (K-WALK X A B))
+           (KY-USED (CONS (KX-OBJECT (QUOTE 1) B)
+                          (KR-HEAP FULL (K-FINISH X A) B))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The initial string is the only object. The first conversion prepends
+; all input list cells to the heap in one instruction.
+(defun KY-INPUT (B)
+  (KY-CHECK (KR-HEAP (QUOTE NIL) (QUOTE NIL) B)
+            (KY-REGS (QUOTE NIL) (QUOTE NIL) (QUOTE NIL))
+            (QUOTE 8388608)))
+
+(defun KY-CONVERT (X B)
+  (KR-CHAIN (QUOTE 0) X (CAR (KY-INPUT B))))
+
+(defun KY-ENTER (X B)
+  (KY-CHECK (KY-CONVERT X B)
+            (KY-REGS X (QUOTE NIL) (QUOTE NIL))
+            (CDR (KY-INPUT B))))
+
+(defun KY-CALL (X B)
+  (KY-FOLLOW (K-ENTRY-CODE) (CAR (KY-ENTER X B))
+             (KY-WALK X X (QUOTE NIL) B (KY-ENTER X B))))
+
+; Before the call, the stack has only the three-register entry frame.
+(defun KY-SMALL (H)
+  (BINARY-+ (K-FRAME (QUOTE 3)) (KX-TOTAL H)))
+
+(defun KY-SAMPLE (H COUNT)
+  (CONS (CAR COUNT) (KA-HIGH (KY-SMALL H) (CDR COUNT))))
+
+(defun KY-START (X B)
+  (KY-SAMPLE (KR-HEAP (QUOTE NIL) (QUOTE NIL) B)
+             (KY-SAMPLE (KY-CONVERT X B) (KY-CALL X B))))
+
+(defun KY-PROGRAM (S)
+  (KY-START (K-CHARS S) (K-STORAGE S)))
+
+(defthm KY-CONVERSION
+  (EQUAL (KY-CONVERT X B) (KR-HEAP X (QUOTE NIL) B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-CALL-HEAP
+  (EQUAL (CAR (KY-ENTER X B)) (KY-CONVERT X B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-CALL-PEAK
+  (EQUAL (KY-START X B) (KY-CALL X B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-AGREEMENT
+  (EQUAL (KY-PROGRAM S) (K-PROGRAM S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-PROGRAM-EXACT
+  (EQUAL (KY-PROGRAM S)
+         (CONS
+          (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE (K-CHARS S))))
+          (BINARY-+
+           (BINARY-+ (QUOTE 88) (BINARY-+ (K-STORAGE S) (K-STORAGE S)))
+           (BINARY-* (QUOTE 32) (K-SIZE (K-CHARS S))))))
+  KEYWORD::RULE-CLASSES NIL)

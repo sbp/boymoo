@@ -1,0 +1,15 @@
+(in-package "ACL2")
+
+; For a package-independent program and task, the direct evaluator
+; and its record of the first refusal are invariant under replacement
+; of the entire package environment.
+
+(defthm KQB-EVAL
+  (IMPLIES (IF (KQB-FREE (KFA-INPUT R)) (KQB-TASK S) (QUOTE NIL))
+           (EQUAL (KQA-EVAL D S R P) (KQA-EVAL D S R B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-PATH
+  (IMPLIES (IF (KQB-FREE (KFA-INPUT R)) (KQB-TASK S) (QUOTE NIL))
+           (EQUAL (KQA-PATH D S R P) (KQA-PATH D S R B)))
+  KEYWORD::RULE-CLASSES NIL)

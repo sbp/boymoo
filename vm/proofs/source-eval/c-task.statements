@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; A common task Z contains a linked term and a lexical environment.
+; VIEW replaces literal addresses by their values. LOAD extends the
+; environment by the constant map. Call keys are already values.
+(defun KRX-VIEW (Z S)
+  (IF (KUE-ASK Z) Z
+    (CONS (CAR Z) (CONS (KRX-LIFT (CAR Z) (KUE-X Z) S) (KUE-E Z)))))
+
+(defun KRX-LOAD (Z S)
+  (IF (KUE-ASK Z) Z
+    (CONS (CAR Z) (CONS (KUE-X Z) (KS-JOIN (KUE-E Z) (KCV-MAP S))))))
+
+(defun KRX-WELL (Z)
+  (IF (KUE-ASK Z) (QUOTE T)
+    (KRX-AND (KRX-CLEAN (KUE-E Z)) (KRX-FRESH (CAR Z) (KUE-X Z)))))
+
+(defthm KRX-VIEW-SPLIT
+  (IF (KUE-SPLIT Z) (KRX-SPLIT (KRX-VIEW Z S))
+    (NOT (KRX-SPLIT (KRX-VIEW Z S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-LOAD-SPLIT
+  (EQUAL (KUE-SPLIT (KRX-LOAD Z S)) (KUE-SPLIT Z))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-BASE
+  (IMPLIES
+   (IF (KRX-WELL Z) (NOT (KUE-SPLIT Z)) (QUOTE NIL))
+   (EQUAL (KRX-ANSWER (KRX-VIEW Z S) Q)
+          (KUE-ANSWER (KRX-LOAD Z S) Q)))
+  KEYWORD::RULE-CLASSES NIL)

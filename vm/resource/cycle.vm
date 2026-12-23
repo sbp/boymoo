@@ -1,0 +1,16 @@
+kestrel 1 5 0 2
+nil
+t
+int -1
+int 0
+int 8388600
+fn 1 2 2
+length 1 0
+tail 1 1 0
+fn 2 4 6
+zp 2 0
+brnil 2 3
+ret 1
+add 2 0 -3
+subseq 3 1 -4 -5
+tail 1 2 3

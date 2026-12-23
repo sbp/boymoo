@@ -1,0 +1,4 @@
+(in-package "ACL2")
+(defun f (x)
+  (declare (xargs :mode :partial))
+  x)

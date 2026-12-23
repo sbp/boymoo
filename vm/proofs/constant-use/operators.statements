@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; Calls to atom and not become unary predicate tests. All other
+; primitive names must be ordinary operations of the evaluator.
+(defun KCU-OP (OP)
+  (IF OP (IF (KLG-OP OP) (NOT (ACL2-NUMBERP OP)) (QUOTE NIL)) (QUOTE T)))
+
+(defun KCU-OPS (XS)
+  (IF (ENDP XS)
+      (QUOTE T)
+    (IF (KCU-OP (CDR (CAR XS))) (KCU-OPS (CDR XS)) (QUOTE NIL))))
+
+(defun KCU-UNARY (OP)
+  (IF (EQUAL OP (QUOTE "atom")) (QUOTE T) (EQUAL OP (QUOTE "not"))))
+
+(defun KCU-ARITY (F XS)
+  (IF (KCU-UNARY (KC-OP F))
+      (IF (CONSP XS) (ENDP (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCU-PRIMITIVE
+  (KCU-OP (KC-OP F))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCU-ONE
+  (IMPLIES
+    (IF (KCP-INPUT D (QUOTE T) XS)
+        (IF (CONSP XS) (ENDP (CDR XS)) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (CAR (KLN-PLAN D (QUOTE T) XS W C))
+           (CONS (CAR (CAR (KLN-PLAN D (QUOTE T) XS W C))) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCU-LEGAL
+  (IMPLIES
+    (IF (KXS-ALL (CDR C) P)
+        (IF (KCP-INPUT D (QUOTE T) (CDR X))
+            (KCU-ARITY (KC-TARGET (CAR X) (CDR W)) (CDR X))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KLV-LEGAL X W (KLV-ACTUALS D X W C) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

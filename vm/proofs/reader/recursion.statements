@@ -1,0 +1,37 @@
+(in-package "ACL2")
+
+; Erase the history and run a pending invocation, or print an exit.
+(defun KRU-CONTINUE (Z)
+  (IF (CONSP (CAR Z))
+      (KC-FUNCTIONS
+        (CAR (CAR Z)) (CDR (CAR Z))
+        (CAR (CDR (CDR Z))) (CAR (CDR (CDR (CDR Z))))
+        (CAR (CDR (CDR (CDR (CDR Z))))) (CDR (CDR (CDR (CDR (CDR Z))))))
+      (KRD-PRINT Z)))
+
+(defthm KRU-INVOCATION
+  (IMPLIES
+    (KRU-FINITE N D (KSG-CALL XS C W PS NEEDED ACC P))
+    (EQUAL (KC-FUNCTIONS XS C W PS NEEDED ACC)
+           (KRD-FUNCTIONS N D XS C W PS NEEDED ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-REST
+  (IMPLIES
+    (KRU-FINITE N D Z)
+    (EQUAL (KRU-CONTINUE Z) (KRD-CONTINUE N D Z)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The right side contains the translated recursive calls to KC-TERM
+; and KC-FUNCTIONS with their original argument lists.
+(defthm KRU-FUNCTIONS-EQUATION
+  (IMPLIES
+    (KRU-FINITE N D (KSG-CALL XS C W PS NEEDED ACC P))
+    (EQUAL (KC-FUNCTIONS XS C W PS NEEDED ACC)
+           (KRU-RHS-FUNCTIONS XS C W PS NEEDED ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-MAIN
+  (IMPLIES (KRI-GIVEN N D S W Q)
+           (EQUAL (KC-MAIN S) (KRD-MAIN N D S)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,75 @@
+(in-package "ACL2")
+
+; Append the first element to the reversal of the remaining list.
+(defun KN-REVERSE (X)
+  (IF (CONSP X)
+      (KH-JOIN (KN-REVERSE (CDR X)) (CONS (CAR X) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KN-FINISH
+  (EQUAL (K-FINISH X A) (KH-JOIN (KN-REVERSE X) A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-LENGTH
+  (EQUAL (K-SIZE X) (LEN X))
+  KEYWORD::RULE-CLASSES NIL)
+
+; One marker per additional word and the final number of unused bytes.
+(defun KN-WORDS (X FREE)
+  (IF (CONSP X)
+      (IF (EQUAL FREE (QUOTE 0))
+          (CONS (QUOTE NIL) (KN-WORDS (CDR X) (QUOTE 7)))
+        (KN-WORDS (CDR X) (BINARY-+ (QUOTE -1) FREE)))
+    (QUOTE NIL)))
+
+(defun KN-LEFT (X FREE)
+  (IF (CONSP X)
+      (KN-LEFT (CDR X)
+               (IF (EQUAL FREE (QUOTE 0))
+                   (QUOTE 7)
+                 (BINARY-+ (QUOTE -1) FREE)))
+    FREE))
+
+(defthm KN-WHOLE
+  (EQUAL (K-PAYLOAD X FREE) (BINARY-* (QUOTE 8) (LEN (KN-WORDS X FREE))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-BALANCE
+  (EQUAL (BINARY-+ FREE (K-PAYLOAD X FREE))
+         (BINARY-+ (LEN X) (KN-LEFT X FREE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A word has eight bytes. The unused part is strictly smaller.
+(defun KN-SPARE (N)
+  (IF (EQUAL N (QUOTE 0)) (QUOTE T)
+    (IF (EQUAL N (QUOTE 1)) (QUOTE T)
+      (IF (EQUAL N (QUOTE 2)) (QUOTE T)
+        (IF (EQUAL N (QUOTE 3)) (QUOTE T)
+          (IF (EQUAL N (QUOTE 4)) (QUOTE T)
+            (IF (EQUAL N (QUOTE 5)) (QUOTE T)
+              (IF (EQUAL N (QUOTE 6)) (QUOTE T)
+                (EQUAL N (QUOTE 7))))))))))
+
+(defthm KN-RANGE
+  (IMPLIES (KN-SPARE FREE) (KN-SPARE (KN-LEFT X FREE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-PADDING
+  (IF (KN-SPARE (KN-LEFT X (QUOTE 0)))
+      (EQUAL (BINARY-* (QUOTE 8) (LEN (KN-WORDS X (QUOTE 0))))
+             (BINARY-+ (LEN X) (KN-LEFT X (QUOTE 0))))
+    (QUOTE NIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The only lengths in this formula count input bytes and payload words.
+(defthm KN-EXACT
+  (EQUAL (KK-REPORT S)
+         (CONS
+          (COERCE (KN-REVERSE (K-CHARS S)) (QUOTE STRING))
+          (CONS
+           (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (LEN (K-CHARS S))))
+           (BINARY-+
+            (BINARY-+ (QUOTE 104)
+                      (BINARY-* (QUOTE 16) (LEN (KN-WORDS (K-CHARS S) (QUOTE 0)))))
+            (BINARY-* (QUOTE 32) (LEN (K-CHARS S)))))))
+  KEYWORD::RULE-CLASSES NIL)

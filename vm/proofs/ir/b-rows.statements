@@ -1,0 +1,84 @@
+(in-package "ACL2")
+
+; A running frame carries a numeric address and a store. A stopped
+; frame carries an answer, NIL for refusal and (T . V) for return.
+(defun KLI-GO (PC B) (CONS (QUOTE T) (CONS PC B)))
+(defun KLI-HALT (A) (CONS (QUOTE NIL) A))
+(defun KLI-PC (S) (CAR (CDR S)))
+(defun KLI-BANK (S) (CDR (CDR S)))
+
+; An application key contains either a function number or a
+; primitive mnemonic followed by the simultaneous argument values.
+(defun KLI-LOOK (F VS O)
+  (IF (KTO-HIT (CONS F VS) O)
+      (CONS (QUOTE T) (KS-FIND (CONS F VS) O))
+    (QUOTE NIL)))
+
+(defun KLI-STORE (PC B H A)
+  (IF (CONSP A)
+      (KLI-GO (BINARY-+ (QUOTE 1) PC) (KLR-WRITE H (CDR A) B))
+    (KLI-HALT (QUOTE NIL))))
+
+(defun KLI-PRIMITIVE (F)
+  (IF (EQUAL F (QUOTE "mov")) (QUOTE NIL)
+    (IF (EQUAL F (QUOTE "ret")) (QUOTE NIL)
+      (IF (EQUAL F (QUOTE "brnil")) (QUOTE NIL)
+        (IF (EQUAL F (QUOTE "jmp")) (QUOTE NIL)
+          (IF (EQUAL F (QUOTE "call")) (QUOTE NIL)
+            (IF (EQUAL F (QUOTE "tail")) (QUOTE NIL)
+              (IF (EQUAL F (QUOTE "trap")) (QUOTE NIL) (QUOTE T)))))))))
+
+(defun KLI-STEP (F XS PC B O)
+  (IF (EQUAL F (QUOTE "mov"))
+      (KLI-GO (BINARY-+ (QUOTE 1) PC)
+              (KLR-WRITE (CAR XS) (KLR-READ (CAR (CDR XS)) B) B))
+    (IF (EQUAL F (QUOTE "ret"))
+        (KLI-HALT (CONS (QUOTE T) (KLR-READ (CAR XS) B)))
+      (IF (EQUAL F (QUOTE "brnil"))
+          (KLI-GO (IF (KLR-READ (CAR XS) B) (BINARY-+ (QUOTE 1) PC) (CAR (CDR XS))) B)
+        (IF (EQUAL F (QUOTE "jmp"))
+            (KLI-GO (CAR XS) B)
+          (IF (EQUAL F (QUOTE "call"))
+              (KLI-STORE PC B (CAR XS)
+                         (KLI-LOOK (CAR (CDR XS)) (KLR-ARGS (CDR (CDR XS)) B) O))
+            (IF (EQUAL F (QUOTE "tail"))
+                (KLI-HALT (KLI-LOOK (CAR XS) (KLR-ARGS (CDR XS) B) O))
+              (IF (EQUAL F (QUOTE "trap"))
+                  (KLI-HALT (QUOTE NIL))
+                (KLI-STORE PC B (CAR XS) (KLI-LOOK F (KLR-ARGS (CDR XS) B) O))))))))))
+
+; The compiler emits only forward branches. The physical scanner
+; advances by one row whether or not its address was selected.
+(defun KLI-VISIT (I PC S O)
+  (IF (CAR S)
+      (IF (EQUAL PC (KLI-PC S))
+          (KLI-STEP (CAR I) (CDR I) PC (KLI-BANK S) O)
+        S)
+    S))
+
+(defun KLI-SCAN (C PC S O)
+  (IF (CONSP C)
+      (KLI-SCAN (CDR C) (BINARY-+ (QUOTE 1) PC) (KLI-VISIT (CAR C) PC S O) O)
+    S))
+
+(defun KLI-END (PC C) (BINARY-+ PC (LEN C)))
+
+(defun KLI-WALK (C PC)
+  (IF (CONSP C) (KLI-WALK (CDR C) (BINARY-+ (QUOTE 1) PC)) PC))
+
+(defthm KLI-JOIN
+  (IMPLIES
+   (ACL2-NUMBERP PC)
+   (EQUAL (KLI-SCAN (KZ-APPEND C K) PC S O)
+          (KLI-SCAN K (KLI-END PC C) (KLI-SCAN C PC S O) O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLI-INACTIVE
+  (EQUAL (KLI-SCAN C PC (KLI-HALT A) O) (KLI-HALT A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLI-SKIP
+  (IMPLIES
+   (KD-LE (KLI-END PC C) TARGET)
+   (EQUAL (KLI-SCAN C PC (KLI-GO TARGET B) O) (KLI-GO TARGET B)))
+  KEYWORD::RULE-CLASSES NIL)

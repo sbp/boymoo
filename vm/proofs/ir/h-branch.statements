@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; The physical range after the branch has three parts. The
+; intervening jump is empty in a tail context.
+(defun KLB-PATH (Y I Z TAIL Q O)
+  (KLI-SCAN
+   (KLC-C Z) (KLG-OTHER I Y TAIL)
+   (KLI-SCAN
+    (KLG-JUMP (KLG-OTHER I Y TAIL) Z TAIL) (KLC-END Y I)
+    (KLI-SCAN (KLC-C Y) I Q O) O)
+   O))
+
+(defun KLB-FINISH (TAIL A END BANK)
+  (IF (CONSP A)
+      (IF TAIL
+          (KLI-HALT (CONS (QUOTE T) (CDR A)))
+        (KLI-GO END BANK))
+    (KLI-HALT (QUOTE NIL))))
+
+(defthm KLB-CHOICE
+  (IMPLIES
+   (IF (KLR-LEVEL H)
+       (IF (KLC-GOOD (QUOTE NIL) TAIL Y H (BINARY-+ (QUOTE 1) PC) B O U)
+           (KLC-GOOD (QUOTE NIL) TAIL Z H
+                     (KLG-OTHER (BINARY-+ (QUOTE 1) PC) (KLG-ARM Y H TAIL) TAIL) B O V)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KLC-GOOD (QUOTE NIL) TAIL
+             (KLG-CHOICE S H TAIL (BINARY-+ (QUOTE 1) PC)
+                         (KLG-ARM Y H TAIL) (KLG-ARM Z H TAIL))
+             H PC B O (IF (KLR-READ S B) U V)))
+  KEYWORD::RULE-CLASSES NIL)

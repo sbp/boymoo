@@ -1,0 +1,199 @@
+(in-package "ACL2")
+
+(lemma ksd-int-not-cons
+  (implies (integerp x) (not (consp x)))
+  (assume hi (integerp x))
+  (have hn (acl2-numberp x) :by krv-number)
+  (show (not (consp x)) :by (:prop hn "consp-not-acl2-numberp")))
+
+(lemma ksd-finite
+  (implies (integerp x) (equal (o-finp x) t))
+  (assume hi (integerp x))
+  (have nc (not (consp x)) :by ksd-int-not-cons)
+  (show (equal (o-finp x) t) :by (:open o-finp atom not :then nc)))
+
+(lemma ksd-nfix
+  (implies (and (integerp x) (not (< x 0))) (equal (nfix x) x))
+  (assume hi (integerp x) hn (not (< x 0)))
+  (show (equal (nfix x) x) :by (:open nfix not :then hi hn)))
+
+(lemma ksd-ordinal
+  (implies (and (integerp x) (not (< x 0))) (o-p x))
+  (assume hi (integerp x) hn (not (< x 0)))
+  (have fin (equal (o-finp x) t) :by ksd-finite)
+  (have ok (equal (o-p x) t) :by (:open natp not :then o-p fin hi hn :repeat))
+  (show (o-p x) :by (krv-assert ok)))
+
+(lemma ksd-nfix-ordinal
+  (o-p (nfix x))
+  (cases
+    (case (integerp x)
+      (assume hi (integerp x))
+      (cases
+        (case (< x 0)
+          (have z (equal (nfix x) 0) :by (:open nfix not))
+          (have zp (o-p 0) :by (ksd-ordinal integer-0 zero))
+          (show (o-p (nfix x)) :by (z zp)))
+        (case (not (< x 0))
+          (assume hn (not (< x 0)))
+          (have xp (o-p x) :by ksd-ordinal)
+          (show (o-p (nfix x)) :by (xp ksd-nfix hi hn)))))
+    (case (not (integerp x))
+      (have z (equal (nfix x) 0) :by nfix)
+      (have zp (o-p 0) :by (ksd-ordinal integer-0 zero))
+      (show (o-p (nfix x)) :by (z zp)))))
+
+(lemma ksd-less
+  (implies (and (integerp x) (integerp y) (< x y)) (o< x y))
+  (assume ix (integerp x) iy (integerp y) lt (< x y))
+  (have fx (equal (o-finp x) t) :by ksd-finite)
+  (have fy (equal (o-finp y) t) :by ksd-finite)
+  (have ok (equal (< x y) (o< x y)) :by (:open not :then o< fx fy :repeat))
+  (assume no (not (o< x y)))
+  (show (not (< x y)) :by (ok no)))
+
+(lemma ksd-decrease
+  (implies (and (integerp x) (integerp y) (< x y) (< 0 y))
+           (o< (nfix x) (nfix y)))
+  (assume ix (integerp x) iy (integerp y) lt (< x y) py (< 0 y))
+  (have fy (equal (nfix y) y) :by krv-divisor)
+  (cases
+    (case (< x 0)
+      (have z (equal (nfix x) 0) :by (:open nfix not))
+      (have ok (o< 0 y) :by (ksd-less integer-0 iy py))
+      (show (o< (nfix x) (nfix y)) :by (ok z fy)))
+    (case (not (< x 0))
+      (assume nn (not (< x 0)))
+      (have ok (o< x y) :by ksd-less)
+      (show (o< (nfix x) (nfix y)) :by (ok ksd-nfix ix nn fy)))))
+(lemma ksd-descending
+  (implies (and (integerp x) (integerp y) (< 0 y))
+           (< (+ x (- y)) x))
+  (assume ix (integerp x) iy (integerp y) py (< 0 y))
+  (have neg (integerp (- y)) :by "integerp-unary--")
+  (have inv (equal (- (- y)) y) :by krv-double-negation)
+  (have up (< 0 (- (- y))) :by (py inv))
+  (have down (< (- y) 0) :by (krv-negative neg up))
+  (have eq (equal (< (+ x (- y)) x) (< (- y) 0))
+        :by (commutativity-of-+ krv-shift-down neg))
+  (assume no (not (< (+ x (- y)) x)))
+  (have nn (not (< (- y) 0)) :by (eq no))
+  (show (not (< 0 y)) :by (:prop nn down)))
+
+(lemma ksd-zero-sum
+  (implies (and (integerp p) (integerp q))
+           (equal (+ (+ p q) (+ (- p) (- q))) 0))
+  (assume ip (integerp p) iq (integerp q))
+  (abbrev ?t (+ (- p) (- q)))
+  (have inp (integerp (- p)) :by "integerp-unary--")
+  (calc (+ (+ p q) ?t)
+        = commutativity-of-+ (+ (+ p q) (+ (- q) (- p)))
+        = associativity-of-+ (+ (+ (+ p q) (- q)) (- p))
+        = (krv-cancel ip) (+ p (- p))
+        = inverse-of-+ 0))
+
+(lemma ksd-opp
+  (implies (and (integerp p) (integerp q))
+           (equal (- (+ p q)) (+ (- p) (- q))))
+  (assume ip (integerp p) iq (integerp q))
+  (abbrev ?s (+ p q))
+  (abbrev ?t (+ (- p) (- q)))
+  (have is (integerp ?s) :by "integerp-binary-+")
+  (have ins (integerp (- ?s)) :by ("integerp-unary--" is))
+  (have inp (integerp (- p)) :by "integerp-unary--")
+  (have inq (integerp (- q)) :by "integerp-unary--")
+  (have it (integerp ?t) :by ("integerp-binary-+" inp inq))
+  (have zero-sum (equal (+ ?s ?t) 0) :by ksd-zero-sum)
+  (calc (- ?s)
+        = (krv-add-zero ins) (+ (- ?s) 0)
+        = zero-sum (+ (- ?s) (+ ?s ?t))
+        = associativity-of-+ (+ (+ (- ?s) ?s) ?t)
+        = commutativity-of-+ (+ (+ ?s (- ?s)) ?t)
+        = inverse-of-+ (+ 0 ?t)
+        = commutativity-of-+ (+ ?t 0)
+        = (krv-add-zero it) ?t))
+
+
+(lemma kse-one
+  (< 0 1)
+  (have eq (equal (< 0 1) t) :by (:eval))
+  (show (< 0 1) :by (krv-assert eq)))
+
+(lemma kse-succ-pos
+  (implies (and (integerp i) (not (< i 0))) (< 0 (+ 1 i)))
+  (assume hi (integerp i) hn (not (< i 0)))
+  (cases
+    (case (< 0 i)
+      (show (< 0 (+ 1 i)) :by (krv-pos-plus kse-one)))
+    (case (not (< 0 i))
+      (have z (equal i 0) :by krv-zero)
+      (show (< 0 (+ 1 i)) :by (kse-one z)))))
+
+(lemma kse-succ-int
+  (implies (integerp i) (integerp (+ 1 i)))
+  (assume hi (integerp i))
+  (show (integerp (+ 1 i)) :by ("integerp-binary-+" integer-1)))
+
+(lemma ksd-nine
+  (integerp 9)
+  (have eq (equal (integerp 9) t) :by (:eval))
+  (show (integerp 9) :by (krv-assert eq)))
+
+(lemma ksd-ten
+  (integerp 10)
+  (have eq (equal (integerp 10) t) :by (:eval))
+  (show (integerp 10) :by (krv-assert eq)))
+
+(lemma ksd-times-ten
+  (implies (integerp p) (equal (* p 10) (+ p (* p 9))))
+  (assume hi (integerp p))
+  (have num (acl2-numberp p) :by krv-number)
+  (calc (* p 10)
+        = (:eval) (* p (+ 1 9))
+        = distributivity (+ (* p 1) (* p 9))
+        = commutativity-of-* (+ (* 1 p) (* p 9))
+        = unicity-of-1 (+ (fix p) (* p 9))
+        = (fix num) (+ p (* p 9))))
+
+(lemma ksd-advance
+  (implies (integerp p)
+           (equal (+ 1 (+ n (- (* p 10))))
+                  (+ (+ 1 (+ n (- p))) (- (* p 9)))))
+  (assume hi (integerp p))
+  (have iq (integerp (* p 9)) :by ("integerp-binary-*" ksd-nine hi))
+  (calc (+ 1 (+ n (- (* p 10))))
+        = ksd-times-ten (+ 1 (+ n (- (+ p (* p 9)))))
+        = (ksd-opp hi iq) (+ 1 (+ n (+ (- p) (- (* p 9)))))
+        = associativity-of-+ (+ 1 (+ (+ n (- p)) (- (* p 9))))
+        = associativity-of-+ (+ (+ 1 (+ n (- p))) (- (* p 9)))))
+
+(lemma ksd-gap
+  (implies (and (natp n) (posp p) (not (< n p)))
+           (o< (nfix (+ 1 (+ n (- (* p 10)))))
+               (nfix (+ 1 (+ n (- p))))))
+  (assume hn (natp n) hp (posp p) ge (not (< n p)))
+  (have ni (integerp n) :by (hn natp))
+  (have pi (integerp p) :by (hp posp))
+  (have pp (< 0 p) :by (hp posp))
+  (have un (integerp (- p)) :by ("integerp-unary--" pi))
+  (have di (integerp (+ n (- p))) :by ("integerp-binary-+" ni un))
+  (have ne (equal (< n p) (< (+ n (- p)) 0)) :by <-on-others)
+  (have dn (not (< (+ n (- p)) 0)) :by (ge ne))
+  (abbrev ?x (+ 1 (+ n (- p))))
+  (abbrev ?y (* p 9))
+  (have i (integerp ?x) :by (kse-succ-int di))
+  (have pos (< 0 ?x) :by (kse-succ-pos di dn))
+  (have yi (integerp ?y) :by ("integerp-binary-*" ksd-nine pi))
+  (have pr (rationalp p) :by (integer-implies-rational pi))
+  (have nr (rationalp 9) :by (integer-implies-rational ksd-nine))
+  (have tr (equal (< 0 9) t) :by (:eval))
+  (have np (< 0 9) :by (krv-assert tr))
+  (have yp (< 0 ?y) :by (krv-pos-times pr nr pp np))
+  (have ny (integerp (- ?y)) :by ("integerp-unary--" yi))
+  (have new (integerp (+ ?x (- ?y))) :by ("integerp-binary-+" i ny))
+  (have lt (< (+ ?x (- ?y)) ?x) :by (ksd-descending i yi yp))
+  (have ok (o< (nfix (+ ?x (- ?y))) (nfix ?x)) :by (ksd-decrease new i lt pos))
+  (show (o< (nfix (+ 1 (+ n (- (* p 10))))) (nfix ?x)) :by (ok ksd-advance pi)))
+(termination kc-places
+  :measure (nfix (+ 1 (+ n (- p))))
+  :by (ksd-nfix-ordinal ksd-gap))

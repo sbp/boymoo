@@ -1,0 +1,120 @@
+# The digest of a page of 4 KiB in the signature of a macOS executable.
+global rounds
+global words
+global digest
+
+# SHA-256 of 32-bit words. The constants are the fractional parts of the
+# cube roots of the first 64 primes, and the initial digest those of the
+# square roots of the first eight.
+const cubes = "428a2f9871374491b5c0fbcfe9b5dba53956c25b59f111f1923f82a4ab1c5ed5d807aa9812835b01243185be550c7dc372be5d7480deb1fe9bdc06a7c19bf174e49b69c1efbe47860fc19dc6240ca1cc2de92c6f4a7484aa5cb0a9dc76f988da983e5152a831c66db00327c8bf597fc7c6e00bf3d5a7914706ca63511429296727b70a852e1b21384d2c6dfc53380d13650a7354766a0abb81c2c92e92722c85a2bfe8a1a81a664bc24b8b70c76c51a3d192e819d6990624f40e3585106aa07019a4c1161e376c082748774c34b0bcb5391c0cb34ed8aa4a5b9cca4f682e6ff3748f82ee78a5636f84c878148cc7020890befffaa4506cebbef9a3f7c67178f2"
+const squares = "6a09e667bb67ae853c6ef372a54ff53a510e527f9b05688c1f83d9ab5be0cd19"
+
+proc hexwords p, s
+    i = 0
+    while i < word(s - 8)
+        x = 0
+        k = 0
+        while k < 8
+            c = byte(s + i + k)
+            x = (x << 4) | (c - 48 - 39 * (c > 57))
+            k = k + 1
+        end
+        store p + i, x
+        i = i + 8
+    end
+end
+
+proc turn x, n
+    return ((x >> n) | (x << (32 - n))) & 0xffffffff
+end
+
+proc big p
+    return (byte(p) << 24) | (byte(p + 1) << 16) | (byte(p + 2) << 8) | byte(p + 3)
+end
+
+proc putbig p, x
+    poke p, x >> 24
+    poke p + 1, x >> 16
+    poke p + 2, x >> 8
+    poke p + 3, x
+    return p + 4
+end
+
+# Mix one block of 64 bytes at P into the digest.
+proc mix p
+    i = 0
+    while i < 16
+        store words + 8 * i, big(p + 4 * i)
+        i = i + 1
+    end
+    while i < 64
+        q = words + 8 * i
+        x = word(q - 120)
+        y = word(q - 16)
+        x = turn(x, 7) ^ turn(x, 18) ^ (x >> 3)
+        y = turn(y, 17) ^ turn(y, 19) ^ (y >> 10)
+        store q, (word(q - 128) + x + word(q - 56) + y) & 0xffffffff
+        i = i + 1
+    end
+    # The eight working variables follow the schedule. Each round
+    # moves them by one word and computes two new ones.
+    v = words + 512 + 512
+    i = 0
+    while i < 8
+        store v + 8 * i, word(digest + 8 * i)
+        i = i + 1
+    end
+    i = 0
+    while i < 64
+        x = word(v + 32)
+        y = turn(x, 6) ^ turn(x, 11) ^ turn(x, 25)
+        y = y + ((x & word(v + 40)) ^ ((x ^ 0xffffffff) & word(v + 48)))
+        y = y + word(v + 56) + word(rounds + 8 * i) + word(words + 8 * i)
+        x = word(v)
+        z = turn(x, 2) ^ turn(x, 13) ^ turn(x, 22)
+        z = z + ((x & word(v + 8)) ^ (x & word(v + 16)) ^ (word(v + 8) & word(v + 16)))
+        v = v - 8
+        store v + 32, (word(v + 32) + y) & 0xffffffff
+        store v, (y + z) & 0xffffffff
+        i = i + 1
+    end
+    i = 0
+    while i < 8
+        store digest + 8 * i, (word(digest + 8 * i) + word(v + 8 * i)) & 0xffffffff
+        i = i + 1
+    end
+end
+
+# Write at Q the digest of the page of 4096 bytes at P.
+proc hashpage p, q
+    e = hexwords(digest, squares)
+    i = 0
+    while i < 4096
+        e = mix(p + i)
+        i = i + 64
+    end
+    # The last block holds the end mark and the length, 32768 bits.
+    p = digest + 64
+    i = 0
+    while i < 64
+        store p + i, 0
+        i = i + 8
+    end
+    poke p, 128
+    poke p + 62, 128
+    e = mix(p)
+    i = 0
+    while i < 64
+        q = putbig(q, word(digest + i))
+        i = i + 8
+    end
+    return q
+end
+
+# Take the 4 KiB at P for the tables.
+proc hashinit p
+    rounds = p
+    words = p + 512
+    digest = p + 2048
+    return hexwords(rounds, cubes)
+end

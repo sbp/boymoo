@@ -1,0 +1,187 @@
+(in-package "ACL2")
+(termination kdx-pack :measure (acl2-count c) :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kdx-ok :measure (acl2-count c) :by ("built-in-clause-1" "built-in-clause-3"))
+(lemma kdx-packed
+  (implies (kdx-ok c pc rows)
+           (equal (kdn-code c pc nil) (kdx-pack rows)))
+  (induct (kdx-ok c pc rows)
+    (case (and (consp c) (consp rows)
+               (not (equal (kdn-line (car c) pc nil) (kdx-line (car rows)))))
+      (assume ok (kdx-ok c pc rows))
+      (have bad (not (kdx-ok c pc rows)) :by kdx-ok)
+      (show (equal (kdn-code c pc nil) (kdx-pack rows)) :by (:prop bad ok)))
+    (case (and (consp c) (not (consp rows)))
+      (assume ok (kdx-ok c pc rows))
+      (have bad (not (kdx-ok c pc rows)) :by kdx-ok)
+      (show (equal (kdn-code c pc nil) (kdx-pack rows)) :by (:prop bad ok)))
+    (case (not (consp c))
+      (assume ok (kdx-ok c pc rows))
+      (cases
+        (case (consp rows)
+          (have bad (not (kdx-ok c pc rows)) :by kdx-ok)
+          (show (equal (kdn-code c pc nil) (kdx-pack rows)) :by (:prop bad ok)))
+        (case (not (consp rows))
+          (show (equal (kdn-code c pc nil) (kdx-pack rows)) :by (kdn-code kdx-pack)))))
+    (case (and (consp c) (consp rows)
+               (equal (kdn-line (car c) pc nil) (kdx-line (car rows))))
+      (assume same (equal (kdn-line (car c) pc nil) (kdx-line (car rows)))
+              ok (kdx-ok c pc rows)
+              ih (implies (kdx-ok (cdr c) (+ 1 pc) (cdr rows))
+                          (equal (kdn-code (cdr c) (+ 1 pc) nil) (kdx-pack (cdr rows)))))
+      (have rest (kdx-ok (cdr c) (+ 1 pc) (cdr rows)) :by (kdx-ok ok))
+      (show (equal (kdn-code c pc nil) (kdx-pack rows))
+        :by (kdn-code kdx-pack same ih rest)))))
+
+; Check the two argument lists and the body against the proposed rows.
+(lemma kdx-first
+  (equal (kdn-rows '(nil nil nil nil) 'args '((if p x q) q)
+                   '(nil nil nil nil) @N@)
+         @A@) :by (:eval))
+(lemma kdx-second
+  (equal (kdn-rows '(nil nil nil nil) 'args '((if p q p) p)
+                   '(nil nil nil nil nil) @J@)
+         @B@) :by (:eval))
+(lemma kdx-end
+  (equal (kdl-body '(nil nil nil nil) '(if p q p)
+                   '(nil nil nil nil nil nil) @K@)
+         @C@) :by (:eval))
+(lemma kdx-n2 (equal (kl-names '(p q) '((if p q p) p) '(nil nil nil nil nil) @J@) @K@) :by (:eval))
+(lemma kdx-h2 (equal (ks-top '((if p q p) p) '(nil nil nil nil nil)) '(nil nil nil nil nil nil)) :by (:eval))
+
+; Check the inner binding and the first move on leaving a scope.
+(lemma kdx-inner
+  (equal (kdl-static nil '(nil nil nil nil) '(p q) '((if p q p) p) '(if p q p)
+                     '(nil nil nil nil nil) @J@)
+         @I@)
+  (abbrev ?d '(nil nil nil nil))
+  (abbrev ?h '(nil nil nil nil nil))
+  (abbrev ?v '(p q))
+  (abbrev ?x '((if p q p) p))
+  (abbrev ?y '(if p q p))
+  (calc (kdl-static nil ?d ?v ?x ?y ?h @J@)
+        = kdl-static (kdl-layer (kdn-rows ?d 'args ?x ?h @J@) ?h
+                                (kdl-body ?d ?y (ks-top ?x ?h)
+                                          (kl-names ?v ?x ?h @J@)))
+        = kdx-second (kdl-layer @B@ ?h
+                                (kdl-body ?d ?y (ks-top ?x ?h)
+                                          (kl-names ?v ?x ?h @J@)))
+        = (kdx-end kdx-n2 kdx-h2) (kdl-layer @B@ ?h @C@)
+        = (:eval) @I@))
+(lemma kdx-n1
+  (equal (kl-names '(p q) '((if p x q) q) '(nil nil nil nil) @N@)
+         @J@) :by (:eval))
+(lemma kdx-h1
+  (equal (ks-top '((if p x q) q) '(nil nil nil nil))
+         '(nil nil nil nil nil)) :by (:eval))
+(lemma kdx-layer
+  (equal (kdl-static (cons (cons u a) l) d v x y h n)
+         (kdl-layer (kdn-rows d 'args a h n) h
+                    (kdl-static l d v x y (ks-top a h) (kl-names u a h n))))
+  :by (kdl-static "consp-cons" car-cons cdr-cons))
+(lemma kdx-list
+  (equal '(((p q) (if p x q) q))
+         (cons (cons '(p q) '((if p x q) q)) nil)) :by (:eval))
+(lemma kdx-built (equal (kdl-layer @A@ '(nil nil nil nil) @I@) @R@) :by (:eval))
+
+; The outer layer appends the second move and returns register 4.
+(lemma kdx-outer
+  (equal (kdx-record '(nil nil nil nil)) @R@)
+  (abbrev ?d '(nil nil nil nil))
+  (abbrev ?h '(nil nil nil nil nil))
+  (abbrev ?l '(((p q) (if p x q) q)))
+  (abbrev ?a '((if p x q) q))
+  (abbrev ?v '(p q))
+  (abbrev ?x '((if p q p) p))
+  (abbrev ?y '(if p q p))
+  (calc (kdx-record ?d)
+        = kdx-record (kdl-static ?l ?d ?v ?x ?y ?d @N@)
+        = kdx-list (kdl-static (cons (cons ?v ?a) nil) ?d ?v ?x ?y ?d @N@)
+        = kdx-layer (kdl-layer (kdn-rows ?d 'args ?a ?d @N@) ?d
+                                (kdl-static nil ?d ?v ?x ?y (ks-top ?a ?d)
+                                            (kl-names ?v ?a ?d @N@)))
+        = (kdx-first kdx-n1 kdx-h1 kdx-inner) (kdl-layer @A@ ?d @I@)
+        = kdx-built @R@))
+
+; Validate every numeric operand and branch target in the expression.
+(proof kdx-match
+  (have ok (kdx-ok (cdr @R@) 0 (kdx-code 0)) :by (calc (kdx-ok (cdr @R@) 0 (kdx-code 0)) = (:eval) t))
+  (calc (kdn-code (cdr (kdx-record '(nil nil nil nil))) 0 nil)
+        = kdx-outer (kdn-code (cdr @R@) 0 nil)
+        = (kdx-packed ok) (kdx-pack (kdx-code 0))))
+(proof kdx-result
+  (calc (kd-operand (car (kdx-record '(nil nil nil nil))) nil)
+        = kdx-outer (kd-operand (car @R@) nil)
+        = (:eval) 4))
+
+(lemma kdx-branch (equal (kdx-last 14) '(brnil 4 16)) :by (:eval))
+(lemma kdx-yes (equal (kdx-last 15) '(ret 2)) :by (:eval))
+(lemma kdx-no (equal (kdx-last 16) '(ret 3)) :by (:eval))
+
+(lemma kdx-return
+  (equal (kdx-finish r) (if (kd-read 4 r) (kd-read 2 r) (kd-read 3 r)))
+  (abbrev ?g (equal (kdx-finish r) (if (kd-read 4 r) (kd-read 2 r) (kd-read 3 r))))
+  (cases
+    (case (kd-read 4 r)
+      (show ?g :by (:open kdx-finish kdn-next kdx-line
+                     :then kdx-branch car-cons cdr-cons kdx-yes :repeat)))
+    (case (not (kd-read 4 r))
+      (show ?g :by (:open kdx-finish kdn-next kdx-line
+                     :then kdx-branch car-cons cdr-cons kdx-no :repeat)))))
+
+(lemma kdx-effect
+  (equal (kdx-finish r)
+         (kdx-select (cons (kd-read 4 r) (ks-view '(nil nil nil nil) r))))
+  :by (:open kdx-select ks-view ks-drain kd-read
+        :then kdx-return "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kdx-machine
+  (equal (kdx-finish (kdx-file b))
+         (kdx-select (kdn-obs (kdl-result (kdx-record '(nil nil nil nil)) 0 b nil nil)
+                              '(nil nil nil nil) nil)))
+  (abbrev ?d '(nil nil nil nil))
+  (abbrev ?r (kdx-record ?d))
+  (abbrev ?f (kdl-trace ?r 0 b nil nil))
+  (abbrev ?b (cdr (kdl-run ?f ?r 0 b nil nil)))
+  (calc (kdx-finish (kdx-file b))
+        = (kdx-file kdl-run kdx-match) (kdx-finish ?b)
+        = kdx-effect (kdx-select (cons (kd-read 4 ?b) (ks-view ?d ?b)))
+        = (kdn-obs kdl-result car-cons cdr-cons kdx-result)
+          (kdx-select (kdn-obs (kdl-result ?r 0 b nil nil) ?d nil))))
+
+; The general theorem supplies the input prefix and the direct result.
+(lemma kdx-direct
+  (equal (kdx-finish (kdx-file b))
+         (kdx-select
+          (cons (kn-direct '(((p q) (if p x q) q)) '(nil nil nil nil) '(p q)
+                           '((if p q p) p) '(if p q p) (kt-env @N@ b nil) nil)
+                (ks-view '(nil nil nil nil) b))))
+  (abbrev ?d '(nil nil nil nil))
+  (abbrev ?l '(((p q) (if p x q) q)))
+  (abbrev ?v '(p q))
+  (abbrev ?x '((if p q p) p))
+  (abbrev ?y '(if p q p))
+  (abbrev ?r (kdl-static ?l ?d ?v ?x ?y ?d @N@))
+  (have ok (kt-protected ?d @N@) :by (calc (kt-protected ?d @N@) = (:eval) t))
+  (calc (kdx-finish (kdx-file b))
+        = kdx-machine (kdx-select (kdn-obs (kdl-result (kdx-record ?d) 0 b nil nil) ?d nil))
+        = kdx-record (kdx-select (kdn-obs (kdl-result ?r 0 b nil nil) ?d nil))
+        = (kdl-whole ok)
+          (kdx-select (cons (kn-direct ?l ?d ?v ?x ?y (kt-env @N@ b nil) nil)
+                            (ks-view ?d b)))))
+
+(proof kdx-correct
+  (abbrev ?d '(nil nil nil nil))
+  (abbrev ?b (cons p (cons q (cons x (cons y nil)))))
+  (abbrev ?l '(((p q) (if p x q) q)))
+  (abbrev ?v '(p q))
+  (abbrev ?x '((if p q p) p))
+  (abbrev ?y '(if p q p))
+  (calc (kdx-finish (kdx-file ?b))
+        = kdx-direct
+          (kdx-select (cons (kn-direct ?l ?d ?v ?x ?y (kt-env @N@ ?b nil) nil)
+                            (ks-view ?d ?b)))
+        = (:open kdx-select kn-direct kl-eval kl-bind kb-direct kt-env kt-read
+                ks-view ks-drain ks-get kb-test kb-yes kb-no ks-eval kb-list
+                ks-find kdx-choose
+                :then "consp-cons" car-cons cdr-cons :repeat)
+          (kdx-choose p q x y)))

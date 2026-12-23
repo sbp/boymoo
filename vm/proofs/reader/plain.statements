@@ -1,0 +1,61 @@
+(in-package "ACL2")
+
+; For a plain token an ASCII control, either parenthesis, colon or
+; semicolon is a separator. For a character delimiter only that byte
+; or the end of the source terminates an unescaped span.
+(defun KRN-BREAK (N)
+  (IF (< N (QUOTE 33)) (QUOTE T)
+      (IF (EQUAL N (QUOTE 40)) (QUOTE T)
+          (IF (EQUAL N (QUOTE 41)) (QUOTE T)
+              (IF (< (QUOTE 57) N) (< N (QUOTE 60)) (QUOTE NIL))))))
+(defun KRN-STOP (C D)
+  (IF D
+      (IF C (EQUAL C D) (QUOTE T))
+    (KRN-BREAK (CHAR-CODE C))))
+(defun KRN-END (I D)
+  (IF D (BINARY-+ (QUOTE 1) I) I))
+
+(defun KRN-FIELD (XS S I D END)
+  (IF (CONSP XS)
+      (IF (KRG-HERE S I)
+          (IF (KRN-STOP (CHAR S I) D) (QUOTE NIL)
+            (IF (EQUAL (CAR XS) (CHAR S I))
+                (KRN-FIELD (CDR XS) S (BINARY-+ (QUOTE 1) I) D END)
+              (QUOTE NIL)))
+        (QUOTE NIL))
+    (IF (KRG-HERE S I)
+        (IF (KRN-STOP (CHAR S I) D)
+            (EQUAL END (KRN-END I D)) (QUOTE NIL))
+      (QUOTE NIL))))
+(defun KRN-PATH (XS I FUEL)
+  (IF (CONSP XS)
+      (KRN-PATH (CDR XS) (BINARY-+ (QUOTE 1) I) (BINARY-+ (QUOTE -1) FUEL))
+    (CONS I FUEL)))
+
+(defthm KRN-SPAN
+  (IMPLIES
+    (IF (KRN-FIELD XS S I D END)
+        (IF (NOT (KRQ-ESCAPES D)) (KRB-ROOM FUEL I (LENGTH S)) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KC-SPAN FUEL S I D) END))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRN-THROUGH
+  (IMPLIES
+    (IF (KRN-FIELD XS S I D END)
+        (IF (NOT (KRQ-ESCAPES D))
+            (IF (INTEGERP I) (KRB-AHEAD (QUOTE 0) I) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KC-THROUGH S I D) END))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRN-PART
+  (IMPLIES
+    (IF (KRN-FIELD XS S I (QUOTE NIL) END)
+        (IF (NOT (KRQ-DELIM (CHAR S I)))
+            (IF (INTEGERP I) (KRB-AHEAD (QUOTE 0) I) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KC-PART S I) END))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,40 @@
+(in-package "BOYMOO-ISA")
+
+; Stop at a fault and otherwise take one more CPU step.
+(defun KAP-NEXT (X)
+  (IF (CAR X) X (A64-CPU-STEP (CAR (CDR X)))))
+
+(defun KAP-FORWARD (D M)
+  (A64-SET-PC (BINARY-+ (A64-PC M) D) M))
+
+; Execution starts at the register fetch following the block charge.
+; A nonzero value lands at the charge of row one.
+(defthm KAP-BRNIL-NONZERO
+  (IMPLIES
+    (IF (KAP-AT (QUOTE 4181721920) M)
+        (IF (KAP-FRAME V M)
+            (IF (KAP-AT (QUOTE 3036676160) (KAP-LOADED V M))
+                (NOT (EQUAL V (QUOTE 0)))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KAP-NEXT (A64-CPU-STEP M))
+           (CONS (QUOTE NIL)
+                 (CONS (KAP-FORWARD (QUOTE 8) (KAP-LOADED V M)) (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; NIL takes the extra branch to the charge of row two.
+(defthm KAP-BRNIL-ZERO
+  (IMPLIES
+    (IF (KAP-AT (QUOTE 4181721920) M)
+        (IF (KAP-FRAME (QUOTE 0) M)
+            (IF (KAP-AT (QUOTE 3036676160) (KAP-LOADED (QUOTE 0) M))
+                (KAP-AT (QUOTE 335544325) (KAP-FORWARD (QUOTE 4) (KAP-LOADED (QUOTE 0) M)))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KAP-NEXT (KAP-NEXT (A64-CPU-STEP M)))
+           (CONS (QUOTE NIL)
+                 (CONS (KAP-FORWARD (QUOTE 20)
+                         (KAP-FORWARD (QUOTE 4) (KAP-LOADED (QUOTE 0) M))) (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)

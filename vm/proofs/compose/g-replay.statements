@@ -1,0 +1,38 @@
+(in-package "ACL2")
+
+; A table is a valid witness for a failing task when reading the
+; code and following its missing calls reconstructs the source path.
+(defun KUF-MATCH (R S M P O)
+  (EQUAL (KUF-REPLAY R (KUF-STOP S O) M P O) R))
+
+(defthm KUF-TRACK
+  (IMPLIES
+   (IF (KUE-WORLD M)
+       (IF (KUE-VALID Y M P Q)
+           (IF (KUE-AFTER (KUF-KEYS D S M P Q L) Y)
+               (CONSP (KUF-PATH D S M P Q))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KUF-MATCH (KUF-PATH D S M P Q) S M P (KTF-TABLE Y M P Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KUF-RUN (D S M P Q)
+  (KTO-BUILD (QUOTE T) (KUF-KEYS D S M P Q (QUOTE NIL)) M P Q))
+
+(defthm KUF-REFUSAL
+  (IMPLIES
+   (IF (KUE-WORLD M)
+       (IF (KTO-PRIMS Q M)
+           (IF (EQUAL (KS-JOIN Q (QUOTE NIL)) Q)
+               (CONSP (KUF-PATH D (KUE-CALL F B) M P Q))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (IF (CONSP (KUF-RUN D (KUE-CALL F B) M P Q))
+       (EQUAL
+        (KUF-REPLAY (KUF-PATH D (KUE-CALL F B) M P Q)
+                    (CONS F B) M P (CDR (KUF-RUN D (KUE-CALL F B) M P Q)))
+        (KUF-PATH D (KUE-CALL F B) M P Q))
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,74 @@
+(in-package "ACL2")
+
+; The package flag does not affect the computed frame width.
+(defun KFW-TWO (C W U V)
+  (IF (ENDP C) (CONS W (CONS U V))
+    (KFW-TWO (CDR C) (KY-ROOM (CAR C) W) (KY-FLAG (CAR C) U) (KY-FLAG (CAR C) V))))
+
+(defun KFW-LAYOUT (N WIDTH CODE)
+  (IF (INTEGERP N)
+      (IF (KLR-LEVEL N)
+          (IF (INTEGERP WIDTH)
+              (IF (KFI-CODE CODE) (KFC-LEGAL CODE (QUOTE 0) (QUOTE T)) (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KFW-RECORD (R)
+  (IF (ACL2-NUMBERP (CAR R))
+      (IF (EQUAL (CAR (CDR R))
+                 (CAR (KC-SHAPE (CAR (CDR (CDR R))) (CAR R) (QUOTE NIL))))
+          (IF (KD-LE (CAR R) (CAR (CDR R)))
+              (IF (KY-FITS (CAR (CDR (CDR R))) (CAR (CDR R)))
+                  (IF (KWR-CODE (BINARY-+ (CAR R) (QUOTE -1)) (CAR (CDR (CDR R))))
+                      (IF (KFW-LAYOUT (CAR R) (CAR (CDR R)) (CAR (CDR (CDR R))))
+                          (KY-CHECK (CAR (CDR (CDR R))) (CAR (CDR R)) (QUOTE NIL))
+                        (QUOTE NIL))
+                    (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KFW-TABLE (TABLE)
+  (IF (CONSP TABLE)
+      (IF (KFW-RECORD (CAR TABLE)) (KFW-TABLE (CDR TABLE)) (QUOTE NIL))
+    (EQUAL TABLE (QUOTE NIL))))
+
+(defthm KFW-WIDTH
+  (EQUAL (CAR (KC-SHAPE C W U)) (CAR (KC-SHAPE C W V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-BOUND
+  (IMPLIES
+   (IF (KHB-FIT R)
+       (IF (KD-LE (LEN (KHB-H R)) B)
+           (KY-FITS (KHB-CODE R) B)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KY-CHECK (KHB-CODE R) B (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFC-FUNCTION
+  (IMPLIES
+   (KHB-FIT R)
+   (KFC-LEGAL (KHB-CODE R) (QUOTE 0) (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-FUNCTION
+  (IMPLIES
+   (IF (KHB-FIT R) (KFT-BODY R) (QUOTE NIL))
+   (KFW-RECORD
+    (KFI-FUNCTION
+      (LEN (KHB-H R))
+      (MV-NTH (QUOTE 0) (KC-SHAPE (KHB-CODE R) (LEN (KHB-H R)) USED))
+      (KHB-CODE R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-MINIMUM
+  (IMPLIES
+   (IF (KFW-RECORD R)
+       (IF (KD-LE (CAR R) B) (KY-FITS (CAR (CDR (CDR R))) B) (QUOTE NIL))
+     (QUOTE NIL))
+   (KD-LE (CAR (CDR R)) B))
+  KEYWORD::RULE-CLASSES NIL)

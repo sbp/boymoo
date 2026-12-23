@@ -1,0 +1,53 @@
+(in-package "ACL2")
+
+; P is the list of reachable names. The primitive operations take
+; the package records and the symbol interpretation of the document.
+(defun KQA-PACKAGES (W V)
+  (KFP-SOURCE (KRC-PACKAGES W) V (QUOTE NIL)))
+
+(defun KQA-SOURCE (H X W P V)
+  (KQA-EVAL H (KUT-CALL W P X) (KUT-PROGRAM W P V) (KQA-PACKAGES W V)))
+
+(defun KQA-STOP (H X W P V)
+  (KQA-PATH H (KUT-CALL W P X) (KUT-PROGRAM W P V) (KQA-PACKAGES W V)))
+
+(defun KQA-TABLE (H X W P V)
+  (KQA-ANSWERS H (KUT-CALL W P X) (KUT-PROGRAM W P V) (KQA-PACKAGES W V)))
+
+(defthm KQA-VALID
+  (KCU-ORACLE (KQA-TABLE H X W P V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-GIVEN
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P (QUOTE NIL)) (KCU-ORACLE Q) (QUOTE NIL))
+    (KUT-GIVEN N D S W P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-RESULT
+  (EQUAL (KUT-EVAL H X W P V (KQA-TABLE H X W P V))
+         (KQA-SOURCE H X W P V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-ROUTE
+  (EQUAL (KUT-PATH H X W P V (KQA-TABLE H X W P V))
+         (KQA-STOP H X W P V))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The execution uses only computed primitive facts. No proposed
+; primitive result or primitive domain is an argument of the theorem.
+(defthm KQA-EXECUTE
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P (QUOTE NIL)) (CONSP (KQA-SOURCE H X W P V)) (QUOTE NIL))
+    (EQUAL (KHM-RUN (KUT-KEYS H X W P V (KQA-TABLE H X W P V))
+                    (QUOTE 0) (CONS X (QUOTE NIL)) (KC-MAIN S) V (KQA-TABLE H X W P V))
+           (KQA-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-REFUSE
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P (QUOTE NIL)) (CONSP (KQA-STOP H X W P V)) (QUOTE NIL))
+    (EQUAL (KHF-EXPLAIN (KUT-DONE H X W P V (KQA-TABLE H X W P V)) (KQA-STOP H X W P V)
+                        (QUOTE 0) (CONS X (QUOTE NIL)) (KC-MAIN S) V (KQA-TABLE H X W P V))
+           (KHF-LABELS (KQA-STOP H X W P V))))
+  KEYWORD::RULE-CLASSES NIL)

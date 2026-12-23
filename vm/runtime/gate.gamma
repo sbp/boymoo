@@ -1,0 +1,11 @@
+proc gate request
+    store 0, request
+    store 8, request
+    store 16, request
+    store 24, request
+    store 32, request
+    store 40, request
+    store 48, request
+    store 56, request
+    stop 2
+end

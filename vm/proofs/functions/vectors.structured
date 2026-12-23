@@ -1,0 +1,116 @@
+(in-package "ACL2")
+
+(termination kfa-out :measure (acl2-count table)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfa-dir :measure (acl2-count a)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfa-input :measure (acl2-count program)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kfa-lower
+  (assume ok (khb-fit r))
+  (abbrev ?d (khb-d r) ?x (khb-x r) ?e (khb-e r) ?h (len (khb-h r))
+          ?w (khb-w r) ?c (khb-c r) ?n (kha-map (khb-n r))
+          ?p (kln-plan ?d nil ?x ?w ?c) ?gen (klg-gen nil (car ?p) ?n ?h t 0))
+  (have fit (klv-fit ?d nil ?x ?e ?h t ?w ?c 0 ?n) :by (ok khb-fit))
+  (have eq (equal (khb-code r) (klc-c ?gen))
+        :by (calc (khb-code r)
+                  = khb-code (mv-nth 1 (ksc-run ?d nil ?x ?e ?h t ?w ?c 0))
+                  = (klv-correspond fit) (mv-nth 1 (klv-output ?d nil ?x ?h t ?w ?c 0 ?n))
+                  = (klv-output kln-expect) (mv-nth 1 (klw-pack nil ?gen (cdr ?p)))
+                  = klw-rows (klc-c ?gen)))
+  (calc (kfa-code (khb-code r))
+        = (eq kfa-gen) (kfa-gen ?gen)
+        = kfa-generate (kfa-terms nil (krx-lift nil (car ?p) s))
+        = (khb-def car-cons) (kfa-terms nil (krx-lift nil (car (khb-def r)) s))))
+
+(lemma kfa-out-cons
+  (equal (kfa-out (cons (kfi-function n width c) table))
+         (cons (cons n (kfa-code c)) (kfa-out table)))
+  :by (:open kfa-out kfi-function :then "consp-cons" car-cons cdr-cons))
+
+(lemma kfa-dir-cons
+  (equal (kfa-dir (cons (cons i r) a)) (cons (kfa-def r) (kfa-dir a)))
+  :by (:open kfa-dir :then "consp-cons" car-cons cdr-cons))
+
+(lemma kfa-arity
+  (equal (len (khb-h (kfd-record name c w depth map))) (kfi-arity name w))
+  :by (:open khb-h kfd-record kfi-arity :then car-cons cdr-cons))
+
+(lemma kfa-extend
+  (implies (equal (kfa-dir a) (kfa-out (kfi-table h)))
+           (equal (kfa-dir (cons (cons (len a) (kfd-record name c w depth map)) a))
+                  (kfa-out (kfi-table
+                            (kfi-record name (kfi-arity name w) width
+                                        (kfi-body name c w depth) h)))))
+  (assume old (equal (kfa-dir a) (kfa-out (kfi-table h))))
+  (abbrev ?r (kfd-record name c w depth map) ?n (kfi-arity name w)
+          ?b (kfi-body name c w depth) ?h (kfi-record name ?n width ?b h))
+  (calc (kfa-dir (cons (cons (len a) ?r) a))
+        = kfa-dir-cons (cons (kfa-def ?r) (kfa-dir a))
+        = (kfa-def kfa-arity kfd-code old)
+          (cons (cons ?n (kfa-code ?b)) (kfa-out (kfi-table h)))
+        = kfa-out-cons (kfa-out (cons (kfi-function ?n width ?b) (kfi-table h)))
+        = kfi-more-functions (kfa-out (kfi-table ?h))))
+
+(lemma kfa-add
+  (implies (equal (kfa-dir a) (kfa-out (kfi-table h)))
+           (equal (kfa-dir (kfd-add xs c w depth map a))
+                  (kfa-out (kfi-table (kfi-add xs c w used depth h)))))
+  (assume old (equal (kfa-dir a) (kfa-out (kfi-table h))))
+  (abbrev ?g (equal (kfa-dir (kfd-add xs c w depth map a))
+                    (kfa-out (kfi-table (kfi-add xs c w used depth h)))))
+  (cases
+    (case (not (consp xs)) (show ?g :by (kfd-add kfi-add old)))
+    (case (consp xs)
+      (have step (equal (kfa-dir (cons (cons (len a) (kfd-record (car xs) c w depth map)) a))
+                        (kfa-out (kfi-table
+                                  (kfi-record (car xs) (kfi-arity (car xs) w)
+                                              (mv-nth 0 (kfi-shape (car xs) c w used depth))
+                                              (kfi-body (car xs) c w depth) h))))
+            :by (kfa-extend old))
+      (show ?g :by (kfd-add kfi-add step)))))
+
+(proof kfa-step
+  (assume old (equal (kfa-dir a) (kfa-out (kfi-table h))))
+  (abbrev ?g (equal (kfa-dir (kfd-next s depth map a))
+                    (kfa-out (kfi-table (kfi-next s depth h)))))
+  (cases
+    (case (not (consp (car s))) (show ?g :by (kfd-next kfi-next old)))
+    (case (consp (car s))
+      (have step (equal (kfa-dir (kfd-add (caar s) (cdar s) (caddr s) depth map a))
+                        (kfa-out (kfi-table
+                                  (kfi-add (caar s) (cdar s) (caddr s) (car (cddddr s)) depth h))))
+            :by (kfa-add old))
+      (show ?g :by (kfd-next kfi-next step)))))
+
+(proof kfa-scan
+  (induct (kfd-scan n s depth a h)
+    (case (not (consp n))
+      (assume old (equal (kfa-dir a) (kfa-out (kfi-table h))))
+      (show (equal (kfa-dir (kfd-run n s depth a))
+                   (kfa-out (kfi-table (kfi-history n s depth h))))
+            :by (kfd-run kfi-history old)))
+    (case (consp n)
+      (assume ih
+        (implies (equal (kfa-dir (kfd-next s depth (car n) a))
+                        (kfa-out (kfi-table (kfi-next s depth h))))
+                 (equal (kfa-dir (kfd-run (cdr n) (ksg-advance s depth) depth (kfd-next s depth (car n) a)))
+                        (kfa-out (kfi-table (kfi-history (cdr n) (ksg-advance s depth) depth (kfi-next s depth h))))))
+        old (equal (kfa-dir a) (kfa-out (kfi-table h))))
+      (abbrev ?a (kfd-next s depth (car n) a) ?h (kfi-next s depth h) ?s (ksg-advance s depth))
+      (have step (equal (kfa-dir ?a) (kfa-out (kfi-table ?h))) :by (kfa-step old))
+      (have rest (equal (kfa-dir (kfd-run (cdr n) ?s depth ?a))
+                        (kfa-out (kfi-table (kfi-history (cdr n) ?s depth ?h))))
+            :by (ih step))
+      (show (equal (kfa-dir (kfd-run n s depth a))
+                   (kfa-out (kfi-table (kfi-history n s depth h))))
+            :by (kfd-run kfi-history rest)))))
+
+(proof kfa-log
+  (abbrev ?s (ksg-start j w ps) ?a (kfd-run n ?s depth nil) ?h (kfi-history n ?s depth nil))
+  (have base (equal (kfa-dir nil) (kfa-out (kfi-table nil))) :by (:eval))
+  (have valid (equal (kfa-dir ?a) (kfa-out (kfi-table ?h))) :by (kfa-scan base))
+  (show (equal (kfa-dir (kfd-directory n j w ps depth))
+               (kfa-out (kfi-table (kfi-log n j w ps depth))))
+        :by (kfi-log kfd-directory valid)))

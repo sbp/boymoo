@@ -1,0 +1,125 @@
+(in-package "BOYMOO-ISA")
+
+(lemma kw-endp
+  (implies (not (consp x)) (endp x))
+  (assume done (not (consp x)))
+  (show (endp x) :by (calc (endp x) = (endp atom not done) t)))
+
+(termination wasm-find-integer-opcode :measure (acl2-count groups)
+  :by ("built-in-clause-1" "built-in-clause-3" kw-endp))
+(termination wasm-find-integer-signature :measure (acl2-count groups)
+  :by ("built-in-clause-1" "built-in-clause-3" kw-endp))
+
+(proof kw-opcode :by (:eval))
+(proof kw-signature :by (:eval))
+
+(proof kw-head-continue
+  :by (kw-head wasm-continue-with-stack wasm-replace-frame wasm-state-with-frames
+       wasm-state-frames cdr-cons car-cons))
+
+(proof kw-after-stack
+  :by (:open kw-after wasm-frame-with-control wasm-frame-stack nth zp endp atom not
+       :then "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kw-after-code
+  :by (:open kw-after wasm-frame-with-control wasm-frame-with-stack wasm-frame-code
+             nth update-nth zp endp atom not
+       :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kw-depth
+  (equal (nfix (nfix x)) (nfix x))
+  (abbrev ?q (equal (nfix (nfix x)) (nfix x)))
+  (cases
+    (case (integerp x)
+      (cases
+        (case (< x 0) (show ?q :by (:open nfix :repeat)))
+        (case (not (< x 0)) (show ?q :by (:open nfix :repeat)))))
+    (case (not (integerp x)) (show ?q :by (:open nfix :repeat)))))
+
+(proof kw-after-update
+  :by (:open kw-after wasm-frame-with-control wasm-frame-with-stack wasm-frame-stack
+             wasm-frame-function wasm-frame-locals wasm-frame-labels wasm-frame-depth
+             nth update-nth zp endp atom not
+       :then "consp-cons" car-cons cdr-cons kw-depth :repeat))
+
+(proof kw-param-second
+  (abbrev ?c (cons '(:select) code) ?fr (kw-after ?c fr)
+          ?m (wasm-continue-with-stack st ?fr m))
+  (have head (equal (kw-head ?m) (wasm-frame-with-stack st ?fr)) :by kw-head-continue)
+  (have next (equal (kw-code ?m) ?c) :by (kw-code head kw-after-code))
+  (have fetch (equal (kw-fetch ?m) (wasm-frame-with-stack st (kw-after code fr)))
+        :by (kw-fetch next cdr-cons head kw-after-update))
+  (calc (kw-parametric ?m)
+        = (kw-parametric next car-cons fetch)
+        (wasm-execute-parametric '(:select)
+          (wasm-frame-with-stack st (kw-after code fr)) ?m)
+        = (kw-then-select kw-resume-stack)
+        (kw-then-select (kw-after code fr) ?m)))
+
+(proof kw-integer-first
+  (abbrev ?fr (kw-after code (kw-head m)))
+  (assume body (equal (kw-code m) (cons '(:i64.eqz) code))
+          stack (equal (wasm-frame-stack (kw-head m)) (cons x st))
+          typed (wasm-value-has-type-p :i64 x))
+  (have after (equal (wasm-frame-stack ?fr) (cons x st))
+        :by (kw-after-stack stack))
+  (calc (kw-integer m)
+        = (kw-integer kw-fetch body car-cons cdr-cons kw-signature)
+        (wasm-execute-integer :i64.eqz '((:i64) (:i32)) ?fr m)
+        = (kw-br-test after typed)
+        (wasm-continue-with-stack
+          (cons (wasm-boolean-value (equal (cdr x) 0)) st) ?fr m)))
+
+(proof kw-fetch-brnil
+  (abbrev ?c (cons '(:select) code) ?st (cons fall (cons jump rest)))
+  (assume body (equal (kw-code m) (cons '(:i64.eqz) ?c))
+          stack (equal (wasm-frame-stack (kw-head m)) (cons x ?st))
+          typed (wasm-value-has-type-p :i64 x)
+          jump-ok (wasm-value-has-type-p (wasm-value-type jump) jump)
+          fall-ok (wasm-value-has-type-p (wasm-value-type jump) fall))
+  (abbrev ?m (wasm-continue-with-stack
+               (cons (wasm-boolean-value (equal (cdr x) 0)) ?st)
+               (kw-after ?c (kw-head m)) m))
+  (calc (kw-parametric (kw-integer m))
+        = (kw-integer-first body stack typed) (kw-parametric ?m)
+        = kw-param-second (kw-then-select (kw-after code (kw-head m)) ?m)
+        = (kw-choose jump-ok fall-ok)
+        (wasm-continue-with-stack (cons (if (equal (cdr x) 0) jump fall) rest)
+                                  (kw-after code (kw-head m)) m)))
+
+(lemma kw-or-right
+  (implies y (if x x (if y y z)))
+  (assume hy y)
+  (cases
+    (case x (show (if x x (if y y z)) :by hy))
+    (case (not x) (show (if x x (if y y z)) :by hy))))
+
+(termination wasm-read-leb :measure (acl2-count bytes)
+  :by ("built-in-clause-1" "built-in-clause-3" kw-or-right))
+(termination wasm-read-u32-vector-loop :measure (acl2-count count)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination wasm-read-valtype-vector-loop :measure (acl2-count count)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(proof kw-decode-drop
+  :by (:open wasm-read-unstructured-instruction eql :repeat))
+(proof kw-decode-select
+  :by (:open wasm-read-unstructured-instruction eql :repeat))
+
+(termination wasm-read-expression-loop :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9" kw-or))
+
+(proof kw-decode-brnil :by (:eval))
+
+(proof kw-bytes-brnil
+  (assume body (equal (kw-code m) (cadr (wasm-read-expression '(80 27 11) nil)))
+          stack (equal (wasm-frame-stack (kw-head m)) (cons x (cons fall (cons jump rest))))
+          typed (wasm-value-has-type-p :i64 x)
+          jump-ok (wasm-value-has-type-p (wasm-value-type jump) jump)
+          fall-ok (wasm-value-has-type-p (wasm-value-type jump) fall))
+  (have code (equal (kw-code m) (cons '(:i64.eqz) (cons '(:select) nil)))
+        :by (body kw-decode-brnil))
+  (show (equal (kw-parametric (kw-integer m))
+               (wasm-continue-with-stack (cons (if (equal (cdr x) 0) jump fall) rest)
+                                         (kw-after nil (kw-head m)) m))
+        :by (kw-fetch-brnil code stack typed jump-ok fall-ok)))

@@ -1,0 +1,54 @@
+(in-package "ACL2")
+
+(proof klv-equation
+  (assume depth (consp d))
+  (abbrev ?g (equal (ksc-run d m x e h tail w c pc) (klv-step (cdr d) m x e h tail w c pc))
+          ?f (car x)
+          ?mbe (if (equal ?f "ACL2::RETURN-LAST")
+                   (equal (cadr x) '("COMMON-LISP::QUOTE" "ACL2::MBE1-RAW"))
+                 nil)
+          ?binding (member-equal ?f '("ACL2::MV-LET" "COMMON-LISP::LET")))
+  (cases
+    (case m
+      (cases
+        (case (endp x) (show ?g :by (:open ksc-run :then klv-step depth)))
+        (case (not (endp x))
+          (show ?g :by (:open ksc-run
+                         :then klv-step klv-more klw-join klw-first klw-end depth)))))
+    (case (not m)
+      (cases
+        (case (atom x) (show ?g :by (:open ksc-run :then klv-step klv-atom depth)))
+        (case (not (atom x))
+          (cases
+            (case (equal ?f "COMMON-LISP::QUOTE")
+              (show ?g :by (:open ksc-run
+                             :then klv-step klv-atom kln-literal kb-test car-cons cdr-cons depth)))
+            (case (not (equal ?f "COMMON-LISP::QUOTE"))
+              (cases
+                (case (equal ?f "COMMON-LISP::IF")
+                  (show ?g :by (:open ksc-run
+                                 :then klv-step klv-left klv-right klw-branch klw-jump klw-other
+                                       klw-arm klw-start kb-test kb-yes kb-no depth)))
+                (case (not (equal ?f "COMMON-LISP::IF"))
+                  (cases
+                    (case ?mbe
+                      (show ?g :by (:open ksc-run :then klv-step kln-sugar kln-expand kln-mbe kb-no depth)))
+                    (case (not ?mbe)
+                      (cases
+                        (case (equal ?f "ACL2::MV")
+                          (show ?g :by (:open ksc-run :then klv-step kln-sugar kln-expand kln-mbe depth)))
+                        (case (not (equal ?f "ACL2::MV"))
+                          (cases
+                            (case ?binding
+                              (show ?g :by (:open ksc-run
+                                             :then klv-step kln-sugar kln-expand kln-mbe kln-let depth)))
+                            (case (not ?binding)
+                              (cases
+                                (case (consp ?f)
+                                  (show ?g :by (:open ksc-run
+                                                 :then klv-step kln-sugar kln-mbe kln-let klv-body klw-scope
+                                                       klw-prefix klw-end kb-test kb-yes depth)))
+                                (case (not (consp ?f))
+                                  (show ?g :by (:open ksc-run
+                                                 :then klv-step kln-sugar kln-mbe kln-let
+                                                       kln-site klw-prefix depth)))))))))))))))))))

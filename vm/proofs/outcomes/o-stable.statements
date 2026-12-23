@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; A finite table Q suffices if extending it by any directly
+; computed primitive answers leaves the observation unchanged.
+(defun KJO-CHECK (Y Q TEXT X V PKG)
+  (IF (KQA-GRAPH Y PKG)
+      (IF (KQA-SUB Q Y)
+          (EQUAL (KJO-BEHAVIOR TEXT X V Q) (KJO-BEHAVIOR TEXT X V Y))
+        (QUOTE T))
+    (QUOTE T)))
+
+(defchoose KJO-CHANGE (Y) (Q TEXT X V PKG) (NOT (KJO-CHECK Y Q TEXT X V PKG)))
+
+(defun KJO-CLOSED (Q TEXT X V PKG)
+  (KJO-CHECK (KJO-CHANGE Q TEXT X V PKG) Q TEXT X V PKG))
+
+(defun KJO-SOUND (Q TEXT X V PKG)
+  (IF (KQA-GRAPH Q PKG) (KJO-CLOSED Q TEXT X V PKG) (QUOTE NIL)))
+
+(defchoose KJO-BASIS (Q) (TEXT X V PKG) (KJO-SOUND Q TEXT X V PKG))
+
+; There is no source program, budget, schedule or primitive table
+; argument. The package records and symbol interpretation supply
+; the semantics of symbols and imports.
+(defun KJO-IR (TEXT X V PKG)
+  (IF (KJO-SOUND (KJO-BASIS TEXT X V PKG) TEXT X V PKG)
+      (KJO-BEHAVIOR TEXT X V (KJO-BASIS TEXT X V PKG))
+    (QUOTE NIL)))
+
+(defthm KJO-ENLARGE
+  (IMPLIES
+   (IF (KJO-CLOSED Q TEXT X V PKG)
+       (IF (KQA-GRAPH Y PKG) (KQA-SUB Q Y) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KJO-BEHAVIOR TEXT X V Q) (KJO-BEHAVIOR TEXT X V Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-AGREEMENT
+  (IMPLIES
+   (IF (KJO-SOUND Q TEXT X V PKG) (KJO-SOUND Y TEXT X V PKG) (QUOTE NIL))
+   (EQUAL (KJO-BEHAVIOR TEXT X V Q) (KJO-BEHAVIOR TEXT X V Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-STABLE-IR
+  (IMPLIES
+   (IF (KQA-GRAPH Q PKG) (KJO-CLOSED Q TEXT X V PKG) (QUOTE NIL))
+   (EQUAL (KJO-IR TEXT X V PKG) (KJO-BEHAVIOR TEXT X V Q)))
+  KEYWORD::RULE-CLASSES NIL)

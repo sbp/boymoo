@@ -1,0 +1,44 @@
+# The diagnostic writes fixed-width little-endian records to standard
+# output between instructions. No primitive uses the equality workspace
+# while the snapshot is being written.
+proc send start, n
+    address = start
+    extent = n
+    while extent
+        k = gate(1)
+        if k <= 0
+            stop 2
+        end
+        address = address + k
+        extent = extent - k
+    end
+    return 0
+end
+
+proc snapshot endframe
+    store work, endframe - stack
+    store work + 8, base
+    store work + 16, alternate
+    store work + 24, ceiling
+    store work + 32, free - base
+    store work + 40, threshold - base
+    store work + 48, peak
+    store work + 56, ticks
+    done = send(work, 64)
+    done = send(stack, endframe - stack)
+    return send(base, free - base)
+end
+
+proc probe endframe
+    n = free - base
+    done = snapshot(endframe)
+    done = collect(endframe)
+    done = snapshot(endframe)
+    return send(alternate, n)
+end
+
+proc conclude result
+    store work, 0
+    done = send(work, 8)
+    return output(result)
+end

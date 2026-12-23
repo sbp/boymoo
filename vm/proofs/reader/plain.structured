@@ -1,0 +1,140 @@
+(in-package "ACL2")
+
+(termination krn-field :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination krn-path :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krn-control
+  (implies (< n 33) (< n 60))
+  (assume low (< n 33))
+  (have gap (< 33 60) :by (calc (< 33 60) = (:eval) t))
+  (show (< n 60) :by (:prop low gap (:instance ka-transitive (x n) (y 33) (z 60)))))
+
+(lemma krn-separator
+  (equal (if (krs-break n) a b) (if (krn-break n) a b))
+  (abbrev ?g (equal (if (krs-break n) a b) (if (krn-break n) a b)))
+  (cases
+    (case (equal n 40)
+      (assume eq (equal n 40))
+      (calc (if (krs-break n) a b)
+          = eq (if (krs-break 40) a b)
+          = (:eval) (if (krn-break 40) a b)
+          = eq (if (krn-break n) a b)))
+    (case (not (equal n 40))
+      (cases
+        (case (equal n 41)
+          (assume eq (equal n 41))
+          (calc (if (krs-break n) a b)
+          = eq (if (krs-break 41) a b)
+          = (:eval) (if (krn-break 41) a b)
+          = eq (if (krn-break n) a b)))
+        (case (not (equal n 41))
+          (cases
+            (case (< n 33)
+              (have small (< n 60) :by krn-control)
+              (show ?g :by (:open krs-break krn-break :then small)))
+            (case (not (< n 33))
+              (cases
+                (case (< 57 n)
+                  (cases
+                    (case (< n 60) (show ?g :by (:open krs-break krn-break)))
+                    (case (not (< n 60)) (show ?g :by (:open krs-break krn-break)))))
+                (case (not (< 57 n))
+                  (cases
+                    (case (< n 60) (show ?g :by (:open krs-break krn-break)))
+                    (case (not (< n 60)) (show ?g :by (:open krs-break krn-break)))))))))))))
+
+(lemma krn-hop
+  (implies (not (krq-escapes d)) (equal (krs-hop s i d) (+ 1 i)))
+  (assume ordinary (not (krq-escapes d)))
+  (cases
+    (case (equal (char s i) (krq-slash))
+      (calc (krs-hop s i d) = krs-hop (+ i 1) = commutativity-of-+ (+ 1 i)))
+    (case (not (equal (char s i) (krq-slash)))
+      (calc (krs-hop s i d) = krs-hop (+ i 1) = commutativity-of-+ (+ 1 i)))))
+
+(lemma krn-equation
+  (implies (and (not (zp fuel)) (not (krq-escapes d)))
+           (equal (kc-span fuel s i d)
+             (if (krn-stop (char s i) d)
+                 (krn-end i d)
+               (kc-span (+ -1 fuel) s (+ 1 i) d))))
+  (assume bound (not (zp fuel)) plain (not (krq-escapes d)))
+  (abbrev ?g (equal (kc-span fuel s i d)
+             (if (krn-stop (char s i) d) (krn-end i d)
+               (kc-span (+ -1 fuel) s (+ 1 i) d))))
+  (cases
+    (case d
+      (cases
+        (case (char s i)
+          (show ?g :by (krs-stop bound krn-stop krn-end krn-hop plain not)))
+        (case (not (char s i))
+          (show ?g :by (krs-stop bound krn-stop krn-end not)))))
+    (case (not d)
+      (assume no (not d))
+      (have z (equal d nil) :by (:prop no (:instance "non-nil-true" (x d))))
+      (abbrev ?n (char-code (char s i)) ?rest (kc-span (+ -1 fuel) s (+ 1 i) nil))
+      (calc (kc-span fuel s i d)
+        = krs-spec-eq (krs-spec fuel s i d)
+        = (:open krs-spec :then bound z) (if (krs-break ?n) i ?rest)
+        = krn-separator (if (krn-break ?n) i ?rest)
+        = (krn-stop krn-end z) (if (krn-stop (char s i) d) (krn-end i d)
+                                  (kc-span (+ -1 fuel) s (+ 1 i) d))))))
+
+(lemma krn-before
+  (implies (and (consp xs) (krg-here s i) (krn-stop (char s i) d))
+           (not (krn-field xs s i d end)))
+  (assume full (consp xs) here (krg-here s i) stop (krn-stop (char s i) d))
+  (abbrev ?g (not (krn-field xs s i d end)))
+  (show ?g :by (calc ?g = (:open not krn-field :then full here stop) t)))
+
+(proof krn-span
+  (induct (krn-path xs i fuel)
+    :measure (acl2-count xs) :by ("built-in-clause-3")
+    (case (not (consp xs))
+      (assume ok (krn-field xs s i d end) plain (not (krq-escapes d))
+              room (krb-room fuel i (length s)))
+      (have here (krg-here s i) :by (ok krn-field))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (have stop (krn-stop (char s i) d) :by (ok krn-field here))
+      (have done (equal end (krn-end i d)) :by (ok krn-field here stop))
+      (calc (kc-span fuel s i d)
+        = (krn-equation more plain stop) (krn-end i d)
+        = done end))
+    (case (consp xs)
+      (assume ih
+        (implies (and (krn-field (cdr xs) s (+ 1 i) d end)
+                      (not (krq-escapes d)) (krb-room (+ -1 fuel) (+ 1 i) (length s)))
+                 (equal (kc-span (+ -1 fuel) s (+ 1 i) d) end)))
+      (assume ok (krn-field xs s i d end) plain (not (krq-escapes d))
+              room (krb-room fuel i (length s)))
+      (have here (krg-here s i) :by (ok krn-field))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (have inside (not (krn-stop (char s i) d)) :by (:prop ok here krn-before))
+      (have value (equal (car xs) (char s i)) :by (ok krn-field here inside))
+      (have tail (krn-field (cdr xs) s (+ 1 i) d end) :by (ok krn-field here inside value))
+      (have left (krb-room (+ -1 fuel) (+ 1 i) (length s)) :by (krb-one room))
+      (calc (kc-span fuel s i d)
+        = (krn-equation more plain inside) (kc-span (+ -1 fuel) s (+ 1 i) d)
+        = (ih tail left plain) end))))
+
+(proof krn-through
+  (assume field (krn-field xs s i d end) plain (not (krq-escapes d))
+          int (integerp i) start (krb-ahead 0 i))
+  (have room (krb-room (kc-budget s) i (length s)) :by (krg-budget start int))
+  (have body (equal (kc-span (kc-budget s) s i d) end)
+    :by (:prop field plain room (:instance krn-span (fuel (kc-budget s)))))
+  (show (equal (kc-through s i d) end) :by (kc-through body)))
+
+(proof krn-part
+  (assume field (krn-field xs s i nil end) plain (not (krq-delim (char s i)))
+          int (integerp i) start (krb-ahead 0 i))
+  (have no (not (krq-escapes nil)) :by (calc (not (krq-escapes nil)) = (:eval) t))
+  (have body (equal (kc-through s i nil) end)
+    :by (:prop field no int start (:instance krn-through (d nil))))
+  (have select (equal (kc-part s i)
+                      (if (krq-delim (char s i)) (kc-through s (+ 1 i) (char s i))
+                        (kc-through s i nil)))
+    :by (kc-part krq-delim))
+  (show (equal (kc-part s i) end) :by (select plain body)))

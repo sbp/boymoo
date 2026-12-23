@@ -1,0 +1,78 @@
+# Read a tagged value from a test stream. Integers use signed decimal
+# digits through the next line feed. Other numbers have two children.
+proc test_read unused
+    get tag
+    if (tag == 30) | (tag == 38)
+        a = test_read(0)
+        b = test_read(0)
+        return box(tag, a, b)
+    end
+    if tag == 46
+        return 0
+    end
+    i = source
+    get ch
+    while ch != 10
+        poke i, ch
+        i = i + 1
+        get ch
+    end
+    return decimal(source, i)
+end
+
+# Serialize the representation as little-endian words, replacing
+# references to boxes with the recursive encoding of their contents.
+proc test_word x
+    i = 0
+    while i < 8
+        put x
+        x = x >> 8
+        i = i + 1
+    end
+    return 0
+end
+
+proc test_dump x
+    if (x & 1) | (x <= 8)
+        put 0
+        return test_word(x)
+    end
+    tag = kind(x)
+    put tag
+    if (tag == 30) | (tag == 38)
+        t = test_dump(word(x + 8))
+        return test_dump(word(x + 16))
+    end
+    n = size(x)
+    t = test_word(n)
+    i = 0
+    while i < n
+        i = i + 1
+        t = test_word(word(x + i * 8))
+    end
+    return 0
+end
+
+# Charge only allocations made by the operation. Difference returns a
+# raw length while the other operations return a tagged value.
+proc main unused
+    get op
+    while op
+        free = 0x41000000
+        ceiling = 0x42000000
+        x = test_read(0)
+        y = test_read(0)
+        t = test_dump(x)
+        t = test_dump(y)
+        before = free
+        z = arithmetic(op, x, y)
+        t = test_word(free - before)
+        if op == 9
+            t = test_word(z)
+        else
+            t = test_dump(z)
+        end
+        get op
+    end
+    stop 0
+end

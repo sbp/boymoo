@@ -1,0 +1,95 @@
+(in-package "ACL2")
+
+; A row contains its label, opcode and, for a local jump, target label.
+; The opcode is the one-based index in the fast loader's mnemonic list.
+(defun KAM-OP (ROW) (CAR (CDR ROW)))
+(defun KAM-JUMP (ROW)
+  (IF (EQUAL (KAM-OP ROW) (QUOTE 40)) (QUOTE T) (EQUAL (KAM-OP ROW) (QUOTE 41))))
+(defun KAM-CALL (ROW)
+  (IF (EQUAL (KAM-OP ROW) (QUOTE 44)) (QUOTE T) (EQUAL (KAM-OP ROW) (QUOTE 45))))
+(defun KAM-RETURN (ROW) (EQUAL (KAM-OP ROW) (QUOTE 42)))
+(defun KAM-STOP (ROW)
+  (IF (EQUAL (KAM-OP ROW) (QUOTE 43))
+      (QUOTE T)
+    (IF (< (KAM-OP ROW) (QUOTE 29)) (QUOTE NIL) (< (KAM-OP ROW) (QUOTE 34)))))
+
+(defun KAM-EXIT (ROW)
+  (IF (KAM-JUMP ROW)
+      (QUOTE T)
+    (IF (KAM-CALL ROW) (QUOTE T)
+      (IF (KAM-RETURN ROW) (QUOTE T) (IF (KAM-STOP ROW) (QUOTE T) (QUOTE NIL))))))
+
+; A local jump may target a row either earlier or later in its function.
+(defun KAM-AIMS (ROW LABEL)
+  (IF (KAM-JUMP ROW) (EQUAL (CAR (CDR (CDR ROW))) LABEL) (QUOTE NIL)))
+
+(defun KAM-TARGET (LABEL CODE)
+  (IF (CONSP CODE)
+      (IF (KAM-AIMS (CAR CODE) LABEL) (QUOTE T) (KAM-TARGET LABEL (CDR CODE)))
+    (QUOTE NIL)))
+
+; A position pairs a reversed prefix with the remaining code.
+; Mark the function entry, the layout successor of each possible exit
+; and every target label. The current row belongs to the suffix.
+(defun KAM-BEGIN (PRE)
+  (IF (CONSP PRE) (IF (KAM-EXIT (CAR PRE)) (QUOTE T) (QUOTE NIL)) (QUOTE T)))
+
+(defun KAM-MARK (PRE CODE)
+  (IF (KAM-BEGIN PRE)
+      (QUOTE T)
+    (IF (KAM-TARGET (CAR (CAR CODE)) PRE)
+        (QUOTE T)
+      (IF (KAM-TARGET (CAR (CAR CODE)) CODE) (QUOTE T) (QUOTE NIL)))))
+
+(defun KAM-MARKS (PRE CODE)
+  (IF (CONSP CODE)
+      (CONS (KAM-MARK PRE CODE)
+            (KAM-MARKS (CONS (CAR CODE) PRE) (CDR CODE)))
+    (QUOTE NIL)))
+
+(defun KAM-POINT (P) (KAM-MARKS (CAR P) (CDR P)))
+(defun KAM-ROW (P) (CAR (CDR P)))
+(defun KAM-ADVANCE (P)
+  (CONS (CONS (KAM-ROW P) (CAR P)) (CDR (CDR P))))
+
+(defun KAM-PRESENT (ROW CODE)
+  (IF (CONSP CODE)
+      (IF (EQUAL ROW (CAR CODE)) (QUOTE T) (KAM-PRESENT ROW (CDR CODE)))
+    (QUOTE NIL)))
+
+(defun KAM-TAKEN (ROW DEST)
+  (IF (KAM-AIMS ROW (CAR (KAM-ROW DEST)))
+      (IF (KAM-PRESENT ROW (CAR DEST)) (QUOTE T) (KAM-PRESENT ROW (CDR DEST)))
+    (QUOTE NIL)))
+
+; Transfers include jumps within a function, calls to a function entry,
+; returns to a call continuation or to the host, and refusal.
+(defun KAM-TRANSFER (ROW DEST)
+  (IF (KAM-JUMP ROW)
+      (KAM-TAKEN ROW DEST)
+    (IF (KAM-CALL ROW)
+        (NOT (CONSP (CAR DEST)))
+      (IF (KAM-RETURN ROW)
+          (IF (EQUAL DEST (QUOTE NIL)) (QUOTE T) (EQUAL (KAM-OP (CAR (CAR DEST))) (QUOTE 44)))
+        (IF (KAM-STOP ROW) (EQUAL DEST (QUOTE NIL)) (QUOTE NIL))))))
+
+(defun KAM-LEGAL (PS)
+  (IF (CONSP PS)
+      (IF (CONSP (CDR (CAR PS)))
+          (IF (IF (EQUAL (KAB-PC (CDR PS)) (KAM-ADVANCE (CAR PS)))
+                  (QUOTE T)
+                (KAM-TRANSFER (KAM-ROW (CAR PS)) (KAB-PC (CDR PS))))
+              (KAM-LEGAL (CDR PS))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KAM-TRACE (PS)
+  (IF (CONSP PS)
+      (CONS (KAM-POINT (CAR PS)) (KAM-TRACE (CDR PS)))
+    (QUOTE NIL)))
+
+(defthm KAM-COUNT
+  (IMPLIES (IF (KAM-LEGAL PS) (NOT (CONSP (CAR (KAB-PC PS)))) (QUOTE NIL))
+           (EQUAL (KAB-TICKS (KAM-TRACE PS)) (KAB-STEPS PS)))
+  KEYWORD::RULE-CLASSES NIL)

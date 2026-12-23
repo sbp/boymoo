@@ -1,0 +1,37 @@
+(in-package "BOYMOO-ISA")
+(termination krv-index :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma krv-index-zero
+  (implies (zp n) (equal (nth n xs) (car xs)))
+  (assume z (zp n))
+  (cases
+    (case (consp xs)
+      (show (equal (nth n xs) (car xs))
+            :by (:open nth :then endp atom not)))
+    (case (not (consp xs))
+      (show (equal (nth n xs) (car xs))
+            :by (:open nth :then endp atom not completion-of-car)))))
+
+(lemma krv-index-more
+  (implies (not (zp n)) (equal (nth n xs) (nth (+ -1 n) (cdr xs))))
+  (assume nz (not (zp n)))
+  (cases
+    (case (consp xs)
+      (show (equal (nth n xs) (nth (+ -1 n) (cdr xs)))
+            :by (:open nth :then endp atom not)))
+    (case (not (consp xs))
+      (show (equal (nth n xs) (nth (+ -1 n) (cdr xs)))
+            :by (:open nth :then endp atom not completion-of-cdr)))))
+
+(proof krv-index-of-list
+  (induct (krv-index n xs)
+    (case (zp n)
+      (show (equal (nth n xs) (krv-index n xs))
+            :by (:open krv-index :then krv-index-zero)))
+    (case (not (zp n))
+      (assume ih (equal (nth (+ -1 n) (cdr xs)) (krv-index (+ -1 n) (cdr xs))))
+      (calc (nth n xs)
+            = krv-index-more (nth (+ -1 n) (cdr xs))
+            = ih (krv-index (+ -1 n) (cdr xs))
+            = krv-index (krv-index n xs)))))

@@ -1,0 +1,89 @@
+(in-package "ACL2")
+
+(lemma kcv-check-a
+  (implies (kcv-checks a b c) a)
+  (assume ok (kcv-checks a b c))
+  (show a :by (ok kcv-checks)))
+(lemma kcv-check-b
+  (implies (kcv-checks a b c) b)
+  (assume ok (kcv-checks a b c))
+  (show b :by (ok kcv-checks)))
+(lemma kcv-check-c
+  (implies (kcv-checks a b c) c)
+  (assume ok (kcv-checks a b c))
+  (show c :by (ok kcv-checks)))
+
+(lemma kcv-plain
+  (implies (and (kcv-good p d) (kcv-int-ok x d))
+           (kcv-effect (kcx-number x) p (kc-record (kcv-int x) p) d))
+  (assume good (kcv-good p d) key (kcv-int-ok x d))
+  (have words (kcv-reads (kcv-int x) (cons nil (kcx-number x)) d) :by (key kcv-int-ok))
+  (show (kcv-effect (kcx-number x) p (kc-record (kcv-int x) p) d)
+    :by (kcv-leaf good words)))
+
+(lemma kcv-fraction
+  (implies (and (kcv-good p d)
+                (kcv-checks
+                 (kcv-int-ok a d) (kcv-int-ok b d)
+                 (kcv-tokens "frac" (kc-record (kcv-int a) p)
+                             (kc-record (kcv-int b) (mv-nth 1 (kc-record (kcv-int a) p))) d)))
+           (kcv-effect (* (kcx-number a) (/ (kcx-number b))) p
+                       (kcv-join "frac" (kc-record (kcv-int a) p)
+                                 (kc-record (kcv-int b) (mv-nth 1 (kc-record (kcv-int a) p)))) d))
+  (abbrev ?a (kc-record (kcv-int a) p) ?p (mv-nth 1 ?a)
+          ?b (kc-record (kcv-int b) ?p)
+          ?l (kcv-int-ok a d) ?r (kcv-int-ok b d)
+          ?key (kcv-tokens "frac" ?a ?b d)
+          ?x (kcx-number a) ?y (kcx-number b))
+  (assume good (kcv-good p d) checks (kcv-checks ?l ?r ?key))
+  (have l ?l :by ((:instance kcv-check-a (a ?l) (b ?r) (c ?key)) checks))
+  (have r ?r :by ((:instance kcv-check-b (a ?l) (b ?r) (c ?key)) checks))
+  (have key ?key :by ((:instance kcv-check-c (a ?l) (b ?r) (c ?key)) checks))
+  (have left (kcv-effect ?x p ?a d) :by (kcv-plain l))
+  (have mid (kcv-good ?p d) :by ((:instance kcv-good-after (v ?x) (p p)) left))
+  (have right (kcv-effect ?y ?p ?b d) :by (kcv-plain mid r))
+  (have both (kcv-effect (kcv-join-value "frac" ?x ?y) p (kcv-join "frac" ?a ?b) d)
+        :by (kcv-binary left right key))
+  (have val (equal (kcv-join-value "frac" ?x ?y) (* ?x (/ ?y)))
+        :by (:open kcv-join-value kcv-join-tag kp-build))
+  (show (kcv-effect (* ?x (/ ?y)) p (kcv-join "frac" ?a ?b) d)
+        :by (both val)))
+
+(lemma kcv-rational-form
+  (equal (kc-rational x p)
+         (if (< (length x) (kcv-slash x))
+             (kc-record (kcv-int x) p)
+           (kcv-join "frac"
+                     (kc-record (kcv-int (kcv-num x)) p)
+                     (kc-record (kcv-int (kcv-den x))
+                                (mv-nth 1 (kc-record (kcv-int (kcv-num x)) p))))))
+  :by (:open kc-rational kcv-join kcv-join-row kcv-int kcv-num kcv-den kcv-slash))
+
+(proof kcv-number
+  (assume good (kcv-good p d) ok (kcv-rat-ok x p d))
+  (abbrev ?g (kcv-effect (kcv-rational x) p (kc-rational x p) d)
+          ?i (< (length x) (kcv-slash x)))
+  (cases
+    (case ?i
+      (assume short ?i)
+      (have valid (kcv-int-ok x d) :by (ok kcv-rat-ok))
+      (have val (equal (kcv-rational x) (kcx-number x)) :by kcv-rational)
+      (have word (equal (kc-rational x p) (kc-record (kcv-int x) p))
+            :by (:open :then kcv-rational-form))
+      (have leaf (kcv-effect (kcx-number x) p (kc-record (kcv-int x) p) d)
+            :by (kcv-plain good valid))
+      (show ?g :by (leaf val word)))
+    (case (not ?i)
+      (assume long (not ?i))
+      (abbrev ?a (kcv-num x) ?b (kcv-den x)
+              ?l (kc-record (kcv-int ?a) p) ?r (kc-record (kcv-int ?b) (mv-nth 1 ?l))
+              ?j (kcv-join "frac" ?l ?r)
+              ?result (* (kcx-number ?a) (/ (kcx-number ?b))))
+      (have valid (kcv-checks (kcv-int-ok ?a d) (kcv-int-ok ?b d)
+                              (kcv-tokens "frac" ?l ?r d))
+            :by (ok kcv-rat-ok))
+      (have val (equal (kcv-rational x) ?result) :by kcv-rational)
+      (have word (equal (kc-rational x p) ?j)
+            :by (:open :then kcv-rational-form))
+      (have done (kcv-effect ?result p ?j d) :by (kcv-fraction good valid))
+      (show ?g :by (done val word)))))

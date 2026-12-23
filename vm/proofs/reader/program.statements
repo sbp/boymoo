@@ -1,0 +1,66 @@
+(in-package "ACL2")
+
+; The document, successful compilation, lexical checks and primitive
+; answers determine the hypotheses without a module or proof trace.
+(defun KRI-GIVEN (N D S W Q)
+  (IF (KRH-VALID S W)
+      (IF (KRD-MAIN N D S) (KCU-INPUT N D S W Q) (QUOTE NIL))
+      (QUOTE NIL)))
+
+(defthm KRI-PREPARE
+  (IMPLIES
+    (KRI-GIVEN N D S W Q)
+    (IF (KRH-SCOPE N D S W V Q)
+        (KRH-CHECKS N D S W V Q)
+        (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The resolved entry in the supplied document has index zero.
+(defthm KRI-ENTRY
+  (IMPLIES
+    (KRI-GIVEN N D S W Q)
+    (EQUAL (KX-FIND (KRD-ENTRY (KRC-LINKS W) W) (KRD-U (KRD-STATE N D S)))
+           (QUOTE 0)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Start with a singleton argument list, as for the executable.
+(defthm KRI-EXECUTE
+  (IMPLIES
+    (IF (KRI-GIVEN N D S W Q)
+        (CONSP (KRD-EVAL H (QUOTE 0) (CONS X (QUOTE NIL))
+                         (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q))
+        (QUOTE NIL))
+    (EQUAL
+      (KHM-RUN (KRD-CALLS H (QUOTE 0) (CONS X (QUOTE NIL))
+                          (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)
+               (QUOTE 0) (CONS X (QUOTE NIL)) (KRD-MAIN N D S) V Q)
+      (KRD-EVAL H (QUOTE 0) (CONS X (QUOTE NIL))
+                (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRI-REFUSE
+  (IMPLIES
+    (IF (KRI-GIVEN N D S W Q)
+        (CONSP (KHF-FAIL H (QUOTE 0) (CONS X (QUOTE NIL))
+                         (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q))
+        (QUOTE NIL))
+    (EQUAL
+      (KHF-EXPLAIN (KHF-DONE H (QUOTE 0) (CONS X (QUOTE NIL))
+                             (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)
+                   (KHF-FAIL H (QUOTE 0) (CONS X (QUOTE NIL))
+                             (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)
+                   (QUOTE 0) (CONS X (QUOTE NIL)) (KRD-MAIN N D S) V Q)
+      (KHF-LABELS (KHF-FAIL H (QUOTE 0) (CONS X (QUOTE NIL))
+                            (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The package table in the resulting bytes recovers the source imports
+; in order, unless package operations were omitted from the image.
+(defthm KRI-IMPORTS
+  (IMPLIES
+    (KRI-GIVEN N D S W Q)
+    (EQUAL (KFP-PACKAGES (KRD-MAIN N D S) V)
+           (IF (KRD-PACKAGES (KRD-STATE N D S))
+               (KFP-SOURCE (KRC-PACKAGES W) V (QUOTE NIL))
+               (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

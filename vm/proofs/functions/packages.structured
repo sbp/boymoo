@@ -1,0 +1,162 @@
+(in-package "ACL2")
+
+(termination kfp-lexical :measure (acl2-count ps)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfp-walk :measure (acl2-count ps)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kfp-step
+  (assume ne (consp ps))
+  (have more (equal (endp ps) nil) :by (:open endp atom not))
+  (show (equal (kc-package-rows ps p a)
+               (kc-package-rows (cdr ps) (kfp-next (car ps) p) (cons (kfp-row (car ps) p) a)))
+        :by (:open kc-package-rows kfp-next kfp-row kfp-insert :then more)))
+
+(lemma kfp-done
+  (implies (not (consp ps)) (equal (kc-package-rows ps p a) (list a p)))
+  (assume empty (not (consp ps)))
+  (show (equal (kc-package-rows ps p a) (list a p))
+        :by (:open endp atom not :then kc-package-rows :repeat)))
+
+(lemma kfp-effect
+  (implies (and (kcv-good p d) (kcx-lexical (cadddr rec) nil))
+           (kcv-effect (kcv-value (cadddr rec) nil d) p (kfp-insert rec p) d))
+  (assume good (kcv-good p d) valid (kcx-lexical (cadddr rec) nil))
+  (have effect (kcv-effect (kcv-value (cadddr rec) nil d) p (kc-constant (cadddr rec) p) d)
+        :by (kcx-constant good valid))
+  (show (kcv-effect (kcv-value (cadddr rec) nil d) p (kfp-insert rec p) d)
+        :by (kfp-insert effect)))
+
+(lemma kfp-header
+  (implies (and (ksi-atom x '(t)) (integerp b) (integerp i))
+           (ksi-row (list "pkg" x b i) '(t t)))
+  (assume name (ksi-atom x '(t)) flag (integerp b) index (integerp i))
+  (have args (ksi-typed (list b i) nil) :by (kcx-link-arguments flag index))
+  (have tail (ksi-typed (list x b i) '(t)) :by (kcx-finish name args))
+  (have tl (ksi-typed (list x b i) (cdr '(t t))) :by tail)
+  (have tag (equal (ksi-atom "pkg" '(t t)) t) :by (:eval))
+  (have op (ksi-atom "pkg" '(t t)) :by (krv-assert tag))
+  (have typed (ksi-typed (list "pkg" x b i) '(t t)) :by (ksi-typed-cons op tl))
+  (have eq (equal (ksi-row (list "pkg" x b i) '(t t))
+                  (ksi-typed (list "pkg" x b i) '(t t)))
+        :by (:open ksi-row :then "consp-cons"))
+  (show (ksi-row (list "pkg" x b i) '(t t)) :by ((:instance ksd-equal-true
+    (x (ksi-row (list "pkg" x b i) '(t t))) (y (ksi-typed (list "pkg" x b i) '(t t)))) eq typed)))
+
+(lemma kfp-typed
+  (implies (and (kcv-effect v p (kfp-insert rec p) d) (integerp (caddr rec)))
+           (ksi-row (kfp-row rec p) '(t t)))
+  (assume effect (kcv-effect v p (kfp-insert rec p) d) flag (integerp (caddr rec)))
+  (abbrev ?i (mv-nth 0 (kfp-insert rec p)))
+  (have index (integerp ?i) :by ((:instance kcx-index (x v) (p p) (d d)) effect))
+  (have clean (ksi-atom (kc-hex (car rec)) '(t)) :by kxh-clean)
+  (have ok (ksi-row (list "pkg" (kc-hex (car rec)) (caddr rec) ?i) '(t t))
+        :by (kfp-header clean flag index))
+  (show (ksi-row (kfp-row rec p) '(t t)) :by (kfp-row ok)))
+
+(lemma kfp-safe-intro
+  (implies (and (kcv-good (mv-nth 1 r) d)
+                (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 r) d))
+                (ksi-section (mv-nth 0 r) '(t t)))
+           (equal (kfp-safe p r d) t))
+  (assume good (kcv-good (mv-nth 1 r) d)
+          more (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 r) d))
+          rows (ksi-section (mv-nth 0 r) '(t t)))
+  (show (equal (kfp-safe p r d) t) :by (:open kfp-safe :then good more rows)))
+
+(lemma kfp-safe-before
+  (implies (and (kcv-after (kcv-pool p d) (kcv-pool q d)) (kfp-safe q r d))
+           (equal (kfp-safe p r d) t))
+  (assume left (kcv-after (kcv-pool p d) (kcv-pool q d)) rest (kfp-safe q r d))
+  (have good (kcv-good (mv-nth 1 r) d) :by (rest kfp-safe))
+  (have right (kcv-after (kcv-pool q d) (kcv-pool (mv-nth 1 r) d)) :by (rest kfp-safe))
+  (have rows (ksi-section (mv-nth 0 r) '(t t)) :by (rest kfp-safe))
+  (have both (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 r) d))
+        :by ((:instance kcv-chain (q (kcv-pool q d))) left right))
+  (show (equal (kfp-safe p r d) t) :by (kfp-safe-intro good both rows)))
+
+(lemma kfp-good-next
+  (implies (kcv-effect v p (kfp-insert rec p) d)
+           (kcv-good (kfp-next rec p) d))
+  (assume effect (kcv-effect v p (kfp-insert rec p) d))
+  (have good (kcv-good (mv-nth 1 (kfp-insert rec p)) d)
+        :by ((:instance kcv-good-after (v v) (p p)) effect))
+  (show (kcv-good (kfp-next rec p) d) :by (kfp-next good)))
+
+(lemma kfp-more-next
+  (implies (kcv-effect v p (kfp-insert rec p) d)
+           (kcv-after (kcv-pool p d) (kcv-pool (kfp-next rec p) d)))
+  (assume effect (kcv-effect v p (kfp-insert rec p) d))
+  (have more (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 (kfp-insert rec p)) d))
+        :by ((:instance kcv-extends-pool (v v)) effect))
+  (show (kcv-after (kcv-pool p d) (kcv-pool (kfp-next rec p) d)) :by (kfp-next more)))
+
+(proof kfp-stable
+  (induct (kfp-walk ps p a)
+    (case (not (consp ps))
+      (assume lex (kfp-lexical ps) good (kcv-good p d) rows (ksi-section a '(t t)))
+      (have same (kcv-after (kcv-pool p d) (kcv-pool p d)) :by kcv-same)
+      (show (kfp-safe p (kc-package-rows ps p a) d)
+            :by (calc (kfp-safe p (kc-package-rows ps p a) d)
+                      = kfp-done (kfp-safe p (list a p) d)
+                      = (:open kfp-safe :then ksd-first ksd-second good same rows) t)))
+    (case (consp ps)
+      (assume ih
+        (implies
+         (and (kfp-lexical (cdr ps)) (kcv-good (kfp-next (car ps) p) d)
+              (ksi-section (cons (kfp-row (car ps) p) a) '(t t)))
+         (kfp-safe (kfp-next (car ps) p)
+                   (kc-package-rows (cdr ps) (kfp-next (car ps) p) (cons (kfp-row (car ps) p) a)) d))
+        lex (kfp-lexical ps) good (kcv-good p d) rows (ksi-section a '(t t)) ne (consp ps))
+      (abbrev ?x (car ps) ?v (kcv-value (cadddr ?x) nil d)
+              ?q (kfp-next ?x p) ?a (cons (kfp-row ?x p) a)
+              ?r (kc-package-rows (cdr ps) ?q ?a))
+      (have flag (integerp (caddr ?x)) :by (lex kfp-lexical))
+      (have valid (kcx-lexical (cadddr ?x) nil) :by (lex kfp-lexical))
+      (have tail (kfp-lexical (cdr ps)) :by (lex kfp-lexical))
+      (have effect (kcv-effect ?v p (kfp-insert ?x p) d) :by (kfp-effect good valid))
+      (have next (kcv-good ?q d) :by ((:instance kfp-good-next (v ?v)) effect))
+      (have grows (kcv-after (kcv-pool p d) (kcv-pool ?q d))
+            :by ((:instance kfp-more-next (v ?v)) effect))
+      (have row (ksi-row (kfp-row ?x p) '(t t)) :by ((:instance kfp-typed (v ?v) (d d)) effect flag))
+      (have typed (ksi-section ?a '(t t)) :by (kfi-cons row rows))
+      (have after (kfp-safe ?q ?r d) :by (ih tail next typed))
+      (show (kfp-safe p (kc-package-rows ps p a) d)
+            :by (calc (kfp-safe p (kc-package-rows ps p a) d)
+                      = (kfp-step ne) (kfp-safe p ?r d)
+                      = ((:instance kfp-safe-before (q ?q)) grows after) t)))))
+
+(lemma kfp-result
+  (implies (and (kfp-lexical ps) (kcv-good p d))
+           (kfp-safe p (kc-package-rows ps p nil) d))
+  (assume valid (kfp-lexical ps) good (kcv-good p d))
+  (have e (equal (ksi-section nil '(t t)) t) :by (:eval))
+  (have z (ksi-section nil '(t t)) :by (krv-assert e))
+  (show (kfp-safe p (kc-package-rows ps p nil) d) :by (kfp-stable valid good z)))
+
+(proof kfp-final
+  (assume valid (kfp-lexical ps) good (kcv-good p d))
+  (have safe (kfp-safe p (kc-package-rows ps p nil) d) :by kfp-result)
+  (have after (kcv-good (mv-nth 1 (kc-package-rows ps p nil)) d) :by (safe kfp-safe))
+  (show (kcv-good (ksi-final p ps) d) :by (ksi-final after)))
+
+(proof kfp-after
+  (assume valid (kfp-lexical ps) good (kcv-good p d))
+  (have safe (kfp-safe p (kc-package-rows ps p nil) d) :by kfp-result)
+  (have after (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 (kc-package-rows ps p nil)) d))
+        :by (safe kfp-safe))
+  (show (kcv-after (kcv-pool p d) (kcv-pool (ksi-final p ps) d)) :by (ksi-final after)))
+
+(proof kfp-data
+  (assume valid (kfp-lexical ps) good (kcv-good p d))
+  (abbrev ?q (ksi-final p ps))
+  (have after (kcv-good ?q d) :by kfp-final)
+  (have count (equal (car ?q) (len (caddr ?q))) :by (after kcv-good))
+  (have keys (ksi-section (caddr ?q) nil) :by (after kcv-good))
+  (have safe (kfp-safe p (kc-package-rows ps p nil) d) :by kfp-result)
+  (have rows (ksi-section (mv-nth 0 (kc-package-rows ps p nil)) '(t t)) :by (safe kfp-safe))
+  (have imports (ksi-section (ksi-imports p ps) '(t t)) :by (ksi-imports rows))
+  (have eq (equal (kfi-data p ps) (ksi-section (ksi-imports p ps) '(t t)))
+        :by (:open kfi-data :then count keys))
+  (show (kfi-data p ps) :by ((:instance ksd-equal-true
+    (x (kfi-data p ps)) (y (ksi-section (ksi-imports p ps) '(t t)))) eq imports)))

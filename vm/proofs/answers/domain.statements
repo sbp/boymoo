@@ -1,0 +1,54 @@
+(in-package "ACL2")
+
+; A table entry tests dispatch on one fixed input. The proof lifts
+; this test to arbitrary values. Three unary operations have a
+; separate domain check involving the package list.
+(defun KQP-RETURNS (A)
+  (IF (CONSP A) (QUOTE T) (QUOTE NIL)))
+
+(defun KQP-LISTED (F)
+  (IF (KLG-OP F)
+      (IF (ACL2-NUMBERP F)
+          (QUOTE NIL)
+        (IF (EQUAL (KFA-OPCOUNT F) (QUOTE 1))
+            (IF (EQUAL F (QUOTE "imports")) (QUOTE T)
+              (IF (EQUAL F (QUOTE "witness")) (QUOTE T)
+                (IF (EQUAL F (QUOTE "symbolpackage")) (QUOTE T)
+                  (KQP-RETURNS (KQA-UNARY F (QUOTE NIL))))))
+          (IF (EQUAL (KFA-OPCOUNT F) (QUOTE 2))
+              (KQP-RETURNS (KQA-TWO F (QUOTE NIL) (QUOTE NIL)))
+            (EQUAL F (QUOTE "subseq")))))
+    (QUOTE NIL)))
+
+(defun KQP-CHECK (XS)
+  (IF (CONSP XS)
+      (IF (KQP-LISTED (CAR XS)) (KQP-CHECK (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+; Build a strict argument list with the arity required by the IR.
+(defun KQP-ARGS (N X Y Z)
+  (IF (EQUAL N (QUOTE 1)) (CONS X (QUOTE NIL))
+    (IF (EQUAL N (QUOTE 2)) (CONS X (CONS Y (QUOTE NIL)))
+      (CONS X (CONS Y (CONS Z (QUOTE NIL)))))))
+
+; The three partial operations are unary. A string argument to
+; IMPORTS or WITNESS must name an open package. A symbol argument
+; to SYMBOLPACKAGE must belong to one.
+(defun KQP-ACCESS (F X P)
+  (IF (EQUAL (KFA-OPCOUNT F) (QUOTE 1))
+      (IF (IF (EQUAL F (QUOTE "imports")) (QUOTE T) (EQUAL F (QUOTE "witness")))
+          (IF (STRINGP X) (IF (KQA-OPEN X P) (QUOTE T) (QUOTE NIL)) (QUOTE T))
+        (IF (EQUAL F (QUOTE "symbolpackage"))
+            (IF (SYMBOLP X)
+                (IF (KQA-OPEN (SYMBOL-PACKAGE-NAME X) P) (QUOTE T) (QUOTE NIL))
+              (QUOTE T))
+          (QUOTE T)))
+    (QUOTE T)))
+
+(defthm KQP-DOMAIN
+  (IMPLIES
+    (KFA-OPCOUNT F)
+    (EQUAL (KQP-RETURNS
+             (KQA-ANSWER (CONS F (KQP-ARGS (KFA-OPCOUNT F) X Y Z)) P))
+           (KQP-ACCESS F X P)))
+  KEYWORD::RULE-CLASSES NIL)

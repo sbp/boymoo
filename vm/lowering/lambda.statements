@@ -1,0 +1,105 @@
+(in-package "ACL2")
+
+; Pair formals with already evaluated arguments. A binding can shadow
+; a name in the outer environment without affecting any argument.
+(defun KL-BIND (V XS ENV)
+  (IF (CONSP XS)
+      (CONS (CONS (CAR V) (CAR XS)) (KL-BIND (CDR V) (CDR XS) ENV))
+    ENV))
+
+; The induction follows the prefix reversal until the selected slot.
+(defun KL-AT (H I B R)
+  (IF (CONSP I)
+      (KL-AT (CDR H) (CDR I) (CDR B) (CONS (CAR B) R))
+    (CONS H (CONS B R))))
+
+; D bounds the syntax descent for both the argument list X and the
+; body Y. V holds the formal names, E the environment and O the
+; interpretation of applications.
+(defun KL-EVAL (D V X Y E O)
+  (KB-DIRECT D (QUOTE NIL) Y
+             (KL-BIND V (KB-DIRECT D (QUOTE ARGS) X E O) E) O))
+
+; NAMES associates each leaf with a register or pool operand. Resolve
+; all actuals against the original map before extending it.
+(defun KL-NAMES (V XS H NAMES)
+  (KL-BIND V (KT-RESOLVE-ALL (KS-SLOTS XS H) NAMES) NAMES))
+
+; A result above H needs a move. Otherwise the operand can be used
+; directly, including when a formal aliases an earlier register.
+(defun KL-FINISH (S H B POOL)
+  (IF (IF (KT-ALLOWED S H) (QUOTE T) (EQUAL (CDR S) H))
+      (CONS S B)
+    (CONS (CONS (QUOTE NIL) H) (KS-SET H (KT-READ S B POOL) B))))
+
+(defun KL-OBS (RESULT H POOL)
+  (CONS (KT-READ (CAR RESULT) (CDR RESULT) POOL)
+        (KS-VIEW H (CDR RESULT))))
+
+; Execute the flat code for a fragment in the environment obtained
+; by reading the operands in N from registers B and constant pool P.
+(defun KL-RUN (D M X H B N P O)
+  (KB-RUN (KS-JOIN (KB-GEN D M X H) (QUOTE NIL)) B (KT-ENV N B P) O))
+
+; J is the first free register after the arguments. Finish the body
+; starting at J and place its result within reach of the outer expression.
+(defun KL-BODY (D Y J H A N P O)
+  (KL-FINISH (KT-RESOLVE (KS-LOC Y J) N) H
+             (KL-RUN D (QUOTE NIL) Y J A N P O) P))
+
+(defun KL-APPLY (D V X Y H B N P O)
+  (KL-BODY D Y (KS-TOP X H) H (KL-RUN D (QUOTE ARGS) X H B N P O)
+           (KL-NAMES V X H N) P O))
+
+; A reversed prefix contains register I at offset H minus I minus
+; one. Drop I elements of H, then remove the cell for I itself.
+(defthm KL-AT-INDEX
+  (IMPLIES (KT-BELOW I H)
+           (EQUAL (KS-GET I B)
+                  (KS-GET (CDR (KT-DROP I H)) (KS-DRAIN H B R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Equal protected prefixes give identical environments.
+(defthm KL-ENV
+  (IMPLIES (IF (KT-PROTECTED H D) (EQUAL (KS-VIEW H A) (KS-VIEW H B)) (QUOTE NIL))
+           (EQUAL (KT-ENV D A P) (KT-ENV D B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Reading a binding list commutes with extending the operand map.
+(defthm KL-BIND-ENV
+  (EQUAL (KT-ENV (KL-BIND V S D) B P)
+         (KL-BIND V (KT-ARGS S B P) (KT-ENV D B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The extended operand map gives the same bindings as reading all
+; source slots and binding the formals to the resulting values.
+(defthm KL-NAMES-ENV
+  (EQUAL (KT-ENV (KL-NAMES V XS H D) B P)
+         (KL-BIND V (KS-FETCH (KS-SLOTS XS H) B (KT-ENV D B P))
+                  (KT-ENV D B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Finishing the result preserves its value and all protected registers.
+(defthm KL-FINISH-CORRECT
+  (EQUAL (KL-OBS (KL-FINISH S H B P) H P)
+         (CONS (KT-READ S B P) (KS-VIEW H B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KL-LAMBDA-CORRECT
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KL-OBS (KL-APPLY D V X Y H B N P O) H P)
+          (CONS (KL-EVAL D V X Y (KT-ENV N B P) O) (KS-VIEW H B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KL-APPLY-ALLOWED
+  (KT-ALLOWED (CAR (KL-APPLY D V X Y H B N P O))
+              (CONS (QUOTE NIL) H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KL-OUTER-ENV
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KT-ENV N (CDR (KL-APPLY D V X Y H B N P O)) P)
+          (KT-ENV N B P)))
+  KEYWORD::RULE-CLASSES NIL)

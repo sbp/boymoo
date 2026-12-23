@@ -1,0 +1,74 @@
+(in-package "ACL2")
+
+; The two results are the index and the updated directory.
+(defun KC-ID (S TABLE)
+  ((LAMBDA (NEXT S TABLE)
+     ((LAMBDA (TREE TABLE NEXT S)
+        ((LAMBDA (OLD TREE S NEXT TABLE)
+           (IF OLD
+               (CONS OLD (CONS TABLE (QUOTE NIL)))
+             (CONS NEXT
+                   (CONS
+                    (CONS (BINARY-+ (QUOTE 1) NEXT)
+                          (CONS (KC-PUT S NEXT TREE)
+                                (CONS (CONS S (CAR (CDR (CDR TABLE)))) (QUOTE NIL))))
+                    (QUOTE NIL)))))
+         (KC-GET S TREE) TREE S NEXT TABLE))
+      (CAR (CDR TABLE)) TABLE NEXT S))
+   (CAR TABLE) S TABLE))
+
+; The active batch is newest first. P holds all preceding batches.
+(defun KX-ROWS (U P)
+  (KS-JOIN (CAR (CDR (CDR U))) P))
+
+(defun KX-FIND (K U)
+  (KC-GET K (CAR (CDR U))))
+
+; Observe an index I together with its entire history, the next free
+; number and what the directory now says about another key K.
+(defun KX-SEEN (I U K P)
+  (CONS (CONS I (KX-ROWS U P)) (CONS (CAR U) (KX-FIND K U))))
+
+(defun KX-ANSWER (RESULT K P)
+  (KX-SEEN (CAR RESULT) (CAR (CDR RESULT)) K P))
+
+(defun KX-EXPECT (X K)
+  (CONS X (CONS (LEN (CDR X)) (KQ-SLOT K (CDR X)))))
+
+(defthm KX-ID-CORRECT
+  (IMPLIES
+   (IF (EQUAL (CAR U) (LEN (KX-ROWS U P)))
+       (IF (EQUAL (KX-FIND J U) (KQ-SLOT J (KX-ROWS U P)))
+           (EQUAL (KX-FIND K U) (KQ-SLOT K (KX-ROWS U P)))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KX-ANSWER (KC-ID J U) K P)
+          (KX-EXPECT (KP-PUT J (KX-ROWS U P)) K)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A batch boundary moves all pending keys into the prior history.
+(defun KX-CLEAR (U)
+  (CONS (CAR U) (CONS (CAR (CDR U)) (QUOTE NIL))))
+
+(defthm KX-BOUNDARY
+  (EQUAL (KX-SEEN I (KX-CLEAR U) K (KX-ROWS U P))
+         (KX-SEEN I U K P))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The entry function J already occupies slot zero. Its batch is being
+; processed, so the pending keys are empty and J is in the history.
+(defthm KX-FIRST
+  (EQUAL (KX-SEEN (QUOTE 0)
+                  (CONS (QUOTE 1)
+                        (CONS (KC-PUT J (QUOTE 0) (QUOTE NIL)) (QUOTE (NIL))))
+                  K (CONS J (QUOTE NIL)))
+         (KX-EXPECT (CONS (QUOTE 0) (CONS J (QUOTE NIL))) K))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The reserved constant rows have no entries in the directory.
+(defthm KX-RESERVED
+  (IMPLIES
+   (IF (NOT (EQUAL K (QUOTE "nil"))) (NOT (EQUAL K (QUOTE "t"))) (QUOTE NIL))
+   (EQUAL (KX-SEEN (QUOTE 0) (QUOTE (2 NIL ("t" "nil"))) K (QUOTE NIL))
+          (KX-EXPECT (QUOTE (0 "t" "nil")) K)))
+  KEYWORD::RULE-CLASSES NIL)

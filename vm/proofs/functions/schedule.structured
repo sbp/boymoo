@@ -1,0 +1,137 @@
+(in-package "ACL2")
+
+(lemma kfi-more-names
+  (equal (kfi-names (kfi-record name n width code h))
+         (cons name (kfi-names h)))
+  :by (:open kfi-record kfi-names :then "consp-cons" car-cons cdr-cons))
+
+(lemma kfi-more-functions
+  (equal (kfi-table (kfi-record name n width code h))
+         (cons (kfi-function n width code) (kfi-table h)))
+  :by (:open kfi-record kfi-table :then "consp-cons" car-cons cdr-cons))
+
+(lemma kfi-consistency
+  (implies (and (equal p (kfi-names h))
+                (equal (kfi-load acc nil) (kfi-table h))
+                (ksi-section acc '(t)))
+           (equal (kfi-sync p acc h) t))
+  (assume names (equal p (kfi-names h)) image (equal (kfi-load acc nil) (kfi-table h))
+          ok (ksi-section acc '(t)))
+  (show (equal (kfi-sync p acc h) t) :by (:open kfi-sync :then names image ok)))
+
+(proof kfi-stable
+  (assume sync (kfi-sync p acc h) good (kfi-code code) ni (integerp n) wi (integerp width))
+  (have names (equal p (kfi-names h)) :by (sync kfi-sync))
+  (have image (equal (kfi-load acc nil) (kfi-table h)) :by (sync kfi-sync))
+  (have rows (ksi-section acc '(t)) :by (sync kfi-sync))
+  (abbrev ?a (kfi-write n width code acc) ?h (kfi-record name n width code h)
+          ?f (kfi-function n width code))
+  (have ids (equal (cons name p) (kfi-names ?h)) :by (kfi-more-names names))
+  (have vals (equal (kfi-load ?a nil) (kfi-table ?h))
+        :by (calc (kfi-load ?a nil)
+                  = (kfi-load-function good) (cons ?f (kfi-load acc nil))
+                  = image (cons ?f (kfi-table h))
+                  = kfi-more-functions (kfi-table ?h)))
+  (have typed (ksi-section ?a '(t)) :by (kfi-write-rows good ni wi rows))
+  (show (equal (kfi-sync (cons name p) ?a ?h) t)
+        :by (kfi-consistency ids vals typed)))
+
+(lemma kfi-at-call
+  (equal (kfi-match (ksg-call xs c w ps needed acc p) h) (kfi-sync p acc h))
+  :by (:open kfi-match ksg-call :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kfi-at-image
+  (equal (kfi-match (ksg-image pool packages count acc u p) h) (kfi-sync p acc h))
+  :by (:open kfi-match ksg-image :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kfi-stop
+  (equal (kfi-match nil h) t)
+  :by (:open kfi-match))
+
+(lemma kfi-synced
+  (implies (kfi-sync p acc h) (equal (kfi-sync p acc h) t))
+  (assume sync (kfi-sync p acc h))
+  (have names (equal p (kfi-names h)) :by (sync kfi-sync))
+  (have image (equal (kfi-load acc nil) (kfi-table h)) :by (sync kfi-sync))
+  (have rows (ksi-section acc '(t)) :by (sync kfi-sync))
+  (show (equal (kfi-sync p acc h) t) :by (kfi-consistency names image rows)))
+
+(lemma kfi-skip
+  (implies (equal (kfi-match s hist) t)
+           (equal (kfi-match (if refusal nil s) hist) t))
+  (assume good (equal (kfi-match s hist) t))
+  (cases
+    (case refusal
+      (show (equal (kfi-match (if refusal nil s) hist) t) :by kfi-stop))
+    (case (not refusal)
+      (show (equal (kfi-match (if refusal nil s) hist) t) :by good))))
+
+(lemma kfi-body-result
+  (implies (and (kfi-sync p acc h) (kfi-code code) (integerp n))
+           (equal
+            (kfi-match
+             (ksg-call xs c w ps used
+                       (kxs-rev code (cons (list "fn" n (mv-nth 0 (kc-shape code n needed)) (len code)) acc))
+                       (cons name p))
+             (kfi-record name n (mv-nth 0 (kc-shape code n needed)) code h))
+            t))
+  (assume sync (kfi-sync p acc h) good (kfi-code code) ni (integerp n))
+  (abbrev ?width (mv-nth 0 (kc-shape code n needed)) ?hist (kfi-record name n ?width code h)
+          ?out (kxs-rev code (cons (list "fn" n ?width (len code)) acc)))
+  (have wi (integerp ?width) :by (kfi-width good ni))
+  (calc (kfi-match (ksg-call xs c w ps used ?out (cons name p)) ?hist)
+        = kfi-at-call (kfi-sync (cons name p) ?out ?hist)
+        = (kfi-write kfi-header) (kfi-sync (cons name p) (kfi-write n ?width code acc) ?hist)
+        = (kfi-stable sync good ni wi) t))
+
+(lemma kfi-invocation
+  (implies (consp xs)
+           (equal (ksg-step xs c w ps needed acc depth p)
+                  (if (and (not acc) (ksg-ne (kfi-arity (car xs) w) 1))
+                      nil
+                    (ksg-call
+                     (cdr xs) (mv-nth 2 (kfi-lower (car xs) c w depth)) w ps
+                     (mv-nth 1 (kfi-shape (car xs) c w needed depth))
+                     (kxs-rev (kfi-body (car xs) c w depth)
+                              (cons (list "fn" (kfi-arity (car xs) w)
+                                          (mv-nth 0 (kfi-shape (car xs) c w needed depth))
+                                          (len (kfi-body (car xs) c w depth))) acc))
+                     (cons (car xs) p)))))
+  (assume ne (consp xs))
+  (abbrev ?name (car xs) ?n (kfi-arity ?name w) ?low (kfi-lower ?name c w depth)
+          ?code (kfi-body ?name c w depth) ?shape (kfi-shape ?name c w needed depth)
+          ?row (list "fn" ?n (mv-nth 0 ?shape) (len ?code)))
+  (show (equal (ksg-step xs c w ps needed acc depth p)
+               (if (and (not acc) (ksg-ne ?n 1)) nil
+                 (ksg-call (cdr xs) (mv-nth 2 ?low) w ps (mv-nth 1 ?shape)
+                           (kxs-rev ?code (cons ?row acc)) (cons ?name p))))
+        :by (:open ksg-step kfi-shape kfi-body kfi-lower kfi-arity kfi-def)))
+
+(proof kfi-step
+  (assume sync (kfi-sync p acc h) ok (kfi-ok xs c w depth))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p) ?h (kfi-add xs c w needed depth h)
+          ?g (equal (kfi-match ?s ?h) t))
+  (cases
+    (case (consp xs)
+      (assume ne (consp xs))
+      (abbrev ?name (car xs) ?n (kfi-arity ?name w) ?low (kfi-lower ?name c w depth)
+              ?code (kfi-body ?name c w depth) ?shape (kfi-shape ?name c w needed depth)
+              ?row (list "fn" ?n (mv-nth 0 ?shape) (len ?code))
+              ?next (ksg-call (cdr xs) (mv-nth 2 ?low) w ps (mv-nth 1 ?shape)
+                              (kxs-rev ?code (cons ?row acc)) (cons ?name p))
+              ?out (kfi-record ?name ?n (mv-nth 0 ?shape) ?code h))
+      (have good (kfi-code ?code) :by (ok kfi-ok))
+      (have ii (integerp (len (car (kfi-def ?name w)))) :by ksi-length-int)
+      (have ni (integerp ?n) :by (kfi-arity ii))
+      (have pass (equal (kfi-match ?next ?out) t)
+            :by (:open kfi-shape :then kfi-body-result sync good ni))
+      (have guard (equal (kfi-match (if (and (not acc) (ksg-ne ?n 1)) nil ?next) ?out) t)
+            :by (kfi-skip pass))
+      (show ?g :by (kfi-invocation ne kfi-add guard)))
+    (case (not (consp xs))
+      (have yes (equal (kfi-sync p acc h) t) :by (kfi-synced sync))
+      (cases
+        (case (caddr (cdr c))
+          (show ?g :by (:open ksg-step kfi-add :then kfi-at-call yes)))
+        (case (not (caddr (cdr c)))
+          (show ?g :by (:open ksg-step kfi-add :then kfi-at-image yes)))))))

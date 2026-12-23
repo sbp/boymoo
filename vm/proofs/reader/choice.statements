@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; A depth choice depends only on the syntax and the mode. Its value
+; outside the domain of KCS-VARS has no specified meaning.
+(defchoose KRU-DEPTH (D) (M X) (KCS-VARS D M X))
+
+(defun KC-TERM (X E H TAIL W C PC)
+  (KSC-RUN (KRU-DEPTH (QUOTE NIL) X) (QUOTE NIL) X E H TAIL W C PC))
+
+(defun KC-ARGS (XS E H W C PC)
+  (KSC-RUN (KRU-DEPTH (QUOTE T) XS) (QUOTE T) XS E H (QUOTE NIL) W C PC))
+
+(defthm KRU-TIGHT
+  (IMPLIES
+    (KCS-VARS D M X)
+    (EQUAL (KSC-RUN D M X E H TAIL W C PC)
+           (KSC-RUN (KRU-DEPTH M X) M X E H TAIL W C PC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-SINGLE
+  (IMPLIES (KCS-VARS D (QUOTE NIL) X)
+           (EQUAL (KSC-RUN D (QUOTE NIL) X E H TAIL W C PC)
+                  (KC-TERM X E H TAIL W C PC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-MANY
+  (IMPLIES (KCS-VARS D (QUOTE T) X)
+           (EQUAL (KSC-RUN D (QUOTE T) X E H (QUOTE NIL) W C PC)
+                  (KC-ARGS X E H W C PC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A schedule is sufficient if it covers a complete invocation of
+; every checked body and ends outside the pending states.
+(defun KRU-FINITE (N D Z)
+  (IF (KCS-CHECKS N Z D) (NOT (CONSP (CAR (KSG-RUN N Z D)))) (QUOTE NIL)))
+
+(defun KRU-VALID (R XS C W PS NEEDED ACC)
+  (KRU-FINITE (CAR R) (CAR (CDR R))
+              (KSG-CALL XS C W PS NEEDED ACC (CDR (CDR R)))))
+
+(defchoose KRU-BOUND (R) (XS C W PS NEEDED ACC)
+  (KRU-VALID R XS C W PS NEEDED ACC))
+
+(defun KC-FUNCTIONS (XS C W PS NEEDED ACC)
+  (KRD-FUNCTIONS
+    (CAR (KRU-BOUND XS C W PS NEEDED ACC))
+    (CAR (CDR (KRU-BOUND XS C W PS NEEDED ACC)))
+    XS C W PS NEEDED ACC))

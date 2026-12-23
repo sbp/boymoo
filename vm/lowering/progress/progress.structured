@@ -1,0 +1,218 @@
+(in-package "ACL2")
+
+(termination ksp-cover :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ksp-double :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ksp-ticks :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ksp-one
+  (implies (ksp-cover b y) (ksp-cover (cons nil b) (cons nil y)))
+  (assume ok (ksp-cover b y))
+  (have eq (equal (ksp-cover (cons nil b) (cons nil y)) (ksp-cover b y))
+    :by (:open ksp-cover :then cdr-cons "consp-cons"))
+  (show (ksp-cover (cons nil b) (cons nil y)) :by (eq ok)))
+
+(lemma ksp-unhead
+  (implies (consp k)
+           (equal (ksp-cover n (cons nil (cdr k))) (ksp-cover n k)))
+  (assume pair (consp k))
+  (abbrev ?g (equal (ksp-cover n (cons nil (cdr k))) (ksp-cover n k)))
+  (cases
+    (case (consp n)
+      (show ?g :by (:open ksp-cover :then "consp-cons" cdr-cons pair)))
+    (case (not (consp n)) (show ?g :by ksp-cover))))
+
+(lemma ksp-more
+  (implies (ksp-cover n k) (ksp-cover n (cons nil k)))
+  (induct (ksp-cover n k) :measure (acl2-count n)
+    (case (and (consp n) (not (consp k)))
+      (assume ok (ksp-cover n k))
+      (have bad (not (ksp-cover n k)) :by (ksp-cover not))
+      (show (ksp-cover n (cons nil k)) :by (:prop bad ok)))
+    (case (not (consp n))
+      (show (ksp-cover n (cons nil k)) :by (calc (ksp-cover n (cons nil k)) = ksp-cover t)))
+    (case (and (consp n) (consp k))
+      (assume ok (ksp-cover n k)
+              ih (implies (ksp-cover (cdr n) (cdr k))
+                          (ksp-cover (cdr n) (cons nil (cdr k)))))
+      (assume live (and (consp n) (consp k)))
+      (have pair (consp k) :by (:prop live))
+      (have yes (consp n) :by (:prop live))
+      (have rest (ksp-cover (cdr n) (cdr k)) :by (ok ksp-cover pair yes))
+      (have extra (ksp-cover (cdr n) (cons nil (cdr k))) :by (ih rest))
+      (abbrev ?g (ksp-cover n (cons nil k)))
+      (have tail (ksp-cover (cdr n) k) :by (extra ksp-unhead pair))
+      (have eq (equal ?g (ksp-cover (cdr n) k)) :by (:open ksp-cover :then yes "consp-cons" cdr-cons))
+      (show ?g :by (eq tail)))))
+
+(lemma ksp-low
+  (implies (ksp-cover b (ksp-double p))
+           (ksp-cover b (ksp-limit xs c p)))
+  (assume ok (ksp-cover b (ksp-double p)))
+  (abbrev ?d (ksp-double p) ?g (ksp-cover b (ksp-limit xs c p)))
+  (have a (ksp-cover b (cons nil ?d)) :by (ksp-more ok))
+  (have z (ksp-cover b (cons nil (cons nil ?d))) :by (ksp-more a))
+  (cases
+    (case (consp xs) (show ?g :by (ksp-limit a)))
+    (case (not (consp xs))
+      (cases
+        (case (cadddr c) (show ?g :by (ksp-limit ok)))
+        (case (not (cadddr c)) (show ?g :by (ksp-limit z)))))))
+
+(lemma ksp-high
+  (implies (ksp-cover b (ksp-limit xs c p))
+           (ksp-cover b (cons nil (cons nil (ksp-double p)))))
+  (assume ok (ksp-cover b (ksp-limit xs c p)))
+  (abbrev ?d (ksp-double p) ?g (ksp-cover b (cons nil (cons nil ?d))))
+  (cases
+    (case (consp xs)
+      (have a (ksp-cover b (cons nil ?d)) :by (ok ksp-limit))
+      (show ?g :by (ksp-more a)))
+    (case (not (consp xs))
+      (cases
+        (case (cadddr c)
+          (have a (ksp-cover b ?d) :by (ok ksp-limit))
+          (have z (ksp-cover b (cons nil ?d)) :by (ksp-more a))
+          (show ?g :by (ksp-more z)))
+        (case (not (cadddr c)) (show ?g :by (ksp-limit ok)))))))
+
+(lemma ksp-call
+  (equal (ksp-bound b (ksg-call xs c w ps needed acc p))
+         (ksp-cover b (ksp-limit xs c p)))
+  :by (:open ksp-bound ksg-call :then car-cons cdr-cons "consp-cons" :repeat))
+
+(define ksp-ok (b s) (if (ksp-bound b s) t nil))
+
+(lemma ksp-body
+  (implies (ksp-cover b (cons nil (ksp-double p)))
+           (equal (ksp-ok (cons nil b)
+                          (ksg-call xs c w ps needed acc (cons j p))) t))
+  (assume ok (ksp-cover b (cons nil (ksp-double p))))
+  (abbrev ?x (cons nil b) ?p (cons j p) ?s (ksg-call xs c w ps needed acc ?p))
+  (have base (ksp-cover ?x (cons nil (cons nil (ksp-double p)))) :by (ksp-one ok))
+  (have two (equal (ksp-double ?p) (cons nil (cons nil (ksp-double p))))
+    :by (:open ksp-double :then "consp-cons" cdr-cons))
+  (have done (ksp-cover ?x (ksp-double ?p)) :by (two base))
+  (have enough (ksp-cover ?x (ksp-limit xs c ?p)) :by (ksp-low done))
+  (show (equal (ksp-ok ?x ?s) t) :by (:open ksp-ok :then ksp-call enough)))
+
+(lemma ksp-reload
+  (implies (ksp-cover b (ksp-double p))
+           (equal (ksp-ok (cons nil b)
+                          (ksg-call xs (cons pool (list a q)) w ps needed acc p)) t))
+  (assume ok (ksp-cover b (ksp-double p)))
+  (abbrev ?d (ksp-double p) ?x (cons nil b) ?c (cons pool (list a q))
+          ?s (ksg-call xs ?c w ps needed acc p) ?g (equal (ksp-ok ?x ?s) t))
+  (have one (ksp-cover ?x (cons nil ?d)) :by (ksp-one ok))
+  (have two (ksp-cover ?x (cons nil (cons nil ?d))) :by (ksp-more one))
+  (cases
+    (case (consp xs) (show ?g :by (:open ksp-ok :then ksp-call ksp-limit one)))
+    (case (not (consp xs))
+      (show ?g :by (:open ksp-ok :then ksp-call ksp-limit car-cons cdr-cons two :repeat)))))
+
+(lemma ksp-skip
+  (implies (equal (ksp-ok b s) t)
+           (equal (ksp-ok b (if test nil s)) t))
+  (assume ok (equal (ksp-ok b s) t))
+  (abbrev ?g (equal (ksp-ok b (if test nil s)) t))
+  (cases
+    (case test (show ?g :by (ksp-ok ksp-bound)))
+    (case (not test) (show ?g :by ok))))
+
+(lemma ksp-once
+  (implies (ksp-cover b (cons nil (ksp-double p)))
+           (equal (ksp-ok (cons nil b)
+                          (if test nil (ksg-call xs c w ps needed acc (cons j p)))) t))
+  (assume ok (ksp-cover b (cons nil (ksp-double p))))
+  (abbrev ?s (ksg-call xs c w ps needed acc (cons j p)) ?b (cons nil b))
+  (have good (equal (ksp-ok ?b ?s) t) :by (ok ksp-body))
+  (show (equal (ksp-ok ?b (if test nil ?s)) t) :by (ksp-skip good)))
+
+(lemma ksp-end
+  (equal (ksp-ok b (ksg-image pool packages count acc u p)) t)
+  :by (:open ksp-ok ksp-bound ksg-image :then car-cons cdr-cons "consp-cons" :repeat))
+
+(lemma ksp-passed
+  (implies (equal (ksp-ok b s) t) (ksp-bound b s))
+  (assume ok (equal (ksp-ok b s) t))
+  (cases
+    (case (ksp-bound b s) (show (ksp-bound b s) :by (:prop)))
+    (case (not (ksp-bound b s))
+      (have no (not (equal (ksp-ok b s) t))
+        :by (calc (not (equal (ksp-ok b s) t)) = (ksp-ok not) t))
+      (show (ksp-bound b s) :by (:prop ok no)))))
+
+(proof ksp-step
+  (assume ok (ksp-cover b (ksp-limit xs c p)))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p) ?b (cons nil b)
+          ?g (equal (ksp-ok ?b ?s) t))
+  (cases
+    (case (consp xs)
+      (assume ready (consp xs))
+      (have base (ksp-cover b (cons nil (ksp-double p))) :by (ok ksp-limit))
+      (have valid ?g :by (:open ksg-step :then ksp-once base ready))
+      (show (ksp-bound ?b ?s) :by (valid ksp-passed)))
+    (case (not (consp xs))
+      (cases
+        (case (cadddr c)
+          (have base (ksp-cover b (ksp-double p)) :by (ok ksp-limit))
+          (have valid ?g :by (:open ksg-step :then ksp-reload base))
+          (show (ksp-bound ?b ?s) :by (valid ksp-passed)))
+        (case (not (cadddr c))
+          (have valid ?g :by (:open ksg-step :then ksp-end))
+          (show (ksp-bound ?b ?s) :by (valid ksp-passed)))))))
+
+(proof ksp-advance
+  (assume ok (ksp-bound b s))
+  (abbrev ?g (ksp-bound (cons nil b) (ksg-advance s depth)))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (have base (ksp-cover b (ksp-limit (caar s) (cdar s) (cadr s)))
+        :by (ksp-bound ok active))
+      (abbrev ?step (ksg-step (caar s) (cdar s) (caddr s) (cadddr s)
+                               (car (cddddr s)) (cdr (cddddr s)) depth (cadr s)))
+      (have next (ksp-bound (cons nil b) ?step) :by (ksp-step base))
+      (show ?g :by (next ksg-advance active)))
+    (case (not (consp (car s)))
+      (show ?g :by (calc ?g = (ksg-advance ksp-bound) t)))))
+
+(termination ksp-walk :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof ksp-run
+  (induct (ksp-walk n s depth b) :measure (acl2-count n)
+    (case (not (consp n))
+      (assume ok (ksp-bound b s))
+      (show (ksp-bound (ksp-ticks n b) (ksg-run n s depth)) :by (ksg-run ksp-ticks ok)))
+    (case (consp n)
+      (assume ok (ksp-bound b s)
+              ih (implies (ksp-bound (cons nil b) (ksg-advance s depth))
+                          (ksp-bound (ksp-ticks (cdr n) (cons nil b))
+                                     (ksg-run (cdr n) (ksg-advance s depth) depth))))
+      (have valid (ksp-bound (cons nil b) (ksg-advance s depth)) :by (ksp-advance ok))
+      (have done (ksp-bound (ksp-ticks (cdr n) (cons nil b))
+                            (ksg-run (cdr n) (ksg-advance s depth) depth))
+        :by (valid ih))
+      (show (ksp-bound (ksp-ticks n b) (ksg-run n s depth)) :by (ksg-run ksp-ticks done)))))
+
+(lemma ksp-start
+  (ksp-bound (quote (nil)) (ksg-start j w ps))
+  (have units (equal (quote (nil)) (cons nil nil)) :by (calc (quote (nil)) = (:eval) (cons nil nil)))
+  (have done (ksp-cover nil nil) :by (calc (ksp-cover nil nil) = (:eval) t))
+  (have one (ksp-cover (cons nil nil) (cons nil nil)) :by (ksp-one done))
+  (abbrev ?g (ksp-bound (quote (nil)) (ksg-start j w ps)))
+  (have base (equal ?g (ksp-cover (cons nil nil) (cons nil nil)))
+    :by (:open ksg-start :then ksp-call ksp-limit ksp-double "consp-cons" units :repeat))
+  (show ?g :by (calc ?g = base (ksp-cover (cons nil nil) (cons nil nil)) = (:eval) t)))
+
+(proof ksp-progress
+  (abbrev ?b (ksp-ticks n (quote (nil))) ?r (ksg-run n (ksg-start j w ps) depth))
+  (assume same (equal s ?r) active (consp (car s)))
+  (have reached (ksp-bound ?b ?r) :by (ksp-run ksp-start))
+  (have ok (ksp-bound ?b s) :by (same reached))
+  (have here (ksp-cover ?b (ksp-limit (caar s) (cdar s) (cadr s))) :by (ok ksp-bound active))
+  (show (ksp-cover ?b (cons nil (cons nil (ksp-double (cadr s)))))
+    :by (:prop here (:instance ksp-high (b ?b) (xs (caar s)) (c (cdar s)) (p (cadr s))))))

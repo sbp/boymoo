@@ -1,0 +1,54 @@
+(in-package "ACL2")
+
+; Resolve forward targets to tails of the instruction list. Retain the
+; numeric index when the target is at or before the current instruction.
+(defun KD-SUFFIX (N XS)
+  (IF (ZP N) XS (KD-SUFFIX (BINARY-+ (QUOTE -1) N) (CDR XS))))
+
+(defun KD-TARGET (TARGET PC CODE)
+  (IF (< PC TARGET)
+      (KD-SUFFIX (BINARY-+ TARGET (UNARY-- (BINARY-+ (QUOTE 1) PC))) CODE)
+    TARGET))
+
+(defun KD-JUMP (TARGET FN)
+  (IF (INTEGERP TARGET) (KD-SUFFIX TARGET (CDR FN)) TARGET))
+
+; A valid program counter identifies an instruction in the function.
+(defthm KD-SUFFIX-EXACT
+  (IMPLIES (CONSP (KB-ADVANCE C N))
+           (EQUAL (KD-SUFFIX (LEN N) C) (KB-ADVANCE C N)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The compiler's program counter has a list for each part of the
+; sum. Its numeric difference from the fall-through is LEN N.
+(defthm KD-DISPLACEMENT
+  (EQUAL (BINARY-+ (LEN (KB-PC P N)) (UNARY-- (BINARY-+ (QUOTE 1) (LEN P))))
+         (LEN N))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A jump to an instruction already reached starts at the function entry.
+(defthm KD-BACKWARD
+  (IMPLIES (IF (NOT (< PC (LEN N))) (CONSP (KB-ADVANCE (CDR FN) N)) (QUOTE NIL))
+           (EQUAL (KD-JUMP (KD-TARGET (LEN N) PC CODE) FN)
+                  (KB-ADVANCE (CDR FN) N)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Decoding the compiler's target and taking the jump select the
+; instruction tail at its absolute index.
+(defthm KD-ABSOLUTE
+  (IMPLIES (CONSP (KB-ADVANCE REST N))
+           (EQUAL (KD-JUMP (KD-TARGET (LEN (KB-PC P N)) (LEN P) REST)
+                           (CONS SIZE (KS-JOIN P (CONS I REST))))
+                  (KB-ADVANCE (KS-JOIN P (CONS I REST)) (KB-PC P N))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Taking that jump after the instruction's register update gives
+; the same result as executing the instruction and its continuation.
+(defthm KD-BRANCH-RUN
+  (IMPLIES (CONSP (KB-ADVANCE REST (KB-SKIP I B E)))
+           (EQUAL (KB-RUN
+                   (KD-JUMP (KD-TARGET (LEN (KB-PC P (KB-SKIP I B E))) (LEN P) REST)
+                            (CONS SIZE (KS-JOIN P (CONS I REST))))
+                   (KB-ALTER I B E O) E O)
+                  (KB-RUN (CONS I REST) B E O)))
+  KEYWORD::RULE-CLASSES NIL)

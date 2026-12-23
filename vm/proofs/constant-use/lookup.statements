@@ -1,0 +1,58 @@
+(in-package "ACL2")
+
+; P is the final pool. The quoted datum can occur before any later
+; additions made by other arguments, functions and package imports.
+(defun KCP-INDEX (X C)
+  (MV-NTH (QUOTE 0) (KC-CONSTANT X (CAR C))))
+
+(defun KCP-LATER (X C V S)
+  (KCV-AFTER (KCP-POOL (CDR (KLN-LITERAL X C)) V) S))
+
+(defthm KCP-STORED
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V)
+        (IF (KCX-LEXICAL X (QUOTE NIL)) (KCP-LATER X C V S) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCV-MATCH (KCV-VALUE X (QUOTE NIL) V) (KCP-INDEX X C) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-LITERAL
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V)
+        (IF (KCX-LEXICAL X (QUOTE NIL))
+            (IF (KCP-LATER X C V S) (KCP-ENV N S) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KLV-LITERAL (KLN-LITERAL X C) N))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-VALUE
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V)
+        (IF (KCX-LEXICAL X (QUOTE NIL))
+            (IF (KCP-LATER X C V (KCV-POOL P V))
+                (IF (KCV-GOOD P V) (KCP-REGISTERS R) (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KLR-READ (CAR (KLN-LITERAL X C)) (BINARY-APPEND R (KCV-STORE P V)))
+           (KCV-VALUE X (QUOTE NIL) V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-LOOKUP
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V)
+        (IF (KCX-LEXICAL X (QUOTE NIL))
+            (IF (KCP-LATER X C V (KCV-POOL P V))
+                (IF (KCV-GOOD P V)
+                    (IF (KCP-REGISTERS R)
+                        (IF (KCP-ENV N (KCV-POOL P V)) (KLR-SAFE N H) (QUOTE NIL))
+                      (QUOTE NIL))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KS-FIND (CAR (KLN-LITERAL X C))
+                    (KLR-ENV N (BINARY-APPEND R (KCV-STORE P V))))
+           (KCV-VALUE X (QUOTE NIL) V)))
+  KEYWORD::RULE-CLASSES NIL)

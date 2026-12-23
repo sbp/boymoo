@@ -1,0 +1,66 @@
+(in-package "ACL2")
+
+(lemma kfa-pair
+  (equal (kfa-gen (klg-pair r s)) (kz-append (kfa-gen r) (kfa-gen s)))
+  (calc (kfa-gen (klg-pair r s))
+        = (kfa-gen klg-pair klc-c-result) (kfa-code (kz-append (klc-c r) (klc-c s)))
+        = (:rewrite kfa-append) (kz-append (kfa-code (klc-c r)) (kfa-code (klc-c s)))
+        = kfa-gen (kz-append (kfa-gen r) (kfa-gen s))))
+
+(proof kfa-slots
+  (induct (kcs-slots x n h pc v)
+    (case (not (consp x))
+      (show (equal (len (klc-s (klg-gen t x n h nil pc))) (len (krx-lift t x s)))
+            :by (klg-gen klc-s-result krx-lift)))
+    (case (consp x)
+      (assume ih
+        (equal (len (klc-s (klg-gen t (cdr x) n (klg-next (klg-gen nil (car x) n h nil pc) h)
+                                    nil (klc-end (klg-gen nil (car x) n h nil pc) pc))))
+               (len (krx-lift t (cdr x) s))))
+      (abbrev ?r (klg-gen nil (car x) n h nil pc)
+              ?q (klg-gen t (cdr x) n (klg-next ?r h) nil (klc-end ?r pc)))
+      (calc (len (klc-s (klg-gen t x n h nil pc)))
+            = klg-gen (len (klc-s (klg-pair ?r ?q)))
+            = (klg-pair klc-s-result) (len (cons (klc-s ?r) (klc-s ?q)))
+            = ksi-len-cons (+ 1 (len (klc-s ?q)))
+            = ih (+ 1 (len (krx-lift t (cdr x) s)))
+            = ksi-len-cons (len (cons (krx-lift nil (car x) s) (krx-lift t (cdr x) s)))
+            = krx-lift (len (krx-lift t x s))))))
+
+(proof kfa-arguments
+  (abbrev ?a (klc-s (klg-gen t x n h nil pc)) ?b (krx-lift t x s))
+  (have eq (equal (len ?a) (len ?b)) :by kfa-slots)
+  (show (equal (kfa-site f ?a) (kfa-site f ?b)) :by (kfa-site eq)))
+
+(lemma kfa-terms-apply
+  (equal (kfa-terms nil (krx-apply f a))
+         (kz-append (kfa-terms t a) (kfa-site f a)))
+  :by (kfa-terms krx-apply-pair krx-plain-apply krx-apply-not-test krx-apply-not-lambda
+                 krx-apply-args krx-apply-head cdr-cons))
+
+(lemma kfa-terms-bind
+  (equal (kfa-terms nil (klw-bind v b a))
+         (kz-append (kfa-terms t a) (kfa-terms nil b)))
+  :by (kfa-terms klw-bind-pair krx-plain-bind klw-no-test klw-is-bind
+                 klw-bind-args klw-bind-body))
+
+(lemma kfa-terms-test
+  (equal (kfa-terms nil (klw-test a y z))
+         (kz-append (kfa-terms nil a) (kz-append (kfa-terms nil y) (kfa-terms nil z))))
+  :by (kfa-terms klw-test-pair krx-plain-test klw-is-test
+                 klw-test-input klw-test-yes klw-test-no))
+
+(lemma kfa-terms-list
+  (equal (kfa-terms t (cons x xs))
+         (kz-append (kfa-terms nil x) (kfa-terms t xs)))
+  :by (kfa-terms "consp-cons" car-cons cdr-cons))
+
+(lemma kfa-terms-leaf
+  (implies (not (consp x)) (equal (kfa-terms nil (krx-leaf x s)) nil))
+  (assume atom (not (consp x)))
+  (cases
+    (case (acl2-numberp x)
+      (show (equal (kfa-terms nil (krx-leaf x s)) nil)
+            :by (:open krx-leaf krx-quote kfa-terms krx-quoted :then "consp-cons" car-cons :repeat)))
+    (case (not (acl2-numberp x))
+      (show (equal (kfa-terms nil (krx-leaf x s)) nil) :by (krx-leaf kfa-terms atom)))))

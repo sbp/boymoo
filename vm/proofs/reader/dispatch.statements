@@ -1,0 +1,93 @@
+(in-package "ACL2")
+
+; The compiler asks its reader for a world, packages and entry.
+(defun KRC-READ (S)
+  (KC-EVENTS S (QUOTE 0) (QUOTE NIL) (QUOTE NIL)
+             (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+(defun KRC-WORLD (S) (CAR (KRC-READ S)))
+
+; The source side uses only the forms. Its query K can be arbitrary.
+(defun KRC-QUERY (K W)
+  (KRE-RESULT K (KRT-NODES W) (QUOTE NIL) (QUOTE NIL)
+              (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+(defun KRC-LINKS (W)
+  (CDR (CAR (KRC-QUERY (QUOTE NIL) W))))
+(defun KRC-PACKAGES (W)
+  (CAR (CDR (KRC-QUERY (QUOTE NIL) W))))
+(defun KRC-ENTRY (W)
+  (CAR (CDR (CDR (KRC-QUERY (QUOTE NIL) W)))))
+(defun KRC-BODY (K W) (CAR (CAR (KRC-QUERY K W))))
+(defun KRC-VALID (S W)
+  (KRG-DOCUMENT W S (QUOTE 0) (QUOTE NIL) (QUOTE NIL)))
+
+(defthm KRC-GET
+  (IMPLIES (KRC-VALID S W)
+           (EQUAL (KC-GET K (CAR (KRC-WORLD S))) (KRC-BODY K W)))
+  KEYWORD::RULE-CLASSES NIL)
+(defthm KRC-ATTACHMENTS
+  (IMPLIES (KRC-VALID S W)
+           (EQUAL (CDR (KRC-WORLD S)) (KRC-LINKS W)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KRC-WALK (P NAME W)
+  (KZ-WALK P NAME (KRC-LINKS W)))
+(defun KRC-TARGET (P NAME W)
+  (CAR (KRC-WALK P NAME W)))
+
+(defthm KRC-ALIAS
+  (IMPLIES (IF (KRC-VALID S W) (KRC-WALK P NAME W) (QUOTE NIL))
+           (EQUAL (KC-TARGET NAME (CDR (KRC-WORLD S))) (KRC-TARGET P NAME W)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRC-LAUNCH
+  (IMPLIES
+    (IF (KRC-VALID S W) (KRC-WALK P (KRC-ENTRY W) W) (QUOTE NIL))
+    (EQUAL (KRC-MAIN S)
+           (KSG-START (KRC-TARGET P (KRC-ENTRY W) W) (KRC-WORLD S) (KRC-PACKAGES W))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Emit a call from source observations. A primitive takes precedence
+; over any body. Only a defined, nonprimitive callee gets a queue slot.
+(defun KRC-EMIT (F XS H TAIL W C)
+  (IF (KC-OP F)
+      (CONS H (CONS (KZ-APPEND (KC-PRIMITIVE (KC-OP F) H XS)
+                               (KC-RETURN H TAIL))
+                    (CONS C (QUOTE NIL))))
+    (IF (KRC-BODY F W)
+        (CONS H
+          (CONS
+            (CONS (KZ-ROW (MV-NTH (QUOTE 0) (KC-ID F (CDR C))) H TAIL XS)
+                  (QUOTE NIL))
+            (CONS (CONS (CAR C) (MV-NTH (QUOTE 1) (KC-ID F (CDR C)))) (QUOTE NIL))))
+      (CONS (QUOTE -1) (CONS (QUOTE (("trap"))) (CONS C (QUOTE NIL)))))))
+
+(defthm KRC-CALL
+  (IMPLIES
+    (IF (KRC-VALID S W) (KRC-WALK P NAME W) (QUOTE NIL))
+    (EQUAL (KC-CALL NAME XS H TAIL (KRC-WORLD S) C)
+           (KRC-EMIT (KRC-TARGET P NAME W) XS H TAIL W C)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Observe the numeric operand and the directory at an arbitrary key.
+; P is an attachment path. OLD is the reversed list of scheduled names.
+(defthm KRC-TRANSFER
+  (IMPLIES
+    (IF (KRC-VALID S W)
+        (IF (KRC-WALK P NAME W)
+            (IF (EQUAL (KRC-TARGET P NAME W) F)
+                (IF (NOT (KC-OP F))
+                    (IF (KRC-BODY F W)
+                        (IF (EQUAL (CAR (CDR C)) (LEN (KX-ROWS (CDR C) OLD)))
+                            (IF (EQUAL (KX-FIND F (CDR C)) (KQ-SLOT F (KX-ROWS (CDR C) OLD)))
+                                (EQUAL (KX-FIND K (CDR C)) (KQ-SLOT K (KX-ROWS (CDR C) OLD)))
+                              (QUOTE NIL))
+                          (QUOTE NIL))
+                      (QUOTE NIL))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KZ-VIEW (KC-CALL NAME XS H TAIL (KRC-WORLD S) C) TAIL K OLD)
+           (KZ-WRAP (KX-EXPECT (KP-PUT F (KX-ROWS (CDR C) OLD)) K)
+                    H TAIL XS (CAR C))))
+  KEYWORD::RULE-CLASSES NIL)

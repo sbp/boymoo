@@ -1,0 +1,61 @@
+(in-package "ACL2")
+
+(lemma kjo-choice
+  (implies (consp (khm-run l 0 (cons x nil) text v q))
+           (consp (khm-run (kjo-order text x v q) 0 (cons x nil) text v q)))
+  (assume ok (consp (khm-run l 0 (cons x nil) text v q)))
+  (show (consp (khm-run (kjo-order text x v q) 0 (cons x nil) text v q))
+    :by (:prop ok kjo-order)))
+
+(lemma kjo-status-same
+  (implies (consp a) (equal (kjo-status a d) (kjo-status a e)))
+  (assume pair (consp a))
+  (show (equal (kjo-status a d) (kjo-status a e)) :by (kjo-status pair)))
+
+(proof kjo-returned
+  (abbrev ?b (cons x nil) ?p (kjo-order text x v q) ?z (kjo-failed text x v q)
+          ?a (khm-run l 0 ?b text v q) ?u (khm-run ?p 0 ?b text v q)
+          ?r (khf-explain (car ?z) (cdr ?z) 0 ?b text v q))
+  (assume ok (consp ?a))
+  (have ready (consp ?u) :by ((:instance kjo-choice (l l)) ok))
+  (have same (equal ?u ?a) :by (kjo-determinate ready ok))
+  (calc (kjo-behavior text x v q)
+        = kjo-behavior (kjo-status ?u ?r)
+        = same (kjo-status ?a ?r)
+        = (kjo-status-same ok) (kjo-status ?a d)))
+
+(lemma kjo-failed-choice
+  (implies (consp (khf-explain l n 0 (cons x nil) text v q))
+           (consp (khf-explain (car (kjo-failed text x v q)) (cdr (kjo-failed text x v q))
+                               0 (cons x nil) text v q)))
+  (assume ok (consp (khf-explain l n 0 (cons x nil) text v q)))
+  (abbrev ?z (kjo-failed text x v q) ?b (cons x nil))
+  (have pair (consp (khf-explain (car (cons l n)) (cdr (cons l n)) 0 ?b text v q))
+    :by (car-cons cdr-cons ok))
+  (show (consp (khf-explain (car ?z) (cdr ?z) 0 ?b text v q))
+    :by (:prop pair (:instance kjo-failed (z (cons l n)) (text text) (x x) (v v) (q q)))))
+
+(lemma kjo-no-run
+  (implies (consp (khf-explain l n 0 (cons x nil) text v q))
+           (not (consp (khm-run j 0 (cons x nil) text v q))))
+  (assume ok (consp (khf-explain l n 0 (cons x nil) text v q)))
+  (abbrev ?a (khm-run j 0 (cons x nil) text v q) ?d (khf-explain l n 0 (cons x nil) text v q))
+  (cases
+    (case (consp ?a)
+      (assume pair (consp ?a))
+      (have num (acl2-numberp 0) :by (calc (acl2-numberp 0) = (:eval) t))
+      (have eq (equal ?d nil) :by (:prop num pair (:instance kjo-exclude
+         (l j) (j l) (n n) (f 0) (b (cons x nil)) (text text) (v v) (q q))))
+      (have no (not (consp ?d)) :by (calc (not (consp ?d)) = (eq not) t))
+      (show (not (consp ?a)) :by (:prop ok no)))
+    (case (not (consp ?a)) (show (not (consp ?a)) :by (:prop)))))
+
+(proof kjo-refused
+  (abbrev ?b (cons x nil) ?p (kjo-order text x v q) ?z (kjo-failed text x v q)
+          ?a (khm-run ?p 0 ?b text v q) ?r (khf-explain (car ?z) (cdr ?z) 0 ?b text v q))
+  (assume ok (consp (khf-explain l n 0 ?b text v q)))
+  (have path (consp ?r) :by ((:instance kjo-failed-choice (l l) (n n)) ok))
+  (have none (not (consp ?a)) :by ((:instance kjo-no-run (l l) (n n)) ok))
+  (calc (kjo-behavior text x v q)
+        = kjo-behavior (kjo-status ?a ?r)
+        = (kjo-status none path) (cons nil nil)))

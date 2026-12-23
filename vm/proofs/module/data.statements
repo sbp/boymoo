@@ -1,0 +1,45 @@
+(in-package "ACL2")
+
+; V resolves symbols, Q supplies primitive answers and A records
+; the resolved terms and their source entry environments.
+(defun KHM-POOL (POOL PACKAGES V)
+  (KCV-POOL (KSI-FINAL POOL PACKAGES) V))
+
+(defun KHM-VALUES (POOL PACKAGES V)
+  (KCP-VALUES (KHM-POOL POOL PACKAGES V)))
+
+(defun KHM-STORE (TEXT V)
+  (KCV-MAP (KCV-LINES (CAR (CDR (KSI-READ-IMAGE TEXT))) V)))
+
+(defun KHM-PRIMS (A Q)
+  (IF (KLG-TABLE Q)
+      (IF (KTO-PRIMS Q (KHB-SOURCE A)) (EQUAL (KS-JOIN Q (QUOTE NIL)) Q) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KHM-READY (A POOL PACKAGES V Q)
+  (IF (KFP-LEXICAL PACKAGES)
+      (IF (KCV-GOOD POOL V)
+          (IF (KCP-DIRECTORY A V (KHM-POOL POOL PACKAGES V))
+              (KHM-PRIMS A Q)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KHM-ENTRY
+  (IMPLIES
+   (KHM-READY A POOL PACKAGES V Q)
+   (KHD-READY A (KHM-VALUES POOL PACKAGES V)
+              (KCV-STORE (KSI-FINAL POOL PACKAGES) V) Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHM-LOAD
+  (IMPLIES
+   (IF (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH)
+              (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+       (IF (KFI-STEPS N (KSG-START J W PS) DEPTH)
+           (KFI-DATA POOL PACKAGES)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHM-STORE (KC-IMAGE POOL PACKAGES COUNT ACC) V)
+          (KCV-STORE (KSI-FINAL POOL PACKAGES) V)))
+  KEYWORD::RULE-CLASSES NIL)

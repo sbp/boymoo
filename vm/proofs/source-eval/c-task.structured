@@ -1,0 +1,297 @@
+(in-package "ACL2")
+
+(lemma krx-task-ask
+  (equal (kue-ask (cons m (cons x e))) (equal m 'call))
+  :by (kue-ask car-cons))
+
+(lemma krx-task-x (equal (kue-x (cons m (cons x e))) x) :by (kue-x car-cons cdr-cons))
+(lemma krx-task-e (equal (kue-e (cons m (cons x e))) e) :by (kue-e cdr-cons))
+
+(lemma krx-view-tag
+  (equal (car (krx-view z s)) (car z))
+  (cases
+    (case (kue-ask z) (show (equal (car (krx-view z s)) (car z)) :by krx-view))
+    (case (not (kue-ask z)) (show (equal (car (krx-view z s)) (car z)) :by (krx-view car-cons)))))
+
+(lemma krx-load-tag
+  (equal (car (krx-load z s)) (car z))
+  (cases
+    (case (kue-ask z) (show (equal (car (krx-load z s)) (car z)) :by krx-load))
+    (case (not (kue-ask z)) (show (equal (car (krx-load z s)) (car z)) :by (krx-load car-cons)))))
+
+(lemma krx-view-ask
+  (equal (kue-ask (krx-view z s)) (kue-ask z)) :by (kue-ask krx-view-tag))
+
+(lemma krx-load-ask
+  (equal (kue-ask (krx-load z s)) (kue-ask z)) :by (kue-ask krx-load-tag))
+
+(lemma krx-view-x
+  (implies (not (kue-ask z))
+           (equal (kue-x (krx-view z s)) (krx-lift (car z) (kue-x z) s)))
+  (assume plain (not (kue-ask z)))
+  (show (equal (kue-x (krx-view z s)) (krx-lift (car z) (kue-x z) s))
+    :by (krx-view plain krx-task-x)))
+
+(lemma krx-load-x
+  (equal (kue-x (krx-load z s)) (kue-x z))
+  (abbrev ?g (equal (kue-x (krx-load z s)) (kue-x z)))
+  (cases
+    (case (kue-ask z) (show ?g :by krx-load))
+    (case (not (kue-ask z)) (show ?g :by (krx-load krx-task-x)))))
+
+(lemma krx-view-e
+  (equal (kue-e (krx-view z s)) (kue-e z))
+  (abbrev ?g (equal (kue-e (krx-view z s)) (kue-e z)))
+  (cases
+    (case (kue-ask z) (show ?g :by krx-view))
+    (case (not (kue-ask z)) (show ?g :by (krx-view krx-task-e)))))
+
+(lemma krx-load-e
+  (implies (not (kue-ask z))
+           (equal (kue-e (krx-load z s)) (ks-join (kue-e z) (kcv-map s))))
+  (assume plain (not (kue-ask z)))
+  (show (equal (kue-e (krx-load z s)) (ks-join (kue-e z) (kcv-map s)))
+    :by (krx-load plain krx-task-e)))
+
+(proof krx-load-split
+  :by (kue-split krx-load-ask krx-load-x))
+
+(lemma krx-apply-pair
+  (consp (krx-apply f a))
+  (have ok (consp (cons (cons 'call f) a)) :by "consp-cons")
+  (show (consp (krx-apply f a)) :by (ok krx-apply)))
+
+(lemma krx-apply-not-test
+  (not (kdf-testp (krx-apply f a)))
+  (have neq (not (equal (cons 'call f) 'if)) :by klw-distinct)
+  (show (not (kdf-testp (krx-apply f a)))
+    :by (calc (not (kdf-testp (krx-apply f a))) = (krx-apply kdf-testp "consp-cons" car-cons neq not) t)))
+
+(lemma krx-apply-not-lambda
+  (not (kdf-lambdap (krx-apply f a)))
+  (show (not (kdf-lambdap (krx-apply f a)))
+    :by (calc (not (kdf-lambdap (krx-apply f a)))
+              = (krx-apply kdf-lambdap "consp-cons" car-cons not) t)))
+
+(lemma krx-no-quote
+  (not (equal (cons x y) 'quote))
+  (cases
+    (case (equal (cons x y) 'quote)
+      (assume eq (equal (cons x y) 'quote))
+      (have yes (consp (cons x y)) :by "consp-cons")
+      (have no (not (consp (cons x y)))
+        :by (calc (not (consp (cons x y))) = eq (not (consp 'quote)) = (:eval) t))
+      (show (not (equal (cons x y) 'quote)) :by (:prop yes no)))
+    (case (not (equal (cons x y) 'quote)) (show (not (equal (cons x y) 'quote)) :by (:prop)))))
+
+(lemma krx-plain-bind
+  (not (krx-quoted (klw-bind v b a)))
+  (have neq (not (equal (list 'common-lisp::lambda v b) 'quote)) :by krx-no-quote)
+  (show (not (krx-quoted (klw-bind v b a))) :by (krx-quoted klw-bind car-cons neq)))
+
+(lemma krx-plain-apply
+  (not (krx-quoted (krx-apply f a)))
+  (have neq (not (equal (cons 'call f) 'quote)) :by krx-no-quote)
+  (show (not (krx-quoted (krx-apply f a))) :by (krx-quoted krx-apply car-cons neq)))
+
+(lemma krx-plain-test
+  (not (krx-quoted (klw-test a y z)))
+  :by (calc (not (krx-quoted (klw-test a y z))) = (krx-quoted klw-test car-cons not) t))
+
+(lemma krx-split-pair
+  (implies (consp x) (consp (krx-lift m x s)))
+  (assume pair (consp x))
+  (abbrev ?g (consp (krx-lift m x s)))
+  (cases
+    (case m
+      (have yes (consp (cons (krx-lift nil (car x) s) (krx-lift t (cdr x) s))) :by "consp-cons")
+      (show ?g :by (krx-lift pair yes)))
+    (case (not m)
+      (cases
+        (case (kdf-testp x) (have yes (consp (klw-test (krx-lift nil (kb-test x) s) (krx-lift nil (kb-yes x) s) (krx-lift nil (kb-no x) s))) :by klw-test-pair)
+          (show ?g :by (krx-lift pair yes)))
+        (case (not (kdf-testp x))
+          (cases
+            (case (kdf-lambdap x) (have yes (consp (klw-bind (kb-test (car x)) (krx-lift nil (kb-yes (car x)) s) (krx-lift t (cdr x) s))) :by klw-bind-pair)
+          (show ?g :by (krx-lift pair yes)))
+            (case (not (kdf-lambdap x)) (have yes (consp (krx-apply (car x) (krx-lift t (cdr x) s))) :by krx-apply-pair)
+          (show ?g :by (krx-lift pair yes)))))))))
+
+(lemma krx-plain-lift
+  (implies (and (consp x) (not m)) (not (krx-quoted (krx-lift m x s))))
+  (assume pair (consp x) single (not m))
+  (abbrev ?g (not (krx-quoted (krx-lift m x s))))
+  (cases
+    (case (kdf-testp x) (have yes (not (krx-quoted (klw-test (krx-lift nil (kb-test x) s) (krx-lift nil (kb-yes x) s) (krx-lift nil (kb-no x) s)))) :by krx-plain-test)
+          (show ?g :by (krx-lift pair single yes)))
+    (case (not (kdf-testp x))
+      (cases
+        (case (kdf-lambdap x) (have yes (not (krx-quoted (klw-bind (kb-test (car x)) (krx-lift nil (kb-yes (car x)) s) (krx-lift t (cdr x) s)))) :by krx-plain-bind)
+          (show ?g :by (krx-lift pair single yes)))
+        (case (not (kdf-lambdap x)) (have yes (not (krx-quoted (krx-apply (car x) (krx-lift t (cdr x) s)))) :by krx-plain-apply)
+          (show ?g :by (krx-lift pair single yes)))))))
+
+(lemma krx-shape
+  (implies (kue-split z) (not (kue-ask z)))
+  (assume ok (kue-split z))
+  (cases
+    (case (kue-ask z)
+      (have bad (not (kue-split z)) :by (calc (not (kue-split z)) = (kue-split not) t))
+      (show (not (kue-ask z)) :by (:prop bad ok)))
+    (case (not (kue-ask z)) (show (not (kue-ask z)) :by (:prop)))))
+
+(lemma krx-pair
+  (implies (kue-split z) (consp (kue-x z)))
+  (assume ok (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape ok))
+  (show (consp (kue-x z)) :by (ok kue-split plain)))
+
+(lemma krx-nonempty
+  (implies (kue-split z) (krx-split (krx-view z s)))
+  (assume ok (kue-split z))
+  (abbrev ?t (krx-view z s) ?x (kue-x z) ?m (car z) ?g (krx-split ?t))
+  (have plain (not (kue-ask z)) :by (krx-shape ok))
+  (have pair (consp ?x) :by (krx-pair ok))
+  (have more (consp (krx-lift ?m ?x s)) :by (krx-split-pair pair))
+  (have tag (not (kue-ask ?t)) :by (krx-view-ask plain))
+  (have view (equal (kue-x ?t) (krx-lift ?m ?x s)) :by (krx-view-x plain))
+  (have eq (equal (kue-split ?t) (consp (krx-lift ?m ?x s)))
+    :by (calc (kue-split ?t) = (kue-split tag) (consp (kue-x ?t))
+              = view (consp (krx-lift ?m ?x s))))
+  (have before (kue-split ?t)
+    :by ((:instance kdf-equal (x (kue-split ?t)) (y (consp (krx-lift ?m ?x s)))) eq more))
+  (cases
+    (case ?m (show ?g :by (calc ?g = (krx-split before krx-view-tag) t)))
+    (case (not ?m)
+      (have clear (not (krx-quoted (krx-lift ?m ?x s))) :by (krx-plain-lift pair))
+      (have no (not (krx-quoted (kue-x ?t))) :by (krx-view-x plain clear))
+      (show ?g :by (calc ?g = (krx-split before krx-view-tag not no) t)))))
+
+(lemma krx-atom
+  (implies (and (not (kue-split z)) (not (kue-ask z))) (not (consp (kue-x z))))
+  (assume done (not (kue-split z)) plain (not (kue-ask z)))
+  (show (not (consp (kue-x z))) :by (kue-split done plain)))
+
+(lemma krx-unquoted
+  (implies (not (consp x)) (not (krx-quoted x)))
+  (assume leaf (not (consp x)))
+  (show (not (krx-quoted x))
+    :by (calc (not (krx-quoted x)) = (krx-quoted completion-of-car leaf not) t)))
+
+(lemma krx-end
+  (implies (not (kue-split z)) (not (krx-split (krx-view z s))))
+  (assume done (not (kue-split z)))
+  (abbrev ?t (krx-view z s) ?x (kue-x z) ?m (car z) ?g (not (krx-split ?t)))
+  (cases
+    (case (kue-ask z)
+      (show ?g :by (calc ?g = (krx-split krx-view done not) t)))
+    (case (not (kue-ask z))
+      (assume plain (not (kue-ask z)))
+      (have leaf (not (consp ?x)) :by (krx-atom done plain))
+      (have tag (not (kue-ask ?t)) :by (krx-view-ask plain))
+      (have view (equal (kue-x ?t) (krx-lift ?m ?x s)) :by (krx-view-x plain))
+      (cases
+        (case ?m
+          (have empty (equal (kue-x ?t) nil) :by (view krx-lift leaf))
+          (have stop (not (kue-split ?t))
+            :by (calc (not (kue-split ?t)) = (kue-split tag empty) (not (consp nil)) = (:eval) t))
+          (show ?g :by (calc ?g = (krx-split stop not) t)))
+        (case (not ?m)
+          (cases
+            (case (acl2-numberp ?x)
+              (have value (equal (kue-x ?t) (krx-quote (ks-find ?x (kcv-map s))))
+                :by (calc (kue-x ?t) = view (krx-lift ?m ?x s)
+                          = (krx-lift leaf) (krx-leaf ?x s)
+                          = krx-leaf (krx-quote (ks-find ?x (kcv-map s)))))
+              (have lit (krx-quoted (kue-x ?t))
+                :by (calc (krx-quoted (kue-x ?t))
+                          = value (krx-quoted (krx-quote (ks-find ?x (kcv-map s))))
+                          = (krx-quote krx-quoted car-cons "equal-same") t))
+              (show ?g :by (calc ?g = (krx-split krx-view-tag not lit) t)))
+            (case (not (acl2-numberp ?x))
+              (have unchanged (equal (kue-x ?t) ?x)
+                :by (calc (kue-x ?t) = view (krx-lift ?m ?x s)
+                          = (krx-lift leaf) (krx-leaf ?x s) = krx-leaf ?x))
+              (have stop (not (kue-split ?t)) :by (kue-split tag unchanged leaf))
+              (show ?g :by (calc ?g = (krx-split stop not) t)))))))))
+
+(proof krx-view-split
+  :by (:prop (:instance krx-nonempty) (:instance krx-end)))
+
+(lemma krx-well-clean
+  (implies (and (krx-well z) (not (kue-ask z))) (krx-clean (kue-e z)))
+  (assume ok (krx-well z) plain (not (kue-ask z)))
+  (have both (krx-and (krx-clean (kue-e z)) (krx-fresh (car z) (kue-x z)))
+    :by (ok krx-well plain))
+  (show (krx-clean (kue-e z))
+    :by ((:instance krx-first-half (b (krx-fresh (car z) (kue-x z)))) both)))
+
+(lemma krx-well-fresh
+  (implies (and (krx-well z) (not (kue-ask z))) (krx-fresh (car z) (kue-x z)))
+  (assume ok (krx-well z) plain (not (kue-ask z)))
+  (have both (krx-and (krx-clean (kue-e z)) (krx-fresh (car z) (kue-x z)))
+    :by (ok krx-well plain))
+  (show (krx-fresh (car z) (kue-x z))
+    :by ((:instance krx-second-half (a (krx-clean (kue-e z)))) both)))
+
+(lemma krx-linked-answer
+  (implies (and (not (kue-ask z)) (not (consp (kue-x z))))
+           (equal (kue-answer (krx-load z s) q)
+                  (cons t (if (car z) nil (ks-find (kue-x z) (ks-join (kue-e z) (kcv-map s)))))))
+  (assume plain (not (kue-ask z)) atom (not (consp (kue-x z))))
+  (abbrev ?t (krx-load z s) ?x (kue-x z) ?e (ks-join (kue-e z) (kcv-map s)))
+  (have tag (not (kue-ask ?t)) :by (krx-load-ask plain))
+  (have leaf (not (consp (kue-x ?t))) :by (krx-load-x atom))
+  (have none (equal (kud-source (car ?t) (kue-x ?t) (kue-e ?t) q) nil) :by (kud-source leaf))
+  (calc (kue-answer ?t q)
+        = (kue-answer tag none) (cons t (kdf-direct (car ?t) (kue-x ?t) (kue-e ?t) q))
+        = (kdf-direct leaf) (cons t (if (car ?t) nil (ks-find (kue-x ?t) (kue-e ?t))))
+        = (krx-load-tag krx-load-x krx-load-e plain) (cons t (if (car z) nil (ks-find ?x ?e)))))
+
+(lemma krx-leaf-answer
+  (implies (and (krx-clean e) (not (consp x)))
+           (equal (if (krx-quoted (krx-leaf x s))
+                      (cdr (krx-leaf x s)) (ks-find (krx-leaf x s) e))
+                  (ks-find x (ks-join e (kcv-map s)))))
+  (assume clean (krx-clean e) atom (not (consp x)))
+  (abbrev ?g (equal (if (krx-quoted (krx-leaf x s))
+                        (cdr (krx-leaf x s)) (ks-find (krx-leaf x s) e))
+                    (ks-find x (ks-join e (kcv-map s)))))
+  (cases
+    (case (acl2-numberp x)
+      (have value (equal (ks-find x (ks-join e (kcv-map s))) (ks-find x (kcv-map s)))
+        :by (krx-number clean))
+      (show ?g :by (krx-leaf krx-quoted krx-quote car-cons cdr-cons "equal-same" value)))
+    (case (not (acl2-numberp x))
+      (have name (not (krx-quoted x)) :by (krx-unquoted atom))
+      (show ?g :by (krx-leaf name krx-symbol)))))
+
+(proof krx-base
+  (assume ok (krx-well z) done (not (kue-split z)))
+  (abbrev ?t (krx-view z s) ?x (kue-x z) ?e (kue-e z) ?u (krx-load z s)
+          ?g (equal (krx-answer ?t q) (kue-answer ?u q)))
+  (cases
+    (case (kue-ask z)
+      (show ?g :by (krx-view krx-load krx-answer kue-answer)))
+    (case (not (kue-ask z))
+      (assume plain (not (kue-ask z)))
+      (have clean (krx-clean ?e) :by (krx-well-clean ok plain))
+      (have atom (not (consp ?x)) :by (krx-atom done plain))
+      (have tag (not (kue-ask ?t)) :by (krx-view-ask plain))
+      (have linked (equal (kue-answer ?u q)
+                          (cons t (if (car z) nil (ks-find ?x (ks-join ?e (kcv-map s))))))
+        :by (krx-linked-answer plain atom))
+      (cases
+        (case (car z)
+          (show ?g :by (linked krx-answer tag krx-view-tag)))
+        (case (not (car z))
+          (have view (equal (kue-x ?t) (krx-leaf ?x s))
+            :by (calc (kue-x ?t) = (krx-view-x plain) (krx-lift (car z) ?x s)
+                      = (krx-lift atom) (krx-leaf ?x s)))
+          (calc (krx-answer ?t q)
+                = (krx-answer tag krx-view-tag krx-view-e)
+                  (cons t (if (krx-quoted (kue-x ?t)) (cdr (kue-x ?t)) (ks-find (kue-x ?t) ?e)))
+                = view (cons t (if (krx-quoted (krx-leaf ?x s))
+                                   (cdr (krx-leaf ?x s)) (ks-find (krx-leaf ?x s) ?e)))
+                = (krx-leaf-answer clean atom) (cons t (ks-find ?x (ks-join ?e (kcv-map s))))
+                = linked (kue-answer ?u q)))))))

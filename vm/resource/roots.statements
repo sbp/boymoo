@@ -1,0 +1,65 @@
+(in-package "ACL2")
+
+; Two root lists cover one another if every root of either can be
+; reached from a root of the other. The heap is in allocation order.
+(defun KV-COVER (H X Y)
+  (IF (KH-ORDERED H)
+      (IF (KC-SUB X (KH-MARK H Y)) (KC-SUB Y (KH-MARK H X)) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KV-ROOT-INDEPENDENT
+  (IMPLIES (KV-COVER H X Y)
+           (EQUAL (KX-COLLECT H X) (KX-COLLECT H Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Ignore the roots between collections. The stack and allocations
+; must match on every row to preserve samples and future heap charges.
+(defun KV-MATCH (X Y S)
+  (IF (EQUAL (CAR X) (CAR Y))
+      (IF (EQUAL (CAR (CDR X)) (CAR (CDR Y)))
+          (IF (KV-DUE X S)
+              (KV-COVER (KV-BEFORE X S) (CDR (CDR X)) (CDR (CDR Y)))
+            (QUOTE T))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KV-ROOT-STEP
+  (IMPLIES (KV-MATCH X Y S)
+           (EQUAL (KV-NEXT X S) (KV-NEXT Y S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-ROOT-REPORT
+  (IMPLIES (KV-MATCH X Y S)
+           (EQUAL (KV-SAMPLE X S) (KV-SAMPLE Y S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Choose any proposed replacement row that passes the local check.
+(defun KV-CHOOSE (X Y S)
+  (IF (KV-MATCH X Y S) Y X))
+
+(defun KV-ADAPT (ROWS OPTIONS S)
+  (IF (CONSP ROWS)
+      (CONS (KV-CHOOSE (CAR ROWS) (CAR OPTIONS) S)
+            (KV-ADAPT (CDR ROWS) (CDR OPTIONS) (KV-NEXT (CAR ROWS) S)))
+    (QUOTE NIL)))
+
+(defthm KV-ROOT-HISTORY
+  (EQUAL (KV-ACCOUNT (KV-ADAPT ROWS OPTIONS S) S)
+         (KV-ACCOUNT ROWS S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The entry allocates one string. A cons pointing to it then brings
+; the heap exactly to the threshold. Only the cons needs to be a root.
+(defthm KV-SHARED-ROOT
+  (EQUAL (KV-ADAPT
+          (QUOTE ((32 ((1 8388592)) 1) (32 ((2 16 1)) 1 2)))
+          (QUOTE ((32 ((1 8388592)) 1) (32 ((2 16 1)) 2)))
+          (QUOTE (NIL . 8388608)))
+         (QUOTE ((32 ((1 8388592)) 1) (32 ((2 16 1)) 2))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-SHARED-PEAK
+  (EQUAL (KV-RUN (QUOTE ((32 ((1 8388592)) 1) (32 ((2 16 1)) 1 2))))
+         (QUOTE (2 8388640 (8388624 NIL 8388592 . 8388608)
+                           (8388640 T 8388608 . 16777216))))
+  KEYWORD::RULE-CLASSES NIL)

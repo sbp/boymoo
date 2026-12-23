@@ -1,0 +1,79 @@
+(in-package "ACL2")
+
+; The header and function stream have one initial string.
+; A package declaration has a keyword and a hexadecimal name.
+(defun KSI-HEADER (NC NP NF)
+  (CONS (QUOTE "kestrel")
+        (CONS (QUOTE 1) (CONS NC (CONS NP (CONS NF (QUOTE NIL)))))))
+
+(defun KSI-READY (P IMPORTS COUNT CODE)
+  (IF (EQUAL (CAR P) (LEN (CAR (CDR (CDR P)))))
+      (IF (INTEGERP COUNT)
+          (IF (KSI-SECTION (CAR (CDR (CDR P))) (QUOTE NIL))
+              (IF (KSI-SECTION IMPORTS (QUOTE (T T)))
+                  (KSI-SECTION CODE (QUOTE (T)))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KSI-BODY (KEYS IMPORTS CODE)
+  (KC-ROWS KEYS (KC-ROWS IMPORTS (KC-ROWS CODE (QUOTE NIL)))))
+
+(defun KSI-MODULE (P IMPORTS COUNT CODE)
+  (KC-ROWS (CONS (KSI-HEADER (CAR P) (LEN IMPORTS) COUNT) (QUOTE NIL))
+           (KSI-BODY (CAR (CDR (CDR P))) IMPORTS CODE)))
+
+(defthm KSI-HEADER-ROW
+  (IMPLIES
+   (IF (INTEGERP NC) (IF (INTEGERP NP) (INTEGERP NF) (QUOTE NIL)) (QUOTE NIL))
+   (KSI-ROW (KSI-HEADER NC NP NF) (QUOTE (T))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSI-MODULE-CHARS
+  (IMPLIES
+    (KSI-READY P IMPORTS COUNT CODE)
+    (CHARACTER-LISTP (KSI-MODULE P IMPORTS COUNT CODE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KSI-REST (KEYS IMPORTS CODE)
+  (KSI-ORDER KEYS (KSI-ORDER IMPORTS (KSI-ORDER CODE (QUOTE NIL)))))
+
+(defthm KSI-MODULE-LINES
+  (IMPLIES
+    (KSI-READY P IMPORTS COUNT CODE)
+    (EQUAL (KSI-BREAK (KSI-MODULE P IMPORTS COUNT CODE))
+           (CONS (KC-FIELDS (KSI-HEADER (CAR P) (LEN IMPORTS) COUNT) (QUOTE NIL))
+                 (KSI-REST (CAR (CDR (CDR P))) IMPORTS CODE))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The reader takes only the emitted string as input. The first two
+; section lengths are read from the header. All lines following those
+; sections belong to the function stream.
+(defun KSI-FINISH (HEADER KEYS R)
+  (CONS HEADER
+        (CONS KEYS
+              (CONS (CAR R)
+                    (CONS (CAR (KSI-TAKE (CDR R) (LEN (CDR R)) (QUOTE (T))))
+                          (QUOTE NIL))))))
+
+(defun KSI-PACKAGES (HEADER R)
+  (KSI-FINISH HEADER (CAR R)
+              (KSI-TAKE (CDR R) (CAR (CDR (CDR (CDR HEADER)))) (QUOTE (T T)))))
+
+(defun KSI-POOL (HEADER LINES)
+  (KSI-PACKAGES HEADER (KSI-TAKE LINES (CAR (CDR (CDR HEADER))) (QUOTE NIL))))
+
+(defun KSI-START (LINES)
+  (KSI-POOL (KSI-UNPACK (CAR LINES) (QUOTE (T))) (CDR LINES)))
+
+(defun KSI-READ-IMAGE (S)
+  (KSI-START (KSI-BREAK (COERCE S (QUOTE LIST)))))
+
+(defthm KSI-MODULE-ROUNDTRIP
+  (IMPLIES
+    (KSI-READY P IMPORTS COUNT CODE)
+    (EQUAL (KSI-READ-IMAGE (COERCE (KSI-MODULE P IMPORTS COUNT CODE) (QUOTE STRING)))
+           (CONS (KSI-HEADER (CAR P) (LEN IMPORTS) COUNT)
+                 (CONS (CAR (CDR (CDR P))) (CONS IMPORTS (CONS CODE (QUOTE NIL)))))))
+  KEYWORD::RULE-CLASSES NIL)

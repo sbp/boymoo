@@ -1,0 +1,59 @@
+(in-package "ACL2")
+
+(defun KRL-COLON NIL (QUOTE #\:))
+(defun KRL-MINUS NIL (QUOTE #\-))
+(defun KRL-MARKS NIL (QUOTE (#\# #\")))
+
+; Scan the first part of a symbol, a literal or the dotted-pair marker.
+; Number recognition checks the first byte after the optional minus.
+(defun KRL-END (S I)
+  (IF (EQUAL (CHAR S I) (QUOTE #\#))
+      (IF (EQUAL (CHAR S (BINARY-+ (QUOTE 1) I)) (QUOTE #\\))
+          (BINARY-+ I (QUOTE 3))
+        (KC-THROUGH S (BINARY-+ (QUOTE 3) I) (QUOTE #\))))
+    (KC-PART S I)))
+
+(defun KRL-RAW (S I)
+  (SUBSEQ S I (KRL-END S I)))
+
+(defun KRL-NUMERIC (C X)
+  (MEMBER-EQL-EXEC (CHAR X (IF (EQUAL C (KRL-MINUS)) (QUOTE 1) (QUOTE 0)))
+                   (COERCE (QUOTE "0123456789") (QUOTE LIST))))
+
+(defun KRL-SPECIAL (C X)
+  (IF (EQUAL X (QUOTE ".")) (QUOTE T)
+      (IF (MEMBER-EQL-EXEC C (KRL-MARKS)) (QUOTE T) (KRL-NUMERIC C X))))
+
+(defun KRL-QUALIFY (X PKG)
+  (IF (KRP-IMPORTED X (CAR (CDR (CDR (CDR PKG)))))
+      (KRP-IMPORTED X (CAR (CDR (CDR (CDR PKG)))))
+    (STRING-APPEND (CAR (CDR PKG)) X)))
+
+(defun KRL-BOUND (X PKG)
+  (IF (KC-GET X (CAR (CDR (CDR (CDR (CDR PKG))))))
+      (KC-GET X (CAR (CDR (CDR (CDR (CDR PKG))))))
+    (STRING-APPEND (CAR (CDR PKG)) X)))
+
+(defthm KRL-PACKAGE
+  (IMPLIES (KRP-VALID (KRP-NAMES X))
+           (EQUAL (KRL-BOUND KEY (ASSOC-EQUAL (CAR (CDR X)) (KC-PACKAGE X PS)))
+                  (KRL-QUALIFY KEY (ASSOC-EQUAL (CAR (CDR X)) (KC-PACKAGE X PS)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A colon selects the complete qualified spelling, including both parts.
+; A literal or a head with no current package retains its input bytes.
+(defun KRL-SECOND (S I)
+  (KC-PART S (BINARY-+ (KRL-END S I) (QUOTE 2))))
+
+(defun KRL-TOKEN (S I PKG)
+  (IF (EQUAL (CHAR S (KRL-END S I)) (KRL-COLON))
+      (CONS (SUBSEQ S I (KRL-SECOND S I)) (CONS (KRL-SECOND S I) (QUOTE NIL)))
+    (CONS (IF PKG
+              (IF (KRL-SPECIAL (CHAR S I) (KRL-RAW S I))
+                  (KRL-RAW S I) (KRL-BOUND (KRL-RAW S I) PKG))
+            (KRL-RAW S I))
+          (CONS (KRL-END S I) (QUOTE NIL)))))
+
+(defthm KRL-ATOM
+  (EQUAL (KC-ATOM S I PKG) (KRL-TOKEN S I PKG))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,56 @@
+(in-package "ACL2")
+
+(lemma kjd-failure
+  (implies (consp (khf-explain l n 0 (cons x nil) text v q))
+           (equal (kjd-trial l n q text x v) (cons nil nil)))
+  (abbrev ?b (cons x nil) ?a (khm-run l 0 ?b text v q)
+          ?d (khf-explain l n 0 ?b text v q))
+  (assume ok (consp ?d))
+  (have no (not (consp ?a)) :by ((:instance kjo-no-run (l l) (n n)) ok))
+  (calc (kjd-trial l n q text x v) = kjd-trial (kjo-status ?a ?d)
+                                  = (kjo-status ok no) (cons nil nil)))
+
+(proof kjd-trial-result
+  (abbrev ?b (cons x nil) ?a (khm-run l 0 ?b text v q)
+          ?d (khf-explain l n 0 ?b text v q) ?t (kjd-trial l n q text x v)
+          ?r (kjo-behavior text x v q) ?g (equal ?r ?t))
+  (assume ok (consp ?t))
+  (cases
+    (case (consp ?a)
+      (assume value (consp ?a))
+      (have eq (equal ?r (kjo-status ?a ?d)) :by (kjo-returned value))
+      (show ?g :by (eq kjd-trial)))
+    (case (not (consp ?a))
+      (assume none (not (consp ?a)))
+      (cases
+        (case (consp ?d)
+          (assume path (consp ?d))
+          (have eq (equal ?r (cons nil nil))
+            :by (:prop path (:instance kjo-refused (l l) (n n) (text text) (x x) (v v) (q q))))
+          (have no (equal ?t (cons nil nil)) :by (kjd-failure path))
+          (show ?g :by (eq no)))
+        (case (not (consp ?d))
+          (have no (not (consp ?t))
+            :by (calc (not (consp ?t)) = kjd-trial (not (consp (kjo-status ?a ?d)))
+                      = (kjo-status none not) t))
+          (show ?g :by (:prop ok no)))))))
+
+(lemma kjd-each
+  (implies (kjd-proof l n q a text x v pkg)
+           (kjd-test y l n q a text x v pkg))
+  (assume ok (kjd-proof l n q a text x v pkg))
+  (have pair (consp a) :by (kjd-proof ok))
+  (have graph (kqa-graph q pkg) :by (kjd-proof ok pair))
+  (have test (kjd-test (kjd-bad l n q a text x v pkg) l n q a text x v pkg)
+    :by (kjd-proof ok pair graph))
+  (show (kjd-test y l n q a text x v pkg) :by (:prop test kjd-bad)))
+
+(proof kjd-valid
+  (assume ok (kjd-proof l n q a text x v pkg) graph (kqa-graph y pkg) sub (kqa-sub q y))
+  (abbrev ?r (kjd-trial l n y text x v))
+  (have test (kjd-test y l n q a text x v pkg) :by (kjd-each ok))
+  (have pair (consp a) :by (kjd-proof ok))
+  (have eq (equal ?r a) :by (kjd-test test graph sub))
+  (have value (consp ?r) :by (eq pair))
+  (have answer (equal (kjo-behavior text x v y) ?r) :by (kjd-trial-result value))
+  (calc (kjo-behavior text x v y) = answer ?r = eq a))

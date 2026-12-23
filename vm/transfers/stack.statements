@@ -1,0 +1,313 @@
+(in-package "ACL2")
+
+; P is the constant pool. In the name resolution lemmas N maps names to
+; operands, as it does in the stack execution theorems.
+
+; An operand is a tag paired with a unary index. NIL selects a
+; register, T a constant. Read all sources from the same vector R.
+(defun KT-READ (OP R P)
+  (IF (CONSP OP) (KS-GET (CDR OP) (IF (CAR OP) P R)) (QUOTE NIL)))
+
+(defun KT-ARGS (XS R P)
+  (IF (CONSP XS)
+      (CONS (KT-READ (CAR XS) R P) (KT-ARGS (CDR XS) R P))
+    (QUOTE NIL)))
+
+; Z has one cell per register outside the parameter block.
+(defun KT-ZEROS (Z)
+  (IF (CONSP Z)
+      (CONS (QUOTE NIL) (KT-ZEROS (CDR Z)))
+    (QUOTE NIL)))
+
+(defun KT-LOAD (XS R P Z)
+  (IF (CONSP XS)
+      (CONS (KT-READ (CAR XS) R P) (KT-LOAD (CDR XS) R P Z))
+    (KT-ZEROS Z)))
+
+(defun KT-TAKE (N R)
+  (IF (CONSP N)
+      (CONS (CAR R) (KT-TAKE (CDR N) (CDR R)))
+    (QUOTE NIL)))
+
+(defun KT-DROP (N R)
+  (IF (CONSP N) (KT-DROP (CDR N) (CDR R)) R))
+
+(defthm KT-ACTUALS
+  (EQUAL (KT-TAKE XS (KT-LOAD XS R P Z))
+         (KT-ARGS XS R P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-SPARES
+  (EQUAL (KT-DROP XS (KT-LOAD XS R P Z))
+         (KT-ZEROS Z))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The stack starts with its active frame. A frame has the shape
+; (destination registers function . pc). An instruction argument
+; record I contains (function padding . sources).
+(defun KT-REGS (F)
+  (CAR (CDR F)))
+
+(defun KT-ADVANCE (F)
+  (CONS (CAR F)
+        (CONS (KT-REGS F)
+              (CONS (CAR (CDR (CDR F)))
+                    (BINARY-+ (QUOTE 1) (CDR (CDR (CDR F))))))))
+
+(defun KT-STORE (D V F)
+  (CONS (CAR F)
+        (CONS (KS-SET D V (KT-REGS F))
+              (CDR (CDR F)))))
+
+(defun KT-ENTER (I S P)
+  (CONS (KT-LOAD (CDR (CDR I)) (KT-REGS (CAR S)) P (CAR (CDR I)))
+        (CONS (CAR I) (QUOTE 0))))
+
+(defun KT-CALL (D I S P)
+  (CONS (CONS D (KT-ENTER I S P))
+        (CONS (KT-ADVANCE (CAR S)) (CDR S))))
+
+(defun KT-TAIL (I S P)
+  (CONS (CONS (CAR (CAR S)) (KT-ENTER I S P)) (CDR S)))
+
+; The terminal pair holds the value before the output string check.
+(defun KT-RETURN (V S)
+  (IF (CONSP (CDR S))
+      (CONS (KT-STORE (CAR (CAR S)) V (CAR (CDR S)))
+            (CDR (CDR S)))
+    (CONS (QUOTE HALT) V)))
+
+(defthm KT-SAME-ENTRY
+  (EQUAL (CDR (CAR (KT-CALL D I S P)))
+         (CDR (CAR (KT-TAIL I S P))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-CALL-RETURN
+  (EQUAL (KT-RETURN V (KT-CALL D I S P))
+         (CONS (KT-STORE D V (KT-ADVANCE (CAR S))) (CDR S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-TAIL-RETURN
+  (EQUAL (KT-RETURN V (KT-TAIL I S P))
+         (KT-RETURN V S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-RETURN-DESTINATION
+  (EQUAL (KS-GET D (KT-REGS (KT-STORE D V F))) V)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-RETURN-PREFIX
+  (EQUAL (KS-VIEW D (KT-REGS (KT-STORE D V F)))
+         (KS-VIEW D (KT-REGS F)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; L in KT-ROUTE is a list of links. B is the local state.
+; A body may change the active registers and PC arbitrarily, while
+; leaving the destination and older frames alone. A link contains
+; its resulting local state and the instruction for a tail transfer.
+(defun KT-BODY (B S)
+  (CONS (CONS (CAR (CAR S)) B) (CDR S)))
+
+(defun KT-LINK (L S P)
+  (KT-TAIL (CDR L) (KT-BODY (CAR L) S) P))
+
+(defun KT-ROUTE (L S P)
+  (IF (CONSP L)
+      (KT-ROUTE (CDR L) (KT-LINK (CAR L) S P) P)
+    S))
+
+(defthm KT-ROUTE-RETURN
+  (EQUAL (KT-RETURN V (KT-ROUTE L S P))
+         (KT-RETURN V S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Execute a return from local register D in the resumed caller.
+(defun KT-FORWARD (D S)
+  (KT-RETURN (KS-GET D (KT-REGS (CAR S))) S))
+
+(defthm KT-TAIL-CORRECT
+  (EQUAL
+   (KT-FORWARD
+    D (KT-RETURN V (KT-BODY B (KT-ROUTE L (KT-CALL D I S P) P))))
+   (KT-RETURN V (KT-BODY B (KT-ROUTE L (KT-TAIL I S P) P))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Translate the operand tags of the expression compiler. Explicit
+; temporaries become local indices. A name resolves to a pool or
+; register operand in the table N.
+(defun KT-RESOLVE (X N)
+  (IF (CAR X)
+      (CONS (QUOTE NIL) (CDR X))
+    (KS-FIND (CDR X) N)))
+
+(defun KT-RESOLVE-ALL (XS N)
+  (IF (CONSP XS)
+      (CONS (KT-RESOLVE (CAR XS) N)
+            (KT-RESOLVE-ALL (CDR XS) N))
+    (QUOTE NIL)))
+
+(defun KT-ENV (N R P)
+  (IF (CONSP N)
+      (CONS (CONS (CAR (CAR N)) (KT-READ (CDR (CAR N)) R P))
+            (KT-ENV (CDR N) R P))
+    (QUOTE NIL)))
+
+(defthm KT-LOOKUP
+  (EQUAL (KS-FIND K (KT-ENV N R P))
+         (KT-READ (KS-FIND K N) R P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-OPERAND
+  (EQUAL (KT-READ (KT-RESOLVE X N) R P)
+         (KS-READ X R (KT-ENV N R P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-OPERANDS
+  (EQUAL (KT-ARGS (KT-RESOLVE-ALL XS N) R P)
+         (KS-FETCH XS R (KT-ENV N R P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Translate a placed instruction to a destination and call record.
+(defun KT-INSTRUCTION (I Z N)
+  (CONS (CAR (CDR I)) (CONS Z (KT-RESOLVE-ALL (CDR (CDR I)) N))))
+
+(defun KT-PUSH (I Z N S P)
+  (KT-CALL (CAR I) (KT-INSTRUCTION I Z N) S P))
+
+; The operation table is indexed by the actual function and arguments
+; in the callee frame. The operand list of the decoded call supplies
+; the length of the argument prefix. The remaining slots hold NIL.
+(defun KT-MEANING (ARITY F O)
+  (KS-FIND (CONS (CAR (CDR (CDR F))) (KT-TAKE ARITY (KT-REGS F))) O))
+
+(defthm KT-CALLEE
+  (EQUAL (KT-MEANING (CDR (CDR (KT-INSTRUCTION I Z N)))
+                     (CAR (KT-PUSH I Z N S P)) O)
+         (KS-FIND
+          (CONS (CAR (CDR I))
+                (KS-FETCH (CDR (CDR I)) (KT-REGS (CAR S))
+                          (KT-ENV N (KT-REGS (CAR S)) P)))
+          O))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KT-EXIT (I Z N S P O L B)
+  (KT-RETURN
+   (KT-MEANING (CDR (CDR (KT-INSTRUCTION I Z N)))
+               (CAR (KT-PUSH I Z N S P)) O)
+   (KT-BODY B (KT-ROUTE L (KT-PUSH I Z N S P) P))))
+
+(defthm KT-EXEC-CORRECT
+  (EQUAL (KT-REGS (CAR (KT-EXIT I Z N S P O L B)))
+         (KS-EXEC I (KT-REGS (CAR S)) (KT-ENV N (KT-REGS (CAR S)) P) O))
+  KEYWORD::RULE-CLASSES NIL)
+
+; H denotes the first temporary. All live named local operands must
+; refer to registers below it. The constant pool is always available.
+(defun KT-BELOW (X H)
+  (IF (CONSP H)
+      (IF (CONSP X) (KT-BELOW (CDR X) (CDR H)) (QUOTE T))
+    (QUOTE NIL)))
+
+(defun KT-ALLOWED (OP H)
+  (IF (CONSP OP)
+      (IF (CAR OP) (QUOTE T)
+        (IF (KT-BELOW (CDR OP) H) (QUOTE T) (QUOTE NIL)))
+    (QUOTE T)))
+
+(defun KT-PROTECTED (H N)
+  (IF (CONSP N)
+      (IF (KT-ALLOWED (CDR (CAR N)) H)
+          (KT-PROTECTED H (CDR N))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KT-SCAN (H X R)
+  (IF (CONSP H) (KT-SCAN (CDR H) (CDR X) (CDR R)) (CONS X R)))
+
+(defthm KT-ALLOWED-NEXT
+  (IMPLIES (KT-ALLOWED OP H)
+           (KT-ALLOWED OP (CONS (QUOTE NIL) H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-KEEP-ENV
+  (IMPLIES (KT-PROTECTED H N)
+           (EQUAL (KT-ENV N (KS-SET H V R) P)
+                  (KT-ENV N R P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-PROTECTED-TOP
+  (IMPLIES (KT-PROTECTED H N)
+           (KT-PROTECTED (KS-TOP X H) N))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-ALLOWED-LOOKUP
+  (IMPLIES (KT-PROTECTED H N)
+           (KT-ALLOWED (KS-FIND K N) H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-BELOW-SELF
+  (KT-BELOW H (CONS (QUOTE NIL) H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KT-ALLOWED-ALL (XS H)
+  (IF (CONSP XS)
+      (IF (KT-ALLOWED (CAR XS) H) (KT-ALLOWED-ALL (CDR XS) H) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KT-SLOTS-ALLOWED
+  (IMPLIES (KT-PROTECTED H N)
+           (KT-ALLOWED-ALL (KT-RESOLVE-ALL (KS-SLOTS X H) N) (KS-TOP X H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; C is the instruction list, E the environment and O the operation table.
+; Every instruction writes above all named registers.
+(defun KT-SAFE (C N)
+  (IF (CONSP C)
+      (IF (KT-PROTECTED (CAR (CAR C)) N)
+          (KT-SAFE (CDR C) N) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KT-SAFE-ASSEMBLY
+  (IMPLIES (KT-PROTECTED H N)
+           (KT-SAFE (KS-ASSEMBLE M X H) N))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-ENGINE-ENV
+  (IMPLIES (KT-SAFE C N)
+           (EQUAL (KT-ENV N (KS-ENGINE C B E O) P)
+                  (KT-ENV N B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-AFTER-ENV
+  (IMPLIES (KT-PROTECTED H N)
+           (EQUAL (KT-ENV N (KS-AFTER M X H B E O) P)
+                  (KT-ENV N B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A context supplies the callee padding, the intervening tail
+; transfers and the final local state for one invocation.
+(defun KT-ONE (I S N P O C)
+  (KT-EXIT I (CAR C) N S P O (CAR (CDR C)) (CDR (CDR C))))
+
+(defun KT-EACH (C S N P O CS)
+  (IF (CONSP C)
+      (KT-EACH (CDR C) (KT-ONE (CAR C) S N P O (CAR CS))
+               N P O (CDR CS))
+    S))
+
+(defun KT-FILE (S)
+  (KT-REGS (CAR S)))
+
+(defthm KT-EACH-CORRECT
+  (IMPLIES (KT-SAFE C N)
+           (EQUAL (KT-FILE (KT-EACH C S N P O CS))
+                  (KS-ENGINE C (KT-FILE S) (KT-ENV N (KT-FILE S) P) O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KT-COMPILE-CORRECT
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KS-VIEW (KS-EXIT M X H)
+                   (KT-FILE (KT-EACH (KS-ASSEMBLE M X H) S N P O CS)))
+          (KS-RESULT M X (KS-VIEW H (KT-FILE S)) (KT-ENV N (KT-FILE S) P) O)))
+  KEYWORD::RULE-CLASSES NIL)

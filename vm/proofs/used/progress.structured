@@ -1,0 +1,216 @@
+(in-package "ACL2")
+
+(termination kbt-p-double :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kbt-p-ticks :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kbt-p-one
+  (implies (kru-covers b y) (kru-covers (cons nil b) (cons nil y)))
+  (assume ok (kru-covers b y))
+  (have eq (equal (kru-covers (cons nil b) (cons nil y)) (kru-covers b y))
+    :by (:open kru-covers :then cdr-cons "consp-cons"))
+  (show (kru-covers (cons nil b) (cons nil y)) :by (eq ok)))
+
+(lemma kbt-p-unhead
+  (implies (consp k)
+           (equal (kru-covers n (cons nil (cdr k))) (kru-covers n k)))
+  (assume pair (consp k))
+  (abbrev ?g (equal (kru-covers n (cons nil (cdr k))) (kru-covers n k)))
+  (cases
+    (case (consp n)
+      (show ?g :by (:open kru-covers :then "consp-cons" cdr-cons pair)))
+    (case (not (consp n)) (show ?g :by kru-covers))))
+
+(lemma kbt-p-more
+  (implies (kru-covers n k) (kru-covers n (cons nil k)))
+  (induct (kru-covers n k) :measure (acl2-count n)
+    (case (and (consp n) (not (consp k)))
+      (assume ok (kru-covers n k))
+      (have bad (not (kru-covers n k)) :by (kru-covers not))
+      (show (kru-covers n (cons nil k)) :by (:prop bad ok)))
+    (case (not (consp n))
+      (show (kru-covers n (cons nil k)) :by (calc (kru-covers n (cons nil k)) = kru-covers t)))
+    (case (and (consp n) (consp k))
+      (assume ok (kru-covers n k)
+              ih (implies (kru-covers (cdr n) (cdr k))
+                          (kru-covers (cdr n) (cons nil (cdr k)))))
+      (assume live (and (consp n) (consp k)))
+      (have pair (consp k) :by (:prop live))
+      (have yes (consp n) :by (:prop live))
+      (have rest (kru-covers (cdr n) (cdr k)) :by (ok kru-covers pair yes))
+      (have extra (kru-covers (cdr n) (cons nil (cdr k))) :by (ih rest))
+      (abbrev ?g (kru-covers n (cons nil k)))
+      (have tail (kru-covers (cdr n) k) :by (extra kbt-p-unhead pair))
+      (have eq (equal ?g (kru-covers (cdr n) k)) :by (:open kru-covers :then yes "consp-cons" cdr-cons))
+      (show ?g :by (eq tail)))))
+
+(lemma kbt-p-low
+  (implies (kru-covers b (kbt-p-double p))
+           (kru-covers b (kbt-p-limit xs c p)))
+  (assume ok (kru-covers b (kbt-p-double p)))
+  (abbrev ?d (kbt-p-double p) ?g (kru-covers b (kbt-p-limit xs c p)))
+  (have a (kru-covers b (cons nil ?d)) :by (kbt-p-more ok))
+  (have z (kru-covers b (cons nil (cons nil ?d))) :by (kbt-p-more a))
+  (cases
+    (case (consp xs) (show ?g :by (kbt-p-limit a)))
+    (case (not (consp xs))
+      (cases
+        (case (cadddr c) (show ?g :by (kbt-p-limit ok)))
+        (case (not (cadddr c)) (show ?g :by (kbt-p-limit z)))))))
+
+(lemma kbt-p-high
+  (implies (kru-covers b (kbt-p-limit xs c p))
+           (kru-covers b (cons nil (cons nil (kbt-p-double p)))))
+  (assume ok (kru-covers b (kbt-p-limit xs c p)))
+  (abbrev ?d (kbt-p-double p) ?g (kru-covers b (cons nil (cons nil ?d))))
+  (cases
+    (case (consp xs)
+      (have a (kru-covers b (cons nil ?d)) :by (ok kbt-p-limit))
+      (show ?g :by (kbt-p-more a)))
+    (case (not (consp xs))
+      (cases
+        (case (cadddr c)
+          (have a (kru-covers b ?d) :by (ok kbt-p-limit))
+          (have z (kru-covers b (cons nil ?d)) :by (kbt-p-more a))
+          (show ?g :by (kbt-p-more z)))
+        (case (not (cadddr c)) (show ?g :by (kbt-p-limit ok)))))))
+
+(lemma kbt-p-call
+  (equal (kbt-p-bound b (ksg-call xs c w ps needed acc p))
+         (kru-covers b (kbt-p-limit xs c p)))
+  :by (:open kbt-p-bound ksg-call :then car-cons cdr-cons "consp-cons" :repeat))
+
+(define kbt-p-ok (b s) (if (kbt-p-bound b s) t nil))
+
+(lemma kbt-p-body
+  (implies (kru-covers b (cons nil (kbt-p-double p)))
+           (equal (kbt-p-ok (cons nil b)
+                          (ksg-call xs c w ps needed acc (cons j p))) t))
+  (assume ok (kru-covers b (cons nil (kbt-p-double p))))
+  (abbrev ?x (cons nil b) ?p (cons j p) ?s (ksg-call xs c w ps needed acc ?p))
+  (have base (kru-covers ?x (cons nil (cons nil (kbt-p-double p)))) :by (kbt-p-one ok))
+  (have two (equal (kbt-p-double ?p) (cons nil (cons nil (kbt-p-double p))))
+    :by (:open kbt-p-double :then "consp-cons" cdr-cons))
+  (have done (kru-covers ?x (kbt-p-double ?p)) :by (two base))
+  (have enough (kru-covers ?x (kbt-p-limit xs c ?p)) :by (kbt-p-low done))
+  (show (equal (kbt-p-ok ?x ?s) t) :by (:open kbt-p-ok :then kbt-p-call enough)))
+
+(lemma kbt-p-reload
+  (implies (kru-covers b (kbt-p-double p))
+           (equal (kbt-p-ok (cons nil b)
+                          (ksg-call xs (cons pool (list a q)) w ps needed acc p)) t))
+  (assume ok (kru-covers b (kbt-p-double p)))
+  (abbrev ?d (kbt-p-double p) ?x (cons nil b) ?c (cons pool (list a q))
+          ?s (ksg-call xs ?c w ps needed acc p) ?g (equal (kbt-p-ok ?x ?s) t))
+  (have one (kru-covers ?x (cons nil ?d)) :by (kbt-p-one ok))
+  (have two (kru-covers ?x (cons nil (cons nil ?d))) :by (kbt-p-more one))
+  (cases
+    (case (consp xs) (show ?g :by (:open kbt-p-ok :then kbt-p-call kbt-p-limit one)))
+    (case (not (consp xs))
+      (show ?g :by (:open kbt-p-ok :then kbt-p-call kbt-p-limit car-cons cdr-cons two :repeat)))))
+
+(lemma kbt-p-skip
+  (implies (equal (kbt-p-ok b s) t)
+           (equal (kbt-p-ok b (if test nil s)) t))
+  (assume ok (equal (kbt-p-ok b s) t))
+  (abbrev ?g (equal (kbt-p-ok b (if test nil s)) t))
+  (cases
+    (case test (show ?g :by (kbt-p-ok kbt-p-bound)))
+    (case (not test) (show ?g :by ok))))
+
+(lemma kbt-p-once
+  (implies (kru-covers b (cons nil (kbt-p-double p)))
+           (equal (kbt-p-ok (cons nil b)
+                          (if test nil (ksg-call xs c w ps needed acc (cons j p)))) t))
+  (assume ok (kru-covers b (cons nil (kbt-p-double p))))
+  (abbrev ?s (ksg-call xs c w ps needed acc (cons j p)) ?b (cons nil b))
+  (have good (equal (kbt-p-ok ?b ?s) t) :by (ok kbt-p-body))
+  (show (equal (kbt-p-ok ?b (if test nil ?s)) t) :by (kbt-p-skip good)))
+
+(lemma kbt-p-end
+  (equal (kbt-p-ok b (ksg-image pool packages count acc u p)) t)
+  :by (:open kbt-p-ok kbt-p-bound ksg-image :then car-cons cdr-cons "consp-cons" :repeat))
+
+(lemma kbt-p-passed
+  (implies (equal (kbt-p-ok b s) t) (kbt-p-bound b s))
+  (assume ok (equal (kbt-p-ok b s) t))
+  (cases
+    (case (kbt-p-bound b s) (show (kbt-p-bound b s) :by (:prop)))
+    (case (not (kbt-p-bound b s))
+      (have no (not (equal (kbt-p-ok b s) t))
+        :by (calc (not (equal (kbt-p-ok b s) t)) = (kbt-p-ok not) t))
+      (show (kbt-p-bound b s) :by (:prop ok no)))))
+
+(proof kbt-p-step
+  (assume ok (kru-covers b (kbt-p-limit xs c p)))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p) ?b (cons nil b)
+          ?g (equal (kbt-p-ok ?b ?s) t))
+  (cases
+    (case (consp xs)
+      (assume ready (consp xs))
+      (have base (kru-covers b (cons nil (kbt-p-double p))) :by (ok kbt-p-limit))
+      (have valid ?g :by (:open ksg-step :then kbt-p-once base ready))
+      (show (kbt-p-bound ?b ?s) :by (valid kbt-p-passed)))
+    (case (not (consp xs))
+      (cases
+        (case (cadddr c)
+          (have base (kru-covers b (kbt-p-double p)) :by (ok kbt-p-limit))
+          (have valid ?g :by (:open ksg-step :then kbt-p-reload base))
+          (show (kbt-p-bound ?b ?s) :by (valid kbt-p-passed)))
+        (case (not (cadddr c))
+          (have valid ?g :by (:open ksg-step :then kbt-p-end))
+          (show (kbt-p-bound ?b ?s) :by (valid kbt-p-passed)))))))
+
+(proof kbt-p-advance
+  (assume ok (kbt-p-bound b s))
+  (abbrev ?g (kbt-p-bound (cons nil b) (ksg-advance s depth)))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (have base (kru-covers b (kbt-p-limit (caar s) (cdar s) (cadr s)))
+        :by (kbt-p-bound ok active))
+      (abbrev ?step (ksg-step (caar s) (cdar s) (caddr s) (cadddr s)
+                               (car (cddddr s)) (cdr (cddddr s)) depth (cadr s)))
+      (have next (kbt-p-bound (cons nil b) ?step) :by (kbt-p-step base))
+      (show ?g :by (next ksg-advance active)))
+    (case (not (consp (car s)))
+      (show ?g :by (calc ?g = (ksg-advance kbt-p-bound) t)))))
+
+(termination kbt-p-walk :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kbt-p-run
+  (induct (kbt-p-walk n s depth b) :measure (acl2-count n)
+    (case (not (consp n))
+      (assume ok (kbt-p-bound b s))
+      (show (kbt-p-bound (kbt-p-ticks n b) (ksg-run n s depth)) :by (ksg-run kbt-p-ticks ok)))
+    (case (consp n)
+      (assume ok (kbt-p-bound b s)
+              ih (implies (kbt-p-bound (cons nil b) (ksg-advance s depth))
+                          (kbt-p-bound (kbt-p-ticks (cdr n) (cons nil b))
+                                     (ksg-run (cdr n) (ksg-advance s depth) depth))))
+      (have valid (kbt-p-bound (cons nil b) (ksg-advance s depth)) :by (kbt-p-advance ok))
+      (have done (kbt-p-bound (kbt-p-ticks (cdr n) (cons nil b))
+                            (ksg-run (cdr n) (ksg-advance s depth) depth))
+        :by (valid ih))
+      (show (kbt-p-bound (kbt-p-ticks n b) (ksg-run n s depth)) :by (ksg-run kbt-p-ticks done)))))
+
+(lemma kbt-p-start
+  (kbt-p-bound (quote (nil)) (ksg-start j w ps))
+  (have units (equal (quote (nil)) (cons nil nil)) :by (calc (quote (nil)) = (:eval) (cons nil nil)))
+  (have done (kru-covers nil nil) :by (calc (kru-covers nil nil) = (:eval) t))
+  (have one (kru-covers (cons nil nil) (cons nil nil)) :by (kbt-p-one done))
+  (abbrev ?g (kbt-p-bound (quote (nil)) (ksg-start j w ps)))
+  (have base (equal ?g (kru-covers (cons nil nil) (cons nil nil)))
+    :by (:open ksg-start :then kbt-p-call kbt-p-limit kbt-p-double "consp-cons" units :repeat))
+  (show ?g :by (calc ?g = base (kru-covers (cons nil nil) (cons nil nil)) = (:eval) t)))
+
+(proof kbt-p-progress
+  (abbrev ?b (kbt-p-ticks n (quote (nil))) ?r (ksg-run n (ksg-start j w ps) depth))
+  (assume same (equal s ?r) active (consp (car s)))
+  (have reached (kbt-p-bound ?b ?r) :by (kbt-p-run kbt-p-start))
+  (have ok (kbt-p-bound ?b s) :by (same reached))
+  (have here (kru-covers ?b (kbt-p-limit (caar s) (cdar s) (cadr s))) :by (ok kbt-p-bound active))
+  (show (kru-covers ?b (cons nil (cons nil (kbt-p-double (cadr s)))))
+    :by (:prop here (:instance kbt-p-high (b ?b) (xs (caar s)) (c (cdar s)) (p (cadr s))))))

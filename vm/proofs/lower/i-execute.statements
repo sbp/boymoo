@@ -1,0 +1,38 @@
+(in-package "ACL2")
+
+; Project the result and instruction rows returned by KSC-RUN.
+(defun KLV-PROJECT (M R)
+  (KLC-RESULT (MV-NTH (QUOTE 0) R) (MV-NTH (QUOTE 1) R)
+              (IF M (MV-NTH (QUOTE 2) R) (QUOTE NIL))))
+
+(defthm KLV-EXECUTE
+  (IMPLIES
+   (IF (KLV-FIT D M X E H TAIL W C PC N)
+       (KLT-READY N H PC O)
+     (QUOTE NIL))
+   (KLC-GOOD (IF M (QUOTE T) (QUOTE NIL)) (IF M (QUOTE NIL) TAIL)
+             (KLV-PROJECT M (KSC-RUN D M X E H TAIL W C PC))
+             H PC B O
+             (KUE-CHECK (IF M (QUOTE T) (QUOTE NIL)) (CAR (KLN-PLAN D M X W C))
+                        (KLR-ENV N B) O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLV-RETURN
+  (IMPLIES
+   (IF (KLV-FIT D (QUOTE NIL) X E H (QUOTE T) W C PC N)
+       (KLT-READY N H PC O)
+     (QUOTE NIL))
+   (EQUAL
+    (KLI-SCAN (MV-NTH (QUOTE 1) (KSC-RUN D (QUOTE NIL) X E H (QUOTE T) W C PC))
+              PC (KLI-GO PC B) O)
+    (KLI-HALT (KUE-CHECK (QUOTE NIL) (CAR (KLN-PLAN D (QUOTE NIL) X W C))
+                         (KLR-ENV N B) O))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLV-CONTEXT
+  (IMPLIES
+   (KLV-FIT D M X E H TAIL W C PC N)
+   (EQUAL
+    (MV-NTH (IF M (QUOTE 3) (QUOTE 2)) (KSC-RUN D M X E H TAIL W C PC))
+    (CDR (KLN-PLAN D M X W C))))
+  KEYWORD::RULE-CLASSES NIL)

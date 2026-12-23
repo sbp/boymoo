@@ -1,0 +1,33 @@
+
+; Counting pairs converts a bound on the size of a datum into a bound
+; on the length of the counter built by KBT-PAY.
+
+; KBT-COUNT counts all the pairs in X, including those in its elements.
+(defun KBT-COUNT (X)
+  (IF (CONSP X)
+      (BINARY-+ (QUOTE 1) (BINARY-+ (KBT-COUNT (CAR X)) (KBT-COUNT (CDR X))))
+    (QUOTE 0)))
+
+(defthm KBT-COUNT-NATURAL
+  (IF (INTEGERP (KBT-COUNT X)) (NOT (< (KBT-COUNT X) (QUOTE 0))) (QUOTE NIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-TRIPLE-SUM
+  (IMPLIES
+    (IF (NATP A) (NATP B) (QUOTE NIL))
+    (EQUAL (KBT-TRIPLE (BINARY-+ A B) D) (KBT-TRIPLE A (KBT-TRIPLE B D))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-PAY-COUNT
+  (EQUAL (KBT-PAY X D) (KBT-TRIPLE (KBT-COUNT X) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KBT-TRIPLE-BOTH (A B)
+  (IF (ZP A) B
+    (KBT-TRIPLE-BOTH (BINARY-+ (QUOTE -1) A) (BINARY-+ (QUOTE -1) B))))
+
+(defthm KBT-TRIPLE-COVERS
+  (IMPLIES
+    (IF (INTEGERP A) (IF (INTEGERP B) (NOT (< B A)) (QUOTE NIL)) (QUOTE NIL))
+    (KRU-COVERS (KBT-TRIPLE A D) (KBT-TRIPLE B D)))
+  KEYWORD::RULE-CLASSES NIL)

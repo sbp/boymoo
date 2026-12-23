@@ -1,0 +1,37 @@
+(in-package "ACL2")
+
+; Resolve names before assigning registers or addresses. A plan is
+; an expression or list of expressions paired with its new context.
+(defun KLN-NUMBER (F C) (MV-NTH (QUOTE 0) (KC-ID F (CDR C))))
+(defun KLN-ADD (F C) (CONS (CAR C) (MV-NTH (QUOTE 1) (KC-ID F (CDR C)))))
+
+(defun KLN-RESOLVE (F A W C)
+  (IF (KC-OP F)
+      (CONS (KLX-OP (KC-OP F) A) C)
+    (IF (KC-GET F (CAR W))
+        (CONS (CONS (KLN-NUMBER F C) A) (KLN-ADD F C))
+      (CONS (CONS (QUOTE NIL) A) C))))
+
+(defun KLN-LEGAL (F A W C N)
+  (IF (KC-OP F)
+      (KLX-READY (KC-OP F) A N)
+    (IF (KC-GET F (CAR W))
+        (IF (ACL2-NUMBERP (KLN-NUMBER F C)) (KLW-NAME (KLN-NUMBER F C)) (QUOTE NIL))
+      (QUOTE T))))
+
+(defun KLN-EXPECT (M P N H TAIL PC)
+  (KLW-PACK M (KLG-GEN M (CAR P) N H TAIL PC) (CDR P)))
+
+(defun KLN-SITE (NAME R H TAIL W)
+  (KLW-PREFIX R
+              (KC-CALL NAME (MV-NTH (QUOTE 0) R) H TAIL W (MV-NTH (QUOTE 3) R))))
+
+(defthm KLN-CALL
+  (IMPLIES
+   (IF (EQUAL (KC-TARGET NAME (CDR W)) F)
+       (KLN-LEGAL F A W C N)
+     (QUOTE NIL))
+   (EQUAL
+    (KLN-SITE NAME (KLW-PACK (QUOTE T) (KLG-GEN (QUOTE T) A N H (QUOTE NIL) PC) C) H TAIL W)
+    (KLN-EXPECT (QUOTE NIL) (KLN-RESOLVE F A W C) N H TAIL PC)))
+  KEYWORD::RULE-CLASSES NIL)

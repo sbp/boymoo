@@ -1,0 +1,79 @@
+(in-package "ACL2")
+
+; N supplies a schedule bound. KCP-MAPS fills its cons cells with
+; source operand maps. Only the maps at calls with a head are used.
+(defun KCP-MAP (S R)
+  (KCP-ENTRY (CAR (KFI-DEF (CAR (CAR (CAR S))) (CAR (CDR (CDR S))))) R))
+
+(defun KCP-MAPS (N S DEPTH R)
+  (IF (CONSP N)
+      (CONS (KCP-MAP S R) (KCP-MAPS (CDR N) (KSG-ADVANCE S DEPTH) DEPTH R))
+    (QUOTE NIL)))
+
+(defun KCP-CHECKS (N S DEPTH V R)
+  (IF (CONSP N)
+      (IF (KCP-STEP S DEPTH V R)
+          (KCP-CHECKS (CDR N) (KSG-ADVANCE S DEPTH) DEPTH V R)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCP-SCHEDULE
+  (EQUAL (KSG-RUN (KCP-MAPS N S DEPTH R) S DEPTH) (KSG-RUN N S DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-SCHEDULE-CHECKS
+  (EQUAL (KCP-CHECKS (KCP-MAPS N S DEPTH R) S DEPTH V R) (KCP-CHECKS N S DEPTH V R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-SCHEDULE-MAPS
+  (EQUAL (KCP-MAPS (KCP-MAPS N S DEPTH R) S DEPTH R) (KCP-MAPS N S DEPTH R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-GROW
+  (IMPLIES
+    (IF (KCV-GOOD (CAR (KCP-NOW S)) V)
+        (IF (KCP-CHECKS N S DEPTH V R)
+            (KSG-RUN N S DEPTH)
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCP-ADVANCE (KCP-NOW S) (KCP-NOW (KSG-RUN N S DEPTH)) V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-FINAL
+  (IMPLIES
+    (IF (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH)
+               (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+        (KCP-CHECKS N (KSG-START J W PS) DEPTH V R)
+      (QUOTE NIL))
+    (KCV-GOOD POOL V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-SCAN
+  (IMPLIES
+    (IF (KCP-DIRECTORY A V R)
+        (IF (KCV-GOOD (CAR (KCP-NOW S)) V)
+            (IF (KCP-CHECKS N S DEPTH V R)
+                (IF (EQUAL N (KCP-MAPS N S DEPTH R))
+                    (IF (KSG-RUN N S DEPTH)
+                        (KCP-END (KCP-NOW (KSG-RUN N S DEPTH)) V R)
+                      (QUOTE NIL))
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCP-DIRECTORY (KFD-RUN N S DEPTH A) V R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-COMPLETE
+  (IMPLIES
+    (IF (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH)
+               (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+        (IF (KCP-CHECKS N (KSG-START J W PS) DEPTH V (KCV-POOL (KSI-FINAL POOL PACKAGES) V))
+            (IF (KFP-LEXICAL PACKAGES)
+                (EQUAL N (KCP-MAPS N (KSG-START J W PS) DEPTH
+                                   (KCV-POOL (KSI-FINAL POOL PACKAGES) V)))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCP-DIRECTORY (KFD-DIRECTORY N J W PS DEPTH) V (KCV-POOL (KSI-FINAL POOL PACKAGES) V)))
+  KEYWORD::RULE-CLASSES NIL)

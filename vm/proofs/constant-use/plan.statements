@@ -1,0 +1,55 @@
+(in-package "ACL2")
+
+; Check the quoted tokens visited by the bounded expression compiler.
+; No context, directory or register map is needed.
+(defun KCP-INPUT (D M X)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH (KCP-INPUT (CDR D) (QUOTE NIL) (CAR X))
+                      (KCP-INPUT (CDR D) (QUOTE T) (CDR X))))
+        (IF (ATOM X)
+            (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (KCX-LEXICAL (KB-TEST X) (QUOTE NIL))
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH (KCP-INPUT (CDR D) (QUOTE NIL) (KB-TEST X))
+                          (KLV-BOTH (KCP-INPUT (CDR D) (QUOTE NIL) (KB-YES X))
+                                    (KCP-INPUT (CDR D) (QUOTE NIL) (KB-NO X))))
+              (IF (KLN-SUGAR X)
+                  (KCP-INPUT (CDR D) (QUOTE NIL) (KLN-EXPAND X))
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH (KCP-INPUT (CDR D) (QUOTE T) (CDR X))
+                              (KCP-INPUT (CDR D) (QUOTE NIL) (KB-YES (CAR X))))
+                  (KCP-INPUT (CDR D) (QUOTE T) (CDR X))))))))
+    (QUOTE NIL)))
+
+(defun KCP-POOL (C V)
+  (KCV-POOL (CAR C) V))
+
+(defun KCP-ADVANCE (C U V)
+  (IF (KCV-GOOD (CAR U) V)
+      (KCV-AFTER (KCP-POOL C V) (KCP-POOL U V))
+    (QUOTE NIL)))
+
+(defthm KCP-QUOTE
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V) (KCX-LEXICAL X (QUOTE NIL)) (QUOTE NIL))
+    (KCP-ADVANCE C (CDR (KLN-LITERAL X C)) V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-PLAN
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V) (KCP-INPUT D M X) (QUOTE NIL))
+    (KCP-ADVANCE C (CDR (KLN-PLAN D M X W C)) V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-RUN
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V)
+        (IF (KCP-INPUT D M X) (KLV-FIT D M X E H TAIL W C PC N) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCP-ADVANCE C (MV-NTH (IF M (QUOTE 3) (QUOTE 2))
+                           (KSC-RUN D M X E H TAIL W C PC)) V))
+  KEYWORD::RULE-CLASSES NIL)

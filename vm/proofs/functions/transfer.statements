@@ -1,0 +1,27 @@
+(in-package "ACL2")
+
+; A prefix can be extended to B when its bodies already use
+; their final call targets, and U extends the current table Q.
+(defun KFR-PREFIX (Q A B U)
+  (IF (KHB-ALL A)
+      (IF (KFR-BEFORE Q U)
+          (IF (KFR-DIRECTORY A U) (KFR-DIRECTORY B U) (QUOTE T))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KFR-LOWER
+  (IMPLIES
+   (IF (KXS-ALL (CDR C) P)
+       (KHB-FIT (KFD-RECORD NAME C W DEPTH MAP))
+     (QUOTE NIL))
+   (KFR-PASS (CDR C) (CDR (MV-NTH (QUOTE 2) (KFI-LOWER NAME C W DEPTH)))
+             P U (KFR-BODY (KFD-RECORD NAME C W DEPTH MAP) U)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-PUSH
+  (IMPLIES
+   (IF (KFR-PASS Q Z P U (KFR-BODY R U))
+       (IF (KHB-ALL (CONS (CONS I R) A)) (KFR-BEFORE Z U) (QUOTE NIL))
+     (QUOTE NIL))
+   (KFR-PREFIX Q A (CONS (CONS I R) A) U))
+  KEYWORD::RULE-CLASSES NIL)

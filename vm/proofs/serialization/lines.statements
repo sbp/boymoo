@@ -1,0 +1,90 @@
+(in-package "ACL2")
+
+; Line splitting keeps spaces, so the pool keys need no re-encoding.
+(defun KSI-STEP (C LINES)
+  (IF (KSI-REGULAR C)
+      (CONS (CONS C (CAR LINES)) (CDR LINES))
+    (CONS (QUOTE NIL) LINES)))
+
+(defun KSI-BREAK (CS)
+  (IF (CONSP CS)
+      (KSI-STEP (CAR CS) (KSI-BREAK (CDR CS)))
+    (QUOTE NIL)))
+
+(defthm KSI-LINE
+  (IMPLIES
+   (KSI-TEXT CS)
+   (EQUAL (KSI-BREAK (BINARY-APPEND CS (CONS (CODE-CHAR (QUOTE 10)) A)))
+          (CONS CS (KSI-BREAK A))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; FMT = NIL denotes a preprinted key. A nonempty format calls for
+; one or more string fields followed by decimal integers.
+(defun KSI-ROW (X FMT)
+  (IF FMT
+      (IF (CONSP X) (KSI-TYPED X FMT) (QUOTE NIL))
+    (IF (STRINGP X) (KSI-TEXT (COERCE X (QUOTE LIST))) (QUOTE NIL))))
+
+(defun KSI-UNPACK (CS FMT)
+  (IF FMT
+      (KSI-PARSE (COERCE CS (QUOTE STRING)) FMT)
+    (COERCE CS (QUOTE STRING))))
+
+(defthm KSI-ROW-TEXT
+  (IMPLIES (KSI-ROW X FMT)
+           (KSI-TEXT (KC-FIELDS X (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSI-ROW-PREFIX
+  (IMPLIES
+    (KSI-ROW X FMT)
+    (EQUAL (KC-FIELDS X A) (BINARY-APPEND (KC-FIELDS X (QUOTE NIL)) A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSI-ROW-READ
+  (IMPLIES (KSI-ROW X FMT)
+           (EQUAL (KSI-UNPACK (KC-FIELDS X (QUOTE NIL)) FMT) X))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KSI-SECTION (XS FMT)
+  (IF (CONSP XS)
+      (IF (KSI-ROW (CAR XS) FMT) (KSI-SECTION (CDR XS) FMT) (QUOTE NIL))
+    (EQUAL XS (QUOTE NIL))))
+
+(defun KSI-ORDER (XS A)
+  (IF (CONSP XS)
+      (KSI-ORDER (CDR XS) (CONS (KC-FIELDS (CAR XS) (QUOTE NIL)) A))
+    A))
+
+(defthm KSI-CHARS
+  (IMPLIES
+   (IF (KSI-SECTION XS FMT) (CHARACTER-LISTP ACC) (QUOTE NIL))
+   (CHARACTER-LISTP (KC-ROWS XS ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSI-LINES
+  (IMPLIES
+   (KSI-SECTION XS FMT)
+   (EQUAL (KSI-BREAK (KC-ROWS XS ACC))
+          (KSI-ORDER XS (KSI-BREAK ACC))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Take N lines from the front and return a pair. The car is the
+; decoded section in compiler order and the cdr is the unread suffix.
+(defun KSI-NEXT (R FMT)
+  (CONS (CONS (KSI-UNPACK (CAR (CDR R)) FMT) (CAR R))
+        (CDR (CDR R))))
+
+(defun KSI-TAKE (LINES N FMT)
+  (IF (ZP N) (CONS (QUOTE NIL) LINES)
+    (KSI-NEXT (KSI-TAKE LINES (BINARY-+ (QUOTE -1) N) FMT) FMT)))
+
+(defthm KSI-CUT
+  (IMPLIES
+    (KSI-SECTION XS FMT)
+    (EQUAL (KSI-TAKE (KSI-ORDER XS A) (LEN XS) FMT) (CONS XS A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSI-SIZE
+  (EQUAL (LEN (KSI-ORDER XS A)) (BINARY-+ (LEN XS) (LEN A)))
+  KEYWORD::RULE-CLASSES NIL)

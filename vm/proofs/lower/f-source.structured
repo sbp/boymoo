@@ -1,0 +1,49 @@
+(in-package "ACL2")
+
+(termination kln-plan :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kln-given
+  (equal (kln-expect nil p n h nil pc) (klw-pack nil (kln-value p n h pc) (cdr p)))
+  :by (kln-expect kln-value))
+
+(lemma kln-vector
+  (equal (kln-expect t p n h nil pc) (klw-pack t (kln-args p n h pc) (cdr p)))
+  :by (kln-expect kln-args))
+
+(proof kln-pair
+  (abbrev ?a (kln-value p n h pc) ?i (klc-end ?a pc) ?j (klg-next ?a h)
+          ?s (klg-gen t (car q) n ?j nil ?i))
+  (calc (klw-join (kln-expect nil p n h nil pc) (kln-expect t q n ?j nil ?i))
+        = (kln-given kln-expect)
+        (klw-join (klw-pack nil ?a (cdr p)) (klw-pack t ?s (cdr q)))
+        = klw-pair (klw-pack t (klg-pair ?a ?s) (cdr q))
+        = (klw-list kln-value) (klw-pack t (klg-gen t (cons (car p) (car q)) n h nil pc) (cdr q))
+        = (kln-each kln-pack) (kln-expect t (kln-each p q) n h nil pc)))
+
+(proof kln-lambda
+  (abbrev ?a (kln-args p n h pc) ?i (klc-end ?a pc) ?j (klc-u ?a)
+          ?n (kc-bind v (klc-s ?a) n) ?s (klg-gen nil (car q) ?n ?j tail ?i))
+  (calc (klw-scope (kln-expect t p n h nil pc) (kln-expect nil q ?n ?j tail ?i) h tail)
+        = (kln-vector kln-expect)
+        (klw-scope (klw-pack t ?a (cdr p)) (klw-pack nil ?s (cdr q)) h tail)
+        = klw-leave (klw-pack nil (klc-prepend ?a (klg-leave ?s h tail)) (cdr q))
+        = (klw-bind-expand kln-args)
+        (klw-pack nil (klg-gen nil (klw-bind v (car q) (car p)) n h tail pc) (cdr q))
+        = (kln-scope kln-pack) (kln-expect nil (kln-scope v p q) n h tail pc)))
+
+(proof kln-choice
+  (abbrev ?a (kln-value p n h pc) ?i (kln-start p n h pc) ?j (kln-other p q n h tail pc)
+          ?y (klg-gen nil (car q) n h tail ?i) ?z (klg-gen nil (car r) n h tail ?j)
+          ?u (klw-pack nil ?a (cdr p)) ?v (klw-pack nil ?y (cdr q)) ?w (klw-pack nil ?z (cdr r)))
+  (have addr (equal ?j (klg-other (klg-start ?a pc) (klg-arm ?y h tail) tail))
+    :by (kln-other kln-start))
+  (calc (klw-branch (kln-expect nil p n h nil pc) h tail ?j
+                    (kln-expect nil q n h tail ?i)
+                    (kln-expect nil r n h tail ?j))
+        = (kln-given kln-expect) (klw-branch ?u h tail ?j ?v ?w)
+        = addr (klw-branch ?u h tail (klg-other (klg-start ?a pc) (klg-arm ?y h tail) tail) ?v ?w)
+        = klw-choice (klw-pack nil (klg-if ?a h tail pc ?y ?z) (cdr r))
+        = (kln-value kln-start kln-other klw-test-expand)
+        (klw-pack nil (klg-gen nil (klw-test (car p) (car q) (car r)) n h tail pc) (cdr r))
+        = (kln-branch kln-pack) (kln-expect nil (kln-branch p q r) n h tail pc)))

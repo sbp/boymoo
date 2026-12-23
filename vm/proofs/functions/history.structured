@@ -1,0 +1,71 @@
+(in-package "ACL2")
+
+(termination kfi-steps :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfi-history :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kfi-advance
+  (assume match (kfi-match s h) valid (kfi-valid s depth))
+  (cases
+    (case (consp (car s))
+      (abbrev ?xs (caar s) ?c (cdar s) ?w (caddr s) ?ps (cadddr s)
+              ?needed (car (cddddr s)) ?a (cdr (cddddr s)) ?p (cadr s))
+      (have sync (kfi-sync ?p ?a h) :by (match kfi-match))
+      (have ok (kfi-ok ?xs ?c ?w depth) :by (valid kfi-valid))
+      (show (kfi-match (ksg-advance s depth) (kfi-next s depth h))
+            :by (calc (kfi-match (ksg-advance s depth) (kfi-next s depth h))
+                      = (ksg-advance kfi-next)
+                        (kfi-match (ksg-step ?xs ?c ?w ?ps ?needed ?a depth ?p)
+                                   (kfi-add ?xs ?c ?w ?needed depth h))
+                      = (kfi-step sync ok) t)))
+    (case (not (consp (car s)))
+      (show (kfi-match (ksg-advance s depth) (kfi-next s depth h))
+            :by (ksg-advance kfi-next match)))))
+
+(proof kfi-iterate
+  (induct (kfi-history n s depth h)
+    (case (not (consp n))
+      (assume match (kfi-match s h) done (kfi-steps n s depth))
+      (show (kfi-match (ksg-run n s depth) (kfi-history n s depth h))
+            :by (ksg-run kfi-history match)))
+    (case (consp n)
+      (assume ih
+        (implies
+         (and (kfi-match (ksg-advance s depth) (kfi-next s depth h))
+              (kfi-steps (cdr n) (ksg-advance s depth) depth))
+         (kfi-match (ksg-run (cdr n) (ksg-advance s depth) depth)
+                    (kfi-history (cdr n) (ksg-advance s depth) depth (kfi-next s depth h))))
+        match (kfi-match s h) done (kfi-steps n s depth))
+      (abbrev ?s (ksg-advance s depth) ?h (kfi-next s depth h))
+      (have valid (kfi-valid s depth) :by (done kfi-steps))
+      (have rest (kfi-steps (cdr n) ?s depth) :by (done kfi-steps))
+      (have next (kfi-match ?s ?h) :by (kfi-advance match valid))
+      (have success (kfi-match (ksg-run (cdr n) ?s depth) (kfi-history (cdr n) ?s depth ?h))
+            :by (ih next rest))
+      (show (kfi-match (ksg-run n s depth) (kfi-history n s depth h))
+            :by (ksg-run kfi-history success)))))
+
+(lemma kfi-initial
+  (kfi-match (ksg-start j w ps) nil)
+  (have base (equal (kfi-sync nil nil nil) t) :by (:eval))
+  (show (kfi-match (ksg-start j w ps) nil)
+        :by (calc (kfi-match (ksg-start j w ps) nil)
+                  = (:open ksg-start :then kfi-at-call) (kfi-sync nil nil nil)
+                  = base t)))
+
+(proof kfi-image
+  (assume image (equal (ksg-run n (ksg-start j w ps) depth)
+                       (ksg-image pool packages count acc u p))
+          valid (kfi-steps n (ksg-start j w ps) depth))
+  (abbrev ?s (ksg-start j w ps) ?hist (kfi-history n ?s depth nil)
+          ?result (ksg-image pool packages count acc u p))
+  (have start (kfi-match ?s nil) :by kfi-initial)
+  (have run (kfi-match (ksg-run n ?s depth) ?hist) :by (kfi-iterate start valid))
+  (have finish (kfi-match ?result ?hist) :by (run image))
+  (have eq (equal (kfi-sync p acc (kfi-log n j w ps depth)) (kfi-match ?result ?hist))
+        :by (kfi-log kfi-at-image))
+  (show (kfi-sync p acc (kfi-log n j w ps depth))
+        :by ((:instance ksd-equal-true
+               (x (kfi-sync p acc (kfi-log n j w ps depth))) (y (kfi-match ?result ?hist)))
+             eq finish)))

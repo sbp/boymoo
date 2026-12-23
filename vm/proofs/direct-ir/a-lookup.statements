@@ -1,0 +1,20 @@
+(in-package "ACL2")
+
+(defun KJE-KEY (F XS B)
+  (IF (EQUAL F (QUOTE "call"))
+      (CONS (CAR (CDR XS)) (KLR-ARGS (CDR (CDR XS)) B))
+    (IF (EQUAL F (QUOTE "tail"))
+        (CONS (CAR XS) (KLR-ARGS (CDR XS) B))
+      (CONS F (KLR-ARGS (CDR XS) B)))))
+
+(defun KJE-LOCAL (K O P)
+  (KS-JOIN (KQA-LEAF K P) O))
+
+(defun KJE-ROW (I S P)
+  (KQA-LEAF (KJE-KEY (CAR I) (CDR I) (KLI-BANK S)) P))
+
+(defun KJE-VISIT (I PC S O P)
+  (KLI-VISIT I PC S (KS-JOIN (KJE-ROW I S P) O)))
+
+(defun KJE-QUERY (I PC S O P)
+  (KHE-VISIT I PC S (KS-JOIN (KJE-ROW I S P) O)))

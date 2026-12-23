@@ -1,0 +1,9 @@
+(in-package "ACL2")
+
+; Every function decoded from the compiler output has a minimal
+; frame for its parameters and writes, and every read fits that frame.
+(defthm KFW-SOURCE
+  (IMPLIES
+   (KRI-GIVEN N D S W Q)
+   (KFW-TABLE (KFI-FUNCTIONS (KRD-MAIN N D S))))
+  KEYWORD::RULE-CLASSES NIL)

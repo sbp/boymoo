@@ -48,19 +48,26 @@
 ; does not depend on the Lisp under ACL2.
 ;
 ; Its events are those of ACL2 that the components use: defpkg, in-package,
-; include-book (whose book must already stand earlier in the text: the
-; compiler opens no file), local, defun, defund, mutual-recursion,
-; defmacro, defconst, defthm, defthmd, in-theory, logic, program,
-; set-verify-guards-eagerness, set-bogus-mutual-recursion-ok and
-; add-include-book-dir; and a call of one
+; local, defun, defund, mutual-recursion, defmacro, defconst, defthm,
+; defthmd, in-theory, logic, program, set-verify-guards-eagerness and
+; set-bogus-mutual-recursion-ok; and a call of one
 ; of the program's macros where an event stands, which is expanded and
-; taken as the event, or the progn of events, that it gives.
+; taken as the event, or the progn of events, that it gives. An
+; include-book is refused, since the compiler opens no file: the books of
+; a program are joined into its text, without these events, by
+; bootstrap/join-books.sh, which checks that each names a book before it.
+; Nothing of a local event reaches the program text but a theorem or a
+; theory, so the compiler does not judge another.
 ;
 ; A defun declares only IGNORE, IGNORABLE and XARGS. Of XARGS, the
 ; compiler reads :GUARD, :MEASURE, :MODE, :RULER-EXTENDERS and
 ; :WELL-FOUNDED-RELATION. It preserves the termination hints and the
 ; native theorem and theory events that support them, including local
-; theorem and theory events. As ACL2 does, it refuses a
+; theorem and theory events. It passes over ACL2's other options for
+; guards, hints and the prover, which do not change what a call gives. It
+; refuses the options that do, :NON-EXECUTABLE, :STOBJS, :DFS and
+; :LOOP$-RECURSION, with any value but NIL, and what is not an option of
+; ACL2. As ACL2 does, it refuses a
 ; formal that the body does not use unless it is declared IGNORE or
 ; IGNORABLE, a formal declared IGNORE that is used, an irrelevant formal
 ; (one passed only to the same place in recursive calls), a formal that
@@ -9640,8 +9647,8 @@
 ;
 ; The declarations of a defun that translation reads are (IGNORE V ...),
 ; (IGNORABLE V ...) and (XARGS :KEY VALUE ...), of which it reads :GUARD
-; and :MEASURE; the other keys (:VERIFY-GUARDS, :HINTS, :MODE,
-; :RULER-EXTENDERS and the rest) are for events or for ACL2's prover. The
+; and :MEASURE. The section on events reads the other keys, and refuses
+; those that are not ACL2 Light (EVT-OPTIONS-FAULT). The
 ; parsed declarations are (IGNORE IGNORABLE GUARDS . MEASURES): the
 ; variables declared ignored and ignorable, and the guard and measure
 ; forms, each a list.
@@ -10343,16 +10350,6 @@
 (defun EVT-KEYWORDP (X)
     (IF (SY-RECORDP X) (EQUAL (SY-HOME X) (QUOTE "KEYWORD")) (QUOTE NIL)))
 
-; T if X is a true list of keywords, each followed by a value.
-(defun EVT-KEYWORD-VALUESP (X)
-    (IF (CONSP X)
-        (IF (SY-RECORDP X)
-            (QUOTE NIL)
-          (IF (EVT-KEYWORDP (CAR X))
-              (IF (CONSP (CDR X)) (EVT-KEYWORD-VALUESP (CDR (CDR X))) (QUOTE NIL))
-            (QUOTE NIL)))
-      (EQUAL X (QUOTE NIL))))
-
 ; The last element of the list X, which is not empty, and the list of
 ; those before it.
 (defun EVT-LAST (X)
@@ -10448,15 +10445,123 @@
         (IF (EVT-DEFUN-FORMP (CAR FORMS)) (EVT-DEFUN-FORMSP (CDR FORMS)) (QUOTE NIL))
       (QUOTE T)))
 
-; Whether the defun form FORM is in logic mode, LOGICP being the default
-; defun-mode: its :mode in xargs, or else the default.
-(defun EVT-DEFUN-LOGICP (FORM LOGICP)
-    ((LAMBDA (MODE LOGICP)
-       (IF MODE
-           (EQUAL (CDR MODE) (QUOTE (SYM "KEYWORD" . "LOGIC")))
-         LOGICP))
-     (EVT-XARG (QUOTE (SYM "KEYWORD" . "MODE")) (EVT-BUT-LAST (CDR (CDR (CDR FORM)))))
-     LOGICP))
+; The keywords and values of the XARGS among ITEMS, the items of a declare
+; form, before REST.
+(defun EVT-ITEMS-OPTIONS (ITEMS REST)
+    (IF (CONSP ITEMS)
+        (IF (IF (CONSP (CAR ITEMS))
+                (EQUAL (CAR (CAR ITEMS)) (QUOTE (SYM "ACL2" . "XARGS")))
+              (QUOTE NIL))
+            (PREPEND (CDR (CAR ITEMS)) (EVT-ITEMS-OPTIONS (CDR ITEMS) REST))
+          (EVT-ITEMS-OPTIONS (CDR ITEMS) REST))
+      REST))
+
+; The keywords and values of every XARGS among the forms FORMS.
+(defun EVT-OPTIONS (FORMS)
+    (IF (CONSP FORMS)
+        (IF (IF (CONSP (CAR FORMS))
+                (EQUAL (CAR (CAR FORMS)) (QUOTE (SYM "COMMON-LISP" . "DECLARE")))
+              (QUOTE NIL))
+            (EVT-ITEMS-OPTIONS (CDR (CAR FORMS)) (EVT-OPTIONS (CDR FORMS)))
+          (EVT-OPTIONS (CDR FORMS)))
+      (QUOTE NIL)))
+
+; The options of XARGS in ACL2 8.7 that do not change what a call gives.
+(defun EVT-QUIET-OPTIONS NIL
+    (QUOTE ((SYM "KEYWORD" . "GUARD")
+            (SYM "KEYWORD" . "GUARD-HINTS")
+            (SYM "KEYWORD" . "GUARD-DEBUG")
+            (SYM "KEYWORD" . "GUARD-SIMPLIFY")
+            (SYM "KEYWORD" . "HINTS")
+            (SYM "KEYWORD" . "MEASURE")
+            (SYM "KEYWORD" . "MEASURE-DEBUG")
+            (SYM "KEYWORD" . "RULER-EXTENDERS")
+            (SYM "KEYWORD" . "NORMALIZE")
+            (SYM "KEYWORD" . "OTF-FLG")
+            (SYM "KEYWORD" . "VERIFY-GUARDS")
+            (SYM "KEYWORD" . "WELL-FOUNDED-RELATION")
+            (SYM "KEYWORD" . "SPLIT-TYPES")
+            (SYM "KEYWORD" . "TYPE-PRESCRIPTION"))))
+
+; Those that do, whose value NIL asks for nothing.
+(defun EVT-REFUSED-OPTIONS NIL
+    (QUOTE ((SYM "KEYWORD" . "NON-EXECUTABLE")
+            (SYM "KEYWORD" . "STOBJS")
+            (SYM "KEYWORD" . "DFS")
+            (SYM "KEYWORD" . "LOOP$-RECURSION"))))
+
+; What is wrong with the keywords and values X of a defun, after the
+; keywords SEEN: (PART . MESSAGE), or NIL. Only a guard can stand twice.
+; TR-DEFUN-DECLS refuses what is not a list of keywords and values.
+(defun EVT-OPTIONS-FAULT (X SEEN)
+    (IF (IF (CONSP X) (CONSP (CDR X)) (QUOTE NIL))
+        ((LAMBDA (KEY VALUE REST SEEN)
+           (IF (IF (MEMBERP KEY SEEN) (NOT (EQUAL KEY (QUOTE (SYM "KEYWORD" . "GUARD")))) (QUOTE NIL))
+               (CONS (LIST2 KEY VALUE) (QUOTE "an option of XARGS is given twice"))
+             (IF (EQUAL KEY (QUOTE (SYM "KEYWORD" . "MODE")))
+                 (IF (MEMBERP VALUE (QUOTE ((SYM "KEYWORD" . "LOGIC") (SYM "KEYWORD" . "PROGRAM"))))
+                     (EVT-OPTIONS-FAULT REST (CONS KEY SEEN))
+                   (CONS (LIST2 KEY VALUE) (QUOTE "a mode is :LOGIC or :PROGRAM")))
+               (IF (MEMBERP KEY (EVT-QUIET-OPTIONS))
+                   (EVT-OPTIONS-FAULT REST (CONS KEY SEEN))
+                 (IF (MEMBERP KEY (EVT-REFUSED-OPTIONS))
+                     (IF (EQUAL VALUE (QUOTE NIL))
+                         (EVT-OPTIONS-FAULT REST (CONS KEY SEEN))
+                       (CONS (LIST2 KEY VALUE) (QUOTE "this option of XARGS is not ACL2 Light")))
+                   (CONS (LIST2 KEY VALUE) (QUOTE "not an option of XARGS")))))))
+         (CAR X) (CAR (CDR X)) (CDR (CDR X)) SEEN)
+      (QUOTE NIL)))
+
+; The first of the forms FORMS, which stand between the formals and the
+; body of a defun, that is not a string or a declare form, in a list, or
+; NIL.
+(defun EVT-STRAY-FORM (FORMS)
+    (IF (CONSP FORMS)
+        (IF (IF (STRINGP (CAR FORMS))
+                (QUOTE T)
+              (IF (CONSP (CAR FORMS))
+                  (EQUAL (CAR (CAR FORMS)) (QUOTE (SYM "COMMON-LISP" . "DECLARE")))
+                (QUOTE NIL)))
+            (EVT-STRAY-FORM (CDR FORMS))
+          (CONS (CAR FORMS) (QUOTE NIL)))
+      (QUOTE NIL)))
+
+; What is wrong with the declarations of the defun forms DEFUNS:
+; (PART . MESSAGE), or NIL. MODE is the mode that an earlier one gives, as
+; (T . MODE), or NIL. ACL2 takes the functions of a mutual-recursion in one
+; mode, so no two can give different ones.
+(defun EVT-DECLARATIONS-FAULT (DEFUNS MODE)
+    (IF (CONSP DEFUNS)
+        ((LAMBDA (FORMS DEFUNS MODE)
+           ((LAMBDA (STRAY FAULT GIVEN DEFUNS MODE)
+              (IF STRAY
+                  (CONS (CAR STRAY) (QUOTE "only declarations and strings can precede the body of a defun"))
+                (IF FAULT
+                    FAULT
+                  (IF (IF GIVEN (IF MODE (NOT (EQUAL GIVEN MODE)) (QUOTE NIL)) (QUOTE NIL))
+                      (CONS (CAR (CDR (CAR DEFUNS)))
+                            (QUOTE "the functions of a mutual-recursion must have one mode"))
+                    (EVT-DECLARATIONS-FAULT (CDR DEFUNS) (IF GIVEN GIVEN MODE))))))
+            (EVT-STRAY-FORM FORMS)
+            (EVT-OPTIONS-FAULT (EVT-OPTIONS FORMS) (QUOTE NIL))
+            (EVT-XARG (QUOTE (SYM "KEYWORD" . "MODE")) FORMS)
+            DEFUNS
+            MODE))
+         (EVT-BUT-LAST (CDR (CDR (CDR (CAR DEFUNS))))) DEFUNS MODE)
+      (QUOTE NIL)))
+
+; Whether the defun forms DEFUNS are in logic mode, LOGICP being the default
+; defun-mode: the mode that one of them gives, or else the default.
+(defun EVT-DEFUNS-LOGICP (DEFUNS LOGICP)
+    (IF (CONSP DEFUNS)
+        ((LAMBDA (MODE DEFUNS LOGICP)
+           (IF MODE
+               (EQUAL (CDR MODE) (QUOTE (SYM "KEYWORD" . "LOGIC")))
+             (EVT-DEFUNS-LOGICP (CDR DEFUNS) LOGICP)))
+         (EVT-XARG (QUOTE (SYM "KEYWORD" . "MODE")) (EVT-BUT-LAST (CDR (CDR (CDR (CAR DEFUNS))))))
+         DEFUNS
+         LOGICP)
+      LOGICP))
 
 ; The declare forms among the forms FORMS, in order.
 (defun EVT-DECLARES (FORMS)
@@ -10650,7 +10755,9 @@
 (defun EVT-DEFUNS (DEFUNS FORM EVENT-STATE)
     (COMMON-LISP::DECLARE (ACL2::XARGS KEYWORD::MODE KEYWORD::PROGRAM))
     (IF (IF (CONSP DEFUNS) (EVT-DEFUN-FORMSP DEFUNS) (QUOTE NIL))
-        ((LAMBDA (LOGICP DEFUNS FORM EVENT-STATE)
+        ((LAMBDA (FAULT LOGICP DEFUNS FORM EVENT-STATE)
+           (IF FAULT
+               (EVT-FAIL (CAR FAULT) (CDR FAULT))
            ((LAMBDA (RESULT LOGICP DEFUNS FORM EVENT-STATE)
               (IF (CAR RESULT)
                   ((LAMBDA (DEFS LOGICP DEFUNS W FORM EVENT-STATE)
@@ -10670,8 +10777,9 @@
             LOGICP
             DEFUNS
             FORM
-            EVENT-STATE))
-         (EVT-DEFUN-LOGICP (CAR DEFUNS) (EVT-LOGICP EVENT-STATE))
+            EVENT-STATE)))
+         (EVT-DECLARATIONS-FAULT DEFUNS (QUOTE NIL))
+         (EVT-DEFUNS-LOGICP DEFUNS (EVT-LOGICP EVENT-STATE))
          DEFUNS
          FORM
          EVENT-STATE)
@@ -10797,16 +10905,17 @@
           (EVT-FAIL FORM (QUOTE "in-package names a package that is not declared")))
       (EVT-FAIL FORM (QUOTE "not an in-package: (in-package NAME) is expected"))))
 
-; The event (include-book NAME KEYWORD VALUE ...), which is only checked:
-; the books that a program includes stand before it in its text.
-(defun EVT-INCLUDE-BOOK (FORM EVENT-STATE)
-    (IF (IF (EVT-TRUE-LISTP FORM)
-            (IF (CONSP (CDR FORM))
-                (IF (STRINGP (CAR (CDR FORM))) (EVT-KEYWORD-VALUESP (CDR (CDR FORM))) (QUOTE NIL))
-              (QUOTE NIL))
-          (QUOTE NIL))
+; The event (logic) or (program), LOGICP saying which.
+(defun EVT-MODE (LOGICP FORM EVENT-STATE)
+    (IF (EQUAL (CDR FORM) (QUOTE NIL))
+        (EVT-OK (EVT-SET-LOGICP LOGICP EVENT-STATE))
+      (EVT-FAIL FORM (QUOTE "this event takes no argument"))))
+
+; The event (set-verify-guards-eagerness N), which gives no program text.
+(defun EVT-EAGERNESS (FORM EVENT-STATE)
+    (IF (MEMBERP (CDR FORM) (QUOTE ((0) (1) (2) (3))))
         (EVT-OK EVENT-STATE)
-      (EVT-FAIL FORM (QUOTE "not an include-book: (include-book NAME KEYWORD VALUE ...) is expected"))))
+      (EVT-FAIL FORM (QUOTE "the setting expects 0, 1, 2 or 3"))))
 
 ; The word of a theorem or theory event.
 (defun EVT-THEORY-WORD (HEAD)
@@ -10834,14 +10943,6 @@
                 (EQUAL WORD (QUOTE "defthmd")))
               (LIST2 (QUOTE "local") FORM)
             (CONS WORD (CDR FORM)))))
-
-; Whether the event gives no program text.
-(defun EVT-SKIPPEDP (HEAD)
-    (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "LOCAL")))
-        (QUOTE T)
-      (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "SET-VERIFY-GUARDS-EAGERNESS")))
-          (QUOTE T)
-        (EQUAL HEAD (QUOTE (SYM "ACL2" . "ADD-INCLUDE-BOOK-DIR"))))))
 
 ; The events FORMS, one after another, as progn takes them.
 (mutual-recursion
@@ -10875,13 +10976,13 @@
                      (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "DEFPKG")))
                          (EVT-DEFPKG FORM EVENT-STATE)
                        (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "INCLUDE-BOOK")))
-                           (EVT-INCLUDE-BOOK FORM EVENT-STATE)
+                           (EVT-FAIL FORM (QUOTE "a text of ACL2 Light includes no book: bootstrap/join-books.sh joins them"))
                          (IF (EQUAL HEAD (QUOTE (SYM "COMMON-LISP" . "PROGN")))
                              (EVT-EVENTS (CDR FORM) EVENT-STATE)
                            (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "LOGIC")))
-                               (EVT-OK (EVT-SET-LOGICP (QUOTE T) EVENT-STATE))
+                               (EVT-MODE (QUOTE T) FORM EVENT-STATE)
                              (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "PROGRAM")))
-                                 (EVT-OK (EVT-SET-LOGICP (QUOTE NIL) EVENT-STATE))
+                                 (EVT-MODE (QUOTE NIL) FORM EVENT-STATE)
                                (IF PROOF-WORD
                                    (IF (IF (EQUAL PROOF-WORD (QUOTE "set-bogus-mutual-recursion-ok"))
                                            (IF (CONSP (CDR FORM))
@@ -10894,9 +10995,11 @@
                                        (EVT-FAIL FORM (QUOTE "the setting expects T, NIL or :WARN"))
                                      (EVT-OK (EVT-ADD-GROUP (EVT-PROOF-ENTRY PROOF-WORD FORM)
                                                             (QUOTE NIL) (EVT-W EVENT-STATE) EVENT-STATE)))
-                                 (IF (EVT-SKIPPEDP HEAD)
+                                 (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "LOCAL")))
                                      (EVT-OK EVENT-STATE)
-                                   (EVT-MACRO-EVENT HEAD FORM EVENT-STATE))))))))))))))
+                                   (IF (EQUAL HEAD (QUOTE (SYM "ACL2" . "SET-VERIFY-GUARDS-EAGERNESS")))
+                                       (EVT-EAGERNESS FORM EVENT-STATE)
+                                     (EVT-MACRO-EVENT HEAD FORM EVENT-STATE)))))))))))))))
          (CAR FORM)
          (EVT-PROOF-WORD FORM)
          FORM

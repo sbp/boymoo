@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; If the first derivation returns A, any other successful derivation
+; must return A and any unsuccessful one must have no refusal path.
+(defun KQN-OK (A B Q)
+  (IF (CONSP A)
+      (IF (CONSP B) (EQUAL A B) (NOT (CONSP Q)))
+    (QUOTE T)))
+
+(defun KQN-FIT (D E S R P)
+  (KQN-OK (KQA-EVAL D S R P) (KQA-EVAL E S R P) (KQA-PATH E S R P)))
+
+; Compare two evaluations. The first determines the arguments for
+; both visits to the second child. If those visits are needed, the
+; two visits to the first child have returned the same value.
+(defun KQN-WALK (D E S R P)
+  (IF (CONSP D)
+      (IF (CONSP E)
+          (IF (KRX-SPLIT S)
+              (CONS (KQN-WALK (CDR D) (CDR E) (KUE-LEFT S) R P)
+                    (KQN-WALK (CDR D) (CDR E) (KQA-SECOND (CDR D) S R P) R P))
+            (IF (KUE-USER S R)
+                (KQN-WALK (CDR D) (CDR E) (KRX-ENTER S R) R P)
+              (QUOTE NIL)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KQN-COMPARE
+  (KQN-FIT D E S R P)
+  KEYWORD::RULE-CLASSES NIL)

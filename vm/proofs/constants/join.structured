@@ -1,0 +1,94 @@
+(in-package "ACL2")
+
+(lemma kcv-match-after
+  (implies (and (kcv-match v i s) (kcv-after s q)) (kcv-match v i q))
+  (assume match (kcv-match v i s) after (kcv-after s q))
+  (have old (kp-old i s) :by (match kcv-match))
+  (have was (equal (kp-get i s) v) :by (match kcv-match))
+  (have keep (kp-preserves i s q) :by (kcv-keeps after old))
+  (have now (kp-old i q) :by (keep kp-preserves))
+  (have get (equal (kp-get i q) (kp-get i s)) :by (keep kp-preserves))
+  (show (kcv-match v i q)
+    :by (calc (kcv-match v i q) = (:open kcv-match :then now get was "equal-same") t)))
+
+(lemma kcv-tag
+  (kcv-join-tag op)
+  (cases
+    (case (equal op "cons")
+      (show (kcv-join-tag op) :by (calc (kcv-join-tag op) = kcv-join-tag t)))
+    (case (not (equal op "cons"))
+      (cases
+        (case (equal op "frac")
+          (show (kcv-join-tag op) :by (calc (kcv-join-tag op) = kcv-join-tag 'frac)))
+        (case (not (equal op "frac"))
+          (show (kcv-join-tag op) :by (calc (kcv-join-tag op) = kcv-join-tag 'complex)))))))
+
+(lemma kcv-reference
+  (implies (and (kcv-match x (mv-nth 0 a) s)
+                (kcv-match y (mv-nth 0 b) s))
+           (kp-safe (kcv-join-key op a b) s))
+  (assume left (kcv-match x (mv-nth 0 a) s)
+          right (kcv-match y (mv-nth 0 b) s))
+  (have olda (kp-old (mv-nth 0 a) s) :by (left kcv-match))
+  (have oldb (kp-old (mv-nth 0 b) s) :by (right kcv-match))
+  (abbrev ?g (kp-safe (kcv-join-key op a b) s))
+  (cases
+    (case (equal op "cons")
+      (have same (equal ?g (kp-old (mv-nth 0 a) s))
+            :by (:open kp-safe kcv-join-key :then kcv-tag car-cons cdr-cons oldb))
+      (show ?g :by (olda same)))
+    (case (not (equal op "cons"))
+      (have same (equal ?g (kp-old (mv-nth 0 b) s))
+            :by (:open kp-safe kcv-join-key :then kcv-tag car-cons cdr-cons olda))
+      (show ?g :by (oldb same)))))
+
+(lemma kcv-both
+  (implies (and (kcv-match x (mv-nth 0 a) s)
+                (kcv-match y (mv-nth 0 b) s))
+           (equal (kp-value (kcv-join-key op a b) s) (kcv-join-value op x y)))
+  (assume left (kcv-match x (mv-nth 0 a) s)
+          right (kcv-match y (mv-nth 0 b) s))
+  (have va (equal (kp-get (mv-nth 0 a) s) x) :by (left kcv-match))
+  (have vb (equal (kp-get (mv-nth 0 b) s) y) :by (right kcv-match))
+  (abbrev ?g (equal (kp-value (kcv-join-key op a b) s) (kcv-join-value op x y)))
+  (cases
+    (case (equal op "cons")
+      (show ?g :by (:open kp-value kcv-join-key kcv-join-value
+                     :then kcv-tag car-cons cdr-cons va vb)))
+    (case (not (equal op "cons"))
+      (show ?g :by (:open kp-value kcv-join-key kcv-join-value
+                     :then kcv-tag car-cons cdr-cons va vb)))))
+
+(proof kcv-binary
+  (assume l (kcv-effect x p a d) r (kcv-effect y (mv-nth 1 a) b d)
+          keys (kcv-tokens op a b d))
+  (abbrev ?p1 (mv-nth 1 a) ?p2 (mv-nth 1 b)
+          ?s (kcv-pool ?p1 d) ?q (kcv-pool ?p2 d)
+          ?row (kcv-join-row op a b) ?key (kcv-join-key op a b)
+          ?v (kcv-join-value op x y) ?value (kp-value ?key ?q)
+          ?result (kc-record ?row ?p2))
+  (have good (kcv-good ?p2 d) :by ((:instance kcv-good-after (v y) (p ?p1)) r))
+  (have begin (kcv-match x (mv-nth 0 a) ?s) :by ((:instance kcv-matched (p p)) l))
+  (have grow (kcv-after ?s ?q) :by ((:instance kcv-extends-pool (v y)) r))
+  (have left (kcv-match x (mv-nth 0 a) ?q)
+        :by ((:instance kcv-match-after (s ?s)) begin grow))
+  (have right (kcv-match y (mv-nth 0 b) ?q) :by ((:instance kcv-matched (p ?p1)) r))
+  (have reads (kcv-reads ?row ?key d) :by (keys kcv-tokens))
+  (have safe (kp-safe ?key ?q)
+        :by ((:instance kcv-reference (x x) (y y)) left right))
+  (have value (equal ?value ?v) :by (kcv-both left right))
+  (have linked (kcv-effect ?value ?p2 ?result d) :by (kcv-insert-row good reads safe))
+  (have last (kcv-effect ?v ?p2 (kcv-join op a b) d) :by (linked value kcv-join))
+  (have second (kcv-effect ?v ?p1 (kcv-join op a b) d)
+        :by ((:instance kcv-append (v y) (w ?v) (p ?p1) (a b) (b (kcv-join op a b)) (d d)) r last))
+  (show (kcv-effect ?v p (kcv-join op a b) d)
+        :by ((:instance kcv-append (v x) (a a)) l second)))
+
+(proof kcv-leaf
+  (assume good (kcv-good p d) key (kcv-reads xs (cons nil v) d))
+  (abbrev ?s (kcv-pool p d) ?r (cons nil v))
+  (have safe (kp-safe ?r ?s) :by (calc (kp-safe ?r ?s) = (kp-safe car-cons) t))
+  (have row (kcv-effect (kp-value ?r ?s) p (kc-record xs p) d)
+        :by (kcv-insert-row good key safe))
+  (show (kcv-effect v p (kc-record xs p) d)
+        :by (row kp-value car-cons cdr-cons)))

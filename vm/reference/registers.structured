@@ -1,0 +1,223 @@
+(in-package "ACL2")
+
+(termination kd-write :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kd-args :measure (acl2-count ss)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma kd-positive
+  (not (zp (+ 1 (len p))))
+  (abbrev ?n (+ 1 (len p)))
+  (have pos (km-pos ?n) :by km-succ)
+  (have i (integerp ?n) :by (pos km-pos))
+  (have j (< 0 ?n) :by (pos km-pos))
+  (show (not (zp ?n)) :by (calc (not (zp ?n)) = (kp-zp i j not) t)))
+
+(lemma kd-length-atom
+  (not (consp (len h)))
+  (have n (acl2-numberp (+ -1 (+ 1 (len h)))) :by closure)
+  (have m (acl2-numberp (len h)) :by (n km-dec))
+  (show (not (consp (len h))) :by ("consp-not-acl2-numberp" m)))
+
+(lemma kd-write-step
+  (implies (not (zp d)) (equal (kd-write d v r)
+                               (cons (car r) (kd-write (+ -1 d) v (cdr r)))))
+  (assume pos (not (zp d)))
+  (abbrev ?g (equal (kd-write d v r) (cons (car r) (kd-write (+ -1 d) v (cdr r)))))
+  (cases
+    (case (equal d 1)
+      (assume one (equal d 1))
+      (show ?g :by (:open kd-write :then one kp-zp)))
+    (case (not (equal d 1))
+      (cases
+        (case (equal d 2)
+          (assume two (equal d 2))
+          (show ?g :by (:open kd-write :then two kp-zp)))
+        (case (not (equal d 2))
+          (show ?g :by kd-write))))))
+
+(proof kd-write-exact
+  (induct (ks-set h v r)
+    (case (not (consp h))
+      (show (equal (kd-write (len h) v r) (ks-set h v r))
+        :by (:open len kd-write ks-set :then kp-zp)))
+    (case (consp h)
+      (assume ih (equal (kd-write (len (cdr h)) v (cdr r)) (ks-set (cdr h) v (cdr r))))
+      (show (equal (kd-write (len h) v r) (ks-set h v r))
+        :by (len kd-write-step kd-positive km-dec ih ks-set)))))
+
+(lemma kd-endp
+  (implies (endp r) (not (consp r)))
+  (assume p (endp r))
+  (show (not (consp r)) :by (endp p atom)))
+
+(lemma kd-nth-zero
+  (equal (kp-select 0 r) (car r))
+  (cases
+    (case (not (endp r))
+      (have z (zp 0) :by (calc (zp 0) = (:eval) t))
+      (show (equal (kp-select 0 r) (car r)) :by (kp-select z)))
+    (case (endp r)
+      (have empty (not (consp r)) :by kd-endp)
+      (show (equal (kp-select 0 r) (car r)) :by (kp-select completion-of-car empty)))))
+
+(lemma kd-nth-next
+  (implies (not (zp n)) (equal (kp-select n r) (kp-select (+ -1 n) (cdr r))))
+  (assume p (not (zp n)))
+  (cases
+    (case (not (endp r))
+      (show (equal (kp-select n r) (kp-select (+ -1 n) (cdr r))) :by (kp-select p)))
+    (case (endp r)
+      (have empty (not (consp r)) :by kd-endp)
+      (have rest (equal (cdr r) nil) :by (completion-of-cdr empty))
+      (have done (endp nil) :by (calc (endp nil) = (:eval) t))
+      (show (equal (kp-select n r) (kp-select (+ -1 n) (cdr r)))
+        :by (kp-select done rest)))))
+
+(lemma kd-select
+  (equal (kp-select (len h) r) (ks-get h r))
+  (induct (ks-get h r)
+    (case (not (consp h))
+      (show (equal (kp-select (len h) r) (ks-get h r)) :by (len kd-nth-zero ks-get)))
+    (case (consp h)
+      (assume ih (equal (kp-select (len (cdr h)) (cdr r)) (ks-get (cdr h) (cdr r))))
+      (show (equal (kp-select (len h) r) (ks-get h r))
+        :by (len kd-nth-next kd-positive km-dec ih ks-get)))))
+
+(lemma kd-nth-one
+  (equal (kp-select 1 r) (cadr r))
+  (have pos (not (zp 1)) :by (calc (not (zp 1)) = (:eval) t))
+  (show (equal (kp-select 1 r) (cadr r)) :by (kd-nth-next pos kd-nth-zero)))
+
+(lemma kd-nth-two
+  (equal (kp-select 2 r) (caddr r))
+  (have pos (not (zp 2)) :by (calc (not (zp 2)) = (:eval) t))
+  (show (equal (kp-select 2 r) (caddr r)) :by (kd-nth-next pos kd-nth-one)))
+
+(lemma kd-nth-three
+  (equal (kp-select 3 r) (cadddr r))
+  (have pos (not (zp 3)) :by (calc (not (zp 3)) = (:eval) t))
+  (show (equal (kp-select 3 r) (cadddr r)) :by (kd-nth-next pos kd-nth-two)))
+
+(lemma kd-read-index
+  (implies (not (consp s)) (equal (kd-read s r) (kp-select s r)))
+  (assume a (not (consp s)))
+  (abbrev ?g (equal (kd-read s r) (kp-select s r)))
+  (cases
+    (case (equal s 0)
+      (assume z (equal s 0))
+      (show ?g :by (kd-read z kd-nth-zero)))
+    (case (not (equal s 0))
+      (cases
+        (case (equal s 1)
+          (assume one (equal s 1))
+          (show ?g :by (kd-read one kd-nth-one)))
+        (case (not (equal s 1))
+          (cases
+            (case (equal s 2)
+              (assume two (equal s 2))
+              (show ?g :by (kd-read two kd-nth-two)))
+            (case (not (equal s 2))
+              (cases
+                (case (equal s 3)
+                  (assume three (equal s 3))
+                  (show ?g :by (kd-read three kd-nth-three)))
+                (case (not (equal s 3))
+                  (show ?g :by kd-read))))))))))
+
+(proof kd-read-exact
+  :by (kd-read-index kd-length-atom kd-select))
+
+(termination kd-sources :measure (acl2-count ops)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(proof kd-operand-exact
+  (abbrev ?g (equal (kd-read (kd-operand op p) r) (kt-read op r p)))
+  (cases
+    (case (not (consp op))
+      (show ?g :by (kd-read kd-operand kt-read "consp-cons" car-cons)))
+    (case (consp op)
+      (cases
+        (case (car op)
+          (show ?g :by (kd-read kd-operand kt-read "consp-cons" car-cons)))
+        (case (not (car op))
+          (show ?g :by (kd-operand kt-read kd-read-exact)))))))
+
+(lemma kd-cons-args
+  (equal (kd-args (cons x xs) r) (cons (kd-read x r) (kd-args xs r)))
+  :by (:open kd-args :then endp atom not "consp-cons" car-cons cdr-cons))
+
+(proof kd-args-exact
+  (induct (kd-sources ops p)
+    (case (not (consp ops))
+      (have z (endp nil) :by (calc (endp nil) = (:eval) t))
+      (show (equal (kd-args (kd-sources ops p) r) (kt-args ops r p))
+        :by (kd-args kd-sources kt-args z)))
+    (case (consp ops)
+      (assume ih (equal (kd-args (kd-sources (cdr ops) p) r) (kt-args (cdr ops) r p)))
+      (show (equal (kd-args (kd-sources ops p) r) (kt-args ops r p))
+        :by (kd-sources kt-args kd-cons-args kd-operand-exact ih)))))
+
+(lemma kd-zero-first
+  (equal (car (kt-zeros pad)) nil)
+  (cases
+    (case (consp pad)
+      (show (equal (car (kt-zeros pad)) nil) :by (kt-zeros car-cons)))
+    (case (not (consp pad))
+      (show (equal (car (kt-zeros pad)) nil) :by kt-zeros))))
+
+(lemma kd-zero-tail
+  (equal (cdr (kt-zeros pad)) (kt-zeros (cdr pad)))
+  (cases
+    (case (consp pad)
+      (show (equal (cdr (kt-zeros pad)) (kt-zeros (cdr pad))) :by (kt-zeros cdr-cons)))
+    (case (not (consp pad))
+      (have rest (equal (cdr pad) nil) :by completion-of-cdr)
+      (show (equal (cdr (kt-zeros pad)) (kt-zeros (cdr pad))) :by (kt-zeros rest)))))
+
+(lemma kd-zero
+  (equal (ks-get h (kt-zeros pad)) (ks-get h nil))
+  (induct (ks-get h pad)
+    (case (not (consp h))
+      (show (equal (ks-get h (kt-zeros pad)) (ks-get h nil)) :by (ks-get kd-zero-first)))
+    (case (consp h)
+      (assume ih (equal (ks-get (cdr h) (kt-zeros (cdr pad))) (ks-get (cdr h) nil)))
+      (show (equal (ks-get h (kt-zeros pad)) (ks-get h nil))
+        :by (ks-get kd-zero-tail ih)))))
+
+(lemma kd-pad-first
+  (equal (car (kt-load ops r p pad)) (car (kt-args ops r p)))
+  (abbrev ?g (equal (car (kt-load ops r p pad)) (car (kt-args ops r p))))
+  (cases
+    (case (consp ops) (show ?g :by (kt-load kt-args car-cons)))
+    (case (not (consp ops)) (show ?g :by (kt-load kt-args kd-zero-first)))))
+
+(proof kd-short-frame
+  (induct (ks-get h ops)
+    (case (not (consp h))
+      (show (equal (ks-get h (kt-load ops r p pad)) (ks-get h (kt-args ops r p)))
+        :by (ks-get kd-pad-first)))
+    (case (consp h)
+      (assume ih (equal (ks-get (cdr h) (kt-load (cdr ops) r p pad))
+                        (ks-get (cdr h) (kt-args (cdr ops) r p))))
+      (cases
+        (case (consp ops)
+          (show (equal (ks-get h (kt-load ops r p pad)) (ks-get h (kt-args ops r p)))
+            :by (ks-get kt-load kt-args cdr-cons ih)))
+        (case (not (consp ops))
+          (show (equal (ks-get h (kt-load ops r p pad)) (ks-get h (kt-args ops r p)))
+            :by (kt-load kd-zero kt-args)))))))
+
+(lemma kd-pad-read
+  (equal (kt-read op (kt-args ops r p) p) (kt-read op (kt-load ops r p pad) p))
+  (abbrev ?g (equal (kt-read op (kt-args ops r p) p) (kt-read op (kt-load ops r p pad) p)))
+  (cases
+    (case (not (consp op)) (show ?g :by kt-read))
+    (case (consp op)
+      (cases
+        (case (car op) (show ?g :by kt-read))
+        (case (not (car op)) (show ?g :by (kt-read kd-short-frame)))))))
+
+(proof kd-observe-call
+  (calc (kd-read (kd-operand op p) (kd-args (kd-sources ops p) r))
+        = (kd-args-exact kd-operand-exact) (kt-read op (kt-args ops r p) p)
+        = kd-pad-read (kt-read op (kt-load ops r p pad) p)))

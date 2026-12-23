@@ -1,0 +1,148 @@
+# Put fast input and output into a program for the build host. The input is
+# an executable whose first procedure is that of gate.gamma, for any of
+# the five targets. The output is the executable with system calls there
+# that read or write as many bytes as there are. X64 passes the request
+# in EAX and keeps the arena base in R15, AArch64 in X0 and X28, and RV64
+# in X10 and X9. The words at the base are the byte count and the offset.
+
+proc digit c
+    return c - 48 - 39 * (c > 57)
+end
+
+# Write at P the bytes that S gives in hexadecimal.
+proc place p, s
+    i = 0
+    while i < word(s - 8)
+        poke p, digit(byte(s + i)) * 16 + digit(byte(s + i + 1))
+        p = p + 1
+        i = i + 2
+    end
+    return p
+end
+
+# The bytes at P must begin as S says.
+proc expect p, s
+    i = 0
+    while i < word(s - 8)
+        if byte(p) != digit(byte(s + i)) * 16 + digit(byte(s + i + 1))
+            stop 2
+        end
+        p = p + 1
+        i = i + 2
+    end
+end
+
+proc write p, n
+    address = p
+    extent = n
+    while extent
+        n = gate(1)
+        if n <= 0
+            stop 2
+        end
+        address = address + n
+        extent = extent - n
+    end
+end
+
+proc uleb unused
+    n = 0
+    k = 0
+    while byte(cursor) & 128
+        n = n | ((byte(cursor) & 127) << k)
+        k = k + 7
+        cursor = cursor + 1
+    end
+    n = n | (byte(cursor) << k)
+    cursor = cursor + 1
+    return n
+end
+
+# Five bytes hold any size.
+proc sized p, n
+    i = 0
+    while i < 4
+        poke p + i, n | 128
+        n = n >> 7
+        i = i + 1
+    end
+    poke p + 4, n
+    return p + 5
+end
+
+# The gate is the fourth body of the code section. Its replacement fills
+# in one vector at address 16 and calls the third or the first import.
+const body = "00411041888004290300a7418080046a360200411441808004290300a7360200200050047f4100411041014118100205410141104101411810000b047e427f054118280200ad0b0b"
+
+proc webassembly unused
+    cursor = source + 8
+    while byte(cursor) != 10
+        cursor = cursor + 1
+        n = uleb(0)
+        cursor = cursor + n
+    end
+    cursor = cursor + 1
+    start = cursor
+    n = uleb(0)
+    first = cursor
+    limit = first + n
+    n = uleb(0)
+    i = 0
+    while i < 3
+        n = uleb(0)
+        cursor = cursor + n
+        i = i + 1
+    end
+    before = cursor
+    n = uleb(0)
+    after = cursor + n
+    n = place(text, body) - text
+    e = write(source, start - source)
+    p = sized(text + 1024, before - first + 5 + n + limit - after)
+    e = write(text + 1024, 5)
+    e = write(first, before - first)
+    p = sized(text + 1024, n)
+    e = write(text + 1024, 5)
+    e = write(text, n)
+    return write(after, endinput - after)
+end
+
+# The signature holds the digest of every page. Only the second changes.
+proc sign unused
+    p = source + byte(source + 360) + (byte(source + 361) << 8)
+    p = p + (byte(source + 362) << 16) + (byte(source + 363) << 24)
+    p = p + big(p + 16)
+    e = hashinit(text)
+    return hashpage(source + 4096, p + big(p + 16) + 32)
+end
+
+proc main unused
+    e = input(0)
+    if byte(source) == 0
+        return webassembly(0)
+    end
+    machine = byte(source + 18)
+    if byte(source) == 0xcf
+        p = source + 4168
+        e = expect(p, "ff8302d1")
+        e = place(p, "820740a921001c8b100c0091011000d443000054e00300cbc0035fd6")
+        e = sign(0)
+        machine = 0
+    end
+    if machine == 62
+        p = source + 208
+        e = expect(p, "554889e5")
+        e = place(p, "89c7498b77084c01fe498b170f05c3")
+    end
+    if machine == 183
+        p = source + 192
+        e = expect(p, "ff8302d1")
+        e = place(p, "820740a921001c8b08fc0091010000d4c0035fd6")
+    end
+    if machine == 243
+        p = source + 196
+        e = expect(p, "130101f6")
+        e = place(p, "83b58400b385950003b604009308f5037300000067800000")
+    end
+    return write(source, endinput - source)
+end

@@ -1,0 +1,58 @@
+(in-package "ACL2")
+
+(termination kf-at :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kf-set :measure (acl2-count r)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kf-exec :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kf-args :measure (acl2-count args)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kf-entry
+  :by (:open kf-enter k-entry-code kf-exec kf-stop kf-prefix kf-next
+             kf-after kf-branch kf-move kf-op kf-set kf-read kf-at kf-pool k-chars
+             :then "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kf-initial
+  :by (:open kf-send kf-give kf-args kf-read kf-at kf-pool
+             :then kf-entry "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kf-step
+  (assume full (consp x))
+  (show (equal (kf-run x a) (cons (k-step-code) (cons '(tail 1 2 3) (kf-live x a))))
+    :by (:open kf-run kf-tape kf-loop kf-exec kf-stop kf-prefix kf-next
+               kf-after kf-branch kf-move kf-op kf-set kf-read kf-at kf-pool
+               k-step-code kf-live ky-acc
+               :then full "consp-cons" car-cons cdr-cons :repeat)))
+
+(proof kf-arguments
+  (assume full (consp x))
+  (have hit (equal (kf-run x a) (cons (k-step-code) (cons '(tail 1 2 3) (kf-live x a))))
+    :by (kf-step full))
+  (show (equal (kf-send (kf-run x a)) (cons (cdr x) (cons (ky-acc x a) nil)))
+    :by (:open kf-send kf-give kf-args kf-read kf-at kf-live
+               :then hit "consp-cons" car-cons cdr-cons :repeat)))
+
+(proof kf-exit
+  (assume done (not (consp x)))
+  (show (equal (kf-run x a)
+               (cons (k-exit-code)
+                     (cons '(ret 2) (cons x (cons a (cons (coerce a 'string) '(nil)))))))
+    :by (:open kf-run kf-tape kf-loop kf-exec kf-stop kf-prefix kf-next
+               kf-after kf-branch kf-move kf-op kf-set kf-read kf-at kf-pool k-exit-code
+               :then done "consp-cons" car-cons cdr-cons :repeat)))
+
+(proof kf-result
+  (assume done (not (consp x)))
+  (show (equal (kf-return (kf-run x a)) (coerce a 'string))
+    :by (:open kf-return kf-read kf-at
+               :then done kf-exit "consp-cons" car-cons cdr-cons :repeat)))
+
+(proof kf-resumed
+  :by (:open kf-resume k-entry-code kf-exec kf-stop kf-set
+             :then kf-entry "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kf-deliver
+  :by (:open kf-return kf-read kf-at
+             :then kf-resumed "consp-cons" car-cons cdr-cons :repeat))

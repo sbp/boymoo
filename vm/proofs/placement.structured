@@ -1,0 +1,244 @@
+(in-package "ACL2")
+
+(termination ks-top :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-slots :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-fetch :measure (acl2-count s)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ks-front-loc
+  (equal (ks-front (ks-source x)
+                   (cons values (ks-view (ks-bump x h) b)) e)
+         (cons (cons (ks-read (ks-loc x h) b e) values) (ks-view h b)))
+  (cases
+    (case (consp x)
+      (show (equal (ks-front (ks-source x) (cons values (ks-view (ks-bump x h) b)) e)
+                   (cons (cons (ks-read (ks-loc x h) b e) values) (ks-view h b)))
+        :by (ks-source ks-bump ks-view-next ks-front car-cons cdr-cons ks-read ks-loc)))
+    (case (not (consp x))
+      (show (equal (ks-front (ks-source x) (cons values (ks-view (ks-bump x h) b)) e)
+                   (cons (cons (ks-read (ks-loc x h) b e) values) (ks-view h b)))
+        :by (ks-source ks-bump ks-front "consp-cons" car-cons cdr-cons ks-read ks-loc)))))
+
+(lemma ks-pack-slots
+  (equal (ks-pack (ks-refs x) (ks-view (ks-top x h) b) e)
+         (cons (ks-fetch (ks-slots x h) b e) (ks-view h b)))
+  (induct (ks-top x h)
+    (case (not (consp x))
+      (show (equal (ks-pack (ks-refs x) (ks-view (ks-top x h) b) e)
+                   (cons (ks-fetch (ks-slots x h) b e) (ks-view h b)))
+        :by (ks-refs ks-top ks-pack ks-slots ks-fetch)))
+    (case (consp x)
+      (assume ih
+        (equal (ks-pack (ks-refs (cdr x))
+                        (ks-view (ks-top (cdr x) (ks-bump (car x) h)) b) e)
+               (cons (ks-fetch (ks-slots (cdr x) (ks-bump (car x) h)) b e)
+                     (ks-view (ks-bump (car x) h) b))))
+      (show (equal (ks-pack (ks-refs x) (ks-view (ks-top x h) b) e)
+                   (cons (ks-fetch (ks-slots x h) b e) (ks-view h b)))
+        :by (ks-refs ks-top ks-pack "consp-cons" car-cons cdr-cons ih ks-front-loc ks-slots ks-fetch)))))
+
+(lemma ks-issue
+  (equal (ks-view (cons nil h) (ks-exec (ks-insn x h) b e o))
+         (ks-step (cons (car x) (ks-refs (cdr x)))
+                  (ks-view (ks-top (cdr x) h) b) e o))
+  :by (ks-exec ks-insn car-cons cdr-cons ks-view-store ks-write ks-pack-slots ks-step))
+
+(termination ks-assemble :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination ks-engine :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ks-engine-join
+  (equal (ks-engine (ks-join c more) b e o)
+         (ks-engine more (ks-engine c b e o) e o))
+  (induct (ks-engine c b e o)
+    (case (not (consp c))
+      (show (equal (ks-engine (ks-join c more) b e o)
+                   (ks-engine more (ks-engine c b e o) e o))
+        :by (ks-join ks-engine)))
+    (case (consp c)
+      (assume ih
+        (equal (ks-engine (ks-join (cdr c) more)
+                          (ks-exec (car c) b e o) e o)
+               (ks-engine more
+                          (ks-engine (cdr c) (ks-exec (car c) b e o) e o)
+                          e o)))
+      (show (equal (ks-engine (ks-join c more) b e o)
+                   (ks-engine more (ks-engine c b e o) e o))
+        :by (ks-join ks-engine "consp-cons" car-cons cdr-cons ih)))))
+
+(lemma ks-engine-cons
+  (equal (ks-engine (cons i c) b e o)
+         (ks-engine c (ks-exec i b e o) e o))
+  :by (ks-engine "consp-cons" car-cons cdr-cons))
+
+(lemma ks-engine-one
+  (equal (ks-engine (cons i nil) b e o)
+         (ks-exec i b e o))
+  (calc (ks-engine (cons i nil) b e o)
+        = ks-engine-cons
+        (ks-engine nil (ks-exec i b e o) e o)
+        = ks-engine
+        (ks-exec i b e o)))
+
+(termination ks-route :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+
+(proof ks-assemble-correct
+  (induct (ks-route m x h b e o) :measure (acl2-count x)
+    (case (not (consp x))
+      (calc (ks-view (ks-exit m x h) (ks-engine (ks-assemble m x h) b e o))
+            = (ks-exit ks-top ks-bump ks-engine ks-assemble)
+            (ks-view h b)
+            = (ks-result ks-live ks-extend)
+            (ks-result m x (ks-view h b) e o)))
+    (case (consp x)
+      (assume first
+        (equal (ks-view (ks-exit nil (car x) h)
+                        (ks-engine (ks-assemble nil (car x) h) b e o))
+               (ks-result nil (car x) (ks-view h b) e o)))
+      (assume rest
+        (equal (ks-view (ks-exit t (cdr x) (if m (ks-bump (car x) h) h))
+                        (ks-engine (ks-assemble t (cdr x) (if m (ks-bump (car x) h) h))
+                                   (if m (ks-engine (ks-assemble nil (car x) h) b e o) b)
+                                   e o))
+               (ks-result t (cdr x)
+                          (ks-view (if m (ks-bump (car x) h) h)
+                                   (if m (ks-engine (ks-assemble nil (car x) h) b e o) b))
+                          e o)))
+      (abbrev ?head (ks-assemble nil (car x) h)
+              ?next (ks-bump (car x) h)
+              ?b (ks-engine ?head b e o)
+              ?h1 (if m ?next h)
+              ?b1 (if m ?b b)
+              ?i (cons (car x) (ks-refs (cdr x)))
+              ?r (ks-view h b))
+      (cases
+        (case m
+          (calc (ks-view (ks-exit m x h) (ks-engine (ks-assemble m x h) b e o))
+                = (ks-exit ks-top ks-assemble)
+                (ks-view (ks-top (cdr x) ?next)
+                         (ks-engine (ks-join ?head (ks-assemble t (cdr x) ?next)) b e o))
+                = ks-engine-join
+                (ks-view (ks-top (cdr x) ?next)
+                         (ks-engine (ks-assemble t (cdr x) ?next) ?b e o))
+                = ks-exit
+                (ks-view (ks-exit t (cdr x) ?h1)
+                         (ks-engine (ks-assemble t (cdr x) ?h1) ?b1 e o))
+                = rest
+                (ks-result t (cdr x) (ks-view ?h1 ?b1) e o)
+                = ks-exit
+                (ks-result t (cdr x) (ks-view (ks-exit nil (car x) h) ?b) e o)
+                = first
+                (ks-result t (cdr x) (ks-result nil (car x) ?r e o) e o)
+                = ks-result
+                (ks-live (cdr x) (ks-extend (car x) ?r e o) e o)
+                = (ks-result ks-live)
+                (ks-result m x ?r e o)))
+        (case (not m)
+          (abbrev ?args (ks-assemble t (cdr x) h)
+                  ?after (ks-engine ?args b e o)
+                  ?one (cons (ks-insn x h) nil))
+          (calc (ks-view (ks-exit m x h) (ks-engine (ks-assemble m x h) b e o))
+                = (ks-exit ks-bump ks-assemble)
+                (ks-view (cons nil h) (ks-engine (ks-join ?args ?one) b e o))
+                = ks-engine-join
+                (ks-view (cons nil h) (ks-engine ?one ?after e o))
+                = ks-engine-one
+                (ks-view (cons nil h) (ks-exec (ks-insn x h) ?after e o))
+                = ks-issue
+                (ks-step ?i (ks-view (ks-top (cdr x) h) ?after) e o)
+                = ks-exit
+                (ks-step ?i
+                         (ks-view (ks-exit t (cdr x) ?h1)
+                                  (ks-engine (ks-assemble t (cdr x) ?h1) ?b1 e o))
+                         e o)
+                = rest
+                (ks-step ?i (ks-result t (cdr x) (ks-view ?h1 ?b1) e o) e o)
+                = ks-result
+                (ks-step ?i (ks-live (cdr x) ?r e o) e o)
+                = ks-apply
+                (ks-extend x ?r e o)
+                = ks-result
+                (ks-result m x ?r e o)))))))
+
+(lemma ks-app-result
+  (implies (consp x)
+    (equal (cons (ks-get h (ks-after nil x h b e o))
+                 (ks-view h (ks-after nil x h b e o)))
+           (cons (ks-eval nil x e o) (ks-view h b))))
+  (assume app (consp x))
+  (abbrev ?b (ks-after nil x h b e o))
+  (calc (cons (ks-get h ?b) (ks-view h ?b))
+        = ks-view-next
+        (ks-view (cons nil h) ?b)
+        = (ks-exit ks-bump ks-after)
+        (ks-view (ks-exit nil x h) (ks-engine (ks-assemble nil x h) b e o))
+        = ks-assemble-correct
+        (ks-result nil x (ks-view h b) e o)
+        = (ks-result ks-extend)
+        (cons (ks-eval nil x e o) (ks-view h b))))
+
+(proof ks-value
+  (abbrev ?b (ks-after nil x h b e o))
+  (cases
+    (case (consp x)
+      (calc (ks-read (ks-loc x h) ?b e)
+            = (ks-read ks-loc car-cons cdr-cons)
+            (car (cons (ks-get h ?b) (ks-view h ?b)))
+            = (ks-app-result car-cons)
+            (ks-eval nil x e o)))
+    (case (not (consp x))
+      (calc (ks-read (ks-loc x h) ?b e)
+            = (ks-read ks-loc car-cons cdr-cons ks-eval)
+            (ks-eval nil x e o)))))
+
+(proof ks-preserve
+  (abbrev ?b (ks-after nil x h b e o))
+  (cases
+    (case (consp x)
+      (calc (ks-view h ?b)
+            = cdr-cons
+            (cdr (cons (ks-get h ?b) (ks-view h ?b)))
+            = (ks-app-result cdr-cons)
+            (ks-view h b)))
+    (case (not (consp x))
+      (show (equal (ks-view h ?b) (ks-view h b)) :by (ks-after ks-assemble ks-engine)))))
+
+(lemma ks-call-result
+  (equal (cons (ks-fetch (ks-slots x h) (ks-after t x h b e o) e)
+               (ks-view h (ks-after t x h b e o)))
+         (cons (ks-eval t x e o) (ks-view h b)))
+  (abbrev ?b (ks-after t x h b e o))
+  (calc (cons (ks-fetch (ks-slots x h) ?b e) (ks-view h ?b))
+        = ks-pack-slots
+        (ks-pack (ks-refs x) (ks-view (ks-top x h) ?b) e)
+        = (ks-after ks-exit)
+        (ks-pack (ks-refs x)
+                 (ks-view (ks-exit t x h) (ks-engine (ks-assemble t x h) b e o)) e)
+        = ks-assemble-correct
+        (ks-pack (ks-refs x) (ks-result t x (ks-view h b) e o) e)
+        = ks-result
+        (ks-pack (ks-refs x) (ks-live x (ks-view h b) e o) e)
+        = ks-pack-live
+        (cons (ks-eval t x e o) (ks-view h b))))
+
+(proof ks-actuals
+  (abbrev ?b (ks-after t x h b e o))
+  (calc (ks-fetch (ks-slots x h) ?b e)
+        = car-cons
+        (car (cons (ks-fetch (ks-slots x h) ?b e) (ks-view h ?b)))
+        = (ks-call-result car-cons)
+        (ks-eval t x e o)))
+
+(lemma ks-argument-prefix
+  (equal (ks-view h (ks-after t x h b e o))
+         (ks-view h b))
+  (abbrev ?b (ks-after t x h b e o))
+  (calc (ks-view h ?b)
+        = cdr-cons
+        (cdr (cons (ks-fetch (ks-slots x h) ?b e) (ks-view h ?b)))
+        = (ks-call-result cdr-cons)
+        (ks-view h b)))

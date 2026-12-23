@@ -1,0 +1,188 @@
+(in-package "ACL2")
+
+(lemma kcx-same-key
+  (equal (kcv-key xs) (ksi-key-text xs))
+  :by (kcv-key ksi-key-text))
+
+(lemma kcx-regular
+  (implies (kcx-ready xs) (ksi-row (kcv-key xs) nil))
+  (assume ok (kcx-ready xs))
+  (abbrev ?fmt (kcx-format (car xs)) ?cs (kc-fields xs nil) ?k (coerce ?cs 'string))
+  (have head (consp xs) :by (ok kcx-ready))
+  (have ready (ksi-typed xs ?fmt) :by (ok kcx-ready))
+  (have present xs :by ((:instance ksi-present (xs xs)) head))
+  (have line (ksi-text ?cs) :by ((:instance ksi-field-text (xs xs) (fmt ?fmt)) ready present))
+  (have chars (character-listp ?cs) :by (ksi-text-chars line))
+  (have inverse (equal (coerce ?k 'list) ?cs) :by (coerce-inverse-1 chars))
+  (have s (stringp ?k) :by kxh-string)
+  (have eq (equal (ksi-row (kcv-key xs) nil) (ksi-text ?cs))
+        :by (:open ksi-row kcv-key :then s inverse))
+  (assume no (not (ksi-row (kcv-key xs) nil)))
+  (have bad (not (ksi-text ?cs)) :by (no eq))
+  (show nil :by (:prop bad line)))
+
+(lemma kcx-user
+  (implies (kcx-ready xs) (kcv-user (kcv-key xs)))
+  (assume ok (kcx-ready xs))
+  (abbrev ?fmt (kcx-format (car xs)) ?k (ksi-key-text xs))
+  (have head (consp xs) :by (ok kcx-ready))
+  (have tail (consp (cdr xs)) :by (ok kcx-ready))
+  (have ready (ksi-typed xs ?fmt) :by (ok kcx-ready))
+  (have no (if (equal ?k "nil") nil (not (equal ?k "t")))
+        :by ((:instance ksi-user (xs xs) (fmt ?fmt)) ready head tail))
+  (have eq (equal (kcv-user (kcv-key xs)) (if (equal ?k "nil") nil (not (equal ?k "t"))))
+        :by (kcv-user kcx-same-key))
+  (assume bad (not (kcv-user (kcv-key xs))))
+  (have fail (not (if (equal ?k "nil") nil (not (equal ?k "t")))) :by (bad eq))
+  (show nil :by (:prop no fail)))
+
+(lemma kcx-unpack
+  (implies (kcv-user k) (equal (kcv-row k d) (kcx-open k d)))
+  (assume user (kcv-user k))
+  (abbrev ?g (equal (kcv-row k d) (kcx-open k d)))
+  (cases
+    (case (equal k "nil")
+      (show (not (kcv-user k)) :by (calc (not (kcv-user k)) = (:open not kcv-user) t)))
+    (case (not (equal k "nil"))
+      (cases
+        (case (equal k "t")
+          (show (not (kcv-user k)) :by (calc (not (kcv-user k)) = (:open not kcv-user) t)))
+        (case (not (equal k "t"))
+          (show ?g :by kcv-row))))))
+
+(lemma kcx-pack
+  (implies (and (kcv-user (kcv-key xs)) (ksi-row (kcv-key xs) nil)
+                (equal (kcv-row (kcv-key xs) d) row))
+           (kcv-reads xs row d))
+  (assume user (kcv-user (kcv-key xs)) clean (ksi-row (kcv-key xs) nil)
+          read (equal (kcv-row (kcv-key xs) d) row))
+  (show (kcv-reads xs row d)
+        :by (calc (kcv-reads xs row d) = (:open kcv-reads :then user clean read) t)))
+
+(proof kcx-reads
+  (assume ok (kcx-ready xs))
+  (have user (kcv-user (kcv-key xs)) :by (kcx-user ok))
+  (have clean (ksi-row (kcv-key xs) nil) :by (kcx-regular ok))
+  (have read (equal (kcv-row (kcv-key xs) d) (kcx-fields xs d))
+        :by (calc (kcv-row (kcv-key xs) d)
+                  = (kcx-unpack user) (kcx-open (kcv-key xs) d)
+                  = (kcx-open kcx-same-key kcx-restore ok) (kcx-fields xs d)))
+  (show (kcv-reads xs (kcx-fields xs d) d) :by (kcx-pack user clean read)))
+
+(lemma kcx-type-cons
+  (implies (and (ksi-atom a fmt) (ksi-typed xs (cdr fmt)))
+           (ksi-typed (cons a xs) fmt))
+  (assume head (ksi-atom a fmt) tail (ksi-typed xs (cdr fmt)))
+  (have eq (equal (ksi-typed (cons a xs) fmt) (ksi-typed xs (cdr fmt)))
+        :by (:open :then (:instance ksi-typed (xs (cons a xs)) (fmt fmt))
+                         "consp-cons" car-cons cdr-cons head :repeat))
+  (assume no (not (ksi-typed (cons a xs) fmt)))
+  (show (not (ksi-typed xs (cdr fmt))) :by (no eq)))
+
+(lemma kcx-numeric
+  (implies (integerp i) (ksi-atom i nil))
+  (assume int (integerp i))
+  (have eq (equal (ksi-atom i nil) (integerp i)) :by ksi-atom)
+  (assume no (not (ksi-atom i nil)))
+  (show (not (integerp i)) :by (no eq)))
+
+(lemma kcx-number-cons
+  (implies (and (integerp i) (ksi-typed xs nil))
+           (ksi-typed (cons i xs) nil))
+  (assume int (integerp i) tail (ksi-typed xs nil))
+  (have head (ksi-atom i nil) :by (kcx-numeric int))
+  (have cdr (ksi-typed xs (cdr nil)) :by tail)
+  (show (ksi-typed (cons i xs) nil) :by (kcx-type-cons head cdr)))
+
+(lemma kcx-finish
+  (implies (and (ksi-atom op '(t)) (ksi-typed xs nil))
+           (ksi-typed (cons op xs) '(t)))
+  (assume head (ksi-atom op '(t)) tail (ksi-typed xs nil))
+  (have last (ksi-typed xs (cdr '(t))) :by tail)
+  (show (ksi-typed (cons op xs) '(t)) :by (kcx-type-cons head last)))
+
+(lemma kcx-format-ready
+  (implies (and (ksi-typed (cons op (cons a xs)) fmt) (equal (kcx-format op) fmt))
+           (kcx-ready (cons op (cons a xs))))
+  (assume typed (ksi-typed (cons op (cons a xs)) fmt) same (equal (kcx-format op) fmt))
+  (have eq (equal (kcx-ready (cons op (cons a xs))) (ksi-typed (cons op (cons a xs)) fmt))
+        :by (:open kcx-ready :then "consp-cons" car-cons cdr-cons same))
+  (assume no (not (kcx-ready (cons op (cons a xs)))))
+  (show (not (ksi-typed (cons op (cons a xs)) fmt)) :by (no eq)))
+
+(lemma kcx-link-case
+  (implies (kcx-link op)
+           (and (ksi-atom op '(t)) (equal (kcx-format op) '(t))
+                (equal (kcx-data op i j d) (cons (kcv-join-tag op) (cons i j)))))
+  (assume link (kcx-link op))
+  (abbrev ?g (and (ksi-atom op '(t)) (equal (kcx-format op) '(t))
+                  (equal (kcx-data op i j d) (cons (kcv-join-tag op) (cons i j)))))
+  (cases
+    (case (equal op "cons")
+      (assume name (equal op "cons"))
+      (have token (equal (ksi-atom "cons" '(t)) t) :by (:eval))
+      (show ?g :by (calc ?g = (:open kcx-data kcx-format :then name token "equal-same") t)))
+    (case (not (equal op "cons"))
+      (cases
+        (case (equal op "frac")
+          (assume name (equal op "frac"))
+          (have token (equal (ksi-atom "frac" '(t)) t) :by (:eval))
+          (show ?g :by (calc ?g = (:open kcx-data kcx-format :then name token "equal-same") t)))
+        (case (not (equal op "frac"))
+          (have name (equal op "complex") :by (kcx-link link))
+          (have token (equal (ksi-atom "complex" '(t)) t) :by (:eval))
+          (show ?g :by (calc ?g = (:open kcx-data kcx-format :then name token "equal-same") t)))))))
+
+(lemma kcx-link-arguments
+  (implies (and (integerp i) (integerp j)) (ksi-typed (list i j) nil))
+  (assume ix (integerp i) jx (integerp j))
+  (have start (equal (ksi-typed nil nil) t) :by (:eval))
+  (have empty (ksi-typed nil nil) :by (krv-assert start))
+  (have one (ksi-typed (list j) nil) :by (kcx-number-cons jx empty))
+  (show (ksi-typed (list i j) nil) :by (kcx-number-cons ix one)))
+
+(proof kcx-link-row
+  (assume tag (kcx-link op) ix (integerp i) jx (integerp j))
+  (abbrev ?xs (list op i j) ?r (cons (kcv-join-tag op) (cons i j)))
+  (have valid (and (ksi-atom op '(t)) (equal (kcx-format op) '(t))
+                   (equal (kcx-data op i j d) ?r))
+        :by (kcx-link-case tag))
+  (have name (ksi-atom op '(t)) :by valid)
+  (have fmt (equal (kcx-format op) '(t)) :by valid)
+  (have row (equal (kcx-data op i j d) ?r) :by valid)
+  (have args (ksi-typed (list i j) nil) :by (kcx-link-arguments ix jx))
+  (have all (ksi-typed ?xs '(t)) :by (kcx-finish name args))
+  (have ready (kcx-ready ?xs) :by ((:instance kcx-format-ready (op op) (a i) (xs (list j)) (fmt '(t))) all fmt))
+  (have key (kcv-reads ?xs (kcx-fields ?xs d) d) :by (kcx-reads ready))
+  (have fields (equal (kcx-fields ?xs d) ?r)
+        :by (:open kcx-fields :then car-cons cdr-cons row))
+  (show (kcv-reads ?xs ?r d) :by (key fields)))
+
+(lemma kcx-index
+  (implies (kcv-effect x p a d) (integerp (mv-nth 0 a)))
+  (assume good (kcv-effect x p a d))
+  (abbrev ?s (kcv-pool (mv-nth 1 a) d) ?i (mv-nth 0 a))
+  (have match (kcv-match x ?i ?s)
+        :by ((:instance kcv-matched (v x) (p p) (x a) (d d)) good))
+  (have old (kp-old ?i ?s) :by (match kcv-match))
+  (show (integerp ?i) :by ((:instance kcv-integer (i ?i) (s ?s)) old)))
+
+(proof kcx-links
+  (assume tag (kcx-link op) left (kcv-effect x p a d)
+          right (kcv-effect y (mv-nth 1 a) b d))
+  (abbrev ?i (mv-nth 0 a) ?j (mv-nth 0 b) ?tag (kcv-join-tag op))
+  (have ix (integerp ?i) :by ((:instance kcx-index (x x) (p p) (a a) (d d)) left))
+  (have jx (integerp ?j) :by ((:instance kcx-index (x y) (p (mv-nth 1 a)) (a b) (d d)) right))
+  (cases
+    (case (equal op "cons")
+      (have valid (kcv-reads (list op ?j ?i) (cons ?tag (cons ?j ?i)) d)
+            :by (kcx-link-row tag jx ix))
+      (have eq (equal (kcv-tokens op a b d) (kcv-reads (list op ?j ?i) (cons ?tag (cons ?j ?i)) d))
+            :by (:open kcv-tokens kcv-join-row kcv-join-key))
+      (show (kcv-tokens op a b d) :by (valid eq)))
+    (case (not (equal op "cons"))
+      (have valid (kcv-reads (list op ?i ?j) (cons ?tag (cons ?i ?j)) d)
+            :by (kcx-link-row tag ix jx))
+      (have eq (equal (kcv-tokens op a b d) (kcv-reads (list op ?i ?j) (cons ?tag (cons ?i ?j)) d))
+            :by (:open kcv-tokens kcv-join-row kcv-join-key))
+      (show (kcv-tokens op a b d) :by (valid eq)))))

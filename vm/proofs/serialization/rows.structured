@@ -1,0 +1,275 @@
+(in-package "ACL2")
+
+(termination kc-copy :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-fields :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination kc-rows :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+(lemma kse-append-cons
+  (equal (binary-append (cons h t1) acc)
+         (cons h (binary-append t1 acc)))
+  :by (:open endp atom not :then (:instance binary-append (x (cons h t1))) "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kse-append-empty
+  (equal (binary-append nil acc) acc)
+  :by (:open endp atom not :then binary-append :repeat))
+
+(proof kse-copy
+  (induct (kc-copy s i u)
+    (case (zp i)
+      (show (equal (kc-copy s i (binary-append u a))
+                   (binary-append (kc-copy s i u) a)) :by kc-copy))
+    (case (not (zp i))
+      (assume ih
+        (equal (kc-copy s (+ -1 i) (binary-append (cons (char s (+ -1 i)) u) a))
+               (binary-append (kc-copy s (+ -1 i) (cons (char s (+ -1 i)) u)) a)))
+      (abbrev ?i (+ -1 i))
+      (abbrev ?u (cons (char s ?i) u))
+      (calc (kc-copy s i (binary-append u a))
+            = (kc-copy kse-append-cons)
+            (kc-copy s ?i (binary-append ?u a))
+            = ih
+            (binary-append (kc-copy s ?i ?u) a)
+            = kc-copy
+            (binary-append (kc-copy s i u) a)))))
+
+(proof kse-rev
+  (induct (revappend xs u)
+    (case (endp xs)
+      (show (equal (revappend xs (binary-append u a))
+                   (binary-append (revappend xs u) a)) :by revappend))
+    (case (not (endp xs))
+      (assume ih (equal (revappend (cdr xs) (binary-append (cons (car xs) u) a))
+                        (binary-append (revappend (cdr xs) (cons (car xs) u)) a)))
+      (abbrev ?u (cons (car xs) u))
+      (calc (revappend xs (binary-append u a))
+            = (revappend kse-append-cons)
+            (revappend (cdr xs) (binary-append ?u a))
+            = ih
+            (binary-append (revappend (cdr xs) ?u) a)
+            = revappend
+            (binary-append (revappend xs u) a)))))
+
+(lemma kse-unit
+  (equal (revappend xs (cons d a))
+         (binary-append (revappend xs (cons d nil)) a))
+  (calc (revappend xs (cons d a))
+        = (kse-append-cons kse-append-empty)
+        (revappend xs (binary-append (cons d nil) a))
+        = kse-rev
+        (binary-append (revappend xs (cons d nil)) a)))
+
+(proof kse-decimal
+  (abbrev ?p (kc-places (abs n) 10))
+  (abbrev ?r (code-char (+ 48 (mv-nth 0 ?p))))
+  (abbrev ?ds (mv-nth 1 ?p))
+  (cases
+    (case (< n 0)
+      (calc (kc-decimal n a)
+            = kc-decimal
+            (cons (code-char 45) (revappend ?ds (cons ?r a)))
+            = kse-unit
+            (cons (code-char 45) (binary-append (revappend ?ds (cons ?r nil)) a))
+            = (kc-decimal kse-append-cons)
+            (binary-append (kc-decimal n nil) a)))
+    (case (not (< n 0))
+      (calc (kc-decimal n a)
+            = kc-decimal
+            (revappend ?ds (cons ?r a))
+            = kse-unit
+            (binary-append (revappend ?ds (cons ?r nil)) a)
+            = kc-decimal
+            (binary-append (kc-decimal n nil) a)))))
+(termination kse-read :measure (acl2-count cs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kse-clean :measure (acl2-count cs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kse-read-cons
+  (equal (kse-read (cons c rest)) (kse-put c (kse-read rest)))
+  :by (kse-read "consp-cons" car-cons cdr-cons))
+
+(lemma kse-read-space
+  (equal (kse-read (cons (code-char 32) acc))
+         (cons (cons nil (car (kse-read acc))) (cdr (kse-read acc))))
+  :by (:open kse-put kse-ok not :then kse-read-cons :repeat))
+
+(lemma kse-read-line
+  (equal (kse-read (cons (code-char 10) acc))
+         (cons (cons nil nil) (kse-read acc)))
+  :by (:open kse-put kse-ok not :then kse-read-cons :repeat))
+
+(lemma kse-append-nonempty
+  (implies (consp w)
+           (equal (binary-append w acc)
+                  (cons (car w) (binary-append (cdr w) acc))))
+  (assume hw (consp w))
+  (have el (equal (cons (car w) (cdr w)) w) :by (car-cdr-elim hw))
+  (calc (binary-append w acc)
+        = el (binary-append (cons (car w) (cdr w)) acc)
+        = kse-append-cons (cons (car w) (binary-append (cdr w) acc))))
+
+(proof kse-prefix
+  (induct (kse-read w)
+    (case (not (consp w))
+      (assume hw (kse-clean w)
+              ha (equal (kse-read acc) (cons (cons nil rest) rows)))
+      (have z (equal w nil) :by (hw kse-clean))
+      (show (equal (kse-read (binary-append w acc)) (cons (cons w rest) rows))
+            :by (z kse-append-empty ha)))
+    (case (consp w)
+      (assume ih (implies
+                   (if (kse-clean (cdr w))
+                       (equal (kse-read acc) (cons (cons nil rest) rows))
+                     nil)
+                   (equal (kse-read (binary-append (cdr w) acc))
+                          (cons (cons (cdr w) rest) rows)))
+              hw (kse-clean w)
+              ha (equal (kse-read acc) (cons (cons nil rest) rows))
+              hc (consp w))
+      (have h1 (kse-ok (car w)) :by (hw kse-clean))
+      (have hd (kse-clean (cdr w)) :by (hw kse-clean))
+      (have hr (equal (kse-read (binary-append (cdr w) acc))
+                      (cons (cons (cdr w) rest) rows)) :by (ih hd ha))
+      (calc (kse-read (binary-append w acc))
+            = (kse-append-nonempty hc)
+            (kse-read (cons (car w) (binary-append (cdr w) acc)))
+            = (kse-read-cons hr)
+            (kse-put (car w) (cons (cons (cdr w) rest) rows))
+            = (kse-put h1 car-cons cdr-cons car-cdr-elim hc)
+            (cons (cons w rest) rows)))))
+
+(proof kse-leaf-write
+  (assume h (not (consp x)))
+  (cases
+    (case (stringp x)
+      (calc (kc-fields x acc)
+            = (kc-fields kse-append-empty)
+            (kc-copy x (length x) (binary-append nil acc))
+            = (kse-copy kse-leaf)
+            (binary-append (kse-leaf x) acc)))
+    (case (not (stringp x))
+      (calc (kc-fields x acc)
+            = kc-fields (kc-decimal x acc)
+            = kse-decimal (binary-append (kc-decimal x nil) acc)
+            = kse-leaf (binary-append (kse-leaf x) acc)))))
+(termination kse-flat :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination kse-valid :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination kse-descend :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+
+(proof kse-fields
+  (induct (kse-descend x acc rest)
+    (case (not (consp x))
+      (assume hv (kse-valid x)
+              ha (equal (kse-read acc) (cons (cons nil rest) rows)))
+      (have clean (kse-clean (kse-leaf x)) :by (hv kse-valid))
+      (calc (kse-read (kc-fields x acc))
+            = kse-leaf-write
+            (kse-read (binary-append (kse-leaf x) acc))
+            = (kse-prefix ha clean)
+            (cons (cons (kse-leaf x) rest) rows)
+            = kse-flat
+            (cons (kse-flat x rest) rows)))
+    (case (consp x)
+      (assume
+        id (implies
+             (if (kse-valid (cdr x))
+                 (equal (kse-read acc) (cons (cons nil rest) rows)) nil)
+             (equal (kse-read (kc-fields (cdr x) acc))
+                    (cons (kse-flat (cdr x) rest) rows)))
+        ia (implies
+             (if (kse-valid (car x))
+                 (equal
+                  (kse-read
+                    (if (cdr x) (cons (code-char 32) (kc-fields (cdr x) acc)) acc))
+                  (cons (cons nil (if (cdr x) (kse-flat (cdr x) rest) rest)) rows))
+               nil)
+             (equal
+              (kse-read
+               (kc-fields (car x)
+                          (if (cdr x)
+                              (cons (code-char 32) (kc-fields (cdr x) acc)) acc)))
+              (cons (kse-flat (car x) (if (cdr x) (kse-flat (cdr x) rest) rest))
+                    rows)))
+        hv (kse-valid x)
+        ha (equal (kse-read acc) (cons (cons nil rest) rows)))
+      (have hc (kse-valid (car x)) :by (hv kse-valid))
+      (abbrev ?left (if (cdr x) (cons (code-char 32) (kc-fields (cdr x) acc)) acc))
+      (abbrev ?tail (if (cdr x) (kse-flat (cdr x) rest) rest))
+      (abbrev ?q (equal (kse-read (kc-fields x acc)) (cons (kse-flat x rest) rows)))
+      (cases
+        (case (cdr x)
+          (have hd (kse-valid (cdr x)) :by (hv kse-valid))
+          (have rd (equal (kse-read (kc-fields (cdr x) acc))
+                          (cons (kse-flat (cdr x) rest) rows)) :by (id hd ha))
+          (have ra (equal (kse-read ?left) (cons (cons nil ?tail) rows))
+                :by (:open kse-put kse-ok not :then kse-read-cons rd car-cons cdr-cons :repeat))
+          (have both (equal (kse-read (kc-fields (car x) ?left))
+                            (cons (kse-flat (car x) ?tail) rows)) :by (ia hc ra))
+          (calc (kse-read (kc-fields x acc))
+                = kc-fields (kse-read (kc-fields (car x) ?left))
+                = both (cons (kse-flat (car x) ?tail) rows)
+                = kse-flat (cons (kse-flat x rest) rows)))
+        (case (not (cdr x))
+          (have ra (equal (kse-read ?left) (cons (cons nil ?tail) rows)) :by ha)
+          (have both (equal (kse-read (kc-fields (car x) ?left))
+                            (cons (kse-flat (car x) ?tail) rows)) :by (ia hc ra))
+          (calc (kse-read (kc-fields x acc))
+                = kc-fields (kse-read (kc-fields (car x) ?left))
+                = both (cons (kse-flat (car x) ?tail) rows)
+                = kse-flat (cons (kse-flat x rest) rows)))))))
+(termination kse-ready :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kse-lines :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kse-scan :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kse-row
+  (implies (kse-valid row)
+           (equal (kse-read (kc-fields row (cons (code-char 10) acc)))
+                  (cons (kse-flat row nil) (kse-read acc))))
+  (assume hv (kse-valid row))
+  (have lf (equal (kse-read (cons (code-char 10) acc))
+                  (cons (cons nil nil) (kse-read acc))) :by kse-read-line)
+  (show (equal (kse-read (kc-fields row (cons (code-char 10) acc)))
+               (cons (kse-flat row nil) (kse-read acc))) :by (kse-fields hv lf)))
+
+(lemma kse-rows-cons
+  (equal (kc-rows (cons x xs) a)
+         (kc-rows xs (kc-fields x (cons (code-char 10) a))))
+  :by (:open endp atom not
+       :then (:instance kc-rows (xs (cons x xs))) "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kse-rows
+  (induct (kse-scan xs acc)
+    (case (not (consp xs))
+      (assume h (kse-ready xs))
+      (show (equal (kse-read (kc-rows xs acc)) (kse-lines xs (kse-read acc)))
+            :by (:open endp atom not kse-lines :then kc-rows :repeat)))
+    (case (consp xs)
+      (assume ih
+        (implies
+         (kse-ready (cdr xs))
+         (equal
+          (kse-read (kc-rows (cdr xs) (kc-fields (car xs) (cons (code-char 10) acc))))
+          (kse-lines (cdr xs) (kse-read (kc-fields (car xs) (cons (code-char 10) acc))))))
+        h (kse-ready xs))
+      (have hv (kse-valid (car xs)) :by (h kse-ready))
+      (have hd (kse-ready (cdr xs)) :by (h kse-ready))
+      (abbrev ?a (kc-fields (car xs) (cons (code-char 10) acc)))
+      (calc (kse-read (kc-rows xs acc))
+            = car-cdr-elim
+            (kse-read (kc-rows (cons (car xs) (cdr xs)) acc))
+            = kse-rows-cons
+            (kse-read (kc-rows (cdr xs) ?a))
+            = (ih hd)
+            (kse-lines (cdr xs) (kse-read ?a))
+            = (kse-row hv)
+            (kse-lines (cdr xs) (cons (kse-flat (car xs) nil) (kse-read acc)))
+            = kse-lines
+            (kse-lines xs (kse-read acc))))))

@@ -1,0 +1,22 @@
+(in-package "ACL2")
+
+
+(defthm KFC-JOIN
+  (IMPLIES
+   (IF (ACL2-NUMBERP PC)
+       (IF (KFC-LEGAL C PC OLD)
+           (KFC-LEGAL K (KLI-END PC C) TAIL)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KFC-LEGAL (KZ-APPEND C K) PC TAIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFC-PREFIX
+  (IMPLIES
+   (IF (ACL2-NUMBERP PC)
+       (IF (KFC-OK R PC (QUOTE NIL))
+           (KFC-OK S (KLC-END R PC) TAIL)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KFC-OK (KLC-PREPEND R S) PC TAIL))
+  KEYWORD::RULE-CLASSES NIL)

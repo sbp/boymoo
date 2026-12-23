@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; This check uses source fields and the name resolver. It has no
+; argument for a final pool, operand map, program counter or width.
+(defun KCS-FUNCTION (NAME C W DEPTH)
+  (IF (KCP-FORMALS (CAR (KFI-DEF NAME W)))
+      (KCS-SCOPE DEPTH (QUOTE NIL) (CDR (KFI-DEF NAME W)) (CAR (KFI-DEF NAME W)) W C)
+    (QUOTE NIL)))
+
+(defun KCS-STEP (S DEPTH)
+  (IF (CONSP (CAR S))
+      (IF (CONSP (CAR (CAR S)))
+          (KCS-FUNCTION (CAR (CAR (CAR S))) (CDR (CAR S)) (CAR (CDR (CDR S))) DEPTH)
+        (QUOTE T))
+    (QUOTE T)))
+
+(defun KCS-CHECKS (N S DEPTH)
+  (IF (CONSP N)
+      (IF (KCS-STEP S DEPTH)
+          (KCS-CHECKS (CDR N) (KSG-ADVANCE S DEPTH) DEPTH)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCS-RESOLVE
+  (IMPLIES
+    (KCS-FUNCTION NAME C W DEPTH)
+    (KCP-DEF NAME C W DEPTH V R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-CHECKED
+  (IMPLIES (KCS-CHECKS N S DEPTH) (KCP-CHECKS N S DEPTH V R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-CHECKS-MAPS
+  (EQUAL (KCS-CHECKS (KCP-MAPS N S DEPTH R) S DEPTH) (KCS-CHECKS N S DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-COMPLETE
+  (IMPLIES
+    (KCS-CHECKS N (KSG-START J W PS) DEPTH)
+    (KCS-DIRECTORY (KFD-DIRECTORY N J W PS DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)

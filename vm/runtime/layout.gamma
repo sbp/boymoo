@@ -1,0 +1,103 @@
+global constants
+global packages
+global functions
+global nc
+global np
+global nf
+global names
+global finish
+
+# The position in this string, starting at one, determines the
+# opcode. Keep the arithmetic operations first in the order
+# used by the number routines. The constants name the opcodes
+# tested individually or used as interval endpoints.
+const ops = "add neg mul recip complex ash xor lt cons car cdr consp equal zp integerp numberp rationalp complexp numerator denominator realpart imagpart characterp charcode codechar stringp symbolp symbolname symbolpackage imports witness badatom intern length char nth subseq coerce mov brnil jmp ret trap call tail "
+const plus = 1
+const negate = 2
+const times = 3
+const inverse = 4
+const shift = 6
+const bitxor = 7
+const less = 8
+const makepair = 9
+const gethead = 10
+const gettail = 11
+const ispair = 12
+const equal = 13
+const zero = 14
+const isint = 15
+const isnum = 16
+const israt = 17
+const iscomplex = 18
+const numer = 19
+const denom = 20
+const real = 21
+const imag = 22
+const ischar = 23
+const code = 24
+const char = 25
+const isstring = 26
+const issymbol = 27
+const symname = 28
+const sympkg = 29
+const imports = 30
+const witness = 31
+const badatom = 32
+const intern = 33
+const length = 34
+const atchar = 35
+const nth = 36
+const slice = 37
+const coerce = 38
+const move = 39
+const branch = 40
+const jump = 41
+const ret = 42
+const trap = 43
+const call = 44
+
+# Both byte arrays start at word boundaries. Ignore any padding
+# above the final n bytes of the last word.
+proc samebytes p, q, n
+    while n >= 8
+        if word(p) != word(q)
+            return 0
+        end
+        p = p + 8
+        q = q + 8
+        n = n - 8
+    end
+    if n
+        return ((word(p) ^ word(q)) << (64 - (8 * n))) == 0
+    end
+    return 1
+end
+
+proc matches x, s
+    n = word(s - 8)
+    if size(x) != n
+        return 0
+    end
+    return samebytes(x + 8, s, n)
+end
+
+const clpkg = "COMMON-LISP"
+
+proc newsymbol name, pkg
+    if matches(pkg, clpkg)
+        if matches(name, "NIL")
+            return 0
+        end
+        if matches(name, "T")
+            return 8
+        end
+    end
+    return box(46, name, pkg)
+end
+
+proc value i
+    if (i < 0) | (i >= nc)
+        stop 2
+    end
+    return word(constants + i * 8)
+end

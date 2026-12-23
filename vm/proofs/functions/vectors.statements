@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+; A function signature pairs its arity with all call sites in the
+; function, in code order. Each vector is in reverse index order.
+(defun KFA-OUT (TABLE)
+  (IF (CONSP TABLE)
+      (CONS (CONS (CAR (CAR TABLE)) (KFA-CODE (CAR (CDR (CDR (CAR TABLE))))))
+            (KFA-OUT (CDR TABLE)))
+    (QUOTE NIL)))
+
+(defun KFA-DEF (R)
+  (CONS (LEN (KHB-H R)) (KFA-CODE (KHB-CODE R))))
+
+(defun KFA-DIR (A)
+  (IF (CONSP A)
+      (CONS (KFA-DEF (CDR (CAR A))) (KFA-DIR (CDR A)))
+    (QUOTE NIL)))
+
+(defun KFA-SOURCE (R)
+  (CONS (LEN (CDR R)) (KFA-TERMS (QUOTE NIL) (CAR R))))
+
+(defun KFA-INPUT (PROGRAM)
+  (IF (CONSP PROGRAM)
+      (CONS (KFA-SOURCE (CDR (CAR PROGRAM))) (KFA-INPUT (CDR PROGRAM)))
+    (QUOTE NIL)))
+
+(defthm KFA-LOWER
+  (IMPLIES
+   (KHB-FIT R)
+   (EQUAL (KFA-CODE (KHB-CODE R))
+          (KFA-TERMS (QUOTE NIL) (KRX-LIFT (QUOTE NIL) (CAR (KHB-DEF R)) S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFA-STEP
+  (IMPLIES
+   (EQUAL (KFA-DIR A) (KFA-OUT (KFI-TABLE H)))
+   (EQUAL (KFA-DIR (KFD-NEXT S DEPTH MAP A))
+          (KFA-OUT (KFI-TABLE (KFI-NEXT S DEPTH H)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFA-SCAN
+  (IMPLIES
+   (EQUAL (KFA-DIR A) (KFA-OUT (KFI-TABLE H)))
+   (EQUAL (KFA-DIR (KFD-RUN N S DEPTH A))
+          (KFA-OUT (KFI-TABLE (KFI-HISTORY N S DEPTH H)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFA-LOG
+  (EQUAL (KFA-DIR (KFD-DIRECTORY N J W PS DEPTH))
+         (KFA-OUT (KFI-TABLE (KFI-LOG N J W PS DEPTH))))
+  KEYWORD::RULE-CLASSES NIL)

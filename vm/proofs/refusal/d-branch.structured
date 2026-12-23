@@ -1,0 +1,99 @@
+(in-package "ACL2")
+
+(lemma khe-jump
+  (equal (khe-find (klg-jump j z tail) p s o) nil)
+  (cases
+    (case tail
+      (show (equal (khe-find (klg-jump j z tail) p s o) nil) :by (klg-jump khe-empty)))
+    (case (not tail)
+      (have nc (not (equal "jmp" "call")) :by (calc (not (equal "jmp" "call")) = (:eval) t))
+      (have nt (not (equal "jmp" "tail")) :by (calc (not (equal "jmp" "tail")) = (:eval) t))
+      (have skip (equal (khe-visit (list "jmp" (klc-end z j)) p s o) nil) :by (khe-ignore nc nt))
+      (show (equal (khe-find (klg-jump j z tail) p s o) nil) :by (klg-jump khe-one skip)))))
+
+(lemma khe-branch
+  (equal (khe-visit (list "brnil" s j) pc (kli-go pc b) o) nil)
+  (calc (khe-visit (list "brnil" s j) pc (kli-go pc b) o)
+        = khe-live (khe-step "brnil" (list s j) b o)
+        = khe-step nil))
+
+(lemma khe-split
+  (equal (khe-run (klg-choice s h tail (+ 1 pc) y z) pc b o)
+         (khe-path y (+ 1 pc) z tail
+                   (kli-go (if (klr-read s b) (+ 1 pc) (klg-other (+ 1 pc) y tail)) b) o))
+  (abbrev ?i (+ 1 pc) ?j (klg-other ?i y tail) ?p (klc-end y ?i)
+          ?jump (klg-jump ?j z tail) ?rest (kz-append ?jump (klc-c z))
+          ?r (klg-choice s h tail ?i y z)
+          ?s (kli-go (if (klr-read s b) ?i ?j) b)
+          ?u (kli-scan (klc-c y) ?i ?s o)
+          ?a (khe-find (klc-c y) ?i ?s o)
+          ?v (kli-scan ?jump ?p ?u o))
+  (have num (acl2-numberp ?i) :by closure)
+  (have index (acl2-numberp ?p) :by klc-number)
+  (calc (khe-run ?r pc b o)
+        = (khe-run klg-choice klc-c-result khe-cons khe-branch khe-nil klb-decode)
+        (khe-find (kz-append (klc-c y) ?rest) ?i ?s o)
+        = (khe-join num klc-end) (kud-or ?a (khe-find ?rest ?p ?u o))
+        = (khe-join index khe-jump khe-nil) (kud-or ?a (khe-find (klc-c z) (kli-end ?p ?jump) ?v o))
+        = klb-end-jump (kud-or ?a (khe-find (klc-c z) ?j ?v o))
+        = khe-path (khe-path y ?i z tail ?s o)))
+
+(lemma khe-over
+  (equal (khe-path y i z tail (kli-go (klg-other i y tail) b) o)
+         (khe-run z (klg-other i y tail) b o))
+  (abbrev ?p (klc-end y i) ?j (klg-other i y tail) ?jump (klg-jump ?j z tail)
+          ?q (kli-go ?j b))
+  (have more (kd-le (kli-end i (klc-c y)) ?j) :by (klc-end klb-onward))
+  (have last (kd-le (kli-end ?p ?jump) ?j)
+    :by (calc (kd-le (kli-end ?p ?jump) ?j) = (klb-end-jump kd-le "equal-same") t))
+  (have left (equal (kli-scan (klc-c y) i ?q o) ?q) :by (kli-skip more))
+  (have right (equal (kli-scan ?jump ?p ?q o) ?q) :by (kli-skip last))
+  (have clear (equal (khe-find (klc-c y) i ?q o) nil) :by (khe-skip more))
+  (show (equal (khe-path y i z tail ?q o) (khe-run z ?j b o))
+    :by (khe-path clear khe-nil left right khe-run)))
+
+(lemma khe-past
+  (equal (khe-find (klc-c z) j (kli-go (klc-end z j) b) o) nil)
+  (have last (kd-le (kli-end j (klc-c z)) (klc-end z j))
+    :by (calc (kd-le (kli-end j (klc-c z)) (klc-end z j)) = (klc-end kd-le "equal-same") t))
+  (show (equal (khe-find (klc-c z) j (kli-go (klc-end z j) b) o) nil) :by (khe-skip last)))
+
+(lemma khe-after
+  (equal (khe-find (klc-c z) j
+                   (kli-scan (klg-jump j z tail) p (klb-finish tail a p bank) o)
+                   o)
+         nil)
+  (abbrev ?g (equal (khe-find (klc-c z) j
+                               (kli-scan (klg-jump j z tail) p (klb-finish tail a p bank) o) o) nil))
+  (cases
+    (case (not (consp a)) (show ?g :by (klb-finish kli-inactive khe-inactive)))
+    (case (consp a)
+      (cases
+        (case tail (show ?g :by (klb-finish kli-inactive khe-inactive)))
+        (case (not tail) (show ?g :by (klb-finish klb-forward khe-past)))))))
+
+(lemma khe-through
+  (implies (klc-good nil tail y h i b o u)
+           (equal (khe-path y i z tail (kli-go i b) o) (khe-run y i b o)))
+  (assume ok (klc-good nil tail y h i b o u))
+  (abbrev ?j (klg-other i y tail) ?p (klc-end y i) ?jump (klg-jump ?j z tail)
+          ?bank (klc-out y i b o) ?v (khe-run y i b o))
+  (have run (equal (klc-run y i b o) (klb-finish tail u ?p ?bank))
+    :by ((:instance klb-final (h h)) ok))
+  (calc (khe-path y i z tail (kli-go i b) o)
+        = (khe-path klc-run khe-run)
+        (kud-or ?v (khe-find (klc-c z) ?j (kli-scan ?jump ?p (klc-run y i b o) o) o))
+        = run (kud-or ?v (khe-find (klc-c z) ?j (kli-scan ?jump ?p (klb-finish tail u ?p ?bank) o) o))
+        = (khe-after khe-tail) ?v))
+
+(proof khe-choice
+  (assume yes (klc-good nil tail y h (+ 1 pc) b o u))
+  (abbrev ?i (+ 1 pc) ?j (klg-other ?i y tail) ?v (klr-read s b)
+          ?g (equal (khe-run (klg-choice s h tail ?i y z) pc b o)
+                    (kud-select ?v (khe-run y ?i b o) (khe-run z ?j b o))))
+  (cases
+    (case ?v
+      (have pass (equal (khe-path y ?i z tail (kli-go ?i b) o) (khe-run y ?i b o))
+        :by ((:instance khe-through (u u) (h h)) yes))
+      (show ?g :by (khe-split pass kud-select)))
+    (case (not ?v) (show ?g :by (khe-split khe-over kud-select)))))

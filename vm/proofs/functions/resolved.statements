@@ -1,0 +1,13 @@
+(in-package "ACL2")
+
+(defthm KFA-DIRECTORY
+  (IMPLIES
+   (IF (KFN-MATCH A P W D)
+       (IF (KCS-DIRECTORY A)
+           (IF (KFR-DIRECTORY A U)
+               (IF (KCP-DIRECTORY A V S) (KCV-MATCH (QUOTE NIL) (QUOTE 0) S) (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KFA-INPUT (KRX-DIRECTORY P W D U V)) (KFA-DIR A)))
+  KEYWORD::RULE-CLASSES NIL)

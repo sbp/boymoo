@@ -1,0 +1,55 @@
+(in-package "ACL2")
+
+(termination ks-find :measure (acl2-count table)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-eval :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination ks-live :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-refs :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-pack :measure (acl2-count s)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ks-front-extend
+  (equal (ks-front (ks-source x)
+                   (cons values (ks-extend x r e o)) e)
+         (cons (cons (ks-eval nil x e o) values) r))
+  (cases
+    (case (consp x)
+      (calc (ks-front (ks-source x) (cons values (ks-extend x r e o)) e)
+            = (ks-source ks-front ks-extend car-cons cdr-cons)
+            (cons (cons (ks-eval nil x e o) values) r)))
+    (case (not (consp x))
+      (show (equal (ks-front (ks-source x) (cons values (ks-extend x r e o)) e)
+                   (cons (cons (ks-eval nil x e o) values) r))
+        :by (ks-source ks-front ks-extend car-cons cdr-cons "consp-cons" ks-eval)))))
+
+(proof ks-pack-live
+  (induct (ks-live x r e o)
+    (case (not (consp x))
+      (show (equal (ks-pack (ks-refs x) (ks-live x r e o) e)
+                   (cons (ks-eval t x e o) r))
+        :by (ks-refs ks-live ks-pack ks-eval)))
+    (case (consp x)
+      (assume ih
+        (equal (ks-pack (ks-refs (cdr x))
+                        (ks-live (cdr x) (ks-extend (car x) r e o) e o) e)
+               (cons (ks-eval t (cdr x) e o) (ks-extend (car x) r e o))))
+      (show (equal (ks-pack (ks-refs x) (ks-live x r e o) e)
+                   (cons (ks-eval t x e o) r))
+        :by (ks-refs ks-live ks-pack "consp-cons" car-cons cdr-cons ih ks-front-extend ks-eval)))))
+
+(termination ks-join :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ks-apply
+  (implies (consp x)
+    (equal (ks-step (cons (car x) (ks-refs (cdr x)))
+                    (ks-live (cdr x) r e o) e o)
+           (ks-extend x r e o)))
+  (assume node (consp x))
+  (calc (ks-step (cons (car x) (ks-refs (cdr x)))
+                 (ks-live (cdr x) r e o) e o)
+        = (ks-step car-cons cdr-cons ks-pack-live ks-write ks-extend ks-eval)
+        (ks-extend x r e o)))

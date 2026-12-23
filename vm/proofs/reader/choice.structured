@@ -1,0 +1,26 @@
+(in-package "ACL2")
+
+(proof kru-tight
+  (assume ok (kcs-vars d m x))
+  (abbrev ?g (kru-depth m x) ?b (ks-join d ?g))
+  (have chosen (kcs-vars ?g m x) :by (kru-depth ok))
+  (have left (kru-covers d ?b) :by kru-left)
+  (have right (kru-covers ?g ?b) :by kru-right)
+  (have first (equal (ksc-run ?b m x e h tail w c pc) (ksc-run d m x e h tail w c pc))
+    :by (kru-term ok left))
+  (have second (equal (ksc-run ?b m x e h tail w c pc) (ksc-run ?g m x e h tail w c pc))
+    :by (kru-term chosen right))
+  (calc (ksc-run d m x e h tail w c pc) = first (ksc-run ?b m x e h tail w c pc)
+        = second (ksc-run ?g m x e h tail w c pc)))
+
+(proof kru-single
+  (assume ok (kcs-vars d nil x))
+  (calc (ksc-run d nil x e h tail w c pc)
+    = (kru-tight ok) (ksc-run (kru-depth nil x) nil x e h tail w c pc)
+    = kc-term (kc-term x e h tail w c pc)))
+
+(proof kru-many
+  (assume ok (kcs-vars d t x))
+  (calc (ksc-run d t x e h nil w c pc)
+    = (kru-tight ok) (ksc-run (kru-depth t x) t x e h nil w c pc)
+    = kc-args (kc-args x e h w c pc)))

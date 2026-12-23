@@ -1,0 +1,81 @@
+(in-package "ACL2")
+
+; A store is an association list. Numeric keys at and above zero
+; denote registers. Negative keys denote the immutable pool.
+; Operand -1 is the distinguished NIL constant.
+(defun KLR-READ (I B)
+  (IF (EQUAL I (QUOTE -1)) (QUOTE NIL) (KS-FIND I B)))
+
+(defun KLR-WRITE (I V B) (CONS (CONS I V) B))
+
+(defun KLR-ARGS (SS B)
+  (IF (CONSP SS)
+      (CONS (KLR-READ (CAR SS) B) (KLR-ARGS (CDR SS) B))
+    (QUOTE NIL)))
+
+(defun KLR-ENV (N B)
+  (IF (CONSP N)
+      (CONS (CONS (CAR (CAR N)) (KLR-READ (CDR (CAR N)) B))
+            (KLR-ENV (CDR N) B))
+    (QUOTE NIL)))
+
+(defun KLR-LEAF (X N)
+  (IF (KS-FIND X N) (KS-FIND X N) (QUOTE -1)))
+
+(defun KLR-LOW (I H)
+  (IF (ACL2-NUMBERP I) (IF (< I H) (QUOTE T) (QUOTE NIL)) (QUOTE NIL)))
+
+(defun KLR-BOUND (I H)
+  (IF (ACL2-NUMBERP I) (KD-LE I H) (QUOTE NIL)))
+
+(defun KLR-LEVEL (H)
+  (IF (ACL2-NUMBERP H) (KD-LE (QUOTE 0) H) (QUOTE NIL)))
+
+(defun KLR-NEXT (I H)
+  (IF (EQUAL I H) (BINARY-+ (QUOTE 1) H) H))
+
+(defun KLR-SAFE (N H)
+  (IF (CONSP N)
+      (IF (KLR-LOW (CDR (CAR N)) H) (KLR-SAFE (CDR N) H) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KLR-SLOTS (SS H)
+  (IF (CONSP SS)
+      (IF (KLR-LOW (CAR SS) H) (KLR-SLOTS (CDR SS) H) (QUOTE NIL))
+    (QUOTE T)))
+
+; Extensional equality below H protects all prior arguments and
+; the entire constant pool. Only the cells above it may differ.
+(defun KLR-AT (I H B A)
+  (IF (KLR-LOW I H) (EQUAL (KLR-READ I A) (KLR-READ I B)) (QUOTE T)))
+
+(defchoose KLR-BAD (I) (H B A)
+  (NOT (KLR-AT I H B A)))
+
+(defun KLR-KEEP (H B A) (KLR-AT (KLR-BAD H B A) H B A))
+
+(defthm KLR-CELL
+  (IMPLIES
+   (IF (KLR-KEEP H B A) (KLR-LOW I H) (QUOTE NIL))
+   (EQUAL (KLR-READ I A) (KLR-READ I B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLR-PUT
+  (KLR-KEEP H B (KLR-WRITE H V B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLR-FETCH
+  (IMPLIES (KLR-LEVEL H)
+           (EQUAL (KLR-READ H (KLR-WRITE H V B)) V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLR-LEXICAL
+  (IMPLIES
+   (IF (KLR-SAFE N H) (KLR-KEEP H B A) (QUOTE NIL))
+   (EQUAL (KLR-ENV N A) (KLR-ENV N B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLR-BIND
+  (EQUAL (KLR-ENV (KC-BIND V SS N) B)
+         (KL-BIND V (KLR-ARGS SS B) (KLR-ENV N B)))
+  KEYWORD::RULE-CLASSES NIL)

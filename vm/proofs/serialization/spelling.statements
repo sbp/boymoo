@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; Before adding the units digit, a nonempty digit sequence must
+; already have a nonzero digit in its most significant position.
+(defun KSP-LEAD (N R DS)
+  (IF (CONSP DS)
+      (NOT (EQUAL (KSD-DIGIT (CAR (REVAPPEND DS (QUOTE NIL)))) (QUOTE 0)))
+    (EQUAL R N)))
+
+(defun KSP-RESULT (N RP)
+  (KSP-LEAD N (MV-NTH (QUOTE 0) RP) (MV-NTH (QUOTE 1) RP)))
+
+(defthm KSP-PLACES
+  (IMPLIES
+    (IF (NATP N) (POSP P) (QUOTE NIL))
+    (KSP-RESULT N (KC-PLACES N P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A leading zero is permitted only as the sole digit of the integer zero.
+(defun KSP-DIGITS (N XS)
+  (IF (CONSP XS)
+      (IF (KSD-DIGITS XS)
+          (IF (EQUAL (KSD-DIGIT (CAR XS)) (QUOTE 0))
+              (IF (EQUAL N (QUOTE 0)) (EQUAL (CDR XS) (QUOTE NIL)) (QUOTE NIL))
+            (QUOTE T))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KSP-SPELLING (N CS)
+  (IF (< N (QUOTE 0))
+      (IF (EQUAL (CAR CS) (CODE-CHAR (QUOTE 45)))
+          (KSP-DIGITS N (CDR CS))
+        (QUOTE NIL))
+    (KSP-DIGITS N CS)))
+
+(defthm KSP-MAGNITUDE-ZERO
+  (IMPLIES
+   (IF (KSP-RESULT N RP)
+       (IF (KSD-PLACES-OK N (QUOTE 10) RP)
+           (EQUAL (KSD-DIGIT (CAR (KSD-MAGNITUDE RP))) (QUOTE 0)) (QUOTE NIL))
+     (QUOTE NIL))
+   (IF (EQUAL N (QUOTE 0))
+       (EQUAL (CDR (KSD-MAGNITUDE RP)) (QUOTE NIL)) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSP-CANONICAL
+  (IMPLIES (INTEGERP N) (KSP-SPELLING N (KC-DECIMAL N (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,93 @@
+(in-package "ACL2")
+
+(defthm KRM-WORK
+  (EQUAL (KR-WORK X A) (COERCE (K-FINISH X A) (QUOTE STRING)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRM-RESULT
+  (EQUAL (KR-REVERSE S) (COERCE (K-FINISH (K-CHARS S) (QUOTE NIL)) (QUOTE STRING)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Emit the finite alphabet of the module as characters. A code
+; outside this vocabulary produces a question mark.
+(defun KRM-TOKEN (X)
+  (IF (EQUAL X (QUOTE COERCE)) (QUOTE "coerce")
+    (IF (EQUAL X (QUOTE CALL)) (QUOTE "call")
+      (IF (EQUAL X (QUOTE RET)) (QUOTE "ret")
+        (IF (EQUAL X (QUOTE CONSP)) (QUOTE "consp")
+          (IF (EQUAL X (QUOTE BRNIL)) (QUOTE "brnil")
+            (IF (EQUAL X (QUOTE CDR)) (QUOTE "cdr")
+              (IF (EQUAL X (QUOTE CAR)) (QUOTE "car")
+                (IF (EQUAL X (QUOTE CONS)) (QUOTE "cons")
+                  (IF (EQUAL X (QUOTE TAIL)) (QUOTE "tail")
+                    (IF (EQUAL X (QUOTE FN)) (QUOTE "fn") (QUOTE "?"))))))))))))
+
+(defun KRM-NUMBER (N)
+  (IF (INTEGERP N)
+      (IF (< N (QUOTE -9)) (K-CHARS (QUOTE "?"))
+        (IF (< N (QUOTE 0))
+            (CONS (CODE-CHAR (QUOTE 45))
+                  (CONS (CODE-CHAR (BINARY-+ (QUOTE 48) (UNARY-- N))) (QUOTE NIL)))
+          (IF (< N (QUOTE 10))
+              (CONS (CODE-CHAR (BINARY-+ (QUOTE 48) N)) (QUOTE NIL))
+            (K-CHARS (QUOTE "?")))))
+    (K-CHARS (QUOTE "?"))))
+
+(defun KRM-FIELDS (XS)
+  (IF (CONSP XS)
+      (CONS (CODE-CHAR (QUOTE 32))
+            (KH-JOIN (KRM-NUMBER (CAR XS)) (KRM-FIELDS (CDR XS))))
+    (QUOTE NIL)))
+
+(defun KRM-LINE (NAME FIELDS)
+  (COERCE (KH-JOIN (K-CHARS NAME) (KRM-FIELDS FIELDS)) (QUOTE STRING)))
+
+(defun KRM-LINES (ROWS REST)
+  (IF (CONSP ROWS)
+      (CONS (KRM-LINE (KRM-TOKEN (CAR (CAR ROWS))) (CDR (CAR ROWS)))
+            (KRM-LINES (CDR ROWS) REST))
+    REST))
+
+(defun KRM-FN (N WIDTH CODE REST)
+  (KRM-LINES (CONS (CONS (QUOTE FN) (CONS N (CONS WIDTH (CONS (K-SIZE CODE) (QUOTE NIL)))))
+                   CODE)
+             REST))
+
+(defun KRM-CONSTANT (X)
+  (IF (EQUAL X (QUOTE NIL)) (QUOTE "nil")
+    (IF (EQUAL X (QUOTE T)) (QUOTE "t")
+      (IF (EQUAL X (QUOTE LIST)) (QUOTE "sym 434f4d4d4f4e2d4c495350 4c495354")
+        (IF (EQUAL X (QUOTE STRING)) (QUOTE "sym 434f4d4d4f4e2d4c495350 535452494e47")
+          (QUOTE "?"))))))
+
+(defun KRM-POOL (XS REST)
+  (IF (CONSP XS)
+      (CONS (KRM-CONSTANT (CAR XS)) (KRM-POOL (CDR XS) REST))
+    REST))
+
+(defun KRM-EMIT NIL
+  (CONS
+   (KRM-LINE (QUOTE "kestrel 1") (CONS (K-SIZE (KF-POOL)) (QUOTE (0 2))))
+   (KRM-POOL
+    (KF-POOL)
+    (KRM-FN (QUOTE 1) (QUOTE 3) (K-ENTRY-CODE)
+            (KRM-FN (QUOTE 2) (QUOTE 4) (KF-TAPE) (QUOTE NIL))))))
+
+(defthm KRM-WIRE
+  (EQUAL (KRM-EMIT) (KRM-LISTING))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Both sides describe the emitted listing, the return value and the
+; two costs. The right side uses the original Core entry function.
+(defthm KRM-TRANSLATION
+  (EQUAL
+   (CONS (KRM-EMIT) (KRW-REPORT S P LAYOUTS OPTIONS EXTRAS))
+   (CONS (KRM-LISTING)
+         (CONS (KR-REVERSE S)
+               (CONS
+                (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (LEN (K-CHARS S))))
+                (BINARY-+
+                 (BINARY-+ (QUOTE 104)
+                           (BINARY-* (QUOTE 16) (LEN (KN-WORDS (K-CHARS S) (QUOTE 0)))))
+                 (BINARY-* (QUOTE 32) (LEN (K-CHARS S))))))))
+  KEYWORD::RULE-CLASSES NIL)

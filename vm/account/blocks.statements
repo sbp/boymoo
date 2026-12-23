@@ -1,0 +1,55 @@
+(in-package "ACL2")
+
+; A program counter is a suffix of the list of marks on instructions
+; in its function. The empty suffix represents the end.
+(defun KAB-ENTRY (PC)
+  (IF (CONSP PC) (CAR PC) (QUOTE T)))
+
+; Count the instructions that precede the next marked instruction.
+(defun KAB-DEBT (PC)
+  (IF (CONSP PC)
+      (IF (CAR PC)
+          (QUOTE 0)
+        (BINARY-+ (QUOTE 1) (KAB-DEBT (CDR PC))))
+    (QUOTE 0)))
+
+; A trace lists program counters in execution order.
+(defun KAB-PC (ROWS)
+  (IF (CONSP ROWS) (CAR ROWS) (QUOTE NIL)))
+
+; A successor can be the next instruction in layout order. Any
+; other transfer must leave a block at its end and reach an entry.
+(defun KAB-EDGE (PC NEXT)
+  (IF (EQUAL (CDR PC) NEXT)
+      (QUOTE T)
+    (IF (KAB-ENTRY (CDR PC)) (KAB-ENTRY NEXT) (QUOTE NIL))))
+
+(defun KAB-VALID (ROWS)
+  (IF (CONSP ROWS)
+      (IF (CONSP (CAR ROWS))
+          (IF (KAB-EDGE (CAR ROWS) (KAB-PC (CDR ROWS)))
+              (KAB-VALID (CDR ROWS))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Add the span of a block exactly at its marked first instruction.
+(defun KAB-ADD (PC N)
+  (IF (CAR PC)
+      (BINARY-+ (BINARY-+ (QUOTE 1) (KAB-DEBT (CDR PC))) N)
+    N))
+
+(defun KAB-TICKS (ROWS)
+  (IF (CONSP ROWS)
+      (KAB-ADD (CAR ROWS) (KAB-TICKS (CDR ROWS)))
+    (QUOTE 0)))
+
+(defun KAB-STEPS (ROWS)
+  (IF (CONSP ROWS)
+      (BINARY-+ (QUOTE 1) (KAB-STEPS (CDR ROWS)))
+    (QUOTE 0)))
+
+(defthm KAB-BLOCKS-EXACT
+  (IMPLIES (IF (KAB-VALID ROWS) (KAB-ENTRY (KAB-PC ROWS)) (QUOTE NIL))
+           (EQUAL (KAB-TICKS ROWS) (KAB-STEPS ROWS)))
+  KEYWORD::RULE-CLASSES NIL)

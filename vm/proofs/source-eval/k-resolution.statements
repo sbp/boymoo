@@ -1,0 +1,20 @@
+(in-package "ACL2")
+
+; Resolve identifiers only in the final directory. The source
+; resolver reads no intermediate queue, pool, operand or address.
+(defthm KRX-RESOLUTION
+  (IMPLIES
+   (IF (KCS-VARS D M X)
+       (IF (KCS-NAMES D M X L W C)
+           (IF (KFR-PLAN D M X W C U)
+               (IF (KCV-GOOD (CAR C) V)
+                   (IF (KCP-END (CDR (KLN-PLAN D M X W C)) V S)
+                       (KCV-MATCH (QUOTE NIL) (QUOTE 0) S)
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KRX-FIT (IF M (QUOTE T) (QUOTE NIL)) (KRX-PLAN D M X W U V)
+            (CAR (KLN-PLAN D M X W C)) S))
+  KEYWORD::RULE-CLASSES NIL)

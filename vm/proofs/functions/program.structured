@@ -1,0 +1,147 @@
+(in-package "ACL2")
+
+(termination kft-program :measure (acl2-count a)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kft-zero
+  (integerp 0)
+  (have eq (equal (integerp 0) t) :by (:eval))
+  (show (integerp 0) :by (krv-assert eq)))
+
+(proof kft-function
+  (assume ok (khb-fit r) syntax (kft-body r))
+  (abbrev ?d (khb-d r) ?x (khb-x r) ?e (khb-e r) ?h (len (khb-h r))
+          ?w (khb-w r) ?c (khb-c r) ?n (kha-map (khb-n r)))
+  (have fit (klv-fit ?d nil ?x ?e ?h t ?w ?c 0 ?n) :by (ok khb-fit))
+  (have tree (kft-tree nil (car (kln-plan ?d nil ?x ?w ?c))) :by (syntax kft-body))
+  (have env (kft-env ?n) :by kft-map)
+  (have hi (integerp ?h) :by ksi-length-int)
+  (have code (kfi-code (mv-nth 1 (ksc-run ?d nil ?x ?e ?h t ?w ?c 0)))
+        :by ((:instance kft-lower (n ?n)) fit tree env hi kft-zero))
+  (show (kfi-code (khb-code r)) :by (khb-code code)))
+
+(lemma kft-all-cons
+  (equal (khb-all (cons (cons i r) a))
+         (if (acl2-numberp i) (if (khb-fit r) (khb-all a) nil) nil))
+  (abbrev ?a (cons (cons i r) a))
+  (calc (khb-all ?a)
+        = (:rewrite khb-all)
+          (if (consp ?a)
+              (if (acl2-numberp (caar ?a))
+                  (if (khb-fit (cdar ?a)) (khb-all (cdr ?a)) nil) nil)
+            t)
+        = ("consp-cons" car-cons cdr-cons)
+          (if (acl2-numberp i) (if (khb-fit r) (khb-all a) nil) nil)))
+
+(lemma kft-program-cons
+  (equal (kft-program (cons (cons i r) a)) (if (kft-body r) (kft-program a) nil))
+  (abbrev ?a (cons (cons i r) a))
+  (calc (kft-program ?a)
+        = (:rewrite kft-program)
+          (if (consp ?a) (if (kft-body (cdar ?a)) (kft-program (cdr ?a)) nil) t)
+        = ("consp-cons" car-cons cdr-cons) (if (kft-body r) (kft-program a) nil)))
+
+(lemma kft-combine
+  (implies (and (khb-all a) (kft-program a)) (kft-ready a))
+  (assume all (khb-all a) prog (kft-program a))
+  (have eq (equal (kft-ready a) (kft-program a)) :by (:open kft-ready :then all))
+  (show (kft-ready a) :by ((:instance ksd-equal-true (x (kft-ready a)) (y (kft-program a))) eq prog)))
+
+(proof kft-push-record
+  (assume ok (kft-ready (cons (cons i r) a)))
+  (abbrev ?a (cons (cons i r) a))
+  (have all (khb-all ?a) :by (ok kft-ready))
+  (have prog (kft-program ?a) :by (ok kft-ready))
+  (have both (if (acl2-numberp i) (if (khb-fit r) (khb-all a) nil) nil) :by (all kft-all-cons))
+  (have trees (if (kft-body r) (kft-program a) nil) :by (prog kft-program-cons))
+  (have fit (khb-fit r) :by both)
+  (have body (kft-body r) :by trees)
+  (have code (kfi-code (khb-code r)) :by (kft-function fit body))
+  (have tail (khb-all a) :by both)
+  (have rest (kft-program a) :by trees)
+  (have ready (kft-ready a) :by (kft-combine tail rest))
+  (show (and (kfi-code (khb-code r)) (kft-ready a)) :by (code ready)))
+
+(lemma kft-add
+  (implies (kft-ready (kfd-add xs c w depth map a))
+           (and (kfi-ok xs c w depth) (kft-ready a)))
+  (assume ok (kft-ready (kfd-add xs c w depth map a)))
+  (cases
+    (case (consp xs)
+      (abbrev ?r (kfd-record (car xs) c w depth map) ?a (cons (cons (len a) ?r) a))
+      (have added (kft-ready ?a) :by (ok kfd-add))
+      (have both (and (kfi-code (khb-code ?r)) (kft-ready a)) :by ((:instance kft-push-record (i (len a))) added))
+      (have code (kfi-code (khb-code ?r)) :by both)
+      (have ready (kft-ready a) :by both)
+      (have generated (kfi-code (kfi-body (car xs) c w depth)) :by (code kfd-code))
+      (have eq (equal (kfi-ok xs c w depth) (kfi-code (kfi-body (car xs) c w depth)))
+            :by (:open kfi-ok))
+      (have valid (kfi-ok xs c w depth) :by ((:instance ksd-equal-true
+        (x (kfi-ok xs c w depth)) (y (kfi-code (kfi-body (car xs) c w depth)))) eq generated))
+      (show (and (kfi-ok xs c w depth) (kft-ready a)) :by (valid ready)))
+    (case (not (consp xs))
+      (have ready (kft-ready a) :by (ok kfd-add))
+      (have valid (kfi-ok xs c w depth)
+            :by (calc (kfi-ok xs c w depth) = (:open kfi-ok) t))
+      (show (and (kfi-ok xs c w depth) (kft-ready a)) :by (valid ready)))))
+
+(proof kft-step
+  (assume ok (kft-ready (kfd-next s depth map a)))
+  (abbrev ?g (and (kfi-valid s depth) (kft-ready a)))
+  (cases
+    (case (consp (car s))
+      (abbrev ?xs (caar s) ?c (cdar s) ?w (caddr s))
+      (have added (kft-ready (kfd-add ?xs ?c ?w depth map a)) :by (ok kfd-next))
+      (have both (and (kfi-ok ?xs ?c ?w depth) (kft-ready a))
+            :by ((:instance kft-add (map map)) added))
+      (have code (kfi-ok ?xs ?c ?w depth) :by both)
+      (have ready (kft-ready a) :by both)
+      (have eq (equal (kfi-valid s depth) (kfi-ok ?xs ?c ?w depth)) :by (:open kfi-valid))
+      (have valid (kfi-valid s depth) :by ((:instance ksd-equal-true
+        (x (kfi-valid s depth)) (y (kfi-ok ?xs ?c ?w depth))) eq code))
+      (show ?g :by (valid ready)))
+    (case (not (consp (car s)))
+      (have ready (kft-ready a) :by (ok kfd-next))
+      (have valid (kfi-valid s depth)
+            :by (calc (kfi-valid s depth) = (:open kfi-valid) t))
+      (show ?g :by (valid ready)))))
+
+(proof kft-run
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (assume ok (kft-ready (kfd-run n s depth a)))
+      (have base (kft-ready a) :by (ok kfd-run))
+      (have valid (kfi-steps n s depth)
+            :by (calc (kfi-steps n s depth) = (:open kfi-steps) t))
+      (show (and (kfi-steps n s depth) (kft-ready a)) :by (valid base)))
+    (case (consp n)
+      (assume ih
+        (implies (kft-ready (kfd-run (cdr n) (ksg-advance s depth) depth
+                                     (kfd-next s depth (car n) a)))
+                 (and (kfi-steps (cdr n) (ksg-advance s depth) depth)
+                      (kft-ready (kfd-next s depth (car n) a))))
+        ok (kft-ready (kfd-run n s depth a)))
+      (abbrev ?a (kfd-next s depth (car n) a) ?s (ksg-advance s depth))
+      (have tail (kft-ready (kfd-run (cdr n) ?s depth ?a)) :by (ok kfd-run))
+      (have out (and (kfi-steps (cdr n) ?s depth) (kft-ready ?a)) :by (ih tail))
+      (have rest (kfi-steps (cdr n) ?s depth) :by out)
+      (have after (kft-ready ?a) :by out)
+      (have step (and (kfi-valid s depth) (kft-ready a))
+            :by ((:instance kft-step (map (car n))) after))
+      (have first (kfi-valid s depth) :by step)
+      (have before (kft-ready a) :by step)
+      (have eq (equal (kfi-steps n s depth) (kfi-steps (cdr n) ?s depth))
+            :by (:open kfi-steps :then first))
+      (have valid (kfi-steps n s depth)
+            :by ((:instance ksd-equal-true
+              (x (kfi-steps n s depth)) (y (kfi-steps (cdr n) ?s depth))) eq rest))
+      (show (and (kfi-steps n s depth) (kft-ready a)) :by (valid before)))))
+
+(proof kft-steps
+  (assume fit (khb-all (kfd-directory n j w ps depth))
+          legal (kft-program (kfd-directory n j w ps depth)))
+  (abbrev ?a (kfd-directory n j w ps depth) ?s (ksg-start j w ps))
+  (have ok (kft-ready ?a) :by (kft-combine fit legal))
+  (have end (kft-ready (kfd-run n ?s depth nil)) :by (ok kfd-directory))
+  (have both (and (kfi-steps n ?s depth) (kft-ready nil)) :by (kft-run end))
+  (show (kfi-steps n ?s depth) :by both))

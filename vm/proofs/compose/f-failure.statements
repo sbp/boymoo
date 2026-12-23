@@ -1,0 +1,89 @@
+(in-package "ACL2")
+
+; A refusal has a finite chain of nested requests. The last key
+; names an operation with neither a user definition nor a primitive
+; answer. A cutoff in the source evaluation creates no refusal.
+(defun KUF-FIRST (D S M P Q)
+  (KUE-EVAL D (KUE-LEFT S) M P Q))
+
+(defun KUF-CHILD (D S M P Q)
+  (IF (CONSP (KUF-FIRST D S M P Q))
+      (KUE-RIGHT S (CDR (KUF-FIRST D S M P Q)))
+    (KUE-LEFT S)))
+
+(defun KUF-BEFORE (D S M P Q L)
+  (IF (CONSP (KUF-FIRST D S M P Q))
+      (KUE-KEYS D (KUE-LEFT S) M P Q L)
+    L))
+
+(defun KUF-PUSH (K R)
+  (IF (CONSP K)
+      (IF (CONSP R) (CONS K R) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KUF-LEAF (S Q)
+  (IF (KUE-ASK S)
+      (IF (CONSP (CDR S))
+          (IF (KTO-HIT (CDR S) Q) (QUOTE NIL) (CONS (CDR S) (QUOTE NIL)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KUF-PATH (D S M P Q)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT S)
+          (KUF-PATH (CDR D) (KUF-CHILD (CDR D) S M P Q) M P Q)
+        (IF (KUE-USER S M)
+            (KUF-PUSH (CDR S) (KUF-PATH (CDR D) (KUE-ENTER S M P) M P Q))
+          (KUF-LEAF S Q)))
+    (QUOTE NIL)))
+
+; Collect exactly the successful children preceding the failed
+; subderivation. No failing call is added to the result table.
+(defun KUF-KEYS (D S M P Q L)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT S)
+          (KUF-KEYS (CDR D) (KUF-CHILD (CDR D) S M P Q) M P Q
+                    (KUF-BEFORE (CDR D) S M P Q L))
+        (IF (KUE-USER S M)
+            (KUF-KEYS (CDR D) (KUE-ENTER S M P) M P Q L)
+          L))
+    L))
+
+(defthm KUF-PREFIX
+  (KUE-AFTER L (KUF-KEYS D S M P Q L))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUF-VALID
+  (IMPLIES
+   (IF (KUE-WORLD M) (KUE-VALID L M P Q) (QUOTE NIL))
+   (KUE-VALID (KUF-KEYS D S M P Q L) M P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The replay uses the length of R as a bound and never reads
+; any of its keys. At each function it follows the first OP
+; without a completed answer in the generated instructions.
+(defun KUF-REPLAY (R K M P O)
+  (IF (CONSP R)
+      (IF (CONSP K)
+          (IF (KTO-HIT K O) (QUOTE NIL)
+            (IF (CONSP (KS-FIND (CAR K) M))
+                (KUF-PUSH K (KUF-REPLAY (CDR R) (KUF-NEXT K M P O) M P O))
+              (CONS K (QUOTE NIL))))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KUF-STOP (S O)
+  (IF (KUE-ASK S) (KUD-MISSING (CDR S) O)
+    (KUD-SOURCE (CAR S) (KUE-X S) (KUE-E S) O)))
+
+
+(defun KUF-VALUE (S O)
+  (KDF-DIRECT (CAR S) (KUE-X S) (KUE-E S) O))
+
+(defthm KUF-COMBINE
+  (IMPLIES
+   (KUE-SPLIT S)
+   (EQUAL (KUF-STOP S O)
+          (KUD-OR (KUF-STOP (KUE-LEFT S) O)
+                  (KUF-STOP (KUE-RIGHT S (KUF-VALUE (KUE-LEFT S) O)) O))))
+  KEYWORD::RULE-CLASSES NIL)

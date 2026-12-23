@@ -1,0 +1,242 @@
+(in-package "ACL2")
+
+; KCF-DATA checks the leaves of a term. The condition holds for a pair
+; exactly when it holds for both components.
+
+(lemma kct-data-string
+  (implies (and (stringp s) (kcx-atom s)) (kcf-data s))
+  (assume text (stringp s) atom-ok (kcx-atom s))
+  (have some s :by (kct-string-some text))
+  (have single (not (consp s)) :by ("consp-not-stringp" text))
+  (have leaf (equal (consp s) nil) :by (kct-null single))
+  (have eq (equal (kcf-data s) (kcx-atom s)) :by (:open kcf-data :then leaf some text))
+  (show (kcf-data s) :by (atom-ok eq)))
+
+(lemma kct-lexical-atom
+  (implies (and (not (consp x)) (kcf-data x)) (kcx-atom x))
+  (assume leaf (not (consp x)) data (kcf-data x))
+  (cases
+    (case x
+      (have eq (equal (kcf-data x) (if (stringp x) (kcx-atom x) nil)) :by (:open kcf-data))
+      (have both (if (stringp x) (kcx-atom x) nil) :by (data eq))
+      (show (kcx-atom x) :by both))
+    (case (not x)
+      (have null (equal x nil) :by kct-null)
+      (have done (kcx-atom nil) :by (calc (kcx-atom nil) = (:eval) t))
+      (show (kcx-atom x) :by (done null)))))
+
+(lemma kct-data-open
+  (implies (and (consp x) (kcf-data x)) (and (kcf-data (car x)) (kcf-data (cdr x))))
+  (assume full (consp x) data (kcf-data x))
+  (have open (equal (kcf-data x) (if (kcf-data (car x)) (kcf-data (cdr x)) nil))
+    :by (calc (kcf-data x)
+          = kcf-data (if (consp x) (if (kcf-data (car x)) (kcf-data (cdr x)) nil)
+                       (if x (if (stringp x) (kcx-atom x) nil) t))
+          = full (if (kcf-data (car x)) (kcf-data (cdr x)) nil)))
+  (have both (if (kcf-data (car x)) (kcf-data (cdr x)) nil) :by (data open))
+  (show (and (kcf-data (car x)) (kcf-data (cdr x))) :by both))
+
+(lemma kct-data-close
+  (implies (and (kcf-data a) (kcf-data b)) (kcf-data (cons a b)))
+  (assume one (kcf-data a) two (kcf-data b))
+  (have eq (equal (kcf-data (cons a b)) (kcf-data b))
+    :by (calc (kcf-data (cons a b))
+          = kcf-data (if (consp (cons a b)) (if (kcf-data (car (cons a b))) (kcf-data (cdr (cons a b))) nil)
+                       (if (cons a b) (if (stringp (cons a b)) (kcx-atom (cons a b)) nil) t))
+          = ("consp-cons" car-cons cdr-cons) (if (kcf-data a) (kcf-data b) nil)
+          = one (kcf-data b)))
+  (show (kcf-data (cons a b)) :by (two eq)))
+
+(lemma kct-data-rest
+  (implies (kcf-data x) (and (kcf-data (car x)) (kcf-data (cdr x))))
+  (assume data (kcf-data x))
+  (cases
+    (case (consp x) (show (and (kcf-data (car x)) (kcf-data (cdr x))) :by (kct-data-open data)))
+    (case (not (consp x))
+      (have none (kcf-data nil) :by (calc (kcf-data nil) = (:eval) t))
+      (have a (equal (car x) nil) :by completion-of-car)
+      (have b (equal (cdr x) nil) :by completion-of-cdr)
+      (have one (kcf-data (car x)) :by (none a))
+      (have two (kcf-data (cdr x)) :by (none b))
+      (show (and (kcf-data (car x)) (kcf-data (cdr x))) :by (one two)))))
+
+(lemma kct-data-car
+  (implies (kcf-data x) (kcf-data (car x)))
+  (assume data (kcf-data x))
+  (have both (and (kcf-data (car x)) (kcf-data (cdr x))) :by (kct-data-rest data))
+  (show (kcf-data (car x)) :by both))
+
+(lemma kct-data-cdr
+  (implies (kcf-data x) (kcf-data (cdr x)))
+  (assume data (kcf-data x))
+  (have both (and (kcf-data (car x)) (kcf-data (cdr x))) :by (kct-data-rest data))
+  (show (kcf-data (cdr x)) :by both))
+
+(lemma kct-atom-package
+  (implies (and (stringp s) (not (kcv-sharp s)) (kcv-package s)) (kcx-atom s))
+  (assume text (stringp s) sharp (not (kcv-sharp s)) package (kcv-package s))
+  (cases
+    (case (kcv-null s)
+      (show (kcx-atom s) :by (calc (kcx-atom s) = (:open kcx-atom) t)))
+    (case (not (kcv-null s))
+      (cases
+        (case (kcv-true s)
+          (show (kcx-atom s) :by (calc (kcx-atom s) = (:open kcx-atom) t)))
+        (case (not (kcv-true s))
+          (cases
+            (case (kcv-string s)
+              (have eq (equal (kcx-atom s) (stringp s)) :by (:open kcx-atom))
+              (show (kcx-atom s) :by (text eq)))
+            (case (not (kcv-string s))
+              (have eq (equal (kcx-atom s) (stringp s)) :by (:open kcx-atom))
+              (show (kcx-atom s) :by (text eq)))))))))
+
+(lemma kct-data-symbol
+  (implies (and (stringp s) (not (kcv-sharp s)) (equal (kc-part s 0) n) (< n (length s))) (kcf-data s))
+  (assume text (stringp s) sharp (not (kcv-sharp s)) part (equal (kc-part s 0) n) less (< n (length s)))
+  (have eq (equal (kcv-package s) (< n (length s))) :by (:open kcv-package :then part))
+  (have package (kcv-package s) :by (less eq))
+  (have ok (kcx-atom s) :by (kct-atom-package text sharp package))
+  (show (kcf-data s) :by (kct-data-string text ok)))
+
+(lemma kct-data-cons
+  (kcf-data "COMMON-LISP::CONS")
+  (have text (stringp "COMMON-LISP::CONS") :by (calc (stringp "COMMON-LISP::CONS") = (:eval) t))
+  (have sharp (not (kcv-sharp "COMMON-LISP::CONS")) :by (calc (not (kcv-sharp "COMMON-LISP::CONS")) = (:eval) t))
+  (have size (equal (length "COMMON-LISP::CONS") 17) :by (:open length len :repeat))
+  (have less (< 11 (length "COMMON-LISP::CONS")) :by (calc (< 11 (length "COMMON-LISP::CONS")) = size (< 11 17) = (:eval) t))
+  (show (kcf-data "COMMON-LISP::CONS") :by (:prop text sharp kct-part-cons less (:instance kct-data-symbol (s "COMMON-LISP::CONS") (n 11)))))
+
+(lemma kct-data-quote
+  (kcf-data "COMMON-LISP::QUOTE")
+  (have text (stringp "COMMON-LISP::QUOTE") :by (calc (stringp "COMMON-LISP::QUOTE") = (:eval) t))
+  (have sharp (not (kcv-sharp "COMMON-LISP::QUOTE")) :by (calc (not (kcv-sharp "COMMON-LISP::QUOTE")) = (:eval) t))
+  (have size (equal (length "COMMON-LISP::QUOTE") 18) :by (:open length len :repeat))
+  (have less (< 11 (length "COMMON-LISP::QUOTE")) :by (calc (< 11 (length "COMMON-LISP::QUOTE")) = size (< 11 18) = (:eval) t))
+  (show (kcf-data "COMMON-LISP::QUOTE") :by (:prop text sharp kct-part-quote less (:instance kct-data-symbol (s "COMMON-LISP::QUOTE") (n 11)))))
+
+(lemma kct-data-mv-nth
+  (kcf-data "ACL2::MV-NTH")
+  (have text (stringp "ACL2::MV-NTH") :by (calc (stringp "ACL2::MV-NTH") = (:eval) t))
+  (have sharp (not (kcv-sharp "ACL2::MV-NTH")) :by (calc (not (kcv-sharp "ACL2::MV-NTH")) = (:eval) t))
+  (have size (equal (length "ACL2::MV-NTH") 12) :by (:open length len :repeat))
+  (have less (< 4 (length "ACL2::MV-NTH")) :by (calc (< 4 (length "ACL2::MV-NTH")) = size (< 4 12) = (:eval) t))
+  (show (kcf-data "ACL2::MV-NTH") :by (:prop text sharp kct-part-mv-nth less (:instance kct-data-symbol (s "ACL2::MV-NTH") (n 4)))))
+
+(lemma kct-data-lambda
+  (kcf-data "COMMON-LISP::LAMBDA")
+  (have text (stringp "COMMON-LISP::LAMBDA") :by (calc (stringp "COMMON-LISP::LAMBDA") = (:eval) t))
+  (have sharp (not (kcv-sharp "COMMON-LISP::LAMBDA")) :by (calc (not (kcv-sharp "COMMON-LISP::LAMBDA")) = (:eval) t))
+  (have size (equal (length "COMMON-LISP::LAMBDA") 19) :by (:open length len :repeat))
+  (have less (< 11 (length "COMMON-LISP::LAMBDA")) :by (calc (< 11 (length "COMMON-LISP::LAMBDA")) = size (< 11 19) = (:eval) t))
+  (show (kcf-data "COMMON-LISP::LAMBDA") :by (:prop text sharp kct-part-lambda less (:instance kct-data-symbol (s "COMMON-LISP::LAMBDA") (n 11)))))
+
+(lemma kct-data-equal
+  (kcf-data "COMMON-LISP::EQUAL")
+  (have text (stringp "COMMON-LISP::EQUAL") :by (calc (stringp "COMMON-LISP::EQUAL") = (:eval) t))
+  (have sharp (not (kcv-sharp "COMMON-LISP::EQUAL")) :by (calc (not (kcv-sharp "COMMON-LISP::EQUAL")) = (:eval) t))
+  (have size (equal (length "COMMON-LISP::EQUAL") 18) :by (:open length len :repeat))
+  (have less (< 11 (length "COMMON-LISP::EQUAL")) :by (calc (< 11 (length "COMMON-LISP::EQUAL")) = size (< 11 18) = (:eval) t))
+  (show (kcf-data "COMMON-LISP::EQUAL") :by (:prop text sharp kct-part-equal less (:instance kct-data-symbol (s "COMMON-LISP::EQUAL") (n 11)))))
+
+(lemma kct-data-parts
+  (implies (kcf-data x) (and (kcf-data (kb-test x)) (kcf-data (kb-yes x)) (kcf-data (kb-no x))))
+  (assume data (kcf-data x))
+  (have r1 (kcf-data (cdr x)) :by (kct-data-cdr data))
+  (have r2 (kcf-data (cddr x)) :by (kct-data-cdr r1))
+  (have r3 (kcf-data (cdddr x)) :by (kct-data-cdr r2))
+  (have p1 (kcf-data (cadr x)) :by (kct-data-car r1))
+  (have p2 (kcf-data (caddr x)) :by (kct-data-car r2))
+  (have p3 (kcf-data (cadddr x)) :by (kct-data-car r3))
+  (have q1 (kcf-data (kb-test x)) :by (p1 kb-test))
+  (have q2 (kcf-data (kb-yes x)) :by (p2 kb-yes))
+  (have q3 (kcf-data (kb-no x)) :by (p3 kb-no))
+  (show (and (kcf-data (kb-test x)) (kcf-data (kb-yes x)) (kcf-data (kb-no x))) :by (q1 q2 q3)))
+
+(lemma kct-cdr-some
+  (implies (consp (cdr x)) (consp x))
+  (assume tail (consp (cdr x)))
+  (cases
+    (case (consp x) (show (consp x) :by (:prop)))
+    (case (not (consp x))
+      (have b (equal (cdr x) nil) :by completion-of-cdr)
+      (have no (not (consp (cdr x))) :by (calc (not (consp (cdr x))) = b (not (consp nil)) = (:eval) t))
+      (show (consp x) :by (:prop tail no)))))
+
+(lemma kct-less-last
+  (implies (not (atom (cdr x))) (o< (acl2-count (cdr x)) (acl2-count x)))
+  (assume more (not (atom (cdr x))))
+  (have tail (consp (cdr x)) :by (kct-atom-some more))
+  (have full (consp x) :by (kct-cdr-some tail))
+  (show (o< (acl2-count (cdr x)) (acl2-count x)) :by ("built-in-clause-3" full)))
+
+(lemma kct-data-last
+  (implies (kcf-data x) (kcf-data (last x)))
+  (induct (last x) :measure (acl2-count x) :by kct-less-last
+    (case (atom (cdr x))
+      (assume data (kcf-data x) end (atom (cdr x)))
+      (have eq (equal (last x) x) :by ((:instance last (l x)) end))
+      (show (kcf-data (last x)) :by (data eq)))
+    (case (not (atom (cdr x)))
+      (assume ih (implies (kcf-data (cdr x)) (kcf-data (last (cdr x)))) data (kcf-data x) more (not (atom (cdr x))))
+      (have two (kcf-data (cdr x)) :by (kct-data-cdr data))
+      (have rest (kcf-data (last (cdr x))) :by (ih two))
+      (have eq (equal (last x) (last (cdr x))) :by ((:instance last (l x)) more))
+      (show (kcf-data (last x)) :by (rest eq)))))
+
+(lemma kct-data-number
+  (implies (and (not (consp x)) (kcf-data x)) (not (acl2-numberp x)))
+  (assume leaf (not (consp x)) data (kcf-data x))
+  (cases
+    (case x
+      (have eq (equal (kcf-data x) (if (stringp x) (kcx-atom x) nil)) :by (:open kcf-data))
+      (have both (if (stringp x) (kcx-atom x) nil) :by (data eq))
+      (have text (stringp x) :by both)
+      (show (not (acl2-numberp x)) :by (kct-string-number text)))
+    (case (not x)
+      (have null (equal x nil) :by kct-null)
+      (show (not (acl2-numberp x)) :by (calc (not (acl2-numberp x)) = null (not (acl2-numberp nil)) = (:eval) t)))))
+
+(lemma kct-data-elements
+  (implies (kcf-data y) (kcf-data (kc-elements y)))
+  (assume data (kcf-data y))
+  (cases
+    (case (consp y)
+      (have eq (equal (kc-elements y) y) :by kct-elements-cons)
+      (show (kcf-data (kc-elements y)) :by (data eq)))
+    (case (not (consp y))
+      (have none (kcf-data nil) :by (calc (kcf-data nil) = (:eval) t))
+      (have eq (equal (kc-elements y) nil) :by kc-elements)
+      (show (kcf-data (kc-elements y)) :by (none eq)))))
+
+(lemma kct-data-nil
+  (kcf-data "COMMON-LISP::NIL")
+  (abbrev ?n "COMMON-LISP::NIL")
+  (have text (stringp ?n) :by (calc (stringp ?n) = (:eval) t))
+  (have null (kcv-null ?n) :by (calc (kcv-null ?n) = (:eval) t))
+  (have ok (kcx-atom ?n) :by (calc (kcx-atom ?n) = (:open kcx-atom :then null) t))
+  (show (kcf-data ?n) :by (kct-data-string text ok)))
+
+(lemma kct-data-values
+  (implies (kcf-data xs) (kcf-data (kc-values xs)))
+  (induct (len xs)
+    (case (not (consp xs))
+      (have eq (equal (kc-values xs) '("COMMON-LISP::QUOTE" "COMMON-LISP::NIL")) :by kc-values)
+      (have none (kcf-data nil) :by (calc (kcf-data nil) = (:eval) t))
+      (have last (kcf-data "COMMON-LISP::NIL") :by kct-data-nil)
+      (have c1 (kcf-data (cons "COMMON-LISP::NIL" nil)) :by (kct-data-close last none))
+      (have c2 (kcf-data (cons "COMMON-LISP::QUOTE" (cons "COMMON-LISP::NIL" nil))) :by (kct-data-close kct-data-quote c1))
+      (have eq2 (equal (kc-values xs) (cons "COMMON-LISP::QUOTE" (cons "COMMON-LISP::NIL" nil))) :by (calc (kc-values xs) = eq '("COMMON-LISP::QUOTE" "COMMON-LISP::NIL") = (:eval) (cons "COMMON-LISP::QUOTE" (cons "COMMON-LISP::NIL" nil))))
+      (show (kcf-data (kc-values xs)) :by (c2 eq2)))
+    (case (consp xs)
+      (assume ih (implies (kcf-data (cdr xs)) (kcf-data (kc-values (cdr xs)))) data (kcf-data xs) full (consp xs))
+      (have one (kcf-data (car xs)) :by (kct-data-car data))
+      (have two (kcf-data (cdr xs)) :by (kct-data-cdr data))
+      (have rest (kcf-data (kc-values (cdr xs))) :by (ih two))
+      (have none (kcf-data nil) :by (calc (kcf-data nil) = (:eval) t))
+      (have name (kcf-data "COMMON-LISP::CONS") :by kct-data-cons)
+      (have c1 (kcf-data (cons (kc-values (cdr xs)) nil)) :by (kct-data-close rest none))
+      (have c2 (kcf-data (cons (car xs) (cons (kc-values (cdr xs)) nil))) :by (kct-data-close one c1))
+      (have c3 (kcf-data (cons "COMMON-LISP::CONS" (cons (car xs) (cons (kc-values (cdr xs)) nil)))) :by (kct-data-close name c2))
+      (have eq (equal (kc-values xs) (cons "COMMON-LISP::CONS" (cons (car xs) (cons (kc-values (cdr xs)) nil)))) :by (kc-values full))
+      (show (kcf-data (kc-values xs)) :by (c3 eq)))))

@@ -1,0 +1,91 @@
+# The virtual address of the byte being emitted is pc. Its location
+# in the compiler's arena is pc + bias. The executable has one ELF
+# load segment and begins with the Gamma runtime at virtual 65536.
+global pc
+global bias
+global spill
+global exhausted
+global locals
+
+proc field x
+    p = pc + bias
+    if p + 4 > work
+        stop 3
+    end
+    e = put32(p, x)
+    pc = pc + 4
+end
+
+proc target f, index
+    # The block scan checked each branch index before translation.
+    return word(word(f + 24) + 64 * index)
+end
+
+# One when the module's constant records denote pairwise distinct values,
+# which lets the x64 EQUAL template treat two different static objects
+# other than strings as unequal. The name of a symbol is a static string
+# without a record of its own, and can equal one that has a record. Set by the linker before translation.
+global distinct
+
+# Whether the record line from FIRST to LAST (its line feed excluded)
+# has been seen: TAB holds WRAP + 1 pairs of first and last addresses.
+proc recordseen first, last, tab, wrap
+    h = 0
+    p = first
+    while p < last
+        h = (h * 131 + byte(p)) & wrap
+        p = p + 1
+    end
+    while word(tab + 16 * h)
+        a = word(tab + 16 * h)
+        b = word(tab + 16 * h + 8)
+        if (b - a) == (last - first)
+            k = 0
+            while (k < b - a) & (byte(a + k) == byte(first + k))
+                k = k + 1
+            end
+            if k == b - a
+                return 1
+            end
+        end
+        h = (h + 1) & wrap
+    end
+    store tab + 16 * h, first
+    store tab + 16 * h + 8, last
+    return 0
+end
+
+# One if the NC constant records that follow the header line at AT
+# denote pairwise distinct values. Every value has one spelling as a
+# record, except that a symbol record can also name NIL or T, which
+# the first two records denote. Zero if not, or if it is not known.
+proc checkdistinct at
+    slots = 2
+    while slots < 2 * nc
+        slots = slots * 2
+    end
+    # Without room for the table the question stays open.
+    if slots * 16 > ceiling - free
+        return 0
+    end
+    seen = alloc(slots * 16)
+    p = at
+    while byte(p) != 10
+        p = p + 1
+    end
+    p = p + 1
+    i = 0
+    while i < nc
+        q = p
+        while byte(q) != 10
+            q = q + 1
+        end
+        v = value(i)
+        if recordseen(p, q, seen, slots - 1) | ((i > 1) & ((v == 0) | (v == 8)))
+            return 0
+        end
+        p = q + 1
+        i = i + 1
+    end
+    return 1
+end

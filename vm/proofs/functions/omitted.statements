@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+(defthm KFO-BOUNDED
+  (IMPLIES
+   (IF (KRI-GIVEN N D S W Q)
+       (IF (KRC-PACKAGES W) (NOT (KRD-PACKAGES (KRD-STATE N D S))) (QUOTE NIL))
+     (QUOTE NIL))
+   (KQB-FREE (KFA-INPUT (KRX-PROGRAM N D S V))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; If the two package environments differ, no resolved primitive in
+; the entire reachable program can read the package environment.
+(defthm KQB-OMITTED
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P Q)
+       (NOT (EQUAL (KFP-PACKAGES (KC-MAIN S) V) (KQA-PACKAGES W V)))
+     (QUOTE NIL))
+   (KQB-FREE (KFA-INPUT (KUT-PROGRAM W P V))))
+  KEYWORD::RULE-CLASSES NIL)

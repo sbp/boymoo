@@ -1,0 +1,79 @@
+proc operand i
+    if i < 0
+        return value(-i - 1)
+    end
+    return word(frame + i * 8)
+end
+
+# An even row requests a primitive, an odd row a collection
+# check after constructing a cons. In either case the successor
+# address is in the first word of the next instruction record.
+proc slow row
+    post = row & 1
+    row = row - post
+    top = frame + 8 * word(word(row + 56) + 16)
+    if post == 0
+        done = sample(top)
+        op = word(row + 8)
+        if op == trap
+            return report(1)
+        end
+        x = operand(word(row + 24))
+        y = operand(word(row + 32))
+        z = operand(word(row + 40))
+        # The arithmetic interface expects a second numeric
+        # argument. Supply the tagged zero for unary operations.
+        if (op == negate) | (op == inverse)
+            y = 1
+        end
+        result = primitive(op, x, y, z)
+        store frame + 8 * word(row + 16), result
+    end
+    if free >= threshold
+        done = collect(top)
+    end
+    resume = word(row + 64)
+end
+
+proc main unused
+    done = input(0)
+    done = load(0)
+    # The first pass establishes addresses, the second fills forward
+    # branch displacements. Branch fields have a fixed width.
+    n = translate(0)
+    if n != translate(0)
+        stop 2
+    end
+    address = text
+    extent = n - text
+    if gate(10) != 0
+        stop 3
+    end
+    base = heap
+    alternate = second
+    ceiling = second
+    free = base
+    threshold = base + floorbytes
+    frame = stack + 16
+    store stack, finish
+    p = string(endinput - cursor)
+    done = copybytes(p + 8, cursor, endinput - cursor)
+    store frame, p
+    if free >= threshold
+        done = collect(frame + 8 * word(functions + 16))
+    end
+    resume = word(functions)
+    row = gate(text)
+    while row
+        if row == 1
+            stop 3
+        end
+        done = slow(row)
+        row = gate(text)
+    end
+    if kind(answer) != 6
+        return report(1)
+    end
+    done = output(answer)
+    return report(0)
+end

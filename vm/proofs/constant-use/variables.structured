@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(termination kcs-vars :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))

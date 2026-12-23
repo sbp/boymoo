@@ -1,0 +1,37 @@
+(in-package "ACL2")
+
+; Extract the active function table, or the final table after exit.
+(defun KFR-QUEUE (S)
+  (IF (CONSP (CAR S)) (CDR (CDR (CAR S))) (CAR (CDR S))))
+
+(defthm KFR-MOVE
+  (IMPLIES
+    (IF (KXS-PLAN XS (CDR C) P)
+        (IF (KHB-ALL (KFD-ADD XS C W DEPTH MAP A))
+            (IF (KSG-STEP XS C W PS NEEDED ACC DEPTH P)
+                (KFR-BEFORE (KFR-QUEUE (KSG-STEP XS C W PS NEEDED ACC DEPTH P)) U)
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KFR-PREFIX (CDR C) A (KFD-ADD XS C W DEPTH MAP A) U))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-STEP
+  (IMPLIES
+    (IF (KSG-OK S K)
+        (IF (KHB-ALL (KFD-NEXT S DEPTH MAP A))
+            (IF (KSG-ADVANCE S DEPTH)
+                (KFR-BEFORE (KFR-QUEUE (KSG-ADVANCE S DEPTH)) U)
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KFR-PREFIX (KFR-QUEUE S) A (KFD-NEXT S DEPTH MAP A) U))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-JOIN
+  (IMPLIES
+    (IF (KFR-PREFIX Q A B U)
+        (KFR-PREFIX R B C U)
+      (QUOTE NIL))
+    (KFR-PREFIX Q A C U))
+  KEYWORD::RULE-CLASSES NIL)

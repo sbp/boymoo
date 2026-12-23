@@ -1,0 +1,43 @@
+
+; For a valid document with string imports, KBT-LIMIT suffices for
+; the body selected by KFI-DEF whenever KBT-KNOWN holds.
+
+(defthm KBT-FOUND
+  (IMPLIES (KRU-COVERS (KBT-PAY XS (QUOTE (NIL))) D)
+           (KBT-DEEP D (QUOTE NIL) (CDR (KRE-FIND K XS))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-UPDATED
+  (IMPLIES
+    (IF (KRU-COVERS (KBT-PAY X (QUOTE (NIL))) D)
+        (IF (KRU-COVERS (QUOTE (NIL NIL NIL NIL NIL NIL NIL)) D)
+            (KBT-DEEP D (QUOTE NIL) (CDR OLD))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KBT-DEEP D (QUOTE NIL) (CDR (KRE-UPDATE K OP X OLD))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-RESULT
+  (IMPLIES
+    (IF (KRU-COVERS (KBT-PAY XS (QUOTE (NIL))) D)
+        (IF (KRU-COVERS (QUOTE (NIL NIL NIL NIL NIL NIL NIL)) D)
+            (KBT-DEEP D (QUOTE NIL) (CDR OLD))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KBT-DEEP D (QUOTE NIL) (CDR (CAR (CAR (KRE-RESULT K XS OLD PS LINKS ENTRY))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-KNOWN allows a name with a definition used by the compiler or
+; any atom. The entry may have no definition in the world.
+(defun KBT-KNOWN (NAME W)
+  (IF (IF (NOT (KC-OP NAME)) (KC-GET NAME (CAR W)) (QUOTE NIL))
+      (QUOTE T)
+    (NOT (CONSP NAME))))
+
+(defthm KBT-BODIES
+  (IMPLIES
+    (IF (KRC-VALID S W)
+        (IF (KBT-IMPORTS (KRT-NODES W)) (KBT-KNOWN NAME (KRC-WORLD S)) (QUOTE NIL))
+      (QUOTE NIL))
+    (KBT-DEEP (KBT-LIMIT S) (QUOTE NIL) (CDR (KFI-DEF NAME (KRC-WORLD S)))))
+  KEYWORD::RULE-CLASSES NIL)

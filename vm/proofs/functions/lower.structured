@@ -1,0 +1,50 @@
+(in-package "ACL2")
+
+(proof kft-lower
+  (assume fit (klv-fit d nil x e h tail w c pc n)
+          tree (kft-tree nil (car (kln-plan d nil x w c)))
+          env (kft-env n) hi (integerp h) pi (integerp pc))
+  (abbrev ?p (kln-plan d nil x w c) ?r (klg-gen nil (car ?p) n h tail pc)
+          ?s (ksc-run d nil x e h tail w c pc))
+  (have gen (kft-result (if nil t nil) ?r) :by (kft-generate tree env hi pi))
+  (have one (kft-result nil ?r) :by gen)
+  (have code (kfi-code (klc-c ?r)) :by ((:instance kft-code (m nil)) one))
+  (have eq (equal (mv-nth 1 ?s) (klc-c ?r))
+        :by (calc (mv-nth 1 ?s)
+                  = (klv-correspond fit) (mv-nth 1 (klv-output d nil x h tail w c pc n))
+                  = (klv-output kln-expect) (mv-nth 1 (klw-pack nil ?r (cdr ?p)))
+                  = klw-rows (klc-c ?r)))
+  (show (kfi-code (mv-nth 1 ?s)) :by (eq code)))
+
+(lemma kft-slot
+  (integerp (kha-slot i))
+  (have hi (integerp (len i)) :by ksi-length-int)
+  (have neg (integerp (- (len i))) :by ("integerp-unary--" hi))
+  (have add (integerp (+ -1 (- (len i)))) :by ("integerp-binary-+" kft-negative-one neg))
+  (show (integerp (kha-slot i)) :by (kha-slot add)))
+
+(lemma kft-address
+  (integerp (kha-address v))
+  (cases
+    (case (consp v)
+      (cases
+        (case (car v)
+          (have slot (integerp (kha-slot (cdr v))) :by kft-slot)
+          (show (integerp (kha-address v)) :by (kha-address slot)))
+        (case (not (car v))
+          (have len (integerp (len (cdr v))) :by ksi-length-int)
+          (show (integerp (kha-address v)) :by (kha-address len)))))
+    (case (not (consp v))
+      (show (integerp (kha-address v)) :by (kha-address kft-negative-one)))))
+
+(proof kft-map
+  (induct (len n)
+    (case (not (consp n))
+      (show (kft-env (kha-map n))
+            :by (calc (kft-env (kha-map n)) = (:open kha-map kft-env :repeat) t)))
+    (case (consp n)
+      (assume ih (kft-env (kha-map (cdr n))))
+      (abbrev ?i (kha-address (cdar n)) ?e (kha-map (cdr n)))
+      (have hi (integerp ?i) :by kft-address)
+      (have ok (kft-env (cons (cons (caar n) ?i) ?e)) :by (kft-push ih hi))
+      (show (kft-env (kha-map n)) :by (kha-map ok)))))

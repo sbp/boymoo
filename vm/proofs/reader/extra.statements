@@ -1,0 +1,53 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+(defthm KRU-STEP
+  (IMPLIES
+    (IF (KCS-STEP S D) (KRU-COVERS D G) (QUOTE NIL))
+    (EQUAL (KSG-ADVANCE S G) (KSG-ADVANCE S D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-RUN
+  (IMPLIES
+    (IF (KCS-CHECKS N S D) (KRU-COVERS D G) (QUOTE NIL))
+    (EQUAL (KSG-RUN N S G) (KSG-RUN N S D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Follow both budgets while advancing the scheduler.
+(defun KRU-PREFIX (N M Z D)
+  (IF (CONSP N)
+      (KRU-PREFIX (CDR N) (CDR M) (KSG-ADVANCE Z D) D)
+      Z))
+
+(defthm KRU-EXTRA
+  (IMPLIES
+    (IF (KRU-COVERS N M)
+        (NOT (CONSP (CAR (KSG-RUN N Z D))))
+        (QUOTE NIL))
+    (EQUAL (KSG-RUN M Z D) (KSG-RUN N Z D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-STATE
+  (IMPLIES
+    (IF (KRI-GIVEN N D S W Q)
+        (IF (KRU-COVERS D G) (KRU-COVERS N M) (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KRD-STATE M G S) (KRD-STATE N D S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRU-STABLE
+  (IMPLIES
+    (IF (KRI-GIVEN N D S W Q)
+        (IF (KRU-COVERS D G) (KRU-COVERS N M) (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KRD-MAIN M G S) (KRD-MAIN N D S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The two witnesses may use different documents and primitive answers.
+; Neither the depth nor the scheduler budget need be comparable in
+; the same direction.
+(defthm KRU-UNIQUE
+  (IMPLIES
+    (IF (KRI-GIVEN N D S W Q) (KRI-GIVEN M G S V R) (QUOTE NIL))
+    (EQUAL (KRD-MAIN M G S) (KRD-MAIN N D S)))
+  KEYWORD::RULE-CLASSES NIL)

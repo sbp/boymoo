@@ -1,0 +1,68 @@
+(in-package "BOYMOO-ISA")
+
+(lemma k64-more
+  (implies (and (not (zp k)) (x64-canonical-p p) (mem-allowed-p p 1 4 m)
+                (equal (x64-decode (revappend xs nil)) '(:need-more nil 0))
+                (equal (x64-word (+ 1 p)) a) (equal (+ -1 k) b)
+                (equal (cons (mem-read-byte p m) xs) ys)
+                (equal (x64-fetch-decode a b ys m) z))
+           (equal (x64-fetch-decode p k xs m) z))
+  (assume positive (not (zp k)) canonical (x64-canonical-p p)
+          execute (mem-allowed-p p 1 4 m)
+          incomplete (equal (x64-decode (revappend xs nil)) '(:need-more nil 0))
+          pc (equal (x64-word (+ 1 p)) a) rem (equal (+ -1 k) b)
+          byte (equal (cons (mem-read-byte p m) xs) ys)
+          next (equal (x64-fetch-decode a b ys m) z))
+  (have need (equal (mv-nth 0 (x64-decode (revappend xs nil))) :need-more)
+        :by (calc (mv-nth 0 (x64-decode (revappend xs nil)))
+                  = incomplete (mv-nth 0 '(:need-more nil 0))
+                  = (:eval) :need-more))
+  (have advanced (equal (x64-fetch-decode (x64-word (+ 1 p)) (+ -1 k)
+                                          (cons (mem-read-byte p m) xs) m) z)
+        :by (pc rem byte next))
+  (show (equal (x64-fetch-decode p k xs m) z)
+        :by (:open x64-fetch-decode eql not
+             :then need positive canonical execute advanced)))
+
+(lemma k64-done
+  (implies (equal (x64-decode (revappend xs nil)) (list :ok ins n))
+           (equal (x64-fetch-decode p k xs m) (list nil ins n)))
+  (assume done (equal (x64-decode (revappend xs nil)) (list :ok ins n)))
+  (show (equal (x64-fetch-decode p k xs m) (list nil ins n))
+        :by (:open x64-fetch-decode mv-nth atom zp not eql
+             :then done "consp-cons" car-cons cdr-cons :repeat)))
+
+(lemma k64-prepare
+  (implies (and (natp p)
+                (equal (x64-fetch-decode p 15 nil m) (list nil ins n)))
+           (equal (x64-fetch (list r p f m e nil q)) (list nil ins n)))
+  (assume np (natp p) code (equal (x64-fetch-decode p 15 nil m) (list nil ins n)))
+  (have ip (integerp p) :by (np natp))
+  (have ge (not (< p 0)) :by (np natp))
+  (have fixed (equal (nfix p) p) :by (:open nfix not :then ip ge))
+  (show (equal (x64-fetch (list r p f m e nil q)) (list nil ins n))
+        :by (:open x64-fetch x64-rip x64-mem krv-index zp not
+             :then krv-index-of-list car-cons cdr-cons fixed code :repeat)))
+
+(lemma k64-stop
+  (equal (x64-stop (list r p f m e nil q)) nil)
+  :by (:open x64-stop krv-index zp not
+       :then krv-index-of-list car-cons cdr-cons :repeat))
+
+(lemma k64-progress
+  (implies (and (not (zp k)) (not (x64-stop s))
+                (equal (x64-fetch s) (list nil ins n))
+                (not (equal (car ins) :syscall)))
+           (equal (x64-run k s) (x64-run (+ -1 k) (x64-execute ins n s))))
+  (assume fuel (not (zp k)) live (not (x64-stop s))
+          got (equal (x64-fetch s) (list nil ins n))
+          user (not (equal (car ins) :syscall)))
+  (have once (equal (x64-step s) (x64-execute ins n s))
+        :by (:open x64-step eq not mv-nth atom zp
+             :then "consp-cons" car-cons cdr-cons got user :repeat))
+  (show (equal (x64-run k s) (x64-run (+ -1 k) (x64-execute ins n s)))
+        :by (:open x64-run :then once)))
+
+(lemma k64-end
+  (equal (x64-run 0 s) s)
+  :by (:open x64-run zp not :then :repeat))

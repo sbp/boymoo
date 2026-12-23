@@ -1,0 +1,72 @@
+(in-package "ACL2")
+
+(termination ks-get :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-set :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ks-drain :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof ks-get-set
+  (induct (ks-get h b)
+    (case (not (consp h))
+      (show (equal (ks-get h (ks-set h v b)) v) :by (ks-get ks-set car-cons)))
+    (case (consp h)
+      (assume ih (equal (ks-get (cdr h) (ks-set (cdr h) v (cdr b))) v))
+      (show (equal (ks-get h (ks-set h v b))
+                   v)
+        :by (ks-get ks-set cdr-cons ih)))))
+
+(proof ks-drain-set
+  (induct (ks-drain h b r)
+    (case (not (consp h))
+      (show (equal (ks-drain h (ks-set h v b) r) (ks-drain h b r)) :by ks-drain))
+    (case (consp h)
+      (assume ih
+        (equal (ks-drain (cdr h) (ks-set (cdr h) v (cdr b)) (cons (car b) r))
+               (ks-drain (cdr h) (cdr b) (cons (car b) r))))
+      (show (equal (ks-drain h (ks-set h v b) r)
+                   (ks-drain h b r))
+        :by (ks-drain ks-set cdr-cons car-cons ih)))))
+
+(lemma ks-drain-succ
+  (equal (ks-drain (cons nil h) b r)
+         (ks-drain h (cdr b) (cons (car b) r)))
+  :by (ks-drain "consp-cons" cdr-cons))
+
+(lemma ks-drain-next
+  (equal (ks-drain (cons nil h) b r)
+         (cons (ks-get h b) (ks-drain h b r)))
+  (induct (ks-drain h b r)
+    (case (not (consp h))
+      (calc (ks-drain (cons nil h) b r)
+            = ks-drain-succ
+            (ks-drain h (cdr b) (cons (car b) r))
+            = (ks-drain ks-get)
+            (cons (ks-get h b) (ks-drain h b r))))
+    (case (consp h)
+      (assume ih
+        (equal (ks-drain (cons nil (cdr h)) (cdr b) (cons (car b) r))
+               (cons (ks-get (cdr h) (cdr b))
+                     (ks-drain (cdr h) (cdr b) (cons (car b) r)))))
+      (abbrev ?r (cons (car b) r))
+      (calc (ks-drain (cons nil h) b r)
+            = ks-drain-succ
+            (ks-drain h (cdr b) ?r)
+            = (ks-drain ks-drain-succ)
+            (ks-drain (cons nil (cdr h)) (cdr b) ?r)
+            = (ih ks-get ks-drain)
+            (cons (ks-get h b) (ks-drain h b r))))))
+
+(lemma ks-view-next
+  (equal (ks-view (cons nil h) b)
+         (cons (ks-get h b) (ks-view h b))) :by (ks-view ks-drain-next))
+
+(lemma ks-view-store
+  (equal (ks-view (cons nil h) (ks-set h v b))
+         (cons v (ks-view h b)))
+  (calc (ks-view (cons nil h) (ks-set h v b))
+        = ks-view-next
+        (cons (ks-get h (ks-set h v b)) (ks-view h (ks-set h v b)))
+        = (ks-get-set ks-view ks-drain-set)
+        (cons v (ks-view h b))))

@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+; One list of completed calls suffices for every extension of the
+; primitive graph extracted from the direct evaluation.
+(defun KJD-PLAN (H X W P V PKG)
+  (IF (CONSP (KQA-EVAL H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG))
+      (KJD-KEYS H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG (QUOTE NIL))
+    (KJD-DONE H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG (QUOTE NIL))))
+
+(defthm KJD-TRIAL-DIRECT
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (IF (CONSP (KJO-RESULT H X W P V PKG))
+           (KQA-ENOUGH H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG Q)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL
+    (KJD-TRIAL (KJD-PLAN H X W P V PKG)
+               (KQA-PATH H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG)
+               Q (KC-MAIN S) X V)
+    (KJO-RESULT H X W P V PKG)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJD-COMPILER
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (CONSP (KJO-RESULT H X W P V PKG))
+     (QUOTE NIL))
+   (KJD-PROOF (KJD-PLAN H X W P V PKG)
+              (KQA-PATH H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG)
+              (KQA-ANSWERS H (KUT-CALL W P X) (KUT-PROGRAM W P V) PKG)
+              (KJO-RESULT H X W P V PKG) (KC-MAIN S) X V PKG))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJD-GENERAL
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (CONSP (KJO-RESULT H X W P V PKG))
+     (QUOTE NIL))
+   (EQUAL (KJD-IR (KC-MAIN S) X V PKG)
+          (KJO-RESULT H X W P V PKG)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJD-DIRECT
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (CONSP (KJO-SOURCE H X W P V))
+     (QUOTE NIL))
+   (EQUAL (KJD-IR (KC-MAIN S) X V (KQA-PACKAGES W V))
+          (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)

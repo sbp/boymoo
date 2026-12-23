@@ -1,0 +1,213 @@
+(in-package "ACL2")
+
+(lemma ksg-call-ok
+  (equal (ksg-ok (ksg-call xs c w ps needed acc p) k)
+         (kxs-plan xs (cdr c) p))
+  :by (:open ksg-ok ksg-call :then car-cons cdr-cons "consp-cons" :repeat))
+
+(lemma ksg-exit-ok
+  (equal (ksg-ok (ksg-image pool packages count acc u p) k)
+         (if (equal count (len p)) (equal (kx-find k u) (kq-slot k p)) nil))
+  :by (:open ksg-ok ksg-image :then car-cons cdr-cons "consp-cons" :repeat))
+
+(lemma ksg-nil
+  (equal (ksg-ok nil k) t)
+  :by ksg-ok)
+
+(lemma ksg-no-data
+  (implies (not (consp xs)) (equal (kxs-rev xs p) p))
+  (assume none (not (consp xs)))
+  (have yes (endp xs) :by (calc (endp xs) = (endp atom not none) t))
+  (show (equal (kxs-rev xs p) p) :by (yes kxs-rev)))
+
+(lemma ksg-empty
+  (implies (not (consp xs))
+           (equal (kxs-plan xs u p) (kxs-plan nil u p)))
+  (assume none (not (consp xs)))
+  (have base (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (show (equal (kxs-plan xs u p) (kxs-plan nil u p))
+    :by (ksg-no-data base none kxs-plan)))
+
+(lemma ksg-nonpair
+  (implies (stringp x) (not (consp x)))
+  :by (:prop "consp-not-stringp"))
+
+(lemma ksg-string
+  (implies (stringp x) (stringp (kxs-reverse x)))
+  (assume string (stringp x))
+  (abbrev ?y (kxs-rev (coerce x (quote list)) nil))
+  (have diff (not (equal (quote string) (quote list)))
+    :by (calc (not (equal (quote string) (quote list))) = (:eval) t))
+  (have yes (stringp (coerce ?y (quote string))) :by (diff "stringp-coerce"))
+  (show (stringp (kxs-reverse x)) :by (kxs-reverse string yes)))
+
+(lemma ksg-clear
+  (implies (and (kxs-plan xs u p) (not (consp xs)))
+           (kxs-plan (kxs-reverse (caddr u)) (kx-clear u) p))
+  (assume ok (kxs-plan xs u p) done (not (consp xs)))
+  (have base (kxs-plan nil u p) :by (ksg-empty done ok))
+  (abbrev ?y (caddr u) ?g (kxs-plan (kxs-reverse ?y) (kx-clear u) p))
+  (cases
+    (case (not (stringp ?y)) (show ?g :by (kxs-batch base)))
+    (case (stringp ?y)
+      (assume str (stringp ?y))
+      (have notpair (not (consp ?y)) :by (ksg-nonpair str))
+      (have revstr (stringp (kxs-reverse ?y)) :by (ksg-string str))
+      (have end (not (consp (kxs-reverse ?y))) :by (ksg-nonpair revstr))
+      (have rows (equal (kx-rows u p) p) :by (kx-rows ks-join notpair))
+      (have same (equal (kx-rows (kx-clear u) p) p)
+        :by (kx-rows kx-clear car-cons cdr-cons ks-join))
+      (have all (kxs-all u p) :by (base kxs-plan ksg-no-data))
+      (have clean (kxs-unique p) :by (base kxs-plan ksg-no-data rows))
+      (abbrev ?q (kx-clear u) ?k (kxs-bad ?q p))
+      (have check (kxs-check u p ?k) :by (kxs-every all))
+      (have n (equal (car ?q) (car u)) :by (kx-clear car-cons))
+      (have fs (equal (kx-find ?k ?q) (kx-find ?k u))
+        :by (kx-find kx-clear car-cons cdr-cons))
+      (have id (equal (kxs-check ?q p ?k) (kxs-check u p ?k))
+        :by (:open kxs-check :then same rows n fs))
+      (have total (kxs-all ?q p) :by (check id kxs-all))
+      (have good (equal ?g (kxs-unique p))
+        :by (kxs-plan ksg-no-data end same total))
+      (show ?g :by (clean good)))))
+
+(define ksg-pass (s k) (if (ksg-ok s k) t nil))
+
+(lemma ksg-deliver
+  (implies (and (kxs-plan xs (cdr c) p) (not (consp xs)) (not (caddr (cdr c))))
+           (equal (ksg-pass (ksg-image pool packages (car (cdr c)) acc (cdr c) p) k) t))
+  (assume ok (kxs-plan xs (cdr c) p) done (not (consp xs)) none (not (caddr (cdr c))))
+  (abbrev ?q (cdr c) ?end (ksg-image pool packages (car ?q) acc ?q p))
+  (have base (kxs-plan nil ?q p) :by (ksg-empty done ok))
+  (have result (if (equal (car ?q) (len p)) (equal (kx-find k ?q) (kq-slot k p)) nil)
+    :by (kxs-done base none))
+  (have accepted (ksg-ok ?end k) :by (result ksg-exit-ok))
+  (show (equal (ksg-pass ?end k) t) :by (accepted ksg-pass)))
+
+(lemma ksg-reload
+  (implies (and (kxs-plan xs (cdr c) p) (not (consp xs)))
+           (equal (ksg-pass (ksg-call (kxs-reverse (caddr (cdr c)))
+                                     (cons (car c) (kx-clear (cdr c))) w ps needed acc p) k)
+                  t))
+  (assume ok (kxs-plan xs (cdr c) p) done (not (consp xs)))
+  (abbrev ?q (cdr c) ?x (kxs-reverse (caddr ?q))
+          ?s (ksg-call ?x (cons (car c) (kx-clear ?q)) w ps needed acc p))
+  (have base (kxs-plan ?x (kx-clear ?q) p) :by (ksg-clear ok done))
+  (have accepted (ksg-ok ?s k) :by (base ksg-call-ok cdr-cons))
+  (show (equal (ksg-pass ?s k) t) :by (accepted ksg-pass)))
+
+(lemma ksg-body
+  (implies (and (kxs-plan xs (cdr c) p) (consp xs))
+           (equal (ksg-pass
+                   (ksg-call (cdr xs) (mv-nth 2 (ksc-run depth nil x e h t w c 0))
+                             w ps used out (cons (car xs) p)) k)
+                  t))
+  (assume ok (kxs-plan xs (cdr c) p) ready (consp xs))
+  (abbrev ?v (mv-nth 2 (ksc-run depth nil x e h t w c 0))
+          ?s (ksg-call (cdr xs) ?v w ps used out (cons (car xs) p)))
+  (have one (kxs-plan xs (cdr ?v) p) :by (ksc-context ok))
+  (have two (kxs-plan (cdr xs) (cdr ?v) (cons (car xs) p)) :by (one kxs-next ready))
+  (show (equal (ksg-pass ?s k) t) :by (:open ksg-pass :then ksg-call-ok two)))
+
+(lemma ksg-skip
+  (implies (equal (ksg-pass z k) t) (equal (ksg-pass (if refusal nil z) k) t))
+  (assume ok (equal (ksg-pass z k) t))
+  (abbrev ?g (equal (ksg-pass (if refusal nil z) k) t))
+  (cases
+    (case refusal (show ?g :by (ksg-pass ksg-nil)))
+    (case (not refusal) (show ?g :by ok))))
+
+(lemma ksg-passed
+  (implies (equal (ksg-pass s k) t) (ksg-ok s k))
+  (assume ok (equal (ksg-pass s k) t))
+  (cases
+    (case (ksg-ok s k) (show (ksg-ok s k) :by (:prop)))
+    (case (not (ksg-ok s k))
+      (have no (not (equal (ksg-pass s k) t))
+        :by (calc (not (equal (ksg-pass s k) t)) = (ksg-pass not) t))
+      (show (ksg-ok s k) :by (:prop ok no)))))
+
+(proof ksg-next
+  (assume ok (kxs-plan xs (cdr c) p))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p)
+          ?g (equal (ksg-pass ?s k) t))
+  (cases
+    (case (consp xs)
+      (assume ready (consp xs))
+      (have all ?g :by (:open ksg-step :then ksg-skip ksg-body ready ok))
+      (show (ksg-ok ?s k) :by (all ksg-passed)))
+    (case (not (consp xs))
+      (assume done (not (consp xs)))
+      (cases
+        (case (caddr (cdr c))
+          (abbrev ?q (cdr c) ?v (cons (car c) (kx-clear ?q)))
+          (have next (equal (ksg-pass (ksg-call (kxs-reverse (caddr ?q))
+                                                ?v w ps needed acc p) k) t)
+            :by (:prop ok done (:instance ksg-reload)))
+          (have store (equal (kx-clear ?q) (list (car ?q) (cadr ?q))) :by kx-clear)
+          (have row (equal (ksg-pass (ksg-call (kxs-reverse (caddr ?q))
+                                                (cons (car c) (list (car ?q) (cadr ?q)))
+                                                w ps needed acc p) k) t)
+            :by (next store))
+          (have all ?g :by (:open ksg-step :then row))
+          (show (ksg-ok ?s k) :by (all ksg-passed)))
+        (case (not (caddr (cdr c)))
+          (assume none (not (caddr (cdr c))))
+          (have all ?g :by (:open ksg-step :then ksg-deliver done ok none))
+          (show (ksg-ok ?s k) :by (all ksg-passed)))))))
+
+(lemma ksg-advance-ok
+  (implies (ksg-ok s k) (ksg-ok (ksg-advance s depth) k))
+  (assume ok (ksg-ok s k))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (have base (kxs-plan (caar s) (cddar s) (cadr s)) :by (ksg-ok ok active))
+      (abbrev ?step (ksg-step (caar s) (cdar s) (caddr s) (cadddr s)
+                               (car (cddddr s)) (cdr (cddddr s)) depth (cadr s)))
+      (have next (ksg-ok ?step k) :by (ksg-next base))
+      (show (ksg-ok (ksg-advance s depth) k) :by (next ksg-advance active)))
+    (case (not (consp (car s)))
+      (show (ksg-ok (ksg-advance s depth) k) :by (ok ksg-advance)))))
+
+(termination ksg-run :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof ksg-iterate
+  (induct (ksg-run n s depth) :measure (acl2-count n) :by ("built-in-clause-3")
+    (case (not (consp n))
+      (assume ok (ksg-ok s k))
+      (show (ksg-ok (ksg-run n s depth) k) :by (ksg-run ok)))
+    (case (consp n)
+      (assume ih (implies (ksg-ok (ksg-advance s depth) k)
+                          (ksg-ok (ksg-run (cdr n) (ksg-advance s depth) depth) k)))
+      (assume ok (ksg-ok s k))
+      (have step (ksg-ok (ksg-advance s depth) k) :by (ksg-advance-ok ok))
+      (have good (ksg-ok (ksg-run (cdr n) (ksg-advance s depth) depth) k) :by (step ih))
+      (show (ksg-ok (ksg-run n s depth) k) :by (ksg-run good)))))
+
+(lemma ksg-base
+  (implies (and (equal (ksg-ok s k) (kxs-plan xs u p)) (kxs-plan xs u p))
+           (ksg-ok s k))
+  (assume same (equal (ksg-ok s k) (kxs-plan xs u p))
+          valid (kxs-plan xs u p))
+  (have yes (equal (ksg-pass s k) t) :by (:open ksg-pass :then same valid))
+  (show (ksg-ok s k) :by (ksg-passed yes)))
+
+(proof ksg-entry
+  (abbrev ?s (ksg-start j w ps) ?u (list 1 (kc-put j 0 nil) nil))
+  (have entry (kxs-plan (list j) ?u nil) :by kxs-entry)
+  (have same (equal (ksg-ok ?s k) (kxs-plan (list j) ?u nil))
+    :by (ksg-start ksg-call-ok cdr-cons))
+  (have valid (ksg-ok ?s k)
+    :by (:prop same entry (:instance ksg-base (s ?s) (xs (list j)) (u ?u) (p nil))))
+  (show (ksg-ok (ksg-run n ?s depth) k) :by (ksg-iterate valid)))
+
+(proof ksg-count
+  (abbrev ?s (ksg-run n (ksg-start j w ps) depth)
+          ?image (ksg-image pool packages count acc u p))
+  (assume done (equal ?s ?image))
+  (have ok (ksg-ok ?s k) :by ksg-entry)
+  (have got (ksg-ok ?image k) :by (ok done))
+  (show (if (equal count (len p)) (equal (kx-find k u) (kq-slot k p)) nil)
+    :by (got ksg-exit-ok)))

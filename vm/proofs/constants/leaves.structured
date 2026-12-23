@@ -1,0 +1,123 @@
+(in-package "ACL2")
+
+(lemma kcx-empty
+  (ksi-typed nil nil)
+  (have check (equal (ksi-typed nil nil) t) :by (:eval))
+  (show (ksi-typed nil nil) :by (krv-assert check)))
+
+(lemma kcx-text-field
+  (implies (ksi-atom x '(t)) (ksi-atom x (cons t fmt)))
+  (assume clean (ksi-atom x '(t)))
+  (have eq (equal (ksi-atom x (cons t fmt)) (ksi-atom x '(t)))
+        :by (:open ksi-atom :then "consp-cons"))
+  (assume no (not (ksi-atom x (cons t fmt))))
+  (show (not (ksi-atom x '(t))) :by (eq no)))
+
+(lemma kcx-text-cons
+  (implies (and (ksi-atom a '(t)) (ksi-typed xs fmt))
+           (ksi-typed (cons a xs) (cons t fmt)))
+  (assume good (ksi-atom a '(t)) tail (ksi-typed xs fmt))
+  (have head (ksi-atom a (cons t fmt)) :by (kcx-text-field good))
+  (have rest (ksi-typed xs (cdr (cons t fmt))) :by (cdr-cons tail))
+  (show (ksi-typed (cons a xs) (cons t fmt)) :by (kcx-type-cons head rest)))
+
+(lemma kcx-one
+  (implies (ksi-atom a '(t)) (ksi-typed (list a) '(t)))
+  (assume good (ksi-atom a '(t)))
+  (show (ksi-typed (list a) '(t)) :by (kcx-finish good kcx-empty)))
+
+(lemma kcx-two
+  (implies (and (ksi-atom a '(t)) (ksi-atom b '(t)))
+           (ksi-typed (list a b) '(t t)))
+  (assume first (ksi-atom a '(t)) second (ksi-atom b '(t)))
+  (have last (ksi-typed (list b) '(t)) :by (kcx-one second))
+  (have both (ksi-typed (list a b) (cons t '(t))) :by (kcx-text-cons first last))
+  (show (ksi-typed (list a b) '(t t)) :by both))
+
+(lemma kcx-three
+  (implies (and (ksi-atom a '(t)) (ksi-atom b '(t)) (ksi-atom c '(t)))
+           (ksi-typed (list a b c) '(t t t)))
+  (assume first (ksi-atom a '(t)) second (ksi-atom b '(t)) third (ksi-atom c '(t)))
+  (have last (ksi-typed (list b c) '(t t)) :by (kcx-two second third))
+  (have all (ksi-typed (list a b c) (cons t '(t t))) :by (kcx-text-cons first last))
+  (show (ksi-typed (list a b c) '(t t t)) :by all))
+
+(lemma kcx-read-field
+  (implies (and (kcx-ready xs) (equal (kcx-fields xs d) (cons nil v)))
+           (kcv-reads xs (cons nil v) d))
+  (assume ready (kcx-ready xs) eq (equal (kcx-fields xs d) (cons nil v)))
+  (have reads (kcv-reads xs (kcx-fields xs d) d) :by (kcx-reads ready))
+  (show (kcv-reads xs (cons nil v) d) :by (reads eq)))
+
+(proof kcx-integer
+  (assume tok (ksi-atom x '(t)))
+  (abbrev ?xs (list "int" x))
+  (have fmt (equal (kcx-format "int") '(t t)) :by (:eval))
+  (have yes (equal (ksi-atom "int" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "int" '(t)) :by (krv-assert yes))
+  (have shape (ksi-typed ?xs '(t t)) :by (kcx-two tag tok))
+  (have ready (kcx-ready ?xs)
+        :by ((:instance kcx-format-ready (op "int") (a x) (xs nil) (fmt '(t t))) shape fmt))
+  (have field (equal (kcx-fields ?xs d) (cons nil (kcx-number x)))
+        :by (:open kcx-fields kcx-data :then car-cons cdr-cons))
+  (have read (kcv-reads ?xs (cons nil (kcx-number x)) d) :by (kcx-read-field ready field))
+  (have eq (equal (kcv-int-ok x d) (kcv-reads ?xs (cons nil (kcx-number x)) d))
+        :by (kcv-int-ok kcv-int))
+  (show (kcv-int-ok x d) :by (read eq)))
+
+(proof kcx-string
+  (assume str (stringp x))
+  (abbrev ?a (kc-hex x) ?xs (list "str" ?a) ?r (cons nil (kc-decode x)))
+  (have fmt (equal (kcx-format "str") '(t t)) :by (:eval))
+  (have yes (equal (ksi-atom "str" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "str" '(t)) :by (krv-assert yes))
+  (have shape (ksi-typed ?xs '(t t)) :by (kcx-two tag kxh-clean))
+  (have ready (kcx-ready ?xs)
+        :by ((:instance kcx-format-ready (op "str") (a ?a) (xs nil) (fmt '(t t))) shape fmt))
+  (have field (equal (kcx-fields ?xs d) ?r)
+        :by (:open kcx-fields kcx-data :then car-cons cdr-cons kxh-hex str))
+  (have read (kcv-reads ?xs ?r d) :by (kcx-read-field ready field))
+  (show (kcv-reads (kcv-str-row x) ?r d) :by (read kcv-str-row)))
+
+(proof kcx-character
+  (assume char (characterp (char x 2)))
+  (abbrev ?c (char x 2) ?a (char-code ?c) ?xs (list "char" ?a) ?r (cons nil ?c))
+  (have fmt (equal (kcx-format "char") '(t)) :by (:eval))
+  (have yes (equal (ksi-atom "char" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "char" '(t)) :by (krv-assert yes))
+  (have int (integerp ?a) :by "integerp-char-code")
+  (have arg (ksi-typed (list ?a) nil) :by (kcx-number-cons int kcx-empty))
+  (have shape (ksi-typed ?xs '(t)) :by (kcx-finish tag arg))
+  (have ready (kcx-ready ?xs)
+        :by ((:instance kcx-format-ready (op "char") (a ?a) (xs nil) (fmt '(t))) shape fmt))
+  (have field (equal (kcx-fields ?xs d) ?r)
+        :by (:open kcx-fields kcx-data :then car-cons cdr-cons code-char-char-code-is-identity char))
+  (have read (kcv-reads ?xs ?r d) :by (kcx-read-field ready field))
+  (show (kcv-reads (kcv-char-row x) ?r d) :by (read kcv-char-row)))
+
+(lemma kcx-substring
+  (implies (stringp x) (stringp (subseq x start end)))
+  (assume str (stringp x))
+  (have s (stringp (coerce (subseq-list (coerce x 'list) start (if end end (length x))) 'string))
+        :by kxh-string)
+  (show (stringp (subseq x start end)) :by (subseq s str)))
+
+(proof kcx-name
+  (assume str (stringp x))
+  (abbrev ?a (kc-hex (kcv-prefix x)) ?b (kc-hex (kc-name x))
+          ?xs (list "sym" ?a ?b) ?r (cons nil (kcv-symbol x d)))
+  (have fmt (equal (kcx-format "sym") '(t t t)) :by (:eval))
+  (have yes (equal (ksi-atom "sym" '(t)) t) :by (:eval))
+  (have tag (ksi-atom "sym" '(t)) :by (krv-assert yes))
+  (have shape (ksi-typed ?xs '(t t t)) :by (kcx-three tag kxh-clean))
+  (have ready (kcx-ready ?xs)
+        :by ((:instance kcx-format-ready (op "sym") (a ?a) (xs (list ?b)) (fmt '(t t t))) shape fmt))
+  (have p (stringp (subseq x 0 (kc-part x 0))) :by (kcx-substring str))
+  (have n (stringp (subseq x (+ 2 (kc-part x 0)) nil)) :by (kcx-substring str))
+  (have package (stringp (kcv-prefix x)) :by (p kcv-prefix))
+  (have name (stringp (kc-name x)) :by (n kc-name))
+  (have field (equal (kcx-fields ?xs d) ?r)
+        :by (:open kcx-fields kcx-data kcv-symbol :then car-cons cdr-cons kxh-hex package name))
+  (have read (kcv-reads ?xs ?r d) :by (kcx-read-field ready field))
+  (have eq (equal (kcv-sym-row x) ?xs) :by (kcv-sym-row kcv-prefix))
+  (show (kcv-reads (kcv-sym-row x) ?r d) :by (read eq)))

@@ -109,7 +109,7 @@ def jobs(ctx):
             'sh bootstrap/test/light-run.sh . prover'])],
         'check',
         inputs=sorted(set(
-            ['bootstrap/light-to-core.core', 'bootstrap/startup-library.lisp', 'bootstrap/test/',
+            ['bootstrap/light-to-core.core', 'bootstrap/join-books.sh', 'bootstrap/startup-library.lisp', 'bootstrap/test/',
              'compiler/target.sh', 'spec/ground.txt', 'checks/version.lsp',
              'checks/canon.lisp', 'checks/reader.py', 'checks/admission.py']
             + TOOLS + COMPONENT_SOURCES + compiler_sources(ctx.root))),

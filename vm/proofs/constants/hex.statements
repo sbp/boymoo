@@ -1,0 +1,71 @@
+(in-package "ACL2")
+
+; Carry the high digit between consecutive input characters. A single
+; dash produces no complete pair and decodes to the empty string.
+(defun KXH-EXTRACT (XS HI)
+  (IF (CONSP XS)
+      (IF (CONSP HI)
+          (CONS (KXH-PAIR (CAR HI) (CAR XS)) (KXH-EXTRACT (CDR XS) (QUOTE NIL)))
+        (KXH-EXTRACT (CDR XS) (CONS (CAR XS) (QUOTE NIL))))
+    (QUOTE NIL)))
+
+(defun KXH-DECODE (K)
+  (COERCE (KXH-EXTRACT (COERCE K (QUOTE LIST)) (QUOTE NIL)) (QUOTE STRING)))
+
+(defun KXH-NORMAL (XS)
+  (IF (CONSP XS)
+      (CONS (CODE-CHAR (CHAR-CODE (CAR XS))) (KXH-NORMAL (CDR XS)))
+    (QUOTE NIL)))
+
+(defun KXH-GOOD (ACC)
+  (IF (CHARACTER-LISTP ACC) (KSE-CLEAN ACC) (QUOTE NIL)))
+
+(defun KXH-PUSH (C ACC)
+  (CONS (KXH-DIGIT (KXH-HIGH C))
+        (CONS (KXH-DIGIT (KXH-LOW C)) ACC)))
+
+(defun KXH-WORK (S I ACC RAW)
+  (IF (ZP I) (CONS ACC RAW)
+    (KXH-WORK S (BINARY-+ (QUOTE -1) I)
+              (KXH-PUSH (CHAR S (BINARY-+ (QUOTE -1) I)) ACC)
+              (CONS (CHAR S (BINARY-+ (QUOTE -1) I)) RAW))))
+
+(defthm KXH-PUSH-OK
+  (IMPLIES (KXH-GOOD ACC) (KXH-GOOD (KXH-PUSH C ACC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXH-PREFIX
+  (EQUAL (KXH-EXTRACT (KXH-PUSH C ACC) (QUOTE NIL))
+         (CONS (CODE-CHAR (CHAR-CODE C)) (KXH-EXTRACT ACC (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KXH-CHECK (K XS)
+  (IF (KSI-ATOM K (QUOTE (T)))
+      (EQUAL (KXH-EXTRACT (COERCE K (QUOTE LIST)) (QUOTE NIL)) (KXH-NORMAL XS))
+    (QUOTE NIL)))
+
+(defthm KXH-LOOP
+  (IMPLIES
+    (IF (KXH-GOOD ACC)
+        (EQUAL (KXH-EXTRACT ACC (QUOTE NIL)) (KXH-NORMAL RAW))
+      (QUOTE NIL))
+    (KXH-CHECK (KC-HEX-LOOP S I ACC) (KC-COPY S I RAW)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KXH-POSITION (S I)
+  (IF (EQUAL (CHAR S I) (QUOTE #\\)) (BINARY-+ (QUOTE 1) I) I))
+
+(defun KXH-QUOTE (FUEL S I ACC)
+  (IF (IF (ZP FUEL) (ZP FUEL) (NOT (< I (BINARY-+ (QUOTE -1) (LENGTH S)))))
+      ACC
+    (KXH-QUOTE (BINARY-+ (QUOTE -1) FUEL) S
+               (BINARY-+ (QUOTE 1) (KXH-POSITION S I))
+               (CONS (CHAR S (KXH-POSITION S I)) ACC))))
+
+(defthm KXH-CLEAN
+  (KSI-ATOM (KC-HEX X) (QUOTE (T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KXH-HEX
+  (IMPLIES (STRINGP X) (EQUAL (KXH-DECODE (KC-HEX X)) (KC-DECODE X)))
+  KEYWORD::RULE-CLASSES NIL)

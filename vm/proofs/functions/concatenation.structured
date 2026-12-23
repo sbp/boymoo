@@ -1,0 +1,109 @@
+(in-package "ACL2")
+
+(lemma kfw-fits-cons
+  (equal (ky-fits (cons r c) b)
+         (if (kfw-dest r b) (ky-fits c b) nil))
+  (abbrev ?c (cons r c))
+  (calc (ky-fits ?c b)
+        = (:rewrite ky-fits)
+          (if (endp ?c) t
+            (if (if (ky-skip (car ?c)) t (kd-le (ky-write (car ?c)) b))
+                (ky-fits (cdr ?c) b) nil))
+        = (endp atom not "consp-cons" car-cons cdr-cons kfw-dest)
+          (if (kfw-dest r b) (ky-fits c b) nil)))
+
+(lemma kfw-fits-step
+  (implies (not (endp x))
+           (equal (ky-fits x b) (if (kfw-dest (car x) b) (ky-fits (cdr x) b) nil)))
+  (assume more (not (endp x)))
+  (have ne (consp x) :by (ksd-not-end more))
+  (have eq (equal (cons (car x) (cdr x)) x) :by (car-cdr-elim ne))
+  (calc (ky-fits x b)
+        = eq (ky-fits (cons (car x) (cdr x)) b)
+        = kfw-fits-cons (if (kfw-dest (car x) b) (ky-fits (cdr x) b) nil)))
+
+(proof kfw-fits-append
+  (induct (kz-append x y)
+    (case (endp x)
+      (have base (equal (ky-fits x b) t) :by (:open ky-fits kfw-dest))
+      (show (equal (ky-fits (kz-append x y) b) (if (ky-fits x b) (ky-fits y b) nil))
+            :by (kz-append base)))
+    (case (not (endp x))
+      (assume ih (equal (ky-fits (kz-append (cdr x) y) b)
+                        (if (ky-fits (cdr x) b) (ky-fits y b) nil))
+              more (not (endp x)))
+      (have step (equal (ky-fits x b) (if (kfw-dest (car x) b) (ky-fits (cdr x) b) nil))
+            :by (kfw-fits-step more))
+      (abbrev ?g (equal (ky-fits (kz-append x y) b) (if (ky-fits x b) (ky-fits y b) nil)))
+      (cases
+        (case (kfw-dest (car x) b) (show ?g :by (kz-append kfw-fits-cons step ih)))
+        (case (not (kfw-dest (car x) b)) (show ?g :by (kz-append kfw-fits-cons step ih)))))))
+
+(lemma kfw-check-cons
+  (equal (kfw-check (cons r c) b)
+         (if (ky-reads (ky-inputs r) b) (kfw-check c b) nil))
+  (abbrev ?g (equal (kfw-check (cons r c) b)
+                    (if (ky-reads (ky-inputs r) b) (kfw-check c b) nil)))
+  (cases
+    (case (ky-reads (ky-inputs r) b) (show ?g :by (:open kfw-check ky-check :then endp atom not "consp-cons" car-cons cdr-cons)))
+    (case (not (ky-reads (ky-inputs r) b)) (show ?g :by (:open kfw-check ky-check :then endp atom not "consp-cons" car-cons cdr-cons)))))
+
+(lemma kfw-check-step
+  (implies (not (endp x))
+           (equal (kfw-check x b) (if (ky-reads (ky-inputs (car x)) b) (kfw-check (cdr x) b) nil)))
+  (assume more (not (endp x)))
+  (have ne (consp x) :by (ksd-not-end more))
+  (have eq (equal (cons (car x) (cdr x)) x) :by (car-cdr-elim ne))
+  (calc (kfw-check x b)
+        = eq (kfw-check (cons (car x) (cdr x)) b)
+        = kfw-check-cons (if (ky-reads (ky-inputs (car x)) b) (kfw-check (cdr x) b) nil)))
+
+(proof kfw-check-append
+  (induct (kz-append x y)
+    (case (endp x)
+      (have base (equal (kfw-check x b) t) :by (:open kfw-check ky-check))
+      (show (equal (kfw-check (kz-append x y) b) (if (kfw-check x b) (kfw-check y b) nil))
+            :by (kz-append base)))
+    (case (not (endp x))
+      (assume ih (equal (kfw-check (kz-append (cdr x) y) b)
+                        (if (kfw-check (cdr x) b) (kfw-check y b) nil))
+              more (not (endp x)))
+      (have step (equal (kfw-check x b) (if (ky-reads (ky-inputs (car x)) b) (kfw-check (cdr x) b) nil))
+            :by (kfw-check-step more))
+      (abbrev ?g (equal (kfw-check (kz-append x y) b) (if (kfw-check x b) (kfw-check y b) nil)))
+      (cases
+        (case (ky-reads (ky-inputs (car x)) b) (show ?g :by (kz-append kfw-check-cons step ih)))
+        (case (not (ky-reads (ky-inputs (car x)) b)) (show ?g :by (kz-append kfw-check-cons step ih)))))))
+(lemma kfw-join
+  (implies (and (kfw-check x b) (kfw-check y b)) (kfw-check (kz-append x y) b))
+  (assume left (kfw-check x b) right (kfw-check y b))
+  (have eq (equal (kfw-check (kz-append x y) b) (kfw-check y b))
+        :by (calc (kfw-check (kz-append x y) b)
+                  = kfw-check-append (if (kfw-check x b) (kfw-check y b) nil)
+                  = left (kfw-check y b)))
+  (show (kfw-check (kz-append x y) b) :by ((:instance ksd-equal-true
+    (x (kfw-check (kz-append x y) b)) (y (kfw-check y b))) eq right)))
+
+(lemma kfw-row
+  (implies (and (ky-reads (ky-inputs r) b) (kfw-check c b)) (kfw-check (cons r c) b))
+  (assume head (ky-reads (ky-inputs r) b) tail (kfw-check c b))
+  (have eq (equal (kfw-check (cons r c) b) (kfw-check c b))
+        :by (calc (kfw-check (cons r c) b)
+                  = kfw-check-cons (if (ky-reads (ky-inputs r) b) (kfw-check c b) nil)
+                  = head (kfw-check c b)))
+  (show (kfw-check (cons r c) b) :by ((:instance ksd-equal-true
+    (x (kfw-check (cons r c) b)) (y (kfw-check c b))) eq tail)))
+
+(lemma kfw-clear
+  (kfw-check nil b)
+  (show (kfw-check nil b) :by (calc (kfw-check nil b) = (:open kfw-check ky-check endp atom not :repeat) t)))
+
+(lemma kfw-empty
+  (ky-reads nil b)
+  (show (ky-reads nil b) :by (calc (ky-reads nil b) = (:open ky-reads) t)))
+
+(lemma kfw-one
+  (implies (kfw-read i b) (ky-reads (list i) b))
+  (assume low (kfw-read i b))
+  (have empty (ky-reads nil b) :by kfw-empty)
+  (show (ky-reads (list i) b) :by (kfw-cons low empty)))

@@ -1,0 +1,280 @@
+(in-package "ACL2")
+
+(termination klg-gen :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"
+       kdf-count-test kdf-count-yes kdf-count-no kdf-count-body))
+(termination klg-size :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3" kdf-count-body))
+
+(lemma klg-law-key
+  (implies (klg-table o) (klg-law k o))
+  (assume ok (klg-table o))
+  (have point (klg-law (klg-bad o) o) :by (klg-table ok))
+  (show (klg-law k o) :by (:prop point klg-bad)))
+
+(lemma klg-no-result
+  (implies (and (klg-table o) (not (klg-op f)))
+           (equal (kli-look f vs o) nil))
+  (assume ok (klg-table o) invalid (not (klg-op f)))
+  (have law (klg-law (cons f vs) o) :by (klg-law-key ok))
+  (cases
+    (case (kto-hit (cons f vs) o)
+      (have yes (klg-op f) :by (klg-law law car-cons))
+      (show (equal (kli-look f vs o) nil) :by (:prop yes invalid)))
+    (case (not (kto-hit (cons f vs) o)) (show (equal (kli-look f vs o) nil) :by kli-look))))
+
+(lemma klg-here
+  (implies (klr-level h) (klr-bound h h))
+  (assume ok (klr-level h))
+  (have num (acl2-numberp h) :by (klr-level ok))
+  (show (klr-bound h h) :by (calc (klr-bound h h) = (klr-bound kd-le "equal-same" num) t)))
+
+(lemma klg-minus
+  (implies (klr-level h) (klr-bound -1 h))
+  (assume ok (klr-level h))
+  (have neg (< -1 h) :by (klr-negative ok))
+  (show (klr-bound -1 h) :by (calc (klr-bound -1 h) = (klr-bound kd-le neg) t)))
+
+(lemma klg-at
+  (implies (and (klr-level h) (equal (klc-s r) h))
+           (klg-bound nil tail h r))
+  (assume ok (klr-level h) dst (equal (klc-s r) h))
+  (have here (klr-bound h h) :by (klg-here ok))
+  (cases
+    (case tail (show (klg-bound nil tail h r) :by (calc (klg-bound nil tail h r) = klg-bound t)))
+    (case (not tail)
+      (have eq (equal (klg-bound nil tail h r) (klr-bound h h)) :by (klg-bound dst))
+      (show (klg-bound nil tail h r)
+        :by ((:instance kdf-equal (x (klg-bound nil tail h r)) (y (klr-bound h h))) eq here)))))
+
+(lemma klg-tail
+  (implies tail (klg-bound nil tail h r))
+  (assume end tail)
+  (show (klg-bound nil tail h r) :by (calc (klg-bound nil tail h r) = (klg-bound end) t)))
+
+(lemma klg-within
+  (implies (klr-bound (klc-s r) h) (klg-bound nil tail h r))
+  (assume ok (klr-bound (klc-s r) h))
+  (cases
+    (case tail (show (klg-bound nil tail h r) :by klg-tail))
+    (case (not tail)
+      (have eq (equal (klg-bound nil tail h r) (klr-bound (klc-s r) h)) :by klg-bound)
+      (show (klg-bound nil tail h r)
+        :by ((:instance kdf-equal (x (klg-bound nil tail h r)) (y (klr-bound (klc-s r) h))) eq ok)))))
+
+(lemma klg-call-fit
+  (implies (klr-level h)
+           (klr-bound (klc-s (klc-prepend r (klg-call f ss h tail))) h))
+  (assume ok (klr-level h))
+  (have here (klr-bound h h) :by (klg-here ok))
+  (have minus (klr-bound -1 h) :by (klg-minus ok))
+  (abbrev ?q (klc-prepend r (klg-call f ss h tail)))
+  (cases
+          (case (acl2-numberp f) (show (klr-bound (klc-s ?q) h) :by (klc-s-prepend klg-call klc-s-result here)))
+          (case (not (acl2-numberp f))
+            (cases
+              (case (klg-op f)
+                (show (klr-bound (klc-s ?q) h) :by (klc-s-prepend klg-call klc-s-result here)))
+              (case (not (klg-op f))
+                (show (klr-bound (klc-s ?q) h) :by (klc-s-prepend klg-call klc-s-result minus)))))))
+
+(lemma klg-call-bound
+  (implies (klr-level h)
+           (klg-bound nil tail h (klc-prepend r (klg-call f ss h tail))))
+  (assume ok (klr-level h))
+  (have fits (klr-bound (klc-s (klc-prepend r (klg-call f ss h tail))) h) :by (klg-call-fit ok))
+  (show (klg-bound nil tail h (klc-prepend r (klg-call f ss h tail))) :by (klg-within fits)))
+
+(lemma klg-if-bound
+  (implies (klr-level h) (klg-bound nil tail h (klg-if r h tail pc y z)))
+  (assume ok (klr-level h))
+  (have dst (equal (klc-s (klg-if r h tail pc y z)) h)
+    :by (klg-if klc-s-prepend klg-choice klc-s-result))
+  (show (klg-bound nil tail h (klg-if r h tail pc y z)) :by (klg-at ok dst)))
+
+(lemma klg-wide-projection
+  (implies (klg-bound t nil h r) (klg-wide h r))
+  (assume ok (klg-bound t nil h r))
+  (show (klg-wide h r) :by (klg-bound ok)))
+
+(lemma klg-level
+  (implies (klg-bound t nil h r) (klr-level (klc-u r)))
+  (assume ok (klg-bound t nil h r))
+  (have wide (klg-wide h r) :by (klg-wide-projection ok))
+  (show (klr-level (klc-u r)) :by (klg-wide wide)))
+
+(lemma klg-larger
+  (implies (klg-bound t nil h r) (kd-le h (klc-u r)))
+  (assume ok (klg-bound t nil h r))
+  (have wide (klg-wide h r) :by (klg-wide-projection ok))
+  (have room (klr-level (klc-u r)) :by (klg-level ok))
+  (show (kd-le h (klc-u r)) :by (klg-wide wide room)))
+
+(lemma klg-held
+  (implies (klg-bound t nil h r) (klr-slots (klc-s r) (klc-u r)))
+  (assume ok (klg-bound t nil h r))
+  (have wide (klg-wide h r) :by (klg-wide-projection ok))
+  (have room (klr-level (klc-u r)) :by (klg-level ok))
+  (have more (kd-le h (klc-u r)) :by (klg-larger ok))
+  (show (klr-slots (klc-s r) (klc-u r)) :by (klg-wide wide room more)))
+
+(lemma klg-bound-env
+  (implies (and (klr-safe n h) (klg-bound t nil h r))
+           (klr-safe (klg-e x r n) (klc-u r)))
+  (assume safe (klr-safe n h) ok (klg-bound t nil h r))
+  (have more (kd-le h (klc-u r)) :by (klg-larger ok))
+  (have ss (klr-slots (klc-s r) (klc-u r)) :by ((:instance klg-held (h h)) ok))
+  (have old (klr-safe n (klc-u r)) :by ((:instance klr-extend (h h)) safe more))
+  (have term (klr-safe (kc-bind (kb-test (car x)) (klc-s r) n) (klc-u r))
+    :by (klr-bound-names old ss))
+  (show (klr-safe (klg-e x r n) (klc-u r)) :by (klg-e term)))
+
+(lemma klg-head
+  (implies (klg-bound nil nil h r) (klr-low (klc-s r) (klg-next r h)))
+  (assume ok (klg-bound nil nil h r))
+  (have small (klr-bound (klc-s r) h) :by (ok klg-bound))
+  (have low (klr-low (klc-s r) (klr-next (klc-s r) h)) :by (klr-step small))
+  (show (klr-low (klc-s r) (klg-next r h)) :by (low klg-next)))
+
+(lemma klg-advance
+  (kd-le h (klg-next r h))
+  (have more (kd-le h (klr-next (klc-s r) h)) :by klr-grows)
+  (show (kd-le h (klg-next r h)) :by (more klg-next)))
+
+(lemma klg-next-level
+  (implies (klr-level h) (klr-level (klg-next r h)))
+  (assume ok (klr-level h))
+  (have more (klr-level (klr-next (klc-s r) h)) :by (klr-next-level ok))
+  (show (klr-level (klg-next r h)) :by (more klg-next)))
+
+(lemma klg-next-safe
+  (implies (klr-safe n h) (klr-safe n (klg-next r h)))
+  (assume ok (klr-safe n h))
+  (have more (kd-le h (klg-next r h)) :by klg-advance)
+  (show (klr-safe n (klg-next r h)) :by ((:instance klr-extend (h h)) ok more)))
+
+(lemma klg-pair-bound
+  (implies (and (klg-bound nil nil h r) (klg-bound t nil (klg-next r h) s))
+           (klg-bound t tail h (klg-pair r s)))
+  (assume first (klg-bound nil nil h r) rest (klg-bound t nil (klg-next r h) s))
+  (abbrev ?i (klg-next r h) ?j (klc-u s) ?w (klg-pair r s))
+  (have a (kd-le h ?i) :by klg-advance)
+  (have b (kd-le ?i ?j) :by (klg-larger rest))
+  (have level (klr-level ?j) :by ((:instance klg-level (h ?i) (r s)) rest))
+  (have wide (kd-le h ?j) :by ((:instance kd-transitive (y ?i)) a b))
+  (have low (klr-low (klc-s r) ?i) :by (klg-head first))
+  (have ready (klr-low (klc-s r) ?j) :by ((:instance klr-before (h ?i)) low b))
+  (have ss (klr-slots (klc-s s) ?j) :by ((:instance klg-held (h ?i) (r s)) rest))
+  (have joint (equal (klg-bound t tail h ?w) (klr-slots (klc-s s) ?j))
+    :by (klg-bound klg-wide klg-pair klc-s-result klc-u-result level wide klr-slots
+                   "consp-cons" car-cons cdr-cons ready))
+  (show (klg-bound t tail h ?w)
+    :by ((:instance kdf-equal (x (klg-bound t tail h ?w)) (y (klr-slots (klc-s s) ?j))) joint ss)))
+
+(lemma klg-escape
+  (implies (and (klr-level h) (klg-bound nil tail j s))
+           (klg-bound nil tail h (klc-prepend r (klg-leave s h tail))))
+  (assume level (klr-level h) ok (klg-bound nil tail j s))
+  (abbrev ?w (klc-prepend r (klg-leave s h tail)) ?g (klg-bound nil tail h ?w))
+  (cases
+    (case tail (show ?g :by klg-tail))
+    (case (not tail)
+      (assume more (not tail))
+      (cases
+        (case (< h (klc-s s))
+          (have at (equal (klc-s ?w) h)
+            :by (calc (klc-s ?w)
+                      = klc-s-prepend (klc-s (klg-leave s h tail))
+                      = (klg-leave more klg-move klc-s-prepend klc-s-result) h))
+          (show ?g :by (klg-at level at)))
+        (case (not (< h (klc-s s)))
+          (have old (klr-bound (klc-s s) j) :by (klg-bound ok more))
+          (have num (acl2-numberp (klc-s s)) :by (klr-bound old))
+          (have n (acl2-numberp h) :by (klr-level level))
+          (have le (kd-le (klc-s s) h) :by (kd-leq num n))
+          (have eq (equal (klr-bound (klc-s ?w) h) (kd-le (klc-s s) h))
+            :by (klr-bound klc-s-prepend klg-leave more num))
+          (have fits (klr-bound (klc-s ?w) h)
+            :by ((:instance kdf-equal (x (klr-bound (klc-s ?w) h)) (y (kd-le (klc-s s) h))) eq le))
+          (show ?g :by (klg-within fits)))))))
+
+(lemma klg-vacant
+  (implies (klr-level h) (klg-bound t tail h (klc-result nil nil h)))
+  (assume ok (klr-level h))
+  (have le (kd-le h h) :by klr-refl-le)
+  (show (klg-bound t tail h (klc-result nil nil h))
+    :by (calc (klg-bound t tail h (klc-result nil nil h))
+              = (klg-bound klg-wide klc-s-result klc-u-result ok le klr-slots) t)))
+
+(lemma klg-leaf-bound
+  (implies (and (klr-level h) (klr-safe n h))
+           (klg-bound nil tail h (klg-leaf x n tail)))
+  (assume ok (klr-level h) safe (klr-safe n h))
+  (have low (klr-bound (klr-leaf x n) h) :by (klr-leaf-bound ok safe))
+  (have fits (klr-bound (klc-s (klg-leaf x n tail)) h) :by (klg-leaf klc-s-result low))
+  (show (klg-bound nil tail h (klg-leaf x n tail)) :by (klg-within fits)))
+
+(proof klg-slots
+  (induct (klg-size m x n h tail pc) :measure (acl2-count x)
+    :by ("built-in-clause-2" "built-in-clause-3" kdf-count-body)
+    (case (and (consp x) (not m) (kdf-testp x))
+      (assume safe (klr-safe n h) level (klr-level h))
+      (abbrev ?r (klg-gen nil (kb-test x) n h nil pc) ?i (klg-start ?r pc)
+              ?y (klg-gen nil (kb-yes x) n h tail ?i)
+              ?j (klg-other ?i (klg-arm ?y h tail) tail)
+              ?z (klg-gen nil (kb-no x) n h tail ?j))
+      (have ok (klg-bound nil tail h (klg-if ?r h tail pc ?y ?z)) :by (klg-if-bound level))
+      (show (klg-bound (if m t nil) tail h (klg-gen m x n h tail pc)) :by (klg-gen ok)))
+    (case (and (consp x) (not m) (not (kdf-testp x)) (not (kdf-lambdap x)))
+      (assume safe (klr-safe n h) level (klr-level h))
+      (abbrev ?r (klg-gen t (cdr x) n h nil pc))
+      (have ok (klg-bound nil tail h (klc-prepend ?r (klg-call (car x) (klc-s ?r) h tail)))
+        :by (klg-call-bound level))
+      (show (klg-bound (if m t nil) tail h (klg-gen m x n h tail pc)) :by (klg-gen ok)))
+    (case (not (consp x))
+      (assume safe (klr-safe n h) level (klr-level h))
+      (abbrev ?g (klg-bound (if m t nil) tail h (klg-gen m x n h tail pc)))
+      (cases
+        (case m
+          (have vacant (klg-bound t tail h (klc-result nil nil h)) :by (klg-vacant level))
+          (show ?g :by (klg-gen vacant)))
+        (case (not m)
+          (have leaf (klg-bound nil tail h (klg-leaf x n tail)) :by (klg-leaf-bound level safe))
+          (show ?g :by (klg-gen leaf)))))
+    (case (and (consp x) m)
+      (assume first (implies (and (klr-safe n h) (klr-level h))
+                             (klg-bound (if nil t nil) nil h (klg-gen nil (car x) n h nil pc)))
+              rest (implies (and (klr-safe n (klg-next (klg-gen nil (car x) n h nil pc) h)) (klr-level (klg-next (klg-gen nil (car x) n h nil pc) h)))
+                            (klg-bound (if t t nil) nil (klg-next (klg-gen nil (car x) n h nil pc) h)
+                                       (klg-gen t (cdr x) n (klg-next (klg-gen nil (car x) n h nil pc) h) nil
+                                                (klc-end (klg-gen nil (car x) n h nil pc) pc))))
+              safe (klr-safe n h) level (klr-level h))
+      (abbrev ?r (klg-gen nil (car x) n h nil pc) ?i (klg-next ?r h)
+              ?s (klg-gen t (cdr x) n ?i nil (klc-end ?r pc)))
+      (have one (klg-bound nil nil h ?r) :by (first safe level))
+      (have extra (klr-safe n ?i) :by (klg-next-safe safe))
+      (have num (klr-level ?i) :by (klg-next-level level))
+      (have later (klg-bound (if t t nil) nil ?i ?s) :by (rest extra num))
+      (have two (klg-bound t nil ?i ?s) :by later)
+      (have both (klg-bound t tail h (klg-pair ?r ?s)) :by (klg-pair-bound one two))
+      (show (klg-bound (if m t nil) tail h (klg-gen m x n h tail pc)) :by (klg-gen both)))
+    (case (and (consp x) (not m) (not (kdf-testp x)) (kdf-lambdap x))
+      (assume args (implies (and (klr-safe n h) (klr-level h))
+                            (klg-bound (if t t nil) nil h (klg-gen t (cdr x) n h nil pc)))
+              body (implies (and (klr-safe (klg-e x (klg-gen t (cdr x) n h nil pc) n) (klc-u (klg-gen t (cdr x) n h nil pc)))
+                                 (klr-level (klc-u (klg-gen t (cdr x) n h nil pc))))
+                            (klg-bound (if nil t nil) tail (klc-u (klg-gen t (cdr x) n h nil pc))
+                                       (klg-gen nil (kb-yes (car x))
+                                                (klg-e x (klg-gen t (cdr x) n h nil pc) n)
+                                                (klc-u (klg-gen t (cdr x) n h nil pc)) tail (klc-end (klg-gen t (cdr x) n h nil pc) pc))))
+              safe (klr-safe n h) level (klr-level h))
+      (abbrev ?a (klg-gen t (cdr x) n h nil pc) ?j (klc-u ?a) ?n (klg-e x ?a n)
+              ?s (klg-gen nil (kb-yes (car x)) ?n ?j tail (klc-end ?a pc)))
+      (have one (klg-bound t nil h ?a) :by (args safe level))
+      (have extra (klr-safe ?n ?j) :by ((:instance klg-bound-env (x x) (n n) (r ?a) (h h)) safe one))
+      (have num (klr-level ?j) :by ((:instance klg-level (h h) (r ?a)) one))
+      (have inner (klg-bound (if nil t nil) tail ?j ?s) :by (body extra num))
+      (have two (klg-bound nil tail ?j ?s) :by inner)
+      (have both (klg-bound nil tail h (klc-prepend ?a (klg-leave ?s h tail)))
+        :by ((:instance klg-escape (h h) (j ?j) (s ?s) (r ?a) (tail tail)) level two))
+      (show (klg-bound (if m t nil) tail h (klg-gen m x n h tail pc)) :by (klg-gen both)))))

@@ -1,0 +1,32 @@
+# Test entry point for the fast loader and translator. Translation
+# finishes before the equality workspace becomes a diagnostic buffer.
+# The first word gives the overflow exit. Each record then holds the
+# opcode, span, code offset and first sixteen bytes at that offset.
+proc main unused
+    done = input(0)
+    done = load(0)
+    n = translate(0)
+    if n != translate(0)
+        stop 2
+    end
+    store work + 8, exhausted
+    p = work + 16
+    i = 0
+    while i < nf
+        f = function(i)
+        row = word(f + 24)
+        remaining = word(f + 32)
+        while remaining
+            at = word(row)
+            store p, word(row + 8) | (word(row + 48) << 8) | (at << 32)
+            done = copybytes(p + 8, at, 16)
+            row = row + 64
+            p = p + 24
+            remaining = remaining - 1
+        end
+        i = i + 1
+    end
+    store work, ((p - work - 8) << 8) | 6
+    done = output(work)
+    stop 0
+end

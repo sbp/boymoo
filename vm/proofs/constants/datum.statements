@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; V interprets leaves independently of the size and contents of the
+; compiler pool. Consume the single tail element after a dot.
+(defun KCV-VALUE (X DOTTED V)
+  (IF (CONSP X)
+      (IF DOTTED (KCV-VALUE (CAR X) (QUOTE NIL) V)
+        (IF (EQUAL (CAR X) (QUOTE ".")) (KCV-VALUE (CDR X) (QUOTE T) V)
+          (CONS (KCV-VALUE (CAR X) (QUOTE NIL) V)
+                (KCV-VALUE (CDR X) (QUOTE NIL) V))))
+    (KCV-ATOM X V)))
+
+(defun KCV-VALID (X P DOTTED D V)
+  (IF (CONSP X)
+      (IF DOTTED (KCV-VALID (CAR X) P (QUOTE NIL) D V)
+        (IF (EQUAL (CAR X) (QUOTE ".")) (KCV-VALID (CDR X) P (QUOTE T) D V)
+          (KCV-CHECKS
+            (KCV-VALID (CDR X) P (QUOTE NIL) D V)
+            (KCV-VALID (CAR X) (MV-NTH (QUOTE 1) (KC-DATUM (CDR X) P (QUOTE NIL)))
+                       (QUOTE NIL) D V)
+            (KCV-TOKENS
+              (QUOTE "cons")
+              (KC-DATUM (CDR X) P (QUOTE NIL))
+              (KC-DATUM (CAR X) (MV-NTH (QUOTE 1) (KC-DATUM (CDR X) P (QUOTE NIL)))
+                        (QUOTE NIL)) D))))
+    (KCV-ATOM-OK X P D V)))
+
+(defun KCV-DESCEND (X P DOTTED)
+  (IF (CONSP X)
+      (CONS (KCV-DESCEND (CAR X) P (QUOTE NIL))
+            (CONS (KCV-DESCEND (CDR X) P (QUOTE T))
+                  (CONS (KCV-DESCEND (CDR X) P (QUOTE NIL))
+                        (KCV-DESCEND (CAR X)
+                                     (MV-NTH (QUOTE 1) (KC-DATUM (CDR X) P (QUOTE NIL)))
+                                     (QUOTE NIL)))))
+    (CONS P DOTTED)))
+
+(defthm KCV-DATUM
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCV-VALID X P DOTTED D V) (QUOTE NIL))
+    (KCV-EFFECT (KCV-VALUE X DOTTED V) P (KC-DATUM X P DOTTED) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-CONSTANT
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCV-VALID X P (QUOTE NIL) D V) (QUOTE NIL))
+    (KCV-EFFECT (KCV-VALUE X (QUOTE NIL) V) P (KC-CONSTANT X P) D))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,14 @@
+(in-package "ACL2")
+
+(defun KR-WORK (X A)
+  (IF (CONSP X)
+      (KR-WORK (CDR X) (CONS (CAR X) A))
+    (COERCE A (QUOTE STRING))))
+
+(defun KR-REVERSE (S)
+  ((LAMBDA (XS)
+     ((LAMBDA (ANSWER) ANSWER)
+      (KR-WORK XS (QUOTE NIL))))
+   (COERCE S (QUOTE LIST))))
+
+(table BOYMOO-PROGRAM KEYWORD::ENTRY (QUOTE KR-REVERSE))

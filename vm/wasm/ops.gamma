@@ -1,0 +1,163 @@
+# The slow procedure precedes main, the last function of the runtime.
+# It takes a predecoded argument record and performs any required GC.
+proc fallback row
+    e = wide(row)
+    return invoke(firstblock - 2)
+end
+
+# Convert a WebAssembly condition to NIL or T.
+proc truth unused
+    return seq("ad 4203 86")
+end
+
+# Finish the inner block on any failed guard. On success, the
+# destination has been updated and br 1 skips the slow code. Arithmetic
+# and equality enter the runtime with their operands.
+proc otherwise row, op, d, x, y
+    e = writeword(8 * d)
+    e = seq("0c01 0b")
+    if (op == zero) | (op == isint)
+        e = fallback(row)
+    else
+        e = wide(row)
+        e = fetch(x)
+        if op == negate
+            e = wide(1)
+        else
+            e = fetch(y)
+        end
+        e = invoke(firstblock - 5)
+    end
+    return octet(11)
+end
+
+# The multiply uses (x-1)*(y>>1). Division by the untagged second
+# operand verifies the product before retagging. Zero needs no check.
+# A quotient of +2^63 cannot fit, so avoid that division explicitly.
+proc multiply unused
+    e = seq("2001 4201 7d 2201 2002 4201 87 2202 7e 2103")
+    e = seq("2002 4200 52 0440 2002 427f 51 2003")
+    e = wide(0x8000000000000000)
+    return seq("51 71 0d01 2003 2002 7f 2001 52 0d01 0b 2003 4201 7c")
+end
+
+# Shifting an odd representation to the right and setting bit
+# zero yields the tagged quotient. Saturate the count at 63.
+# For a left shift, clear the tag and verify the inverse shift.
+proc shifting unused
+    e = seq("2002 4200 53 047e 2001 423f 4201 2002 7d 4201 88")
+    e = wide(-125)
+    e = seq("2002 55 1b 87 4201 84 05 2002")
+    e = wide(125)
+    e = seq("55 0d01 2001 4201 7d 2201 2002 4201 87 2202 86 2203")
+    return seq("2002 87 2001 52 0d01 2003 4201 84 0b")
+end
+
+proc arithmeticcode op
+    # A missing low tag bit means the operand needs the runtime.
+    e = seq("2001")
+    if (op != negate) & (op != zero) & (op != isint)
+        e = seq("2002 83")
+    end
+    e = seq("4201 83 50 0d00")
+    if op == plus
+        # The tagged sum is x+y-1. Equal input signs and a different
+        # output sign are precisely the two overflow cases.
+        return seq("2001 2002 7c 4201 7d 2203 2001 85 2003 2002 85 83 4200 53 0d00 2003")
+    end
+    if op == negate
+        e = seq("2001")
+        e = wide(0x8000000000000001)
+        return seq("51 0d00 4202 2001 7d")
+    end
+    if op == times
+        return multiply(0)
+    end
+    if op == shift
+        return shifting(0)
+    end
+    if op == bitxor
+        return seq("2001 2002 85 4201 84")
+    end
+    if op == less
+        e = seq("2001 2002 53")
+        return truth(0)
+    end
+    if op == zero
+        e = seq("2001 4201 57")
+        return truth(0)
+    end
+    return wide(8)
+end
+
+proc comparewords unused
+    # Only two distinct boxed or pair references can require a walk.
+    # Return T for identical representations, NIL for other atoms.
+    e = seq("2001 2002 51 047e 4208 05")
+    e = seq("2001 2002 84 4205 83 50 2001 4208 56 71 2002 4208 56 71")
+    return seq("0d01 4200 0b")
+end
+
+# Two sequential words hold a pair. Commit both fields and the
+# destination before asking the collector to follow the roots.
+proc construct row, d, x, y
+    e = field(32)
+    e = seq("2201 4210 7c 2202")
+    e = field(72)
+    e = octet(86)
+    e = requirezero(0)
+    e = seq("2001 a7")
+    e = fetch(x)
+    e = writeword(0)
+    e = seq("2001 a7")
+    e = fetch(y)
+    e = writeword(8)
+    e = seq("2000 2001 4202 7c")
+    e = writeword(d * 8)
+    e = seq("4100 2002")
+    e = writeword(32)
+    e = seq("2002")
+    e = field(56)
+    e = seq("5a 0440")
+    e = fallback(row + 1)
+    return octet(11)
+end
+
+proc project op
+    e = seq("2001 4207 83 4202 51")
+    if op == ispair
+        return truth(0)
+    end
+    e = seq("047e 2001 a7")
+    e = readword(8 * (op == gettail) - 2)
+    return seq("05 4200 0b")
+end
+
+proc operation row, op, d, x, y
+    if op == makepair
+        return construct(row, d, x, y)
+    end
+    if (op >= gethead) & (op <= ispair)
+        e = fetch(x)
+        e = seq("2101 2000")
+        e = project(op)
+        return writeword(d * 8)
+    end
+    if (op <= times) | ((op >= shift) & (op <= less)) | ((op >= equal) & (op <= isint))
+        e = seq("0240 0240")
+        e = fetch(x)
+        e = seq("2101")
+        if (op != negate) & (op != zero) & (op != isint)
+            e = fetch(y)
+            e = seq("2102")
+        end
+        e = seq("2000")
+        if op == equal
+            e = comparewords(0)
+        else
+            e = arithmeticcode(op)
+        end
+        return otherwise(row, op, d, x, y)
+    end
+    return fallback(row)
+end

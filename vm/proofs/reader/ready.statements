@@ -1,0 +1,40 @@
+(in-package "ACL2")
+
+; Resolve the entry with a budget equal to the list of attachments.
+; Generate all maps from the text, the bounds and the symbol table V.
+(defun KRH-VALID (S W) (KRD-SOURCE S (KRC-LINKS W) W))
+(defun KRH-POOL (N D S V)
+  (KHM-POOL (KRD-POOL (KRD-STATE N D S)) (KRD-PACKAGES (KRD-STATE N D S)) V))
+
+(defun KRH-MAPS (N D S V)
+  (KCP-MAPS N (KRC-MAIN S) D (KRH-POOL N D S V)))
+
+(defun KRH-TERMS (N D S W V)
+  (KRD-DIRECTORY (KRH-MAPS N D S V) D S (KRC-LINKS W) W))
+
+(defun KRH-CHECKS (N D S W V Q)
+  (IF (KFP-LEXICAL (KRD-PACKAGES (KRD-STATE N D S)))
+      (IF (KCP-CHECKS N (KRC-MAIN S) D V (KRH-POOL N D S V))
+          (KHM-PRIMS (KRH-TERMS N D S W V) Q)
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+(defthm KRH-STATE
+  (EQUAL (KRD-STATE (KRH-MAPS N D S V) D S) (KRD-STATE N D S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRH-MAIN
+  (EQUAL (KRD-MAIN (KRH-MAPS N D S V) D S) (KRD-MAIN N D S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The generated map list has exactly the same scheduler trace.
+; The hypotheses do not quantify over row types or operand maps.
+(defthm KRH-READY
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S)
+            (KRH-CHECKS N D S W V Q)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (KRD-READY (KRH-MAPS N D S V) D S (KRC-LINKS W) W V Q))
+  KEYWORD::RULE-CLASSES NIL)

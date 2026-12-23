@@ -1,0 +1,43 @@
+(in-package "ACL2")
+
+; Move one position per cell of Z to a prefix in reverse order.
+; Stop at the end if Z is longer than the executed stream.
+(defun KTR-CUT (Z ROWS R)
+  (IF (CONSP Z)
+      (IF (CONSP ROWS)
+          (KTR-CUT (CDR Z) (CDR ROWS) (CONS (CAR ROWS) R))
+        (CONS R (KAB-PC ROWS)))
+    (CONS R (KAB-PC ROWS))))
+
+(defun KTR-BALANCE (Y)
+  (EQUAL (KAB-TICKS (CAR Y))
+         (BINARY-+ (KAB-DEBT (CDR Y)) (KAB-STEPS (CAR Y)))))
+
+; Price only the instructions of this body. Each OP contributes
+; one position. The callee bodies and final return are separate.
+(defun KTR-MARKS (I S X H N P O TAGS)
+  (KAZ-PLAN (CDR (KDF-GEN (QUOTE NIL) X H N))
+            (QUOTE NIL) (QUOTE 0) (KTS-LOAD I S P) P O TAGS (QUOTE NIL)))
+
+(defthm KTR-PREFIX
+  (KTR-BALANCE (KTR-CUT Z (KTR-MARKS I S X H N P O TAGS) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Preserve trace failure. On success record the protected registers,
+; resumed stack and total of the charges paid at block entries.
+(defun KTR-EXEC (F U I S X H N P O A TAGS)
+  (IF (CONSP (KTS-INVOKE F U I S X H N P O A))
+      (CONS (KTS-INVOKE F U I S X H N P O A)
+            (KAB-TICKS (KTR-MARKS I S X H N P O TAGS)))
+    (QUOTE NIL)))
+
+(defthm KTR-PRICE
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KTR-EXEC F U I S X H N P O A TAGS)
+          (IF (EQUAL F (KTS-PLAN I S X H N P O))
+              (CONS (CONS (KS-VIEW H (KTS-LOAD I S P))
+                          (KTS-BACK U S (KTS-SOURCE I S X H N P O)))
+                    (LEN F))
+            (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

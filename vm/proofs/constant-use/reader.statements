@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+; P selects the source definitions needed by the compilation.
+; The input check is independent of symbol decoding and of all
+; register, operand and instruction assignments.
+(defun KCU-INPUT (N D S W Q)
+  (IF (KFP-LEXICAL (KRC-PACKAGES W))
+      (IF (KCU-DEFS (KRD-P (KRD-STATE N D S)) (KRC-WORLD S) D)
+          (KCU-ORACLE Q)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KCU-READER
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S) (KCU-INPUT N D S W Q) (QUOTE NIL))
+      (QUOTE NIL))
+    (KRI-CHECKS N D S W V Q))
+  KEYWORD::RULE-CLASSES NIL)

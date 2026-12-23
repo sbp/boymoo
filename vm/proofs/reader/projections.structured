@@ -1,0 +1,155 @@
+(in-package "ACL2")
+
+(termination krj-values :measure (acl2-count vars)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+(termination krj-map :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krj-number
+  (implies (integerp i)
+           (equal (ksd-parse (coerce (coerce (kc-decimal i nil) 'string) 'list)) i))
+  (assume int (integerp i))
+  (have num (acl2-numberp i) :by (krb-number int))
+  (have no (not (stringp i)) :by ("acl2-numberp-not-stringp" num))
+  (have text (character-listp (kse-leaf i)) :by (kse-integer-chars int))
+  (have cs (character-listp (kc-decimal i nil)) :by (kse-leaf text no))
+  (calc (ksd-parse (coerce (coerce (kc-decimal i nil) 'string) 'list))
+    = (coerce-inverse-1 cs) (ksd-parse (kc-decimal i nil))
+    = (ksd-integer int) i))
+
+(lemma krj-take
+  (implies (integerp i)
+           (equal (krj-one (krj-call i) e) (mv-nth i (ks-find nil e))))
+  (assume int (integerp i))
+  (show (equal (krj-one (krj-call i) e) (mv-nth i (ks-find nil e)))
+    :by (:open krj-one krj-call :then car-cons cdr-cons "equal-same" krj-number int)))
+
+(lemma krj-list
+  (equal (krj-map (cons x xs) e) (cons (krj-one x e) (krj-map xs e)))
+  :by (:open :then (:instance krj-map (xs (cons x xs))) "consp-cons" car-cons cdr-cons))
+
+(lemma krj-generate
+  (implies (not (endp vars))
+           (equal (kc-project vars i) (cons (krj-call i) (kc-project (cdr vars) (+ 1 i)))))
+  (assume full (not (endp vars)))
+  (show (equal (kc-project vars i) (cons (krj-call i) (kc-project (cdr vars) (+ 1 i))))
+    :by (kc-project full krj-call)))
+
+(proof krj-projections
+  (induct (krj-values vars i v)
+    :measure (acl2-count vars) :by ("built-in-clause-7")
+    (case (endp vars)
+      (assume int (integerp i))
+      (show (equal (krj-map (kc-project vars i) e) (krj-values vars i (ks-find nil e)))
+        :by (:open kc-project krj-values :then krj-map)))
+    (case (not (endp vars))
+      (assume ih
+        (implies (integerp (+ 1 i))
+                 (equal (krj-map (kc-project (cdr vars) (+ 1 i)) e)
+                        (krj-values (cdr vars) (+ 1 i) (ks-find nil e)))))
+      (assume int (integerp i))
+      (have next (integerp (+ 1 i)) :by (krb-succ int))
+      (calc (krj-map (kc-project vars i) e)
+        = krj-generate (krj-map (cons (krj-call i) (kc-project (cdr vars) (+ 1 i))) e)
+        = krj-list (cons (krj-one (krj-call i) e) (krj-map (kc-project (cdr vars) (+ 1 i)) e))
+        = (krj-take int ih next)
+          (cons (mv-nth i (ks-find nil e)) (krj-values (cdr vars) (+ 1 i) (ks-find nil e)))
+        = krj-values (krj-values vars i (ks-find nil e))))))
+
+(lemma krj-aux-key
+  (implies (stringp k) (not (equal k nil)))
+  (assume str (stringp k) nil-key (equal k nil))
+  (have nil-string (stringp nil) :by (nil-key str))
+  (have no (not (stringp nil)) :by (calc (not (stringp nil)) = (:eval) t))
+  (show (not (stringp k)) :by (:prop no nil-string)))
+
+(lemma krj-bind
+  (implies (consp args)
+           (equal (ks-find k (kc-bind vars args e))
+                  (if (equal k (car vars)) (car args)
+                    (ks-find k (kc-bind (cdr vars) (cdr args) e)))))
+  (assume nonempty (consp args))
+  (abbrev ?tail (kc-bind (cdr vars) (cdr args) e))
+  (have head (equal (kc-bind vars args e) (cons (cons (car vars) (car args)) ?tail))
+    :by kc-bind)
+  (calc (ks-find k (kc-bind vars args e))
+    = head (ks-find k (cons (cons (car vars) (car args)) ?tail))
+    = (:open :then (:instance ks-find (table (cons (cons (car vars) (car args)) ?tail)))
+                     "consp-cons" car-cons cdr-cons)
+      (if (equal k (car vars)) (car args) (ks-find k ?tail))))
+
+(proof krj-fresh
+  (induct (kc-bind vars args e) :measure (acl2-count args) :by ("built-in-clause-3")
+    (case (not (consp args))
+      (assume str (stringp k))
+      (have distinct (not (equal k nil)) :by (krj-aux-key str))
+      (show (equal (ks-find k (kc-bind vars args (krj-aux v e)))
+                   (ks-find k (kc-bind vars args e)))
+        :by (kc-bind krj-aux ks-find distinct "consp-cons" car-cons cdr-cons)))
+    (case (consp args)
+      (assume ih (implies (stringp k)
+                   (equal (ks-find k (kc-bind (cdr vars) (cdr args) (krj-aux v e)))
+                          (ks-find k (kc-bind (cdr vars) (cdr args) e)))))
+      (assume str (stringp k))
+      (show (equal (ks-find k (kc-bind vars args (krj-aux v e)))
+                   (ks-find k (kc-bind vars args e)))
+        :by (krj-bind ih str)))))
+
+(lemma krj-producer
+  (equal (kc-bind '(nil) (cons v nil) e) (krj-aux v e))
+  (have z (equal (kc-bind nil nil e) e) :by (:open kc-bind))
+  (show (equal (kc-bind '(nil) (cons v nil) e) (krj-aux v e))
+    :by (:open kc-bind krj-aux :then z "consp-cons" car-cons cdr-cons)))
+
+(lemma krj-load
+  (equal (ks-find nil (krj-aux v e)) v)
+  :by (:open krj-aux ks-find :then "consp-cons" car-cons cdr-cons "equal-same"))
+
+(lemma krj-eval
+  (equal (krj-map (kc-project vars 0) (krj-aux v e)) (krj-values vars 0 v))
+  (calc (krj-map (kc-project vars 0) (krj-aux v e))
+    = (krj-projections integer-0) (krj-values vars 0 (ks-find nil (krj-aux v e)))
+    = krj-load (krj-values vars 0 v)))
+
+(lemma krj-inside
+  (implies (stringp k)
+     (equal (krj-inner k (kc-apply vars body (kc-project vars 0)) (krj-aux v e))
+       (cons "COMMON-LISP::LAMBDA" (cons vars (cons body
+         (ks-find k (kc-bind vars (krj-values vars 0 v) e)))))))
+  (assume str (stringp k))
+  (show (equal (krj-inner k (kc-apply vars body (kc-project vars 0)) (krj-aux v e))
+       (cons "COMMON-LISP::LAMBDA" (cons vars (cons body
+         (ks-find k (kc-bind vars (krj-values vars 0 v) e))))))
+    :by (:open krj-inner krj-names krj-actuals krj-op krj-body kc-apply
+           :then car-cons cdr-cons krj-eval krj-fresh str :repeat)))
+
+(lemma krj-outside
+  (equal (krj-outer k (kc-apply '(nil) form (cons arg nil)) v e)
+         (cons "COMMON-LISP::LAMBDA" (cons (cons arg nil)
+           (krj-inner k form (krj-aux v e)))))
+  :by (:open krj-outer krj-names krj-actuals krj-op krj-body kc-apply
+         :then car-cons cdr-cons krj-producer :repeat))
+
+(lemma krj-expand
+  (implies (equal (car x) "ACL2::MV-LET")
+    (equal (kln-expand x)
+           (kc-apply '(nil)
+             (kc-apply (cadr x) (car (last x)) (kc-project (cadr x) 0))
+             (cons (caddr x) nil))))
+  (assume op (equal (car x) "ACL2::MV-LET"))
+  (show (equal (kln-expand x)
+               (kc-apply '(nil)
+                 (kc-apply (cadr x) (car (last x)) (kc-project (cadr x) 0))
+                 (cons (caddr x) nil)))
+    :by (:open kln-expand kln-mbe kc-let :then op "equal-same")))
+
+(proof krj-multiple
+  (assume str (stringp k) op (equal (car x) "ACL2::MV-LET"))
+  (show (equal (krj-outer k (kln-expand x) v e) (krj-source k x v e))
+    :by (:open krj-source :then krj-expand op krj-outside krj-inside str)))
+
+(proof krj-single
+  (assume op (equal (car x) "COMMON-LISP::LET"))
+  (show (equal (kln-expand x)
+               (kc-apply (cons (caar (cadr x)) nil) (car (last x)) (cons (cadar (cadr x)) nil)))
+    :by (:open kln-expand kln-mbe kc-let :then op)))

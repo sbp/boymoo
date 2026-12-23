@@ -1,0 +1,14 @@
+(in-package "ACL2")
+(defun KZ-CHOOSE (P Q X Y)
+  ((COMMON-LISP::LAMBDA (P Q X)
+     (IF P Q X))
+   (IF P Q P)
+   (IF Q X Y)
+   (IF P Y X)))
+
+(defun KZ-MAIN (S)
+  (KZ-CHOOSE (EQUAL (CHAR S (QUOTE 0)) (QUOTE #\1))
+             (EQUAL (CHAR S (QUOTE 1)) (QUOTE #\1))
+             (QUOTE "x") (QUOTE "y")))
+
+(table BOYMOO-PROGRAM KEYWORD::ENTRY (QUOTE KZ-MAIN))

@@ -1,0 +1,95 @@
+(in-package "BOYMOO-ISA")
+
+(lemma k64-je
+  (implies (and (equal (bits-bit 6 (nfix f)) 1)
+                (equal (x64-word (+ (nfix p) 6)) h)
+                (equal (x64-word (+ h off)) dest)
+                (x64-canonical-p dest) (equal (x64-word dest) dest))
+           (equal (x64-execute (list :j :e off) 6 (list r p f m e nil q))
+                  (list r dest f m e nil q)))
+  (assume zero (equal (bits-bit 6 (nfix f)) 1)
+          pc (equal (x64-word (+ (nfix p) 6)) h) target (equal (x64-word (+ h off)) dest)
+          valid (x64-canonical-p dest) fixed (equal (x64-word dest) dest))
+  (show (equal (x64-execute (list :j :e off) 6 (list r p f m e nil q))
+               (list r dest f m e nil q))
+        :by (:open x64-execute x64-execute-branch x64-next-rip x64-rip x64-set-rip
+                   x64-condition-p x64-flag x64-rflags natp nfix eq eql not update-nth krv-index zp
+             :then k64-stop car-cons cdr-cons krv-index-of-list zero pc target valid fixed :repeat)))
+
+(lemma k64-fall-through
+  (implies (and (equal (bits-bit 6 (nfix f)) 0)
+                (equal (x64-word (+ (nfix p) 6)) h) (equal (x64-word h) h))
+           (equal (x64-execute (list :j :e off) 6 (list r p f m e nil q))
+                  (list r h f m e nil q)))
+  (assume nz (equal (bits-bit 6 (nfix f)) 0)
+          pc (equal (x64-word (+ (nfix p) 6)) h) fixed (equal (x64-word h) h))
+  (show (equal (x64-execute (list :j :e off) 6 (list r p f m e nil q))
+               (list r h f m e nil q))
+        :by (:open x64-execute x64-next-rip x64-rip x64-set-rip
+                   x64-condition-p x64-flag x64-rflags natp nfix eq eql not update-nth krv-index zp
+             :then k64-stop car-cons cdr-cons krv-index-of-list nz pc fixed :repeat)))
+
+(lemma k64-binary-test
+  (implies (and (equal (nfix v) v) (equal (bits-u 64 v) v)
+                (equal (bits-and 64 v v) v)
+                (equal (x64-result-flags 64 v) g))
+           (equal (x64-execute-binary :test 64 0 0 h (list (cons v r) p f m e nil q))
+                  (x64-write-flags 2261 g 16 (list (cons v r) p f m e nil q))))
+  (assume nat (equal (nfix v) v) word (equal (bits-u 64 v) v)
+          same (equal (bits-and 64 v v) v) flags (equal (x64-result-flags 64 v) g))
+  (abbrev ?s (list (cons v r) p f m e nil q))
+  (have answer (equal (x64-binary-result :test 64 v v (x64-flag 0 ?s)) (list v g))
+        :by (:open x64-binary-result eql eq not member-equal return-last endp atom
+             :then same flags :repeat))
+  (have ax (equal (x64-operand-value 64 0 h ?s) v)
+        :by (:open x64-operand-value x64-read-register x64-reg x64-reg-number-p
+                   eql eq natp not krv-index zp
+             :then krv-index-of-list car-cons cdr-cons nat word :repeat))
+  (show (equal (x64-execute-binary :test 64 0 0 h ?s)
+               (x64-write-flags 2261 g 16 ?s))
+        :by (:open x64-execute-binary x64-operand-fault
+                   eql eq not member-equal return-last endp atom
+             :then ax answer k64-second :repeat)))
+
+(lemma k64-merge
+  (implies (and (equal (nfix f) f) (equal (nfix pick) pick)
+                (equal (bits-and 22 16 (ash pick -64)) af)
+                (equal (acl2::binary-logxor g af) gf)
+                (equal (bits-and 22 2261 f) removed)
+                (equal (bits-and 22 2261 gf) gf)
+                (equal (acl2::binary-logxor removed gf) change)
+                (equal (acl2::binary-logxor f change) out)
+                (equal (x64-fix-rflags out) out))
+           (equal (x64-write-flags 2261 g 16 (list r p f m e nil (cons pick q)))
+                  (list r p out m e nil q)))
+  (assume old (equal (nfix f) f) choice (equal (nfix pick) pick)
+          aux (equal (bits-and 22 16 (ash pick -64)) af)
+          combined (equal (acl2::binary-logxor g af) gf)
+          before (equal (bits-and 22 2261 f) removed)
+          after (equal (bits-and 22 2261 gf) gf)
+          delta (equal (acl2::binary-logxor removed gf) change)
+          word (equal (acl2::binary-logxor f change) out)
+          fixed (equal (x64-fix-rflags out) out))
+  (show (equal (x64-write-flags 2261 g 16 (list r p f m e nil (cons pick q)))
+               (list r p out m e nil q))
+        :by (:open x64-write-flags x64-take-choice x64-choices x64-set-choices
+                   x64-merge-chosen-flags x64-merge-flags x64-rflags x64-set-rflags
+                   update-nth krv-index zp not
+             :then k64-first k64-second car-cons cdr-cons "consp-cons" krv-index-of-list
+                   old choice aux combined before after delta word fixed :repeat)))
+
+(lemma k64-test
+  (implies (and (equal (x64-next-rip 3 (list (cons v r) p f m e nil (cons pick q))) h)
+                (equal (x64-word h) h)
+                (equal (x64-execute-binary :test 64 0 0 h (list (cons v r) p f m e nil (cons pick q)))
+                       (list (cons v r) p out m e nil q)))
+           (equal (x64-execute '(:test 64 0 0) 3 (list (cons v r) p f m e nil (cons pick q)))
+                  (list (cons v r) h out m e nil q)))
+  (abbrev ?s (list (cons v r) p f m e nil (cons pick q)))
+  (assume next (equal (x64-next-rip 3 ?s) h)
+          fixed (equal (x64-word h) h)
+          flags (equal (x64-execute-binary :test 64 0 0 h ?s) (list (cons v r) p out m e nil q)))
+  (show (equal (x64-execute '(:test 64 0 0) 3 ?s) (list (cons v r) h out m e nil q))
+        :by (:open x64-execute x64-execute-sequential x64-advance-sequential x64-set-rip
+                   eq eql not return-last member-equal endp atom update-nth zp
+             :then k64-stop car-cons cdr-cons next flags fixed :repeat)))

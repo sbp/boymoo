@@ -1,0 +1,147 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; Resolved user functions have numeric indices. Primitive labels
+; are their mnemonics. The distinguished unresolved target NIL and
+; reserved instruction names have no application value.
+(defun KLG-OP (F)
+  (IF (ACL2-NUMBERP F) (QUOTE T)
+    (IF F (KLI-PRIMITIVE F) (QUOTE NIL))))
+
+(defun KLG-LAW (K O)
+  (IF (KTO-HIT K O) (KLG-OP (CAR K)) (QUOTE T)))
+
+(defchoose KLG-BAD (K) (O) (NOT (KLG-LAW K O)))
+(defun KLG-TABLE (O) (KLG-LAW (KLG-BAD O) O))
+
+(defun KLG-LEAF (X N TAIL)
+  (KLC-RESULT (KLR-LEAF X N) (KC-RETURN (KLR-LEAF X N) TAIL) (QUOTE NIL)))
+
+(defun KLG-CALL (F SS H TAIL)
+  (IF (ACL2-NUMBERP F)
+      (KLC-RESULT H (CONS (KZ-ROW F H TAIL SS) (QUOTE NIL)) (QUOTE NIL))
+    (IF (KLG-OP F)
+        (KLC-RESULT H
+                    (CONS (CONS F (CONS H SS)) (KC-RETURN H TAIL))
+                    (QUOTE NIL))
+      (KLC-RESULT (QUOTE -1) (QUOTE (("trap"))) (QUOTE NIL)))))
+
+(defun KLG-PAIR (R S)
+  (KLC-RESULT (CONS (KLC-S R) (KLC-S S))
+              (KZ-APPEND (KLC-C R) (KLC-C S)) (KLC-U S)))
+
+(defun KLG-MOVE (R H)
+  (KLC-PREPEND R (KLC-RESULT H (KC-MOVE H (KLC-S R)) (QUOTE NIL))))
+
+; In an arm the result must be at H. At the end of a lexical
+; scope a low operand can stay in place. In tail position neither
+; operation is needed.
+(defun KLG-ARM (R H TAIL) (IF TAIL R (KLG-MOVE R H)))
+(defun KLG-LEAVE (R H TAIL)
+  (IF TAIL R (IF (< H (KLC-S R)) (KLG-MOVE R H) R)))
+
+(defun KLG-OTHER (I Y TAIL)
+  (IF TAIL (KLC-END Y I) (BINARY-+ (QUOTE 1) (KLC-END Y I))))
+
+(defun KLG-JUMP (J Z TAIL)
+  (IF TAIL (QUOTE NIL)
+    (CONS (CONS (QUOTE "jmp") (CONS (KLC-END Z J) (QUOTE NIL))) (QUOTE NIL))))
+
+(defun KLG-CHOICE (S H TAIL I Y Z)
+  (KLC-RESULT H
+              (CONS
+               (CONS (QUOTE "brnil") (CONS S (CONS (KLG-OTHER I Y TAIL) (QUOTE NIL))))
+               (KZ-APPEND (KLC-C Y)
+                          (KZ-APPEND (KLG-JUMP (KLG-OTHER I Y TAIL) Z TAIL)
+                                     (KLC-C Z))))
+              (QUOTE NIL)))
+
+(defun KLG-START (R PC) (BINARY-+ (QUOTE 1) (KLC-END R PC)))
+
+(defun KLG-IF (R H TAIL PC Y Z)
+  (KLC-PREPEND R
+    (KLG-CHOICE (KLC-S R) H TAIL (KLG-START R PC)
+                (KLG-ARM Y H TAIL) (KLG-ARM Z H TAIL))))
+
+(defun KLG-E (X R N) (KC-BIND (KB-TEST (CAR X)) (KLC-S R) N))
+(defun KLG-NEXT (R H) (KLR-NEXT (KLC-S R) H))
+
+; M selects an argument vector. PC is the first row's absolute
+; address in its function. The body of a lambda starts with the
+; actual operands as aliases of its parameters.
+(defun KLG-GEN (M X N H TAIL PC)
+  (IF (CONSP X)
+      (IF M
+          (KLG-PAIR
+           (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC)
+           (KLG-GEN (QUOTE T) (CDR X) N
+                    (KLG-NEXT (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC) H)
+                    (QUOTE NIL)
+                    (KLC-END (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC) PC)))
+        (IF (KDF-TESTP X)
+            (KLG-IF
+             (KLG-GEN (QUOTE NIL) (KB-TEST X) N H (QUOTE NIL) PC) H TAIL PC
+             (KLG-GEN (QUOTE NIL) (KB-YES X) N H TAIL
+                      (KLG-START (KLG-GEN (QUOTE NIL) (KB-TEST X) N H (QUOTE NIL) PC) PC))
+             (KLG-GEN (QUOTE NIL) (KB-NO X) N H TAIL
+                      (KLG-OTHER
+                       (KLG-START (KLG-GEN (QUOTE NIL) (KB-TEST X) N H (QUOTE NIL) PC) PC)
+                       (KLG-ARM
+                        (KLG-GEN (QUOTE NIL) (KB-YES X) N H TAIL
+                                 (KLG-START (KLG-GEN (QUOTE NIL) (KB-TEST X) N H (QUOTE NIL) PC) PC))
+                        H TAIL)
+                       TAIL)))
+          (IF (KDF-LAMBDAP X)
+              (KLC-PREPEND
+               (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC)
+               (KLG-LEAVE
+                (KLG-GEN
+                 (QUOTE NIL) (KB-YES (CAR X))
+                 (KLG-E X (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC) N)
+                 (KLC-U (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC)) TAIL
+                 (KLC-END (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC) PC))
+                H TAIL))
+            (KLC-PREPEND
+             (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC)
+             (KLG-CALL (CAR X) (KLC-S (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC)) H TAIL)))))
+    (IF M (KLC-RESULT (QUOTE NIL) (QUOTE NIL) H)
+      (KLG-LEAF X N TAIL))))
+
+; A live operand never lies above the first free register.
+; The list case protects all the argument operands at the
+; new frontier. Tail code does not require a live result.
+(defun KLG-WIDE (H R)
+  (IF (KLR-LEVEL (KLC-U R))
+      (IF (KD-LE H (KLC-U R)) (KLR-SLOTS (KLC-S R) (KLC-U R)) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KLG-BOUND (M TAIL H R)
+  (IF M (KLG-WIDE H R)
+    (IF TAIL (QUOTE T) (KLR-BOUND (KLC-S R) H))))
+
+(defun KLG-SIZE (M X N H TAIL PC)
+  (IF (CONSP X)
+      (IF M
+          (CONS
+           (KLG-SIZE (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC)
+           (KLG-SIZE (QUOTE T) (CDR X) N
+                     (KLG-NEXT (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC) H)
+                     (QUOTE NIL)
+                     (KLC-END (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC) PC)))
+        (IF (KDF-TESTP X) (QUOTE NIL)
+          (IF (KDF-LAMBDAP X)
+              (CONS
+               (KLG-SIZE (QUOTE T) (CDR X) N H (QUOTE NIL) PC)
+               (KLG-SIZE
+                (QUOTE NIL) (KB-YES (CAR X))
+                (KLG-E X (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC) N)
+                (KLC-U (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC)) TAIL
+                (KLC-END (KLG-GEN (QUOTE T) (CDR X) N H (QUOTE NIL) PC) PC)))
+            (QUOTE NIL))))
+    (QUOTE NIL)))
+
+(defthm KLG-SLOTS
+  (IMPLIES
+   (IF (KLR-SAFE N H) (KLR-LEVEL H) (QUOTE NIL))
+   (KLG-BOUND (IF M (QUOTE T) (QUOTE NIL)) TAIL H (KLG-GEN M X N H TAIL PC)))
+  KEYWORD::RULE-CLASSES NIL)

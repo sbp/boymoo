@@ -1,0 +1,195 @@
+(in-package "ACL2")
+
+(termination kcs-checks :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kcs-safe
+  (klr-safe (kcp-names (kc-formals xs 0) s) (len xs))
+  (have protected (kt-protected xs (kcp-entry xs s)) :by kcp-protected)
+  (have safe (klr-safe (kha-map (kcp-entry xs s)) (len xs)) :by (kha-safe protected))
+  (show (klr-safe (kcp-names (kc-formals xs 0) s) (len xs)) :by (safe kcp-entry-map)))
+
+(lemma kcs-at-entry
+  (implies
+    (and (kcp-formals l) (kcs-scope d nil x l w c))
+    (kcp-legal d nil x (kc-formals l 0) (len l) t w c 0 (kcp-names (kc-formals l 0) s)))
+  (assume formals (kcp-formals l) scope (kcs-scope d nil x l w c))
+  (abbrev ?e (kc-formals l 0) ?h (len l) ?n (kcp-names ?e s))
+  (have vars (kcs-vars d nil x) :by (scope kcs-scope))
+  (have names (kcs-names d nil x l w c) :by (scope kcs-scope))
+  (have input (kcp-input d nil x) :by (kcs-input vars))
+  (have aligned (kcs-aligned l ?e ?n) :by kcs-initial)
+  (have initial (kcp-env (kha-map (kcp-entry l s)) s) :by (kcp-entry-env formals))
+  (have env (kcp-env ?n s) :by (initial kcp-entry-map))
+  (have safe (klr-safe ?n ?h) :by kcs-safe)
+  (have level (klr-level ?h) :by kha-length)
+  (show (kcp-legal d nil x ?e ?h t w c 0 ?n)
+        :by ((:instance kcs-legal (s s) (l l)) names input aligned env safe level)))
+
+(lemma kcs-resolved
+  (implies
+    (kcs-function name c w depth)
+    (kcp-call name c w depth r))
+  (assume def (kcs-function name c w depth))
+  (abbrev ?xs (car (kfi-def name w)) ?x (cdr (kfi-def name w))
+          ?e (kc-formals ?xs 0) ?n (kcp-names ?e r))
+  (have formals (kcp-formals ?xs) :by (def kcs-function))
+  (have scope (kcs-scope depth nil ?x ?xs w c) :by (def kcs-function))
+  (have result (kcp-legal depth nil ?x ?e (len ?xs) t w c 0 ?n)
+        :by (kcs-at-entry formals scope))
+  (have eq (equal (kcp-call name c w depth r) (kcp-legal depth nil ?x ?e (len ?xs) t w c 0 ?n))
+        :by (:open kcp-call kfi-arity))
+  (show (kcp-call name c w depth r)
+        :by ((:instance ksd-equal-true
+               (x (kcp-call name c w depth r)) (y (kcp-legal depth nil ?x ?e (len ?xs) t w c 0 ?n)))
+             eq result)))
+
+(proof kcs-resolve
+  (assume def (kcs-function name c w depth))
+  (abbrev ?xs (car (kfi-def name w)) ?x (cdr (kfi-def name w))
+          ?s (kcp-pool (kcp-done name c w depth) v))
+  (have formals (kcp-formals ?xs) :by (def kcs-function))
+  (have scope (kcs-scope depth nil ?x ?xs w c) :by (def kcs-function))
+  (have vars (kcs-vars depth nil ?x) :by (scope kcs-scope))
+  (have input (kcp-input depth nil ?x) :by (kcs-input vars))
+  (have local (kcp-call name c w depth ?s) :by (kcs-resolved def))
+  (have image (kcp-call name c w depth r) :by (kcs-resolved def))
+  (have eq (equal (kcp-def name c w depth v r) (kcp-call name c w depth r))
+        :by (:open kcp-def :then formals input local))
+  (show (kcp-def name c w depth v r)
+        :by ((:instance ksd-equal-true
+               (x (kcp-def name c w depth v r)) (y (kcp-call name c w depth r))) eq image)))
+
+(lemma kcs-step-safe
+  (implies (kcs-step s depth) (kcp-step s depth v r))
+  (assume ok (kcs-step s depth))
+  (abbrev ?g (kcp-step s depth v r))
+  (cases
+    (case (not (consp (car s)))
+      (show ?g :by (calc ?g = kcp-step t)))
+    (case (consp (car s))
+      (cases
+        (case (not (consp (caar s)))
+          (show ?g :by (calc ?g = kcp-step t)))
+        (case (consp (caar s))
+          (abbrev ?name (car (caar s)) ?c (cdar s) ?w (caddr s))
+          (have def (kcs-function ?name ?c ?w depth) :by (ok kcs-step))
+          (have fit (kcp-def ?name ?c ?w depth v r) :by (kcs-resolve def))
+          (have eq (equal ?g (kcp-def ?name ?c ?w depth v r)) :by (:open kcp-step))
+          (show ?g :by ((:instance ksd-equal-true
+                         (x ?g) (y (kcp-def ?name ?c ?w depth v r))) eq fit)))))))
+
+(proof kcs-checked
+  (induct (ksg-run n s depth)
+    (case (not (consp n))
+      (show (kcp-checks n s depth v r) :by (calc (kcp-checks n s depth v r) = kcp-checks t)))
+    (case (consp n)
+      (assume ih (implies (kcs-checks (cdr n) (ksg-advance s depth) depth)
+                          (kcp-checks (cdr n) (ksg-advance s depth) depth v r))
+              ok (kcs-checks n s depth))
+      (abbrev ?a (ksg-advance s depth))
+      (have head (kcs-step s depth) :by (ok kcs-checks))
+      (have rest (kcs-checks (cdr n) ?a depth) :by (ok kcs-checks))
+      (have step (kcp-step s depth v r) :by (kcs-step-safe head))
+      (have tail (kcp-checks (cdr n) ?a depth v r) :by (ih rest))
+      (have eq (equal (kcp-checks n s depth v r) (kcp-checks (cdr n) ?a depth v r))
+            :by (:open kcp-checks :then step))
+      (show (kcp-checks n s depth v r)
+            :by ((:instance ksd-equal-true
+                   (x (kcp-checks n s depth v r))
+                   (y (kcp-checks (cdr n) ?a depth v r))) eq tail)))))
+
+(lemma kcs-check-cons
+  (equal (kcs-checks (cons x n) s depth)
+         (if (kcs-step s depth)
+             (kcs-checks n (ksg-advance s depth) depth) nil))
+  (abbrev ?g (equal (kcs-checks (cons x n) s depth)
+                    (if (kcs-step s depth)
+                        (kcs-checks n (ksg-advance s depth) depth) nil)))
+  (cases
+    (case (kcs-step s depth)
+      (show ?g :by (:open kcs-checks :then "consp-cons" cdr-cons)))
+    (case (not (kcs-step s depth))
+      (show ?g :by (:open kcs-checks :then "consp-cons" cdr-cons)))))
+
+(proof kcs-checks-maps
+  (induct (ksg-run n s depth)
+    (case (not (consp n))
+      (show (equal (kcs-checks (kcp-maps n s depth r) s depth) (kcs-checks n s depth))
+            :by (:open kcp-maps kcs-checks :repeat)))
+    (case (consp n)
+      (assume ih
+        (equal (kcs-checks (kcp-maps (cdr n) (ksg-advance s depth) depth r)
+                           (ksg-advance s depth) depth)
+               (kcs-checks (cdr n) (ksg-advance s depth) depth)))
+      (abbrev ?g (equal (kcs-checks (kcp-maps n s depth r) s depth)
+                        (kcs-checks n s depth)))
+      (cases
+        (case (kcs-step s depth)
+          (show ?g :by (kcp-maps kcs-checks kcs-check-cons ih)))
+        (case (not (kcs-step s depth))
+          (show ?g :by (kcp-maps kcs-checks kcs-check-cons)))))))
+
+(lemma kcs-add
+  (implies (and (kcs-directory a) (kcs-function name c w depth))
+           (kcs-directory (cons (cons i (kfd-record name c w depth map)) a)))
+  (assume old (kcs-directory a) def (kcs-function name c w depth))
+  (abbrev ?xs (car (kfi-def name w)) ?x (cdr (kfi-def name w))
+          ?rec (kfd-record name c w depth map) ?b (cons (cons i ?rec) a))
+  (have scope (kcs-scope depth nil ?x ?xs w c) :by (def kcs-function))
+  (have same (equal (kcs-body ?rec) (kcs-scope depth nil ?x ?xs w c))
+        :by (:open kcs-body khb-d khb-x khb-w khb-c khb-h kfd-record
+                   :then car-cons cdr-cons :repeat))
+  (have body (kcs-body ?rec)
+        :by ((:instance ksd-equal-true
+               (x (kcs-body ?rec)) (y (kcs-scope depth nil ?x ?xs w c))) same scope))
+  (have eq (equal (kcs-directory ?b) (kcs-directory a))
+        :by (:open kcs-directory :then "consp-cons" car-cons cdr-cons body))
+  (show (kcs-directory ?b) :by (old eq)))
+
+(lemma kcs-next
+  (implies (and (kcs-directory a) (kcs-step s depth))
+           (kcs-directory (kfd-next s depth map a)))
+  (assume old (kcs-directory a) ok (kcs-step s depth))
+  (abbrev ?g (kcs-directory (kfd-next s depth map a)))
+  (cases
+    (case (not (consp (car s)))
+      (show ?g :by (old kfd-next)))
+    (case (consp (car s))
+      (abbrev ?name (car (caar s)) ?c (cdar s) ?w (caddr s)
+              ?rec (kfd-record ?name ?c ?w depth map))
+      (cases
+        (case (not (consp (caar s)))
+          (show ?g :by (old kfd-next kfd-add)))
+        (case (consp (caar s))
+          (have def (kcs-function ?name ?c ?w depth) :by (ok kcs-step))
+          (have push (kcs-directory (cons (cons (len a) ?rec) a)) :by (kcs-add old def))
+          (show ?g :by (push kfd-next kfd-add)))))))
+
+(lemma kcs-scan
+  (implies (and (kcs-directory a) (kcs-checks n s depth))
+           (kcs-directory (kfd-run n s depth a)))
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (assume old (kcs-directory a))
+      (show (kcs-directory (kfd-run n s depth a)) :by (old kfd-run)))
+    (case (consp n)
+      (assume ih
+        (implies
+         (and (kcs-directory (kfd-next s depth (car n) a))
+              (kcs-checks (cdr n) (ksg-advance s depth) depth))
+         (kcs-directory (kfd-run (cdr n) (ksg-advance s depth) depth
+                                 (kfd-next s depth (car n) a))))
+        old (kcs-directory a) ok (kcs-checks n s depth))
+      (abbrev ?a (ksg-advance s depth) ?b (kfd-next s depth (car n) a))
+      (have head (kcs-step s depth) :by (ok kcs-checks))
+      (have rest (kcs-checks (cdr n) ?a depth) :by (ok kcs-checks))
+      (have step (kcs-directory ?b) :by (kcs-next old head))
+      (have tail (kcs-directory (kfd-run (cdr n) ?a depth ?b)) :by (ih step rest))
+      (show (kcs-directory (kfd-run n s depth a)) :by (kfd-run tail)))))
+
+(proof kcs-complete
+  (assume ok (kcs-checks n (ksg-start j w ps) depth))
+  (have empty (kcs-directory nil) :by (calc (kcs-directory nil) = kcs-directory t))
+  (have all (kcs-directory (kfd-run n (ksg-start j w ps) depth nil)) :by (kcs-scan empty ok))
+  (show (kcs-directory (kfd-directory n j w ps depth)) :by (kfd-directory all)))

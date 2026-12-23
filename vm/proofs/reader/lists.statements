@@ -1,0 +1,66 @@
+(in-package "ACL2")
+
+; A child carries its value, ending offset, and a list of children
+; for a parenthesized expression. The surrounding closing parenthesis
+; supplies the ending offset for an empty sequence.
+(defun KRT-OPEN NIL (QUOTE #\())
+(defun KRT-CLOSE NIL (QUOTE #\)))
+(defun KRT-NODES (W)
+  (IF (ENDP W) (QUOTE NIL) (CONS (CAR (CAR W)) (KRT-NODES (CDR W)))))
+(defun KRT-CHAR (S POS)
+  (CHAR S (KC-SKIP S POS)))
+(defun KRT-AFTER (S POS)
+  (BINARY-+ (QUOTE 1) (KC-SKIP S POS)))
+(defun KRT-RESULT (X J)
+  (CONS X (CONS J (QUOTE NIL))))
+(defun KRT-STEP (S POS PKG EVENT W SUB)
+  (IF (KRT-CHAR S POS)
+      (IF (EQUAL (KRT-CHAR S POS) (KRT-CLOSE)) (QUOTE NIL)
+        (IF (< (CAR (CDR (CAR W))) (KRT-AFTER S POS)) (QUOTE NIL)
+          (IF (EQUAL (KRT-CHAR S POS) (KRT-OPEN))
+              (IF SUB (EQUAL (CAR (CAR W)) (KRT-NODES (CAR (CDR (CDR (CAR W)))))) (QUOTE NIL))
+            (EQUAL (KRL-TOKEN S (KC-SKIP S POS) (IF EVENT (QUOTE NIL) PKG))
+                   (KRT-RESULT (CAR (CAR W)) (CAR (CDR (CAR W))))))))
+    (QUOTE NIL)))
+
+(defun KRT-TRACE (FUEL S POS PKG EVENT W END)
+  (IF (ZP FUEL) (QUOTE NIL)
+    (IF (ENDP W)
+        (IF (EQUAL (KRT-CHAR S POS) (KRT-CLOSE))
+            (EQUAL END (KRT-AFTER S POS)) (QUOTE NIL))
+      (IF (KRT-STEP S POS PKG EVENT W
+              (KRT-TRACE (BINARY-+ (QUOTE -1) FUEL) S (KRT-AFTER S POS) PKG
+                         (QUOTE NIL) (CAR (CDR (CDR (CAR W)))) (CAR (CDR (CAR W)))))
+          (KRT-TRACE (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (CAR W)))
+                     PKG (QUOTE NIL) (CDR W) END)
+        (QUOTE NIL)))))
+
+(defun KRT-PATH (FUEL S POS PKG EVENT W END ACC)
+  (IF (ZP FUEL) (CONS S (CONS POS (CONS PKG (CONS EVENT (CONS W (CONS END ACC))))))
+    (CONS (KRT-PATH (BINARY-+ (QUOTE -1) FUEL) S (KRT-AFTER S POS) PKG
+                    (QUOTE NIL) (CAR (CDR (CDR (CAR W)))) (CAR (CDR (CAR W))) (QUOTE NIL))
+          (KRT-PATH (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (CAR W)))
+                    PKG (QUOTE NIL) (CDR W) END (CONS (CAR (CAR W)) ACC)))))
+
+(defun KRT-READ (FUEL S POS PKG EVENT W END ACC)
+  (IF (KRT-TRACE FUEL S POS PKG EVENT W END)
+      (IF (STRINGP ACC) (QUOTE T)
+        (EQUAL (KC-ITEMS FUEL S POS PKG EVENT ACC)
+               (KRT-RESULT (REVAPPEND ACC (KRT-NODES W)) END)))
+    (QUOTE T)))
+
+(defun KRT-HEAD (FUEL S POS PKG EVENT)
+  (IF (EQUAL (KRT-CHAR S POS) (KRT-OPEN))
+      (KC-ITEMS (BINARY-+ (QUOTE -1) FUEL) S (KRT-AFTER S POS) PKG (QUOTE NIL) (QUOTE NIL))
+    (KC-ATOM S (KC-SKIP S POS) (IF (NOT EVENT) PKG (QUOTE NIL)))))
+
+
+(defthm KRT-PARSE
+  (KRT-READ FUEL S POS PKG EVENT W END ACC)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRT-LIST
+  (IMPLIES (KRT-TRACE (KC-BUDGET S) S POS PKG EVENT W END)
+           (EQUAL (KC-LIST S POS PKG EVENT (QUOTE NIL))
+                  (KRT-RESULT (KRT-NODES W) END)))
+  KEYWORD::RULE-CLASSES NIL)

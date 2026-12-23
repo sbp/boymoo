@@ -1,0 +1,22 @@
+(in-package "ACL2")
+
+; A user site can carry only a function index. Primitive sites must
+; omit all four operations which inspect package data.
+(defun KQB-NEEDS (F)
+  (MEMBER-EQUAL F (QUOTE ("intern" "imports" "witness" "symbolpackage"))))
+
+(defun KQB-SIMPLE (SITES)
+  (IF (CONSP SITES)
+      (IF (CAR (CAR SITES))
+          (KQB-SIMPLE (CDR SITES))
+        (IF (KQB-NEEDS (CAR (CDR (CAR SITES))))
+            (QUOTE NIL)
+          (KQB-SIMPLE (CDR SITES))))
+    (QUOTE T)))
+
+(defun KQB-FREE (SIGS)
+  (IF (CONSP SIGS)
+      (IF (KQB-SIMPLE (CDR (CAR SIGS)))
+          (KQB-FREE (CDR SIGS))
+        (QUOTE NIL))
+    (QUOTE T)))

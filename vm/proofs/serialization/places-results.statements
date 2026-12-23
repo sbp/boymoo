@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; Decode little-endian digits returned by KC-PLACES.
+(defun KSD-DIGITS (XS)
+  (IF (CONSP XS)
+      (IF (KSD-GLYPH (CAR XS)) (KSD-DIGITS (CDR XS)) (QUOTE NIL))
+    (EQUAL XS (QUOTE NIL))))
+
+(defun KSD-VALUE (XS)
+  (IF (CONSP XS)
+      (BINARY-+ (KSD-DIGIT (CAR XS))
+                (BINARY-* (QUOTE 10) (KSD-VALUE (CDR XS))))
+    (QUOTE 0)))
+
+(defun KSD-BOUND (N P R DS)
+  (IF (KSD-RANGE R P)
+      (IF (KSD-DIGITS DS)
+          (EQUAL (BINARY-+ R (BINARY-* P (KSD-VALUE DS))) N)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KSD-PLACES-OK (N P RP)
+  (KSD-BOUND N P (MV-NTH (QUOTE 0) RP) (MV-NTH (QUOTE 1) RP)))
+
+
+(defthm KSD-PLACES
+  (IMPLIES
+   (IF (NATP N) (POSP P) (QUOTE NIL))
+   (KSD-PLACES-OK N P (KC-PLACES N P)))
+  KEYWORD::RULE-CLASSES NIL)

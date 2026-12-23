@@ -1,0 +1,57 @@
+(in-package "ACL2")
+
+(termination krx-plan :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krx-fit-fresh
+  (implies (krx-fit m a x s) (krx-fresh m x))
+  (assume ok (krx-fit m a x s))
+  (show (krx-fresh m x) :by (ok krx-fit)))
+
+(lemma krx-fit-equal
+  (implies (krx-fit m a x s) (equal (krx-lift m x s) a))
+  (assume ok (krx-fit m a x s))
+  (have good (krx-fresh m x) :by ((:instance krx-fit-fresh (a a) (s s)) ok))
+  (show (equal (krx-lift m x s) a) :by (ok krx-fit good)))
+
+(lemma krx-fit-make
+  (implies (and (krx-fresh m x) (equal (krx-lift m x s) a)) (krx-fit m a x s))
+  (assume fresh (krx-fresh m x) same (equal (krx-lift m x s) a))
+  (show (krx-fit m a x s) :by (calc (krx-fit m a x s) = (krx-fit fresh same "equal-same") t)))
+
+(lemma krx-empty
+  (krx-fit t nil nil s)
+  :by (calc (krx-fit t nil nil s) = (krx-fit krx-fresh krx-lift "equal-same") t))
+
+(lemma krx-variable
+  (implies (and (atom x) (not (acl2-numberp x))) (krx-fit nil x x s))
+  (assume leaf (atom x) name (not (acl2-numberp x)))
+  (have atomx (not (consp x)) :by (leaf atom))
+  (have fresh (krx-fresh nil x) :by (calc (krx-fresh nil x) = (krx-fresh atomx) t))
+  (have same (equal (krx-lift nil x s) x)
+    :by (calc (krx-lift nil x s) = (krx-lift atomx) (krx-leaf x s)
+              = (krx-leaf name) x))
+  (show (krx-fit nil x x s) :by (krx-fit-make fresh same)))
+
+(lemma krx-slot-value
+  (implies (kcv-match a i s)
+           (krx-fit nil (krx-quote a) (kcv-slot i) s))
+  (assume found (kcv-match a i s))
+  (abbrev ?i (kcv-slot i))
+  (have old (kp-old i s) :by (found kcv-match))
+  (have value (equal (kp-get i s) a) :by (found kcv-match old))
+  (have num (acl2-numberp ?i) :by krx-slot)
+  (have atomx (not (consp ?i)) :by (:prop num (:instance "consp-not-acl2-numberp" (x ?i))))
+  (have fresh (krx-fresh nil ?i) :by (calc (krx-fresh nil ?i) = (krx-fresh atomx) t))
+  (have same (equal (krx-lift nil ?i s) (krx-quote a))
+    :by (calc (krx-lift nil ?i s) = (krx-lift atomx) (krx-leaf ?i s)
+              = (krx-leaf num) (krx-quote (ks-find ?i (kcv-map s)))
+              = (kcv-mapped old value) (krx-quote a)))
+  (show (krx-fit nil (krx-quote a) ?i s) :by (krx-fit-make fresh same)))
+
+(proof krx-literal
+  (assume good (kcv-good (car c) v) lex (kcx-lexical x nil) after (kcp-later x c v s))
+  (abbrev ?v (kcv-value x nil v) ?i (kcp-index x c))
+  (have value (kcv-match ?v ?i s) :by (kcp-stored good lex after))
+  (have ok (krx-fit nil (krx-quote ?v) (kcv-slot ?i) s) :by (krx-slot-value value))
+  (show (krx-fit nil (krx-quote ?v) (car (kln-literal x c)) s) :by (kcp-slot ok)))

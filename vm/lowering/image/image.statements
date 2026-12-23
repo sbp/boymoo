@@ -1,0 +1,115 @@
+(in-package "ACL2")
+(set-ignore-ok T)
+
+; These helpers supply an environment and a frame description.
+; For this theorem their results may be arbitrary.
+(defchoose KC-FORMALS (R) (XS I) (EQUAL R R))
+(defchoose KC-SHAPE (R) (CODE WIDTH USED) (EQUAL R R))
+
+; The startup definitions of /= and HIDE.
+(defun KSG-NE (X Y) (NOT (EQUAL X Y)))
+(defun KSG-HIDE (X) X)
+
+; A pair in the first field records the next invocation.
+; An empty first field records the arguments to KC-IMAGE.
+; NIL alone is the arity refusal.
+(defun KSG-CALL (XS C W PS NEEDED ACC P)
+  (CONS (CONS XS C) (CONS P (CONS W (CONS PS (CONS NEEDED ACC))))))
+
+(defun KSG-IMAGE (POOL PACKAGES COUNT ACC U P)
+  (CONS (QUOTE NIL) (CONS U (CONS P (CONS COUNT (CONS POOL (CONS PACKAGES ACC)))))))
+
+(defun KSG-OK (S K)
+  (IF (CONSP (CAR S))
+    (KXS-PLAN (CAR (CAR S)) (CDR (CDR (CAR S))) (CAR (CDR S)))
+    (IF (CONSP S)
+      (IF (EQUAL (CAR (CDR (CDR (CDR S)))) (LEN (CAR (CDR (CDR S)))))
+        (EQUAL (KX-FIND K (CAR (CDR S))) (KQ-SLOT K (CAR (CDR (CDR S))))) (QUOTE NIL))
+      (QUOTE T))))
+
+; Expose each next invocation instead of recurring immediately.
+; P records the names already processed, newest first.
+(defun KSG-STEP (XS C W PS NEEDED ACC DEPTH P)
+  ((LAMBDA (Q W NEEDED PS C ACC XS DEPTH P)
+     (IF (CONSP XS)
+       ((LAMBDA (NAME ACC C XS PS NEEDED W DEPTH P)
+          ((LAMBDA (DEF NEEDED PS XS C W ACC DEPTH P)
+             ((LAMBDA (VARS ACC DEF W C XS PS NEEDED DEPTH P)
+                ((LAMBDA (N NEEDED PS XS C W VARS DEF ACC DEPTH P)
+                   (IF (IF (NOT ACC) (KSG-NE N (QUOTE 1)) (QUOTE NIL))
+                     (QUOTE NIL)
+                     ((LAMBDA (MV XS W PS ACC NEEDED N DEPTH P)
+                        ((LAMBDA (R CODE C1 XS W PS ACC NEEDED N DEPTH P)
+                           ((LAMBDA (MV ACC N CODE PS W C1 XS DEPTH P)
+                              ((LAMBDA (WIDTH USED ACC N CODE PS W C1 XS DEPTH P)
+                                 (KSG-CALL
+                                   (CDR XS) C1 W PS USED
+                                   (KXS-REV CODE
+                                     (CONS
+                                       (CONS (QUOTE "fn")
+                                         (CONS N
+                                           (CONS WIDTH (CONS (LEN CODE) (QUOTE NIL)))))
+                                       ACC))
+                                   (CONS (CAR XS) P)))
+                               (MV-NTH (QUOTE 0) MV)
+                               (MV-NTH (QUOTE 1) MV) ACC N CODE PS W C1 XS DEPTH P))
+                            (KC-SHAPE CODE N NEEDED) ACC N CODE PS W C1 XS DEPTH P))
+                         (KSG-HIDE (MV-NTH (QUOTE 0) MV))
+                         (MV-NTH (QUOTE 1) MV)
+                         (MV-NTH (QUOTE 2) MV) XS W PS ACC NEEDED N DEPTH P))
+                      (KSC-RUN DEPTH (QUOTE NIL)
+                        (CDR DEF)
+                        (KC-FORMALS VARS (QUOTE 0)) N (QUOTE T) W C (QUOTE 0)) XS W PS
+                      ACC NEEDED N DEPTH P)))
+                 (LEN VARS) NEEDED PS XS C W VARS DEF ACC DEPTH P))
+              (CAR DEF) ACC DEF W C XS PS NEEDED DEPTH P))
+           (IF (IF (NOT (KC-OP NAME)) (KC-GET NAME (CAR W)) (QUOTE NIL))
+             (IF (NOT (KC-OP NAME)) (KC-GET NAME (CAR W)) (QUOTE NIL))
+             (CONS (QUOTE ("input")) (CONS NAME (CONS (QUOTE "input") (QUOTE NIL)))))
+           NEEDED PS XS C W ACC DEPTH P))
+        (CAR XS) ACC C XS PS NEEDED W DEPTH P)
+       (IF (CAR (CDR (CDR Q)))
+         (KSG-CALL
+           (KXS-REVERSE (CAR (CDR (CDR Q))))
+           (CONS (CAR C) (CONS (CAR Q) (CONS (CAR (CDR Q)) (QUOTE NIL)))) W PS NEEDED
+           ACC P)
+         (KSG-IMAGE (CAR C) (IF NEEDED PS (QUOTE NIL)) (CAR Q) ACC Q P))))
+   (CDR C) W NEEDED PS C ACC XS DEPTH P))
+
+(defthm KSG-NEXT
+  (IMPLIES (KXS-PLAN XS (CDR C) P) (KSG-OK (KSG-STEP XS C W PS NEEDED ACC DEPTH P) K))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Repeated advances leave an exit or refusal unchanged.
+(defun KSG-ADVANCE (S DEPTH)
+  (IF (CONSP (CAR S))
+    (KSG-STEP
+      (CAR (CAR S))
+      (CDR (CAR S))
+      (CAR (CDR (CDR S)))
+      (CAR (CDR (CDR (CDR S))))
+      (CAR (CDR (CDR (CDR (CDR S)))))
+      (CDR (CDR (CDR (CDR (CDR S))))) DEPTH
+      (CAR (CDR S))) S))
+
+(defun KSG-RUN (N S DEPTH) (IF (CONSP N) (KSG-RUN (CDR N) (KSG-ADVANCE S DEPTH) DEPTH) S))
+
+(defthm KSG-ITERATE
+  (IMPLIES (KSG-OK S K) (KSG-OK (KSG-RUN N S DEPTH) K)) KEYWORD::RULE-CLASSES NIL)
+
+(defun KSG-START (J W PS)
+  (KSG-CALL
+    (CONS J (QUOTE NIL))
+    (CONS (QUOTE (2 NIL ("t" "nil")))
+      (CONS (QUOTE 1)
+        (CONS (KC-PUT J (QUOTE 0) (QUOTE NIL)) (CONS (QUOTE NIL) (QUOTE NIL))))) W PS
+    (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))
+
+(defthm KSG-ENTRY
+  (KSG-OK (KSG-RUN N (KSG-START J W PS) DEPTH) K) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSG-COUNT
+  (IMPLIES
+    (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH) (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+    (IF (EQUAL COUNT (LEN P)) (EQUAL (KX-FIND K U) (KQ-SLOT K P)) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

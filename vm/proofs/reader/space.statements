@@ -1,0 +1,54 @@
+(in-package "ACL2")
+
+; A comment ends at a line feed or the end of the source. In the
+; latter case END is one past the position of the end of the string.
+(defun KRW-LF NIL (CODE-CHAR (QUOTE 10)))
+(defun KRW-COMMENT (C)
+  (EQUAL C (QUOTE #\;)))
+(defun KRW-BLANK (C)
+  (IF (EQUAL C (CODE-CHAR (QUOTE 32))) (EQUAL C (CODE-CHAR (QUOTE 32)))
+    (EQUAL C (KRW-LF))))
+(defun KRW-TEXT (C)
+  (IF (KRW-COMMENT C) (QUOTE NIL) (NOT (KRW-BLANK C))))
+(defun KRW-PIECE (S I J XS)
+  (IF (KRW-COMMENT (CHAR S I))
+      (IF (KRB-AHEAD (QUOTE 0) (BINARY-+ (QUOTE 1) I))
+          (KRN-FIELD XS S (BINARY-+ (QUOTE 1) I) (KRW-LF) J)
+        (QUOTE NIL))
+    (IF (KRW-BLANK (CHAR S I)) (EQUAL J (BINARY-+ (QUOTE 1) I)) (QUOTE NIL))))
+(defun KRW-SPACE (W S I END)
+  (IF (CONSP W)
+      (IF (KRG-HERE S I)
+          (IF (KRG-GROW I (CAR (CAR W)))
+              (IF (KRW-PIECE S I (CAR (CAR W)) (CDR (CAR W)))
+                  (KRW-SPACE (CDR W) S (CAR (CAR W)) END)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (KRW-TEXT (CHAR S I)) (EQUAL I END) (QUOTE NIL))))
+(defun KRW-PATH (W I FUEL)
+  (IF (CONSP W)
+      (KRW-PATH (CDR W) (CAR (CAR W)) (BINARY-+ (QUOTE -1) FUEL))
+    (CONS I FUEL)))
+
+(defun KRW-RULE (FUEL S I)
+  (IF (ZP FUEL) I
+    (IF (KRW-COMMENT (CHAR S I))
+        (KC-SPACE (BINARY-+ (QUOTE -1) FUEL) S
+                  (KC-THROUGH S (BINARY-+ (QUOTE 1) I) (KRW-LF)))
+      (IF (KRW-BLANK (CHAR S I))
+          (KC-SPACE (BINARY-+ (QUOTE -1) FUEL) S (BINARY-+ (QUOTE 1) I))
+        I))))
+
+(defthm KRW-SCAN
+  (IMPLIES
+    (IF (KRW-SPACE W S I END) (KRB-ROOM FUEL I (LENGTH S)) (QUOTE NIL))
+    (EQUAL (KC-SPACE FUEL S I) END))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRW-SKIP
+  (IMPLIES
+    (IF (KRW-SPACE W S I END)
+        (IF (INTEGERP I) (KRB-AHEAD (QUOTE 0) I) (QUOTE NIL)) (QUOTE NIL))
+    (EQUAL (KC-SKIP S I) END))
+  KEYWORD::RULE-CLASSES NIL)

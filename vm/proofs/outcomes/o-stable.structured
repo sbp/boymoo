@@ -1,0 +1,52 @@
+(in-package "ACL2")
+
+(lemma kjo-every
+  (implies (kjo-closed q text x v pkg) (kjo-check y q text x v pkg))
+  (assume ok (kjo-closed q text x v pkg))
+  (have check (kjo-check (kjo-change q text x v pkg) q text x v pkg)
+    :by (kjo-closed ok))
+  (show (kjo-check y q text x v pkg) :by (:prop check kjo-change)))
+
+(proof kjo-enlarge
+  (assume ok (kjo-closed q text x v pkg) valid (kqa-graph y pkg) sub (kqa-sub q y))
+  (have check (kjo-check y q text x v pkg) :by (kjo-every ok))
+  (show (equal (kjo-behavior text x v q) (kjo-behavior text x v y))
+    :by (check kjo-check valid sub)))
+
+(proof kjo-agreement
+  (assume left (kjo-sound q text x v pkg) right (kjo-sound y text x v pkg))
+  (abbrev ?u (binary-append q y))
+  (have qok (kqa-graph q pkg) :by (kjo-sound left))
+  (have yok (kqa-graph y pkg) :by (kjo-sound right))
+  (have qc (kjo-closed q text x v pkg) :by (kjo-sound left qok))
+  (have yc (kjo-closed y text x v pkg) :by (kjo-sound right yok))
+  (have graph (kqa-graph ?u pkg) :by (kqa-join qok yok))
+  (have self (kqa-sub ?u ?u) :by kqa-self)
+  (have qsub (kqa-sub q ?u) :by ((:instance kqa-left (b y)) self))
+  (have ysub (kqa-sub y ?u) :by (:prop self (:instance kqa-right (a q) (b y) (q ?u))))
+  (have a (equal (kjo-behavior text x v q) (kjo-behavior text x v ?u))
+    :by ((:instance kjo-enlarge (pkg pkg)) qc graph qsub))
+  (have b (equal (kjo-behavior text x v y) (kjo-behavior text x v ?u))
+    :by ((:instance kjo-enlarge (pkg pkg)) yc graph ysub))
+  (calc (kjo-behavior text x v q) = a (kjo-behavior text x v ?u)
+                                = b (kjo-behavior text x v y)))
+
+(lemma kjo-choose-basis
+  (implies (kjo-sound q text x v pkg)
+           (kjo-sound (kjo-basis text x v pkg) text x v pkg))
+  (assume ok (kjo-sound q text x v pkg))
+  (show (kjo-sound (kjo-basis text x v pkg) text x v pkg) :by (:prop ok kjo-basis)))
+
+(proof kjo-stable-ir
+  (assume graph (kqa-graph q pkg) stable (kjo-closed q text x v pkg))
+  (abbrev ?b (kjo-basis text x v pkg))
+  (have ready (equal (kjo-sound q text x v pkg) (kjo-closed q text x v pkg))
+    :by (kjo-sound graph))
+  (have sound (kjo-sound q text x v pkg)
+    :by ((:instance kdf-equal (x (kjo-sound q text x v pkg))
+                              (y (kjo-closed q text x v pkg))) ready stable))
+  (have chosen (kjo-sound ?b text x v pkg) :by ((:instance kjo-choose-basis (q q)) sound))
+  (have eq (equal (kjo-behavior text x v ?b) (kjo-behavior text x v q))
+    :by ((:instance kjo-agreement (pkg pkg)) chosen sound))
+  (calc (kjo-ir text x v pkg) = (kjo-ir chosen) (kjo-behavior text x v ?b)
+                              = eq (kjo-behavior text x v q)))

@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; A document is a sequence of outer lists. The successive package
+; states depend on the witness forms, independent of list parsing.
+(defun KRT-EVENT (S POS PKG W)
+  (IF (KRE-MORE S POS)
+      (IF (EQUAL (KRT-CHAR S POS) (KRT-OPEN))
+          (IF (KRT-TRACE (KC-BUDGET S) S (KRT-AFTER S POS) PKG (QUOTE T)
+                         (CAR (CDR (CDR (CAR W)))) (CAR (CDR (CAR W))))
+              (EQUAL (CAR (CAR W)) (KRT-NODES (CAR (CDR (CDR (CAR W))))))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KRT-DOCUMENT (FUEL S POS PKG PS W)
+  (IF (ZP FUEL) (QUOTE NIL)
+      (IF (ENDP W) (NOT (KRE-MORE S POS))
+        (IF (KRT-EVENT S POS PKG W)
+            (KRT-DOCUMENT (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (CAR W)))
+                          (KRE-CURRENT (CAR (CAR W)) PKG PS)
+                          (KRE-PACKAGES (CAR (CAR W)) PS) (CDR W))
+          (QUOTE NIL)))))
+
+(defun KRT-DOC-PATH (FUEL S POS PKG PS W)
+  (IF (ZP FUEL) (CONS S (CONS POS (CONS PKG (CONS PS W))))
+      (KRT-DOC-PATH (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (CAR W)))
+                    (KRE-CURRENT (CAR (CAR W)) PKG PS)
+                    (KRE-PACKAGES (CAR (CAR W)) PS) (CDR W))))
+
+(defthm KRT-FORMS
+  (IMPLIES (KRT-DOCUMENT FUEL S POS PKG PS W)
+           (EQUAL (KRE-FORMS FUEL S POS PKG PS) (KRT-NODES W)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRT-EVENTS
+  (IMPLIES
+    (KRT-DOCUMENT (KC-BUDGET S) S (QUOTE 0) (QUOTE NIL) (QUOTE NIL) W)
+    (EQUAL (KRE-OBSERVE K (KC-EVENTS S (QUOTE 0) (QUOTE NIL) (QUOTE NIL)
+                                    (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+           (KRE-RESULT K (KRT-NODES W) (QUOTE NIL) (QUOTE NIL)
+                         (QUOTE NIL) (QUOTE "ACL2::MAIN"))))
+  KEYWORD::RULE-CLASSES NIL)

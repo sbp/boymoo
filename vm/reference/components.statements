@@ -1,0 +1,83 @@
+(in-package "ACL2")
+
+; Widths are symbolic parameters. WIDTH denotes KD-NUMBER-SIZE of
+; N in KD-NUMBER and of the second component B in KD-COMPONENT.
+(defun KD-IMMEDIATE (N)
+  (IF (INTEGERP N)
+      (IF (< N (QUOTE 4611686018427387904))
+          (NOT (< N (QUOTE -4611686018427387904)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KD-NUMBER (N NEXT WIDTH)
+  (IF (KD-IMMEDIATE N) N (CONS (BINARY-+ NEXT WIDTH) N)))
+
+(defun KD-COMPONENT (ID A B FIRSTP WIDTH)
+  (IF (IF (ZP ID) (ZP ID) (KD-IMMEDIATE (IF FIRSTP A B))) (IF FIRSTP A B)
+    (CONS (BINARY-+ (BINARY-+ (QUOTE -24) ID)
+                    (UNARY-- (IF FIRSTP WIDTH (QUOTE 0))))
+          (IF FIRSTP A B))))
+
+; The two components are allocated from left to right with the
+; 24-byte parent last. A component may be immediate and cost zero.
+(defun KD-END (NEXT LEFT RIGHT)
+  (BINARY-+ NEXT (BINARY-+ (QUOTE 24) (BINARY-+ LEFT RIGHT))))
+
+(defthm KD-END-LEFT
+  (EQUAL (BINARY-+ (BINARY-+ (QUOTE -24) (KD-END NEXT LEFT RIGHT))
+                   (UNARY-- RIGHT))
+         (BINARY-+ NEXT LEFT))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-END-RIGHT
+  (EQUAL (BINARY-+ (BINARY-+ (QUOTE -24) (KD-END NEXT LEFT RIGHT))
+                   (UNARY-- (QUOTE 0)))
+         (BINARY-+ (BINARY-+ NEXT LEFT) RIGHT))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-COMPONENT-EXACT
+  (IMPLIES (NOT (ZP (KD-END NEXT LEFT RIGHT)))
+           (EQUAL (KD-COMPONENT (KD-END NEXT LEFT RIGHT) A B FIRSTP RIGHT)
+                  (IF FIRSTP (KD-NUMBER A NEXT LEFT)
+                    (KD-NUMBER B (BINARY-+ NEXT LEFT) RIGHT))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-COMPONENT-STATIC
+  (EQUAL (KD-COMPONENT (QUOTE 0) A B FIRSTP WIDTH) (IF FIRSTP A B))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The width parameter of each projection is the width of the second
+; component. The component operation uses it only for a first projection.
+(defun KD-ID (X)
+  (IF (CONSP X) (CAR X) (QUOTE 0)))
+
+(defun KD-RAW (X)
+  (IF (IF (CONSP X) (ATOM (CDR X)) (QUOTE NIL)) (CDR X) X))
+
+(defun KD-FIELD (X FIRSTP WIDTH)
+  (IF (IF (RATIONALP (KD-RAW X)) (NOT (INTEGERP (KD-RAW X))) (QUOTE NIL))
+      (KD-COMPONENT (KD-ID X) (NUMERATOR (KD-RAW X)) (DENOMINATOR (KD-RAW X)) FIRSTP WIDTH)
+    (IF FIRSTP (IF (INTEGERP (KD-RAW X)) X (QUOTE 0)) (QUOTE 1))))
+
+(defun KD-PART (X FIRSTP WIDTH)
+  (IF (COMPLEX-RATIONALP (KD-RAW X))
+      (KD-COMPONENT (KD-ID X) (REALPART (KD-RAW X)) (IMAGPART (KD-RAW X)) FIRSTP WIDTH)
+    (IF FIRSTP (IF (RATIONALP (KD-RAW X)) X (QUOTE 0)) (QUOTE 0))))
+
+(defthm KD-FIELD-EXACT
+  (IMPLIES
+   (IF (RATIONALP N)
+       (IF (NOT (INTEGERP N)) (NOT (ZP (KD-END NEXT LEFT RIGHT))) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KD-FIELD (CONS (KD-END NEXT LEFT RIGHT) N) FIRSTP RIGHT)
+          (IF FIRSTP (KD-NUMBER (NUMERATOR N) NEXT LEFT)
+            (KD-NUMBER (DENOMINATOR N) (BINARY-+ NEXT LEFT) RIGHT))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-PART-EXACT
+  (IMPLIES
+   (IF (COMPLEX-RATIONALP N) (NOT (ZP (KD-END NEXT LEFT RIGHT))) (QUOTE NIL))
+   (EQUAL (KD-PART (CONS (KD-END NEXT LEFT RIGHT) N) FIRSTP RIGHT)
+          (IF FIRSTP (KD-NUMBER (REALPART N) NEXT LEFT)
+            (KD-NUMBER (IMAGPART N) (BINARY-+ NEXT LEFT) RIGHT))))
+  KEYWORD::RULE-CLASSES NIL)

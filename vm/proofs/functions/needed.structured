@@ -1,0 +1,101 @@
+(in-package "ACL2")
+
+(lemma kfo-cons
+  (implies (and (kqb-simple sites) (kqb-free sigs))
+           (kqb-free (cons (cons n sites) sigs)))
+  (assume ok (kqb-simple sites) free (kqb-free sigs))
+  (abbrev ?g (kqb-free (cons (cons n sites) sigs)))
+  (have eq (equal ?g (kqb-free sigs))
+        :by (:open kqb-free :then "consp-cons" car-cons cdr-cons ok))
+  (show ?g :by ((:instance ksd-equal-true (x ?g) (y (kqb-free sigs))) eq free)))
+
+(lemma kfo-extend
+  (implies (and (kqb-simple (kfa-code code)) (kqb-free (kfa-out (kfi-table h))))
+           (kqb-free (kfa-out (kfi-table (kfi-record name n width code h)))))
+  (assume ok (kqb-simple (kfa-code code)) free (kqb-free (kfa-out (kfi-table h))))
+  (abbrev ?h (kfi-record name n width code h)
+          ?s (cons (cons n (kfa-code code)) (kfa-out (kfi-table h))))
+  (have yes (kqb-free ?s) :by (kfo-cons ok free))
+  (show (kqb-free (kfa-out (kfi-table ?h)))
+        :by (kfi-more-functions kfa-out-cons yes)))
+
+(lemma kfo-wait-true
+  (implies (kfo-wait used h) (equal (kfo-wait used h) t))
+  (assume ok (kfo-wait used h))
+  (cases
+    (case used (show (equal (kfo-wait used h) t) :by kfo-wait))
+    (case (not used)
+      (have free (kqb-free (kfa-out (kfi-table h))) :by (ok kfo-wait))
+      (show (equal (kfo-wait used h) t) :by (free kfo-wait)))))
+
+(proof kfo-record
+  (assume old (kfo-wait used h))
+  (abbrev ?u (mv-nth 1 (kc-shape code n used)) ?h (kfi-record name n width code h))
+  (cases
+    (case ?u (show (equal (kfo-wait ?u ?h) t) :by kfo-wait))
+    (case (not ?u)
+      (assume no (not ?u))
+      (have both (and (not used) (kqb-simple (kfa-code code))) :by (kfo-flag no))
+      (have before (not used) :by both)
+      (have ok (kqb-simple (kfa-code code)) :by both)
+      (have free (kqb-free (kfa-out (kfi-table h))) :by (old kfo-wait before))
+      (have end (kqb-free (kfa-out (kfi-table ?h))) :by (kfo-extend ok free))
+      (show (equal (kfo-wait ?u ?h) t) :by (kfo-wait end)))))
+
+(lemma kfo-call
+  (implies (and ps (equal (kfo-wait used h) t))
+           (equal (kfo-state (ksg-call xs c w ps used acc p) h) t))
+  (assume present ps clear (equal (kfo-wait used h) t))
+  (show (equal (kfo-state (ksg-call xs c w ps used acc p) h) t)
+        :by (:open kfo-state ksg-call :then "consp-cons" car-cons cdr-cons present clear :repeat)))
+
+(lemma kfo-image
+  (implies (and ps (equal (kfo-wait used h) t))
+           (equal (kfo-state (ksg-image pool (if used ps nil) count acc u p) h) t))
+  (assume present ps ok (equal (kfo-wait used h) t))
+  (abbrev ?g (equal (kfo-state (ksg-image pool (if used ps nil) count acc u p) h) t))
+  (cases
+    (case used
+      (show ?g :by (:open kfo-state ksg-image krd-packages kfo-wait
+                         :then "consp-cons" car-cons cdr-cons present :repeat)))
+    (case (not used)
+      (assume no (not used))
+      (have eq (equal used nil) :by (no kp-not))
+      (have yes (equal (kfo-wait nil h) t) :by (ok eq))
+      (show ?g :by (:open kfo-state ksg-image krd-packages
+                         :then "consp-cons" car-cons cdr-cons yes :repeat)))))
+
+(lemma kfo-refusal
+  (implies (equal (kfo-state s h) t)
+           (equal (kfo-state (if bad nil s) h) t))
+  (assume ok (equal (kfo-state s h) t))
+  (cases
+    (case bad (show (equal (kfo-state (if bad nil s) h) t) :by (:open kfo-state)))
+    (case (not bad) (show (equal (kfo-state (if bad nil s) h) t) :by ok))))
+
+(proof kfo-step
+  (assume present ps old (kfo-wait used h))
+  (abbrev ?s (ksg-step xs c w ps used acc depth p) ?h (kfi-add xs c w used depth h)
+          ?g (equal (kfo-state ?s ?h) t))
+  (cases
+    (case (consp xs)
+      (assume ne (consp xs))
+      (abbrev ?name (car xs) ?n (kfi-arity ?name w) ?low (kfi-lower ?name c w depth)
+              ?code (kfi-body ?name c w depth) ?shape (kfi-shape ?name c w used depth)
+              ?row (list "fn" ?n (mv-nth 0 ?shape) (len ?code))
+              ?next (ksg-call (cdr xs) (mv-nth 2 ?low) w ps (mv-nth 1 ?shape)
+                              (kxs-rev ?code (cons ?row acc)) (cons ?name p))
+              ?out (kfi-record ?name ?n (mv-nth 0 ?shape) ?code h))
+      (have good (equal (kfo-wait (mv-nth 1 ?shape) ?out) t)
+            :by (:open kfi-shape :then kfo-record old))
+      (have pass (equal (kfo-state ?next ?out) t) :by (kfo-call present good))
+      (have guard (equal (kfo-state (if (and (not acc) (ksg-ne ?n 1)) nil ?next) ?out) t)
+            :by (kfo-refusal pass))
+      (show ?g :by (kfi-invocation ne kfi-add guard)))
+    (case (not (consp xs))
+      (have yes (equal (kfo-wait used h) t) :by (kfo-wait-true old))
+      (cases
+        (case (caddr (cdr c))
+          (show ?g :by (:open ksg-step kfi-add :then kfo-call yes present)))
+        (case (not (caddr (cdr c)))
+          (show ?g :by (:open ksg-step kfi-add :then kfo-image yes present)))))))

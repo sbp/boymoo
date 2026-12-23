@@ -1,0 +1,229 @@
+(in-package "ACL2")
+(termination kqp-check :measure (acl2-count xs) :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kqp-consp
+  (equal (kqp-returns (if c a b)) (if c (kqp-returns a) (kqp-returns b)))
+  (cases
+    (case c (show (equal (kqp-returns (if c a b)) (if c (kqp-returns a) (kqp-returns b))) :by (:open :then "equal-same")))
+    (case (not c) (show (equal (kqp-returns (if c a b)) (if c (kqp-returns a) (kqp-returns b))) :by (:open :then "equal-same")))))
+
+(lemma kqp-return
+  (equal (kqp-returns (kqa-return x)) t)
+  :by (:open kqp-returns kqa-return :then "consp-cons" :repeat))
+
+(lemma kqp-unary
+  (equal (kqp-returns (kqa-unary f x)) (kqp-returns (kqa-unary f nil)))
+  :by (:rewrite* kqa-unary kqp-consp kqp-return))
+
+(lemma kqp-binary
+  (equal (kqp-returns (kqa-two f x y)) (kqp-returns (kqa-two f nil nil)))
+  :by (:rewrite* kqa-two kqp-consp kqp-return))
+
+(lemma kqp-single
+  (equal (kqp-check '("consp" "characterp" "stringp" "symbolp" "integerp" "rationalp"
+               "numberp" "complexp" "neg" "recip" "numerator" "denominator"
+               "realpart" "imagpart" "car" "cdr" "charcode" "codechar"
+               "symbolname" "symbolpackage" "imports" "witness" "zp" "length")) t)
+  :by (:eval))
+
+(lemma kqp-double-a
+  (equal (kqp-check '("badatom" "equal" "lt" "add" "mul" "complex" "cons")) t) :by (:eval))
+
+(lemma kqp-double-b
+  (equal (kqp-check '("coerce" "intern" "ash" "xor" "char" "nth")) t) :by (:eval))
+
+(lemma kqp-triple (equal (kqp-listed "subseq") t) :by (:eval))
+
+(lemma kqp-member
+  (implies (and (kqp-check xs) (member-equal f xs)) (kqp-listed f))
+  (induct (len xs)
+    (case (not (consp xs))
+      (show (not (member-equal f xs))
+        :by (calc (not (member-equal f xs)) = (:open not member-equal endp atom :then :repeat) t)))
+    (case (consp xs)
+      (assume ih (implies (and (kqp-check (cdr xs)) (member-equal f (cdr xs))) (kqp-listed f))
+              all (kqp-check xs) in (member-equal f xs) ne (consp xs))
+      (have head (kqp-listed (car xs)) :by (all kqp-check ne))
+      (have tail (kqp-check (cdr xs)) :by (all kqp-check ne))
+      (cases
+        (case (equal f (car xs))
+          (assume same (equal f (car xs)))
+          (show (kqp-listed f) :by (same head)))
+        (case (not (equal f (car xs)))
+          (have live (not (endp xs)) :by (calc (not (endp xs)) = (:open endp atom not :then :repeat) t))
+          (have mem (member-equal f (cdr xs)) :by (in member-equal live))
+          (show (kqp-listed f) :by (ih tail mem)))))))
+
+(lemma kqp-prefix
+  (implies (and (kqp-check xs) (kqp-check ys))
+           (kqp-check (binary-append xs ys)))
+  (induct (len xs)
+    (case (not (consp xs))
+      (assume tail (kqp-check ys))
+      (have end (endp xs) :by (calc (endp xs) = (:open endp atom not :then :repeat) t))
+      (show (kqp-check (binary-append xs ys)) :by (tail end binary-append)))
+    (case (consp xs)
+      (assume ih (implies (and (kqp-check (cdr xs)) (kqp-check ys))
+                         (kqp-check (binary-append (cdr xs) ys)))
+              all (kqp-check xs) next (kqp-check ys) ne (consp xs))
+      (have yes (kqp-listed (car xs)) :by (all kqp-check ne))
+      (have tail (kqp-check (cdr xs)) :by (all kqp-check ne))
+      (have rest (kqp-check (binary-append (cdr xs) ys)) :by (ih tail next))
+      (have live (not (endp xs)) :by (calc (not (endp xs)) = (:open endp atom not :then :repeat) t))
+      (have eq (equal (kqp-check (binary-append xs ys)) (kqp-check (binary-append (cdr xs) ys)))
+        :by (:open binary-append kqp-check :then live yes car-cons cdr-cons "consp-cons"))
+      (show (kqp-check (binary-append xs ys)) :by (rest eq)))))
+
+(lemma kqp-true
+  (implies (equal x t) x)
+  (assume eq (equal x t))
+  (show x :by (sp-true eq)))
+
+(lemma kqp-double
+  (kqp-check '("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
+               "intern" "ash" "xor" "char" "nth"))
+  (abbrev ?a '("badatom" "equal" "lt" "add" "mul" "complex" "cons")
+          ?b '("coerce" "intern" "ash" "xor" "char" "nth")
+          ?c '("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
+               "intern" "ash" "xor" "char" "nth"))
+  (have a (kqp-check ?a) :by (kqp-true kqp-double-a))
+  (have b (kqp-check ?b) :by (kqp-true kqp-double-b))
+  (have all (kqp-check (binary-append ?a ?b)) :by (kqp-prefix a b))
+  (have eq (equal (binary-append ?a ?b) ?c) :by (:eval))
+  (show (kqp-check ?c) :by (eq all)))
+
+(lemma kqp-ready
+  (implies (kfa-opcount f) (kqp-listed f))
+  (assume ok (kfa-opcount f))
+  (abbrev ?one '("consp" "characterp" "stringp" "symbolp" "integerp" "rationalp"
+               "numberp" "complexp" "neg" "recip" "numerator" "denominator"
+               "realpart" "imagpart" "car" "cdr" "charcode" "codechar"
+               "symbolname" "symbolpackage" "imports" "witness" "zp" "length")
+          ?two '("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
+               "intern" "ash" "xor" "char" "nth"))
+  (cases
+    (case (member-equal f ?one)
+      (assume mem (member-equal f ?one))
+      (have all (kqp-check ?one) :by (kqp-true kqp-single))
+      (show (kqp-listed f) :by ((:instance kqp-member (xs ?one)) all mem)))
+    (case (not (member-equal f ?one))
+      (cases
+        (case (member-equal f ?two)
+          (assume mem (member-equal f ?two))
+          (show (kqp-listed f) :by ((:instance kqp-member (xs ?two)) kqp-double mem)))
+        (case (not (member-equal f ?two))
+          (cases
+            (case (equal f "subseq")
+              (assume eq (equal f "subseq"))
+              (show (kqp-listed f) :by (calc (kqp-listed f) = (eq kqp-triple) t)))
+            (case (not (equal f "subseq"))
+              (show (not (kfa-opcount f)) :by (calc (not (kfa-opcount f)) = (kfa-opcount not) t)))))))))
+
+(lemma kqp-number
+  (implies (kqp-listed f) (not (acl2-numberp f)))
+  (assume ok (kqp-listed f) bad (acl2-numberp f))
+  (show (not (kqp-listed f)) :by (calc (not (kqp-listed f)) = (kqp-listed not bad) t)))
+
+(lemma kqp-nil
+  (equal (kqp-returns nil) nil) :by (:eval))
+
+(lemma kqp-imports
+  (equal (kqp-returns (kqa-imports x p))
+         (if (stringp x) (if (kqa-open x p) t nil) t))
+  :by (:rewrite* kqa-imports kqp-consp kqp-return kqp-nil))
+
+(lemma kqp-witness
+  (equal (kqp-returns (kqa-witness x p))
+         (if (stringp x) (if (kqa-open x p) t nil) t))
+  :by (:rewrite* kqa-witness kqp-consp kqp-return kqp-nil))
+
+(lemma kqp-package
+  (equal (kqp-returns (kqa-package x p))
+         (if (symbolp x) (if (kqa-open (symbol-package-name x) p) t nil) t))
+  :by (:rewrite* kqa-package kqp-consp kqp-return kqp-nil))
+
+(lemma kqp-answer
+  (implies (kqp-listed f)
+           (equal (kqp-returns (kqa-answer (cons f xs) p))
+                  (kqp-returns (kqa-op f xs p))))
+  (assume ok (kqp-listed f))
+  (have op (klg-op f) :by (ok kqp-listed))
+  (have prim (not (acl2-numberp f)) :by (kqp-number ok))
+  (cases
+    (case (consp (kqa-op f xs p))
+      (show (equal (kqp-returns (kqa-answer (cons f xs) p))
+                   (kqp-returns (kqa-op f xs p)))
+        :by (:open kqp-returns kqa-answer kqa-return kqa-allowed not
+             :then op prim car-cons cdr-cons "consp-cons" :repeat)))
+    (case (not (consp (kqa-op f xs p)))
+      (show (equal (kqp-returns (kqa-answer (cons f xs) p))
+                   (kqp-returns (kqa-op f xs p)))
+        :by (:open kqp-returns kqa-answer kqa-return kqa-allowed not
+             :then op prim car-cons cdr-cons "consp-cons" :repeat)))))
+
+(lemma kqp-one
+  (implies (and (kqp-listed f) (equal (kfa-opcount f) 1))
+           (equal (kqp-returns (kqa-one f x p)) (kqp-access f x p)))
+  (assume ok (kqp-listed f) one (equal (kfa-opcount f) 1))
+  (have op (klg-op f) :by (ok kqp-listed))
+  (have prim (not (acl2-numberp f)) :by (kqp-number ok))
+  (cases
+    (case (equal f "imports")
+      (show (equal (kqp-returns (kqa-one f x p)) (kqp-access f x p))
+            :by (:open kqa-one kqp-access :then one kqp-imports :repeat)))
+    (case (not (equal f "imports"))
+      (cases
+        (case (equal f "witness")
+          (show (equal (kqp-returns (kqa-one f x p)) (kqp-access f x p))
+                :by (:open kqa-one kqp-access :then one kqp-witness :repeat)))
+        (case (not (equal f "witness"))
+          (cases
+            (case (equal f "symbolpackage")
+              (show (equal (kqp-returns (kqa-one f x p)) (kqp-access f x p))
+                    :by (:open kqa-one kqp-access :then one kqp-package :repeat)))
+            (case (not (equal f "symbolpackage"))
+              (have check (equal (kqp-listed f) (kqp-returns (kqa-unary f nil))) :by (op prim one kqp-listed))
+              (have fixed (kqp-returns (kqa-unary f nil)) :by (ok check))
+              (have success (consp (kqa-unary f nil)) :by (fixed kqp-returns))
+              (have yes (equal (kqp-returns (kqa-unary f nil)) t) :by (success kqp-returns))
+              (show (equal (kqp-returns (kqa-one f x p)) (kqp-access f x p))
+                    :by (:open kqa-one kqp-access :then one kqp-unary yes)))))))))
+
+(proof kqp-domain
+  (assume named (kfa-opcount f))
+  (abbrev ?n (kfa-opcount f) ?xs (kqp-args ?n x y z)
+          ?a (kqp-returns (kqa-answer (cons f ?xs) p))
+          ?b (kqp-returns (kqa-op f ?xs p)) ?want (kqp-access f x p))
+  (have ok (kqp-listed f) :by (kqp-ready named))
+  (have op (klg-op f) :by (ok kqp-listed))
+  (have prim (not (acl2-numberp f)) :by (kqp-number ok))
+  (have read (equal ?a ?b) :by (kqp-answer ok))
+  (cases
+    (case (equal ?n 1)
+      (assume one (equal ?n 1))
+      (have law (equal (kqp-returns (kqa-one f x p)) ?want) :by (kqp-one ok one))
+      (calc ?a = read ?b
+            = (:open kqa-op kqp-args :then one car-cons cdr-cons "consp-cons" :repeat)
+              (kqp-returns (kqa-one f x p))
+            = law ?want))
+    (case (not (equal ?n 1))
+      (cases
+        (case (equal ?n 2)
+          (assume two (equal ?n 2))
+          (have check (equal (kqp-listed f) (kqp-returns (kqa-two f nil nil))) :by (op prim two kqp-listed))
+          (have fixed (kqp-returns (kqa-two f nil nil)) :by (ok check))
+          (have success (consp (kqa-two f nil nil)) :by (fixed kqp-returns))
+          (have yes (equal (kqp-returns (kqa-two f nil nil)) t) :by (success kqp-returns))
+          (calc ?a = read ?b
+                = (:open kqa-op kqp-args :then two car-cons cdr-cons "consp-cons" :repeat)
+                  (kqp-returns (kqa-two f x y))
+                = kqp-binary (kqp-returns (kqa-two f nil nil))
+                = yes t
+                = kqp-access ?want))
+        (case (not (equal ?n 2))
+          (have check (equal (kqp-listed f) (equal f "subseq")) :by (op prim kqp-listed))
+          (have triple (equal f "subseq") :by (ok check))
+          (calc ?a = read ?b
+                = (:open kqa-op kqp-args kqp-returns kqa-return
+                   :then triple car-cons cdr-cons "consp-cons" :repeat) t
+                = kqp-access ?want))))))

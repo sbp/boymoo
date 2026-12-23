@@ -1,0 +1,15 @@
+(in-package "ACL2")
+
+(defthm KRX-CALL-FIT
+  (IMPLIES
+   (IF (KRX-FIT (QUOTE T) A (CAR P) S)
+       (IF (KLV-LEGAL X W P (QUOTE NIL))
+           (IF (KFR-CALL (KC-TARGET (CAR X) (CDR W)) W (CDR P) U)
+               (KCV-MATCH (QUOTE NIL) (QUOTE 0) S)
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KRX-FIT (QUOTE NIL)
+            (KRX-RESOLVE (KC-TARGET (CAR X) (CDR W)) A W U)
+            (CAR (KLN-TARGET X W P)) S))
+  KEYWORD::RULE-CLASSES NIL)

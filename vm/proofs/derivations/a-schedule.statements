@@ -1,0 +1,53 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; The schedules use direct evaluation. The primitive table plays
+; no role in the order of completed calls or the chosen child.
+(defun KJD-KEYS (D S R P L)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (KJD-KEYS (CDR D) (KQA-SECOND (CDR D) S R P) R P
+                    (KJD-KEYS (CDR D) (KUE-LEFT S) R P L))
+        (IF (KUE-USER S R)
+            (KUE-ADD (CDR S) (KJD-KEYS (CDR D) (KRX-ENTER S R) R P L))
+          L))
+    L))
+
+(defun KJD-BEFORE (D S R P L)
+  (IF (CONSP (KQA-FIRST D S R P))
+      (KJD-KEYS D (KUE-LEFT S) R P L)
+    L))
+
+(defun KJD-DONE (D S R P L)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (KJD-DONE (CDR D) (KQA-CHILD (CDR D) S R P) R P
+                    (KJD-BEFORE (CDR D) S R P L))
+        (IF (KUE-USER S R)
+            (KJD-DONE (CDR D) (KRX-ENTER S R) R P L)
+          L))
+    L))
+
+(defun KJD-WALK (D S R P L)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT S)
+          (CONS
+           (KJD-WALK (CDR D) (KUE-LEFT S) R P L)
+           (KJD-WALK (CDR D) (KQA-SECOND (CDR D) S R P) R P
+                     (KJD-KEYS (CDR D) (KUE-LEFT S) R P L)))
+        (IF (KUE-USER S R)
+            (KJD-WALK (CDR D) (KRX-ENTER S R) R P L)
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KJD-ORDER
+  (IMPLIES
+   (IF (KQA-ENOUGH D S R P Q) (CONSP (KQA-EVAL D S R P)) (QUOTE NIL))
+   (EQUAL (KRX-KEYS D S R Q L) (KJD-KEYS D S R P L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJD-PREFIX
+  (IMPLIES
+   (KQA-ENOUGH D S R P Q)
+   (EQUAL (KRX-DONE D S R Q L) (KJD-DONE D S R P L)))
+  KEYWORD::RULE-CLASSES NIL)

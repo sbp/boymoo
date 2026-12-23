@@ -1,0 +1,24 @@
+(in-package "ACL2")
+
+(termination kct-within :measure (acl2-count v)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kct-steps :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kct-arity-table
+  (show (equal (kc-arity f defs)
+               (if (assoc-equal f (kct-prims)) (cdr (assoc-equal f (kct-prims)))
+                 (if (kc-known f defs) (len (car (kc-known f defs))) nil)))
+    :by (:open kc-arity kct-prims)))
+
+(proof kct-known-table
+  (show (equal (kc-known f defs)
+               (if (assoc-equal f (kct-instructions)) (cdr (assoc-equal f (kct-instructions))) (kc-get f defs)))
+    :by (:open kc-known kct-instructions)))
+
+(proof kct-op-table
+  (show (equal (kc-op f) (cdr (assoc-equal f (kct-ops)))) :by (:open kc-op kct-ops)))
+
+(termination kcf-data :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))

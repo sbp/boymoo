@@ -1,0 +1,154 @@
+# The procedures of the runtime that only WebAssembly has.
+
+# The short way of arithmetic for two integers of one or two limbs. Each
+# is held in three words in twos complement: x in a, b and c, y in d, e
+# and f. Anything else goes to arithmetic as it came. An unsigned
+# comparison is a signed one of two words with their highest bits turned.
+proc small op, x, y
+    t = 1 << 63
+    v = y
+    i = 2
+    a = 0
+    b = 0
+    c = 0
+    while i
+        i = i - 1
+        d = a
+        e = b
+        f = c
+        if v & 1
+            c = -(v < 0)
+            a = (v >> 1) | (v & t)
+            b = c
+        else
+            if (v & 7) | (v <= 8)
+                return arithmetic(op, x, y)
+            end
+            h = word(v) - 270
+            if h & -265
+                return arithmetic(op, x, y)
+            end
+            c = -((h >> 3) & 1)
+            a = (word(v + 8) ^ c) - c
+            b = 0
+            if h > 255
+                b = word(v + 16)
+            end
+            b = (b ^ c) + ((a == 0) & c)
+        end
+        v = x
+    end
+    # Leave the result in a, b and c and its sign, 0 or -1, in h.
+    h = 0
+    if op <= 2
+        # y + x, or y - x as y + ~x + 1.
+        v = 1 - op
+        a = (a ^ v) + d
+        k = (a ^ t) < (d ^ t)
+        a = a - v
+        k = k + ((a == 0) & v)
+        b = (b ^ v) + e
+        h = (b ^ t) < (e ^ t)
+        b = b + k
+        h = h + ((b ^ t) < (k ^ t))
+        c = (c ^ v) + f + h
+        h = -(c < 0)
+    else
+        if op == 7
+            a = a ^ d
+            b = b ^ e
+            c = c ^ f
+            h = c
+        else
+            if op == 8
+                if c == f
+                    c = b ^ t
+                    f = e ^ t
+                    if b == e
+                        c = a ^ t
+                        f = d ^ t
+                    end
+                end
+                return (c < f) << 3
+            end
+            if op == 6
+                if ((y & 1) == 0) | (d > 64) | (d < -127)
+                    return arithmetic(op, x, y)
+                end
+                # Shift the words a, k, b and c to the right by less than
+                # 64 bits. A shift to the left has a zero word below.
+                h = c
+                k = a
+                a = 0
+                if d <= 0
+                    a = k
+                    k = b
+                    b = c
+                    if d <= -64
+                        a = k
+                        k = c
+                    end
+                end
+                d = (-d) & 63
+                e = 63 - d
+                a = (a >> d) | ((k + k) << e)
+                k = (k >> d) | ((b + b) << e)
+                c = (b >> d) | ((c + c) << e)
+                b = k
+            else
+                # The product of two numbers of one limb, from halves. A
+                # negative number is its lowest word less 2^64.
+                if (op != 3) | (b != c) | (e != f) | (c & (a == 0))
+                    return arithmetic(op, x, y)
+                end
+                i = (c & d) + (f & a)
+                b = a >> 32
+                a = a & mask
+                e = d >> 32
+                d = d & mask
+                k = a * d
+                v = b * d + (k >> 32)
+                d = a * e + (v & mask)
+                b = b * e + (v >> 32) + (d >> 32) - i
+                a = (d << 32) | (k & mask)
+                h = (c ^ f) & -((a | b) != 0)
+                c = h
+            end
+        end
+    end
+    # Make the magnitude, then a small integer or a box.
+    a = (a ^ h) - h
+    b = (b ^ h) + ((a == 0) & h)
+    c = (c ^ h) + (((a | b) == 0) & h)
+    if ((b | c) == 0) & (((a + h) >> 62) == 0)
+        return 1 + 2 * ((a ^ h) - h)
+    end
+    p = free
+    if p + 32 > ceiling
+        return arithmetic(op, x, y)
+    end
+    k = ((b | c) != 0) + (c != 0)
+    store p, 270 + (k << 8) - 8 * h
+    store p + 8, a
+    store p + 16, b
+    store p + 24, c
+    free = p + 16 + 8 * k
+    return p
+end
+
+# Generated code comes here with the operands of arithmetic or of a test
+# of equality that it cannot do itself, and with the row of the operation.
+# This takes no sample: what is in use only grows until the next one in
+# the same frame. A collection is left to slow.
+proc enter row, x, y
+    op = word(row + 8)
+    if op == equal
+        x = boolean(same(x, y))
+    else
+        x = small(op, x, y)
+    end
+    store frame + 8 * word(row + 16), x
+    if free >= threshold
+        done = slow(row + 1)
+    end
+end

@@ -1,0 +1,124 @@
+(in-package "ACL2")
+
+(lemma klv-operand
+  (equal (klc-s (klv-project mode (klw-pack m r c))) (klc-s r))
+  :by (klv-project klc-s-result klw-slot))
+
+(lemma klv-instructions
+  (equal (klc-c (klv-project mode (klw-pack m r c))) (klc-c r))
+  :by (klv-project klc-c-result klw-rows))
+
+(lemma klv-run
+  (equal (klc-run (klv-project mode (klw-pack m r c)) pc b o)
+         (klc-run r pc b o))
+  :by (klc-run klv-instructions))
+
+(lemma klv-result
+  (equal (klc-good m tail (klv-project mode (klw-pack m r c)) h pc b o a)
+         (klc-good m tail r h pc b o a))
+  :by (:open klc-good klc-live klc-read klc-out klc-end
+       :then klv-run klv-operand klv-instructions :repeat))
+
+(lemma klv-convert
+  (implies (klc-good m tail (klg-gen m (car p) n h tail pc) h pc b o a)
+           (klc-good m tail (klv-project mode (kln-expect m p n h tail pc)) h pc b o a))
+  (assume actual (klc-good m tail (klg-gen m (car p) n h tail pc) h pc b o a))
+  (abbrev ?g (klc-good m tail (klv-project mode (kln-expect m p n h tail pc)) h pc b o a)
+          ?q (klc-good m tail (klg-gen m (car p) n h tail pc) h pc b o a))
+  (have eq (equal ?g ?q)
+    :by (calc ?g = kln-expect
+              (klc-good m tail (klv-project mode (klw-pack m (klg-gen m (car p) n h tail pc) (cdr p)))
+                        h pc b o a)
+              = klv-result ?q))
+  (show ?g :by ((:instance kdf-equal (x ?g) (y ?q)) eq actual)))
+
+(proof klv-execute
+  (assume fit (klv-fit d m x e h tail w c pc n) ready (klt-ready n h pc o))
+  (abbrev ?s (ksc-run d m x e h tail w c pc) ?p (kln-plan d m x w c)
+          ?g (klc-good (if m t nil) (if m nil tail) (klv-project m ?s) h pc b o
+                       (kue-check (if m t nil) (car ?p) (klr-env n b) o)))
+  (have result (equal ?s (klv-output d m x h tail w c pc n)) :by (klv-correspond fit))
+  (cases
+    (case m
+      (abbrev ?r (klg-gen t (car ?p) n h nil pc)
+              ?a (kue-check t (car ?p) (klr-env n b) o)
+              ?q (klc-good t nil (klv-project m (kln-expect t ?p n h nil pc)) h pc b o ?a))
+      (have actual (klc-good (if t t nil) (if t nil nil) ?r h pc b o
+                             (kue-check (if t t nil) (car ?p) (klr-env n b) o))
+        :by ((:instance klg-correct (m t) (x (car ?p)) (n n) (h h) (tail nil)
+                        (pc pc) (b b) (o o)) ready))
+      (have basic (klc-good t nil ?r h pc b o ?a) :by actual)
+      (have yes ?q :by (klv-convert basic))
+      (have eq (equal ?g ?q)
+        :by (calc ?g = result
+                  (klc-good (if m t nil) (if m nil tail)
+                            (klv-project m (klv-output d m x h tail w c pc n)) h pc b o
+                            (kue-check (if m t nil) (car ?p) (klr-env n b) o))
+                  = klv-output ?q))
+      (show ?g :by ((:instance kdf-equal (x ?g) (y ?q)) eq yes)))
+    (case (not m)
+      (abbrev ?r (klg-gen nil (car ?p) n h tail pc)
+              ?a (kue-check nil (car ?p) (klr-env n b) o)
+              ?q (klc-good nil tail (klv-project m (kln-expect nil ?p n h tail pc)) h pc b o ?a))
+      (have actual (klc-good (if nil t nil) (if nil nil tail) ?r h pc b o
+                             (kue-check (if nil t nil) (car ?p) (klr-env n b) o))
+        :by ((:instance klg-correct (m nil) (x (car ?p)) (n n) (h h) (tail tail)
+                        (pc pc) (b b) (o o)) ready))
+      (have basic (klc-good nil tail ?r h pc b o ?a) :by actual)
+      (have yes ?q :by (klv-convert basic))
+      (have eq (equal ?g ?q)
+        :by (calc ?g = result
+                  (klc-good (if m t nil) (if m nil tail)
+                            (klv-project m (klv-output d m x h tail w c pc n)) h pc b o
+                            (kue-check (if m t nil) (car ?p) (klr-env n b) o))
+                  = klv-output ?q))
+      (show ?g :by ((:instance kdf-equal (x ?g) (y ?q)) eq yes)))))
+
+(lemma klv-halt
+  (implies (klc-good nil t (klv-project nil r) h pc b o (kue-check nil x e o))
+           (equal (kli-scan (mv-nth 1 r) pc (kli-go pc b) o)
+                  (kli-halt (kue-check nil x e o))))
+  (assume ok (klc-good nil t (klv-project nil r) h pc b o (kue-check nil x e o)))
+  (abbrev ?s (klv-project nil r) ?a (kue-check nil x e o)
+          ?g (equal (kli-scan (mv-nth 1 r) pc (kli-go pc b) o) (kli-halt ?a)))
+  (have eq (equal (klc-run ?s pc b o) (kli-scan (mv-nth 1 r) pc (kli-go pc b) o))
+    :by (klc-run klv-project klc-c-result))
+  (cases
+    (case (kud-source nil x e o)
+      (have stop (equal (klc-run ?s pc b o) (kli-halt nil)) :by (ok klc-good kue-check))
+      (show ?g :by (calc (kli-scan (mv-nth 1 r) pc (kli-go pc b) o)
+                         = eq (klc-run ?s pc b o) = stop (kli-halt nil) = kue-check (kli-halt ?a))))
+    (case (not (kud-source nil x e o))
+      (have stop (equal (klc-run ?s pc b o) (kli-halt (cons t (kdf-direct nil x e o))))
+        :by (ok klc-good kue-check "consp-cons" cdr-cons))
+      (show ?g :by (calc (kli-scan (mv-nth 1 r) pc (kli-go pc b) o)
+                         = eq (klc-run ?s pc b o) = stop (kli-halt (cons t (kdf-direct nil x e o)))
+                         = kue-check (kli-halt ?a))))))
+
+(proof klv-return
+  (assume fit (klv-fit d nil x e h t w c pc n) ready (klt-ready n h pc o))
+  (abbrev ?r (ksc-run d nil x e h t w c pc) ?x (car (kln-plan d nil x w c))
+          ?a (kue-check nil ?x (klr-env n b) o))
+  (have actual (klc-good (if nil t nil) (if nil nil t) (klv-project nil ?r) h pc b o
+                         (kue-check (if nil t nil) ?x (klr-env n b) o))
+    :by ((:instance klv-execute (m nil) (tail t)) fit ready))
+  (have ok (klc-good nil t (klv-project nil ?r) h pc b o ?a) :by actual)
+  (show (equal (kli-scan (mv-nth 1 ?r) pc (kli-go pc b) o) (kli-halt ?a))
+    :by ((:instance klv-halt (h h)) ok)))
+
+(proof klv-context
+  (assume fit (klv-fit d m x e h tail w c pc n))
+  (abbrev ?r (ksc-run d m x e h tail w c pc) ?p (kln-plan d m x w c)
+          ?g (equal (mv-nth (if m 3 2) ?r) (cdr ?p)))
+  (have result (equal ?r (klv-output d m x h tail w c pc n)) :by (klv-correspond fit))
+  (cases
+    (case m
+      (calc (mv-nth (if m 3 2) ?r)
+            = result (mv-nth 3 (klv-output d m x h tail w c pc n))
+            = klv-output (mv-nth 3 (kln-expect t ?p n h nil pc))
+            = (kln-expect klw-after) (cdr ?p)))
+    (case (not m)
+      (calc (mv-nth (if m 3 2) ?r)
+            = result (mv-nth 2 (klv-output d m x h tail w c pc n))
+            = klv-output (mv-nth 2 (kln-expect nil ?p n h tail pc))
+            = klv-carry (cdr ?p)))))

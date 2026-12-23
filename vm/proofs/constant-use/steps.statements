@@ -1,0 +1,67 @@
+(in-package "ACL2")
+
+; The scheduler carries the working pool in a context. Its final
+; state stores the pool in the image arguments.
+(defun KCP-NOW (S)
+  (IF (CONSP (CAR S)) (CDR (CAR S))
+    (CONS (CAR (CDR (CDR (CDR (CDR S))))) (QUOTE NIL))))
+
+(defun KCP-DONE (NAME C W DEPTH)
+  (CDR (KLN-PLAN DEPTH (QUOTE NIL) (CDR (KFI-DEF NAME W)) W C)))
+
+(defun KCP-CALL (NAME C W DEPTH R)
+  (KCP-LEGAL DEPTH (QUOTE NIL) (CDR (KFI-DEF NAME W))
+             (KC-FORMALS (CAR (KFI-DEF NAME W)) (QUOTE 0))
+             (KFI-ARITY NAME W) (QUOTE T) W C (QUOTE 0)
+             (KCP-NAMES (KC-FORMALS (CAR (KFI-DEF NAME W)) (QUOTE 0)) R)))
+
+; The local check uses the pool at the end of one expression.
+; The image check uses the pool after all package rows.
+(defun KCP-DEF (NAME C W DEPTH V R)
+  (IF (KCP-FORMALS (CAR (KFI-DEF NAME W)))
+      (IF (KCP-INPUT DEPTH (QUOTE NIL) (CDR (KFI-DEF NAME W)))
+          (IF (KCP-CALL NAME C W DEPTH (KCP-POOL (KCP-DONE NAME C W DEPTH) V))
+              (KCP-CALL NAME C W DEPTH R)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCP-STEP (S DEPTH V R)
+  (IF (CONSP (CAR S))
+      (IF (CONSP (CAR (CAR S)))
+          (KCP-DEF (CAR (CAR (CAR S))) (CDR (CAR S)) (CAR (CDR (CDR S))) DEPTH V R)
+        (QUOTE T))
+    (QUOTE T)))
+
+(defun KCP-OUT (S DEPTH)
+  (IF (CONSP (CAR S))
+      (IF (CONSP (CAR (CAR S)))
+          (KCP-DONE (CAR (CAR (CAR S))) (CDR (CAR S)) (CAR (CDR (CDR S))) DEPTH)
+        (KCP-NOW S))
+    (KCP-NOW S)))
+
+(defthm KCP-LOWER
+  (IMPLIES
+    (IF (KCV-GOOD (CAR C) V) (KCP-DEF NAME C W DEPTH V R) (QUOTE NIL))
+    (EQUAL (MV-NTH (QUOTE 2) (KFI-LOWER NAME C W DEPTH)) (KCP-DONE NAME C W DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-ARRIVE
+  (IMPLIES
+    (IF (KCV-GOOD (CAR (KCP-NOW S)) V)
+        (IF (KCP-STEP S DEPTH V R)
+            (KSG-ADVANCE S DEPTH)
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (CAR (KCP-NOW (KSG-ADVANCE S DEPTH))) (CAR (KCP-OUT S DEPTH))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-MOVE
+  (IMPLIES
+    (IF (KCV-GOOD (CAR (KCP-NOW S)) V)
+        (IF (KCP-STEP S DEPTH V R)
+            (KSG-ADVANCE S DEPTH)
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCP-ADVANCE (KCP-NOW S) (KCP-NOW (KSG-ADVANCE S DEPTH)) V))
+  KEYWORD::RULE-CLASSES NIL)

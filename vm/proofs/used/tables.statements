@@ -1,0 +1,37 @@
+(in-package "ACL2")
+
+; KCT-TABLES compares the argument counts in the check with the operand
+; counts of the instructions.
+
+; KCT-OPCOUNT counts the operands of OP. The compiler implements "atom" and
+; "not" with other instructions. Each takes one operand.
+(defun KCT-OPCOUNT (OP) (IF (KCU-UNARY OP) (QUOTE 1) (KFA-OPCOUNT OP)))
+
+; KCT-AGREE requires a known operand count for OP. It compares that count
+; with the arity of the primitive F or the number of formal parameters in
+; the library definition of F.
+(defun KCT-AGREE (F OP)
+  (IF (KCT-OPCOUNT OP)
+      (IF (ASSOC-EQUAL F (KCT-PRIMS))
+          (EQUAL (CDR (ASSOC-EQUAL F (KCT-PRIMS))) (KCT-OPCOUNT OP))
+        (IF (CDR (ASSOC-EQUAL F (KCT-INSTRUCTIONS)))
+            (EQUAL (LEN (CAR (CDR (ASSOC-EQUAL F (KCT-INSTRUCTIONS))))) (KCT-OPCOUNT OP))
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defun KCT-AGREES (XS)
+  (IF (CONSP XS)
+      (IF (KCT-AGREE (CAR (CAR XS)) (CDR (CAR XS))) (KCT-AGREES (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCT-TABLES (KCT-AGREES (KCT-OPS)) KEYWORD::RULE-CLASSES NIL)
+
+; Every primitive but IF has an instruction.
+(defun KCT-KNOWN (XS)
+  (IF (CONSP XS)
+      (IF (IF (EQUAL (CAR (CAR XS)) (QUOTE "COMMON-LISP::IF")) (QUOTE T) (KC-OP (CAR (CAR XS))))
+          (KCT-KNOWN (CDR XS))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCT-PRIMS-KNOWN (KCT-KNOWN (KCT-PRIMS)) KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,133 @@
+(in-package "ACL2")
+
+(termination ka-peak
+  :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ka-sampled
+  :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ka-schedule
+  :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ka-neg-type
+  (acl2-numberp (- x))
+  :by (:instance closure (y 0)))
+
+(lemma ka-sum
+  (equal (+ (+ x (- y)) (+ y (- z))) (+ x (- z)))
+  (have num (acl2-numberp (- z)) :by ka-neg-type)
+  (calc (+ (+ x (- y)) (+ y (- z)))
+        = associativity-of-+ (+ x (+ (- y) (+ y (- z))))
+        = associativity-of-+ (+ x (+ (+ (- y) y) (- z)))
+        = commutativity-of-+ (+ x (+ (+ y (- y)) (- z)))
+        = inverse-of-+ (+ x (+ 0 (- z)))
+        = unicity-of-0 (+ x (fix (- z)))
+        = (fix num) (+ x (- z))))
+
+(lemma ka-zero-left
+  (implies (acl2-numberp x) (equal (+ 0 x) x))
+  (assume n (acl2-numberp x))
+  (calc (+ 0 x) = unicity-of-0 (fix x) = (fix n) x))
+
+(lemma ka-flip
+  (equal (- (+ x (- y))) (+ y (- x)))
+  (abbrev ?d (+ x (- y)) ?s (+ y (- x)))
+  (have neg (acl2-numberp (- ?d)) :by ka-neg-type)
+  (have sum (acl2-numberp ?s) :by closure)
+  (have cancel (equal (+ ?s ?d) 0) :by (ka-sum inverse-of-+))
+  (calc (- ?d)
+        = (ka-zero-left neg) (+ 0 (- ?d))
+        = cancel (+ (+ ?s ?d) (- ?d))
+        = associativity-of-+ (+ ?s (+ ?d (- ?d)))
+        = inverse-of-+ (+ ?s 0)
+        = commutativity-of-+ (+ 0 ?s)
+        = (ka-zero-left sum) ?s))
+
+(lemma ka-order
+  (equal (< 0 (+ y (- x))) (< x y))
+  (have num (acl2-numberp (+ x (- y))) :by closure)
+  (calc (< 0 (+ y (- x)))
+        = <-on-others (< (+ 0 (- (+ y (- x)))) 0)
+        = ka-flip (< (+ 0 (+ x (- y))) 0)
+        = (ka-zero-left num) (< (+ x (- y)) 0)
+        = <-on-others (< x y)))
+
+(lemma ka-positive
+  (implies (and (< 0 x) (< 0 y)) (< 0 (+ x y)))
+  :by (:prop positive))
+
+(lemma ka-transitive
+  (implies (and (< x y) (< y z)) (< x z))
+  (assume xy (< x y))
+  (assume yz (< y z))
+  (have u (< 0 (+ y (- x))) :by (xy ka-order))
+  (have v (< 0 (+ z (- y))) :by (yz ka-order))
+  (have w (< 0 (+ (+ z (- y)) (+ y (- x)))) :by (ka-positive v u))
+  (hence (< 0 (+ z (- x))) :by ka-sum)
+  (thus (< x z) :by ka-order))
+
+(lemma ka-irreflexive
+  (not (< x x))
+  (have e (equal (< x x) (< 0 0)) :by (<-on-others inverse-of-+))
+  (show (not (< x x)) :by (e zero)))
+
+(lemma ka-high-bound
+  (not (< (ka-high x y) x))
+  (cases
+    (case (< y x) (show (not (< (ka-high x y) x)) :by (ka-high ka-irreflexive)))
+    (case (not (< y x))
+      (assume bound (not (< y x)))
+      (show (not (< (ka-high x y) x)) :by (ka-high bound)))))
+
+(lemma ka-bound
+  (not (< (ka-peak x rows) x))
+  (cases
+    (case (consp rows)
+      (have h (not (< (ka-high x (ka-peak (cdr (car rows)) (cdr rows))) x))
+            :by ka-high-bound)
+      (show (not (< (ka-peak x rows) x)) :by (ka-peak h)))
+    (case (not (consp rows))
+      (show (not (< (ka-peak x rows) x)) :by (ka-peak ka-irreflexive)))))
+
+(lemma ka-skip
+  (implies (and (ka-ok x row) (not (car row)))
+           (equal (ka-high x (ka-peak (cdr row) rows)) (ka-peak (cdr row) rows)))
+  (assume ok (ka-ok x row))
+  (assume skip (not (car row)))
+  (abbrev ?p (ka-peak (cdr row) rows))
+  (have up (not (< ?p (cdr row))) :by ka-bound)
+  (cases
+    (case (equal x (cdr row))
+      (assume eq (equal x (cdr row)))
+      (calc (ka-high x ?p) = eq (ka-high (cdr row) ?p) = (ka-high up) ?p))
+    (case (not (equal x (cdr row)))
+      (have growth (< x (cdr row)) :by (ok ka-ok))
+      (have no-drop (not (< ?p x))
+            :by (:prop up growth (:instance ka-transitive (x ?p) (y x) (z (cdr row)))))
+      (show (equal (ka-high x ?p) ?p) :by (ka-high no-drop)))))
+
+(proof ka-sample-exact
+  (induct (ka-peak x rows) :measure (acl2-count rows)
+    (case (not (consp rows))
+      (assume ok (ka-schedule x rows))
+      (show (equal (ka-sampled x rows) (ka-peak x rows)) :by (ka-sampled ka-peak)))
+    (case (consp rows)
+      (assume ih (implies (ka-schedule (cdr (car rows)) (cdr rows))
+                          (equal (ka-sampled (cdr (car rows)) (cdr rows))
+                                 (ka-peak (cdr (car rows)) (cdr rows)))))
+      (abbrev ?r (car rows) ?y (cdr (car rows)) ?rs (cdr rows))
+      (assume ok (ka-schedule x rows))
+      (have first (ka-ok x ?r) :by (ok ka-schedule))
+      (have rest (ka-schedule ?y ?rs) :by (ok ka-schedule))
+      (have eq (equal (ka-sampled ?y ?rs) (ka-peak ?y ?rs)) :by (ih rest))
+      (cases
+        (case (car ?r)
+          (show (equal (ka-sampled x rows) (ka-peak x rows))
+                :by (ka-sampled ka-peak eq)))
+        (case (not (car ?r))
+          (calc (ka-sampled x rows)
+                = ka-sampled (ka-sampled ?y ?rs)
+                = eq (ka-peak ?y ?rs)
+                = (ka-skip first) (ka-high x (ka-peak ?y ?rs))
+                = ka-peak (ka-peak x rows)))))))

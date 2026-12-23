@@ -1,0 +1,700 @@
+(in-package "ACL2")
+
+; The proofs about terms use the following facts about list membership,
+; lengths and the shapes of expressions.
+
+
+
+(lemma kct-member-none
+  (implies (not (consp v)) (equal (member-equal x v) nil))
+  (assume no (not (consp v)))
+  (show (equal (member-equal x v) nil) :by (:open endp atom not :then member-equal :repeat)))
+
+(lemma kct-member-open
+  (implies (consp v)
+           (equal (member-equal x v) (if (equal x (car v)) v (member-equal x (cdr v)))))
+  (assume yes (consp v))
+  (calc (member-equal x v)
+    = member-equal (if (endp v) nil (if (equal x (car v)) v (member-equal x (cdr v))))
+    = (:open endp atom not) (if (equal x (car v)) v (member-equal x (cdr v)))))
+
+(lemma kct-endp-some
+  (implies (not (endp x)) (consp x))
+  (assume no (not (endp x)))
+  (cases
+    (case (consp x) (show (consp x) :by (:prop)))
+    (case (not (consp x))
+      (have e (equal (endp x) t) :by (:open endp atom not))
+      (have yes (endp x) :by (calc (endp x) = e t))
+      (show (consp x) :by (:prop no yes)))))
+
+(lemma kct-endp-none
+  (implies (endp x) (not (consp x)))
+  (assume yes (endp x) full (consp x))
+  (have e (equal (endp x) nil) :by (:open endp atom not :then full))
+  (have no (not (endp x)) :by (calc (not (endp x)) = e (not nil) = (:eval) t))
+  (show (not (consp x)) :by (:prop no yes)))
+
+(lemma kct-append-none
+  (implies (not (consp v)) (equal (binary-append v u) u))
+  (assume no (not (consp v)))
+  (show (equal (binary-append v u) u) :by (:open endp atom not :then binary-append :repeat)))
+
+(lemma kct-append-open
+  (implies (consp v)
+           (equal (binary-append v u) (cons (car v) (binary-append (cdr v) u))))
+  (assume yes (consp v))
+  (calc (binary-append v u)
+    = binary-append (if (endp v) u (cons (car v) (binary-append (cdr v) u)))
+    = (:open endp atom not) (cons (car v) (binary-append (cdr v) u))))
+
+
+(lemma kct-len-number
+  (acl2-numberp (len x))
+  (have int (integerp (len x)) :by kse-length)
+  (have rat (rationalp (len x)) :by (integer-implies-rational int))
+  (show (acl2-numberp (len x)) :by ("rationalp-acl2-numberp" rat)))
+
+(lemma kct-less-one
+  (implies (acl2-numberp a) (equal (+ -1 (+ 1 a)) a))
+  (assume num (acl2-numberp a))
+  (calc (+ -1 (+ 1 a))
+    = associativity-of-+ (+ (+ -1 1) a)
+    = (:eval) (+ 0 a)
+    = unicity-of-0 (fix a)
+    = (fix num) a))
+
+(lemma kct-len-rest
+  (implies (consp x) (equal (len (cdr x)) (+ -1 (len x))))
+  (assume full (consp x))
+  (have num (acl2-numberp (len (cdr x))) :by kct-len-number)
+  (have open (equal (len x) (+ 1 (len (cdr x)))) :by len)
+  (calc (len (cdr x))
+    = (kct-less-one num) (+ -1 (+ 1 (len (cdr x))))
+    = open (+ -1 (len x))))
+
+(lemma kct-len-none
+  (implies (not (consp x)) (equal (len x) 0))
+  (assume empty (not (consp x)))
+  (show (equal (len x) 0) :by len))
+
+(lemma kct-len-some
+  (implies (equal (len x) 0) (not (consp x)))
+  (assume zero-len (equal (len x) 0) full (consp x))
+  (have less (equal (len (cdr x)) -1)
+    :by (calc (len (cdr x)) = (kct-len-rest full) (+ -1 (len x)) = zero-len (+ -1 0) = (:eval) -1))
+  (have low (< (len (cdr x)) 0)
+    :by (calc (< (len (cdr x)) 0) = less (< -1 0) = (:eval) t))
+  (have high (not (< (len (cdr x)) 0)) :by kse-length)
+  (show (not (consp x)) :by (:prop low high)))
+
+(lemma kct-len-tail
+  (implies (and (equal (len v) (len xs)) (consp v) (consp xs))
+           (equal (len (cdr v)) (len (cdr xs))))
+  (assume same (equal (len v) (len xs)) one (consp v) two (consp xs))
+  (calc (len (cdr v))
+    = (kct-len-rest one) (+ -1 (len v))
+    = same (+ -1 (len xs))
+    = (kct-len-rest two) (len (cdr xs))))
+
+(lemma kct-len-both
+  (implies (and (equal (len v) (len xs)) (consp v)) (consp xs))
+  (assume same (equal (len v) (len xs)) full (consp v))
+  (cases
+    (case (consp xs) (show (consp xs) :by (:prop)))
+    (case (not (consp xs))
+      (have zero-len (equal (len v) 0) :by (calc (len v) = same (len xs) = kct-len-none 0))
+      (have no (not (consp v)) :by (kct-len-some zero-len))
+      (show (consp xs) :by (:prop full no)))))
+
+
+(lemma kct-string-some
+  (implies (stringp x) x)
+  (assume text (stringp x))
+  (cases
+    (case x (show x :by (:prop)))
+    (case (not x)
+      (have null (equal x nil) :by "non-nil-true")
+      (have no (not (stringp x)) :by (calc (not (stringp x)) = null (not (stringp nil)) = (:eval) t))
+      (show x :by (:prop text no)))))
+
+(lemma kct-null
+  (implies (not y) (equal y nil))
+  (assume no (not y))
+  (show (equal y nil) :by "non-nil-true"))
+
+
+(lemma kct-kdf-cons-size
+  (equal (acl2-count (cons a b)) (+ 1 (+ (acl2-count a) (acl2-count b))))
+  :by (acl2-count car-cons cdr-cons "consp-cons"))
+
+(lemma kct-kdf-rotate
+  (equal (acl2-count (cons a (cons b c)))
+         (acl2-count (cons (cons a b) c)))
+  (abbrev ?a (acl2-count a) ?b (acl2-count b) ?c (acl2-count c))
+  (calc (acl2-count (cons a (cons b c)))
+        = kct-kdf-cons-size (+ 1 (+ ?a (acl2-count (cons b c))))
+        = kct-kdf-cons-size (+ 1 (+ ?a (+ 1 (+ ?b ?c))))
+        = associativity-of-+ (+ 1 (+ (+ ?a 1) (+ ?b ?c)))
+        = commutativity-of-+ (+ 1 (+ (+ 1 ?a) (+ ?b ?c)))
+        = associativity-of-+ (+ 1 (+ 1 (+ ?a (+ ?b ?c))))
+        = associativity-of-+ (+ 1 (+ 1 (+ (+ ?a ?b) ?c)))
+        = associativity-of-+ (+ 1 (+ (+ 1 (+ ?a ?b)) ?c))
+        = kct-kdf-cons-size (+ 1 (+ (acl2-count (cons a b)) ?c))
+        = kct-kdf-cons-size (acl2-count (cons (cons a b) c))))
+
+(lemma kct-kdf-tail
+  (o< (acl2-count y) (acl2-count (cons x y)))
+  (have c (consp (cons x y)) :by "consp-cons")
+  (have smaller (o< (acl2-count (cdr (cons x y))) (acl2-count (cons x y)))
+    :by ((:instance "built-in-clause-3" (x (cons x y))) c))
+  (show (o< (acl2-count y) (acl2-count (cons x y))) :by (smaller cdr-cons)))
+
+(lemma kct-kdf-prune
+  (implies (consp x)
+           (equal (acl2-count (cons a x))
+                  (acl2-count (cons (cons a (car x)) (cdr x)))))
+  (assume ok (consp x))
+  (have eq (equal (cons (car x) (cdr x)) x) :by (car-cdr-elim ok))
+  (calc (acl2-count (cons a x))
+        = eq (acl2-count (cons a (cons (car x) (cdr x))))
+        = kct-kdf-rotate (acl2-count (cons (cons a (car x)) (cdr x)))))
+
+
+(lemma kct-less-two
+  (implies (and (consp d) (consp (cdr d)))
+           (o< (acl2-count (cdr (cdr d))) (acl2-count d)))
+  (assume one (consp d) two (consp (cdr d)))
+  (abbrev ?q (cons (car d) (cadr d)) ?r (cddr d))
+  (have eq (equal (cons (car d) (cdr d)) d) :by (car-cdr-elim one))
+  (have size (equal (acl2-count d) (acl2-count (cons ?q ?r)))
+    :by (calc (acl2-count d) = eq (acl2-count (cons (car d) (cdr d)))
+          = (kct-kdf-prune two) (acl2-count (cons ?q ?r))))
+  (have less (o< (acl2-count ?r) (acl2-count (cons ?q ?r))) :by kct-kdf-tail)
+  (show (o< (acl2-count (cdr (cdr d))) (acl2-count d)) :by (less size)))
+
+(lemma kct-less-three
+  (implies (and (consp d) (consp (cdr d)) (consp (cdr (cdr d))))
+           (o< (acl2-count (cdr (cdr (cdr d)))) (acl2-count d)))
+  (assume one (consp d) two (consp (cdr d)) three (consp (cdr (cdr d))))
+  (abbrev ?q (cons (car d) (cadr d)) ?p (cons ?q (caddr d)) ?r (cdddr d))
+  (have eq (equal (cons (car d) (cdr d)) d) :by (car-cdr-elim one))
+  (have size (equal (acl2-count d) (acl2-count (cons ?p ?r)))
+    :by (calc (acl2-count d) = eq (acl2-count (cons (car d) (cdr d)))
+          = (kct-kdf-prune two) (acl2-count (cons ?q (cddr d)))
+          = (kct-kdf-prune three) (acl2-count (cons ?p ?r))))
+  (have less (o< (acl2-count ?r) (acl2-count (cons ?p ?r))) :by kct-kdf-tail)
+  (show (o< (acl2-count (cdr (cdr (cdr d)))) (acl2-count d)) :by (less size)))
+
+
+(lemma kct-both
+  (implies (and a b) (klv-both a b))
+  (assume one a two b)
+  (have eq (equal (klv-both a b) b) :by (:open klv-both))
+  (assume no (not (klv-both a b)))
+  (show (not b) :by (eq no)))
+
+(lemma kct-first
+  (implies (klv-both a b) a)
+  (assume ok (klv-both a b))
+  (show a :by (klv-both ok)))
+
+(lemma kct-second
+  (implies (klv-both a b) b)
+  (assume ok (klv-both a b))
+  (have one a :by (kct-first ok))
+  (show b :by (klv-both ok one)))
+
+
+(lemma kct-list-quote
+  (implies (consp y) (not (equal y "COMMON-LISP::QUOTE")))
+  (assume full (consp y) eq (equal y "COMMON-LISP::QUOTE"))
+  (show (not (consp y)) :by (calc (not (consp y)) = eq (not (consp "COMMON-LISP::QUOTE")) = (:eval) t)))
+
+(lemma kct-list-if
+  (implies (consp y) (not (equal y "COMMON-LISP::IF")))
+  (assume full (consp y) eq (equal y "COMMON-LISP::IF"))
+  (show (not (consp y)) :by (calc (not (consp y)) = eq (not (consp "COMMON-LISP::IF")) = (:eval) t)))
+
+(lemma kct-list-mv
+  (implies (consp y) (not (equal y "ACL2::MV")))
+  (assume full (consp y) eq (equal y "ACL2::MV"))
+  (show (not (consp y)) :by (calc (not (consp y)) = eq (not (consp "ACL2::MV")) = (:eval) t)))
+
+(lemma kct-list-mv-let
+  (implies (consp y) (not (equal y "ACL2::MV-LET")))
+  (assume full (consp y) eq (equal y "ACL2::MV-LET"))
+  (show (not (consp y)) :by (calc (not (consp y)) = eq (not (consp "ACL2::MV-LET")) = (:eval) t)))
+
+(lemma kct-list-let
+  (implies (consp y) (not (equal y "COMMON-LISP::LET")))
+  (assume full (consp y) eq (equal y "COMMON-LISP::LET"))
+  (show (not (consp y)) :by (calc (not (consp y)) = eq (not (consp "COMMON-LISP::LET")) = (:eval) t)))
+
+(lemma kct-list-last
+  (implies (consp y) (not (equal y "ACL2::RETURN-LAST")))
+  (assume full (consp y) eq (equal y "ACL2::RETURN-LAST"))
+  (show (not (consp y)) :by (calc (not (consp y)) = eq (not (consp "ACL2::RETURN-LAST")) = (:eval) t)))
+
+(lemma kct-let-member
+  (implies (and (not (equal y "ACL2::MV-LET")) (not (equal y "COMMON-LISP::LET")))
+           (equal (member-equal y '("ACL2::MV-LET" "COMMON-LISP::LET")) nil))
+  (assume a (not (equal y "ACL2::MV-LET")) b (not (equal y "COMMON-LISP::LET")))
+  (show (equal (member-equal y '("ACL2::MV-LET" "COMMON-LISP::LET")) nil)
+    :by (:open member-equal endp atom not :then a b :repeat)))
+
+(lemma kct-plain-sugar
+  (implies (and (not (equal (car x) "ACL2::MV")) (not (equal (car x) "ACL2::MV-LET"))
+                (not (equal (car x) "COMMON-LISP::LET")) (not (kln-mbe x)))
+           (equal (kln-sugar x) nil))
+  (assume a (not (equal (car x) "ACL2::MV")) b (not (equal (car x) "ACL2::MV-LET"))
+          c (not (equal (car x) "COMMON-LISP::LET")) d (not (kln-mbe x)))
+  (have e (equal (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET")) nil) :by (kct-let-member b c))
+  (show (equal (kln-sugar x) nil) :by (:open kln-sugar kln-let :then a d e)))
+
+(lemma kct-not-mbe
+  (implies (not (equal (car x) "ACL2::RETURN-LAST")) (equal (kln-mbe x) nil))
+  (assume no (not (equal (car x) "ACL2::RETURN-LAST")))
+  (show (equal (kln-mbe x) nil) :by (:open kln-mbe :then no)))
+
+(lemma kct-list-sugar
+  (implies (consp (car x)) (equal (kln-sugar x) nil))
+  (assume full (consp (car x)))
+  (have a (not (equal (car x) "ACL2::MV")) :by (kct-list-mv full))
+  (have b (not (equal (car x) "ACL2::MV-LET")) :by (kct-list-mv-let full))
+  (have c (not (equal (car x) "COMMON-LISP::LET")) :by (kct-list-let full))
+  (have l (not (equal (car x) "ACL2::RETURN-LAST")) :by (kct-list-last full))
+  (have m (equal (kln-mbe x) nil) :by (:open kln-mbe :then l))
+  (have d (not (kln-mbe x)) :by (calc (not (kln-mbe x)) = m (not nil) = (:eval) t))
+  (show (equal (kln-sugar x) nil) :by (kct-plain-sugar a b c d)))
+
+(lemma kct-pair-some
+  (implies (consp y) y)
+  (assume full (consp y))
+  (cases
+    (case y (show y :by (:prop)))
+    (case (not y)
+      (have null (equal y nil) :by "non-nil-true")
+      (have no (not (consp y)) :by (calc (not (consp y)) = null (not (consp nil)) = (:eval) t))
+      (show y :by (:prop full no)))))
+
+(lemma kct-assoc-none
+  (implies (not (consp xs)) (equal (assoc-equal f xs) nil))
+  (assume none (not (consp xs)))
+  (show (equal (assoc-equal f xs) nil) :by (:open endp atom not :then assoc-equal :repeat)))
+
+(lemma kct-assoc-open
+  (implies (consp xs)
+           (equal (assoc-equal f xs) (if (equal f (car (car xs))) (car xs) (assoc-equal f (cdr xs)))))
+  (assume full (consp xs))
+  (calc (assoc-equal f xs)
+    = assoc-equal (if (endp xs) nil (if (equal f (car (car xs))) (car xs) (assoc-equal f (cdr xs))))
+    = (:open endp atom not) (if (equal f (car (car xs))) (car xs) (assoc-equal f (cdr xs)))))
+
+(lemma kct-len-one-pair
+  (implies (equal (len y) 1) (consp y))
+  (assume one (equal (len y) 1))
+  (cases
+    (case (consp y) (show (consp y) :by (:prop)))
+    (case (not (consp y))
+      (have zero-len (equal (len y) 0) :by kct-len-none)
+      (have no (not (equal (len y) 1))
+        :by (calc (not (equal (len y) 1)) = zero-len (not (equal 0 1)) = (:eval) t))
+      (show (consp y) :by (:prop one no)))))
+
+(lemma kct-len-one
+  (implies (equal (len y) 1) (and (consp y) (not (consp (cdr y)))))
+  (assume one (equal (len y) 1))
+  (have full (consp y) :by (kct-len-one-pair one))
+  (have rest (equal (len (cdr y)) 0)
+    :by (calc (len (cdr y)) = (kct-len-rest full) (+ -1 (len y)) = one (+ -1 1) = (:eval) 0))
+  (have last (not (consp (cdr y))) :by (kct-len-some rest))
+  (show (and (consp y) (not (consp (cdr y)))) :by (full last)))
+
+(lemma kct-project-open
+  (implies (consp xs)
+           (equal (kc-project xs i)
+                  (cons (cons "ACL2::MV-NTH"
+                              (cons (cons "COMMON-LISP::QUOTE" (cons (coerce (kc-decimal i nil) 'string) nil))
+                                    (cons nil nil)))
+                        (kc-project (cdr xs) (+ 1 i)))))
+  (assume full (consp xs))
+  (have more (equal (endp xs) nil) :by (:open endp atom not :then full))
+  (show (equal (kc-project xs i)
+               (cons (cons "ACL2::MV-NTH"
+                           (cons (cons "COMMON-LISP::QUOTE" (cons (coerce (kc-decimal i nil) 'string) nil))
+                                 (cons nil nil)))
+                     (kc-project (cdr xs) (+ 1 i))))
+    :by (kc-project more)))
+
+(lemma kct-project-none
+  (implies (not (consp xs)) (equal (kc-project xs i) nil))
+  (assume none (not (consp xs)))
+  (have more (equal (endp xs) t) :by (:open endp atom not :then none))
+  (show (equal (kc-project xs i) nil) :by (:open kc-project :then more)))
+
+(lemma kct-project-len
+  (equal (len (kc-project xs i)) (len xs))
+  (induct (kc-project xs i) :measure (acl2-count xs)
+    (case (endp xs)
+      (assume e (endp xs))
+      (have none (not (consp xs)) :by (kct-endp-none e))
+      (show (equal (len (kc-project xs i)) (len xs)) :by (kct-project-none none len)))
+    (case (not (endp xs))
+      (assume ih (equal (len (kc-project (cdr xs) (+ 1 i))) (len (cdr xs))))
+      (assume e (not (endp xs)))
+      (have full (consp xs) :by (kct-endp-some e))
+      (calc (len (kc-project xs i))
+        = (kct-project-open full)
+        (len (cons (cons "ACL2::MV-NTH"
+                           (cons (cons "COMMON-LISP::QUOTE" (cons (coerce (kc-decimal i nil) 'string) nil))
+                                 (cons nil nil)))
+                     (kc-project (cdr xs) (+ 1 i))))
+        = (len "consp-cons" cdr-cons) (+ 1 (len (kc-project (cdr xs) (+ 1 i))))
+        = ih (+ 1 (len (cdr xs)))
+        = (len full) (len xs)))))
+
+
+(lemma kct-sugar-mv
+  (implies (equal (car x) "ACL2::MV") (and (kln-sugar x) (equal (kln-expand x) (kc-values (cdr x)))))
+  (assume head (equal (car x) "ACL2::MV"))
+  (have other (not (equal (car x) "ACL2::RETURN-LAST"))
+    :by (calc (not (equal (car x) "ACL2::RETURN-LAST")) = head (not (equal "ACL2::MV" "ACL2::RETURN-LAST")) = (:eval) t))
+  (have m (equal (kln-mbe x) nil) :by (kct-not-mbe other))
+  (have s (equal (kln-sugar x) t) :by (:open kln-sugar :then m head))
+  (have sugar (kln-sugar x) :by (calc (kln-sugar x) = s t))
+  (have eq (equal (kln-expand x) (kc-values (cdr x))) :by (:open kln-expand :then m head))
+  (show (and (kln-sugar x) (equal (kln-expand x) (kc-values (cdr x)))) :by (sugar eq)))
+
+(lemma kct-sugar-mbe
+  (implies (kln-mbe x) (and (kln-sugar x) (equal (kln-expand x) (kb-no x))))
+  (assume mbe (kln-mbe x))
+  (have s (equal (kln-sugar x) t) :by (:open kln-sugar :then mbe))
+  (have sugar (kln-sugar x) :by (calc (kln-sugar x) = s t))
+  (have eq (equal (kln-expand x) (kb-no x)) :by (:open kln-expand :then mbe))
+  (show (and (kln-sugar x) (equal (kln-expand x) (kb-no x))) :by (sugar eq)))
+
+(lemma kct-sugar-mv-let
+  (implies (equal (car x) "ACL2::MV-LET")
+           (and (kln-sugar x)
+                (equal (kln-expand x)
+                       (cons (cons "COMMON-LISP::LAMBDA"
+                                   (cons (cons nil nil)
+                                         (cons (cons (cons "COMMON-LISP::LAMBDA"
+                                                           (cons (kb-test x) (cons (car (last x)) nil)))
+                                                     (kc-project (kb-test x) 0))
+                                               nil)))
+                             (cons (kb-yes x) nil)))))
+  (assume head (equal (car x) "ACL2::MV-LET"))
+  (abbrev ?e (cons (cons "COMMON-LISP::LAMBDA"
+                         (cons (cons nil nil)
+                               (cons (cons (cons "COMMON-LISP::LAMBDA"
+                                                 (cons (kb-test x) (cons (car (last x)) nil)))
+                                           (kc-project (kb-test x) 0))
+                                     nil)))
+                   (cons (kb-yes x) nil)))
+  (have other (not (equal (car x) "ACL2::RETURN-LAST"))
+    :by (calc (not (equal (car x) "ACL2::RETURN-LAST")) = head (not (equal "ACL2::MV-LET" "ACL2::RETURN-LAST")) = (:eval) t))
+  (have m (equal (kln-mbe x) nil) :by (kct-not-mbe other))
+  (have in (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET"))
+    :by (calc (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET"))
+          = head (member-equal "ACL2::MV-LET" '("ACL2::MV-LET" "COMMON-LISP::LET"))
+          = (:eval) '("ACL2::MV-LET" "COMMON-LISP::LET")))
+  (have s (equal (kln-sugar x) (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET")))
+    :by (calc (kln-sugar x) = (:open kln-sugar kln-let :then m head) (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET"))))
+  (have sugar (kln-sugar x) :by (in s))
+  (have eq (equal (kln-expand x) ?e) :by (:open kln-expand kc-let kc-apply kb-test kb-yes :then m head "equal-same"))
+  (show (and (kln-sugar x) (equal (kln-expand x) ?e)) :by (sugar eq)))
+
+(lemma kct-sugar-let
+  (implies (equal (car x) "COMMON-LISP::LET")
+           (and (kln-sugar x)
+                (equal (kln-expand x)
+                       (cons (cons "COMMON-LISP::LAMBDA"
+                                   (cons (cons (car (car (kb-test x))) nil)
+                                         (cons (car (last x)) nil)))
+                             (cons (car (cdr (car (kb-test x)))) nil)))))
+  (assume head (equal (car x) "COMMON-LISP::LET"))
+  (abbrev ?e (cons (cons "COMMON-LISP::LAMBDA"
+                         (cons (cons (car (car (kb-test x))) nil) (cons (car (last x)) nil)))
+                   (cons (car (cdr (car (kb-test x)))) nil)))
+  (have other (not (equal (car x) "ACL2::RETURN-LAST"))
+    :by (calc (not (equal (car x) "ACL2::RETURN-LAST")) = head (not (equal "COMMON-LISP::LET" "ACL2::RETURN-LAST")) = (:eval) t))
+  (have m (equal (kln-mbe x) nil) :by (kct-not-mbe other))
+  (have in (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET"))
+    :by (calc (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET"))
+          = head (member-equal "COMMON-LISP::LET" '("ACL2::MV-LET" "COMMON-LISP::LET"))
+          = (:eval) '("COMMON-LISP::LET")))
+  (have s (equal (kln-sugar x) (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET")))
+    :by (calc (kln-sugar x) = (:open kln-sugar kln-let :then m head) (member-equal (car x) '("ACL2::MV-LET" "COMMON-LISP::LET"))))
+  (have sugar (kln-sugar x) :by (in s))
+  (have eq (equal (kln-expand x) ?e) :by (:open kln-expand kc-let kc-apply kb-test :then m head))
+  (show (and (kln-sugar x) (equal (kln-expand x) ?e)) :by (sugar eq)))
+
+(lemma kct-not-heads
+  (implies (or (equal y "ACL2::MV-LET") (equal y "COMMON-LISP::LET") (equal y "ACL2::MV") (equal y "ACL2::RETURN-LAST"))
+           (and (not (equal y "COMMON-LISP::QUOTE")) (not (equal y "COMMON-LISP::IF"))))
+  (assume names (or (equal y "ACL2::MV-LET") (equal y "COMMON-LISP::LET") (equal y "ACL2::MV") (equal y "ACL2::RETURN-LAST")))
+  (cases
+    (case (equal y "COMMON-LISP::QUOTE")
+      (assume same (equal y "COMMON-LISP::QUOTE"))
+      (have no (not (or (equal y "ACL2::MV-LET") (equal y "COMMON-LISP::LET") (equal y "ACL2::MV") (equal y "ACL2::RETURN-LAST")))
+        :by (calc (not (or (equal y "ACL2::MV-LET") (equal y "COMMON-LISP::LET") (equal y "ACL2::MV") (equal y "ACL2::RETURN-LAST")))
+              = same (not (or (equal "COMMON-LISP::QUOTE" "ACL2::MV-LET") (equal "COMMON-LISP::QUOTE" "COMMON-LISP::LET")
+                              (equal "COMMON-LISP::QUOTE" "ACL2::MV") (equal "COMMON-LISP::QUOTE" "ACL2::RETURN-LAST")))
+              = (:eval) t))
+      (show (and (not (equal y "COMMON-LISP::QUOTE")) (not (equal y "COMMON-LISP::IF"))) :by (:prop names no)))
+    (case (not (equal y "COMMON-LISP::QUOTE"))
+      (cases
+        (case (equal y "COMMON-LISP::IF")
+          (assume same (equal y "COMMON-LISP::IF"))
+          (have no (not (or (equal y "ACL2::MV-LET") (equal y "COMMON-LISP::LET") (equal y "ACL2::MV") (equal y "ACL2::RETURN-LAST")))
+            :by (calc (not (or (equal y "ACL2::MV-LET") (equal y "COMMON-LISP::LET") (equal y "ACL2::MV") (equal y "ACL2::RETURN-LAST")))
+                  = same (not (or (equal "COMMON-LISP::IF" "ACL2::MV-LET") (equal "COMMON-LISP::IF" "COMMON-LISP::LET")
+                                  (equal "COMMON-LISP::IF" "ACL2::MV") (equal "COMMON-LISP::IF" "ACL2::RETURN-LAST")))
+                  = (:eval) t))
+          (show (and (not (equal y "COMMON-LISP::QUOTE")) (not (equal y "COMMON-LISP::IF"))) :by (:prop names no)))
+        (case (not (equal y "COMMON-LISP::IF"))
+          (show (and (not (equal y "COMMON-LISP::QUOTE")) (not (equal y "COMMON-LISP::IF"))) :by (:prop)))))))
+
+
+(lemma kct-string-number
+  (implies (stringp y) (not (acl2-numberp y)))
+  (assume text (stringp y))
+  (show (not (acl2-numberp y)) :by ("acl2-numberp-not-stringp" text)))
+
+(lemma kct-len-more
+  (implies (and (equal (len y) n) (not (equal n 0))) (consp y))
+  (assume size (equal (len y) n) some (not (equal n 0)))
+  (cases
+    (case (consp y) (show (consp y) :by (:prop)))
+    (case (not (consp y))
+      (have zero-len (equal (len y) 0) :by kct-len-none)
+      (have back (equal n (len y)) :by size)
+      (have no (equal n 0) :by (calc n = back (len y) = zero-len 0))
+      (show (consp y) :by (:prop some no)))))
+
+(lemma kct-all-three
+  (implies (and p q r) (and p q r))
+  :by (:prop))
+
+(lemma kct-last-body
+  (implies (and (consp x) (equal (len (cdr x)) 2)) (equal (car (last x)) (car (cdr (cdr x)))))
+  (assume full (consp x) size (equal (len (cdr x)) 2))
+  (have n2 (not (equal 2 0)) :by (calc (not (equal 2 0)) = (:eval) t))
+  (have n1 (not (equal 1 0)) :by (calc (not (equal 1 0)) = (:eval) t))
+  (have c2 (consp (cdr x)) :by (kct-len-more size n2))
+  (have s1 (equal (len (cddr x)) 1) :by (calc (len (cddr x)) = (kct-len-rest c2) (+ -1 (len (cdr x))) = size (+ -1 2) = (:eval) 1))
+  (have ends (and (consp (cddr x)) (not (consp (cdddr x)))) :by ((:instance kct-len-one (y (cddr x))) s1))
+  (have c3 (consp (cddr x)) :by ends)
+  (have c4 (not (consp (cdddr x))) :by ends)
+  (have a1 (equal (atom (cdr x)) nil) :by (:open atom not :then c2))
+  (have a2 (equal (atom (cddr x)) nil) :by (:open atom not :then c3))
+  (have a3 (equal (atom (cdddr x)) t) :by (:open atom not :then c4))
+  (have l1 (equal (last x) (last (cdr x))) :by (last a1))
+  (have l2 (equal (last (cdr x)) (last (cddr x))) :by ((:instance last (l (cdr x))) a2))
+  (have l3 (equal (last (cddr x)) (cddr x)) :by ((:instance last (l (cddr x))) a3))
+  (calc (car (last x)) = l1 (car (last (cdr x))) = l2 (car (last (cddr x))) = l3 (car (cdr (cdr x)))))
+
+(lemma kct-atom-some
+  (implies (not (atom x)) (consp x))
+  (assume no (not (atom x)))
+  (cases
+    (case (consp x) (show (consp x) :by (:prop)))
+    (case (not (consp x))
+      (have e (equal (atom x) t) :by (:open atom not))
+      (have yes (atom x) :by (calc (atom x) = e t))
+      (show (consp x) :by (:prop no yes)))))
+
+(lemma kct-atom-none
+  (implies (atom x) (not (consp x)))
+  (assume yes (atom x) full (consp x))
+  (have e (equal (atom x) nil) :by (:open atom not :then full))
+  (have no (not (atom x)) :by (calc (not (atom x)) = e (not nil) = (:eval) t))
+  (show (not (consp x)) :by (:prop no yes)))
+
+(lemma kct-append-one
+  (equal (binary-append (cons u nil) v) (cons u v))
+  (have full (consp (cons u nil)) :by "consp-cons")
+  (have none (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (calc (binary-append (cons u nil) v)
+    = (kct-append-open full) (cons (car (cons u nil)) (binary-append (cdr (cons u nil)) v))
+    = (car-cons cdr-cons) (cons u (binary-append nil v))
+    = (kct-append-none none) (cons u v)))
+
+; To rule out a case, it suffices to show that the check returns a fault.
+; The proof needs only the truth value of the result.
+
+(lemma kct-fault-clash
+  (implies (and (equal (if fault t nil) t) (not fault)) q)
+  (assume yes (equal (if fault t nil) t) no (not fault))
+  (have some (if fault t nil) :by (calc (if fault t nil) = yes t))
+  (show q :by (:prop some no)))
+
+(lemma kct-clash
+  (implies (and p (not p)) q)
+  :by (:prop))
+
+
+(lemma kct-deep-list
+  (implies (and (consp d) m (consp x) (kbt-deep d m x))
+           (and (kbt-deep (cdr d) nil (car x)) (kbt-deep (cdr d) t (cdr x))))
+  (assume live (consp d) mode m full (consp x) deep (kbt-deep d m x))
+  (have more (equal (endp x) nil) :by (:open endp atom not :then full))
+  (have both (klv-both (kbt-deep (cdr d) nil (car x)) (kbt-deep (cdr d) t (cdr x)))
+    :by (deep kbt-deep more))
+  (have one (kbt-deep (cdr d) nil (car x)) :by ((:instance kct-first (a (kbt-deep (cdr d) nil (car x)))
+                                                             (b (kbt-deep (cdr d) t (cdr x)))) both))
+  (have two (kbt-deep (cdr d) t (cdr x)) :by ((:instance kct-second (a (kbt-deep (cdr d) nil (car x)))
+                                                          (b (kbt-deep (cdr d) t (cdr x)))) both))
+  (show (and (kbt-deep (cdr d) nil (car x)) (kbt-deep (cdr d) t (cdr x))) :by (one two)))
+
+(lemma kct-deep-if
+  (implies (and (consp d) (consp x) (equal (car x) "COMMON-LISP::IF") (kbt-deep d nil x))
+           (and (kbt-deep (cdr d) nil (kb-test x)) (kbt-deep (cdr d) nil (kb-yes x))
+                (kbt-deep (cdr d) nil (kb-no x))))
+  (assume live (consp d) full (consp x) head (equal (car x) "COMMON-LISP::IF") deep (kbt-deep d nil x))
+  (have more (equal (atom x) nil) :by (:open atom not :then full))
+  (abbrev ?a (kbt-deep (cdr d) nil (kb-test x)) ?b (kbt-deep (cdr d) nil (kb-yes x))
+          ?c (kbt-deep (cdr d) nil (kb-no x)))
+  (have both (klv-both ?a (klv-both ?b ?c)) :by (deep kbt-deep more head))
+  (have a ?a :by ((:instance kct-first (a ?a) (b (klv-both ?b ?c))) both))
+  (have rest (klv-both ?b ?c) :by ((:instance kct-second (a ?a) (b (klv-both ?b ?c))) both))
+  (have b ?b :by ((:instance kct-first (a ?b) (b ?c)) rest))
+  (have c ?c :by ((:instance kct-second (a ?b) (b ?c)) rest))
+  (show (and ?a ?b ?c) :by (a b c)))
+
+(lemma kct-deep-sugar
+  (implies (and (consp d) (consp x) (not (equal (car x) "COMMON-LISP::QUOTE"))
+                (not (equal (car x) "COMMON-LISP::IF")) (kln-sugar x) (kbt-deep d nil x))
+           (kbt-deep (cdr d) nil (kln-expand x)))
+  (assume live (consp d) full (consp x) a (not (equal (car x) "COMMON-LISP::QUOTE"))
+          b (not (equal (car x) "COMMON-LISP::IF")) sugar (kln-sugar x) deep (kbt-deep d nil x))
+  (have more (equal (atom x) nil) :by (:open atom not :then full))
+  (show (kbt-deep (cdr d) nil (kln-expand x)) :by (deep kbt-deep more a b sugar)))
+
+(lemma kct-deep-lambda
+  (implies (and (consp d) (consp x) (consp (car x)) (kbt-deep d nil x))
+           (and (kbt-deep (cdr d) t (cdr x)) (kbt-deep (cdr d) nil (kb-yes (car x)))))
+  (assume live (consp d) full (consp x) head (consp (car x)) deep (kbt-deep d nil x))
+  (have more (equal (atom x) nil) :by (:open atom not :then full))
+  (have a (not (equal (car x) "COMMON-LISP::QUOTE")) :by (kct-list-quote head))
+  (have b (not (equal (car x) "COMMON-LISP::IF")) :by (kct-list-if head))
+  (have c (equal (kln-sugar x) nil) :by (kct-list-sugar head))
+  (abbrev ?a (kbt-deep (cdr d) t (cdr x)) ?b (kbt-deep (cdr d) nil (kb-yes (car x))))
+  (have both (klv-both ?a ?b) :by (deep kbt-deep more a b c))
+  (have one ?a :by ((:instance kct-first (a ?a) (b ?b)) both))
+  (have two ?b :by ((:instance kct-second (a ?a) (b ?b)) both))
+  (show (and ?a ?b) :by (one two)))
+
+(lemma kct-deep-call
+  (implies (and (consp d) (consp x) (not (consp (car x)))
+                (not (equal (car x) "COMMON-LISP::QUOTE")) (not (equal (car x) "COMMON-LISP::IF"))
+                (not (kln-sugar x)) (kbt-deep d nil x))
+           (kbt-deep (cdr d) t (cdr x)))
+  (assume live (consp d) full (consp x) head (not (consp (car x)))
+          a (not (equal (car x) "COMMON-LISP::QUOTE")) b (not (equal (car x) "COMMON-LISP::IF"))
+          c (not (kln-sugar x)) deep (kbt-deep d nil x))
+  (have more (equal (atom x) nil) :by (:open atom not :then full))
+  (show (kbt-deep (cdr d) t (cdr x)) :by (deep kbt-deep more a b c head)))
+
+(lemma kct-deep-live
+  (implies (kbt-deep d m x) (consp d))
+  (assume deep (kbt-deep d m x))
+  (cases
+    (case (consp d) (show (consp d) :by (:prop)))
+    (case (not (consp d))
+      (have eq (equal (kbt-deep d m x) nil) :by kbt-deep)
+      (have no (not (kbt-deep d m x)) :by (calc (not (kbt-deep d m x)) = eq (not nil) = (:eval) t))
+      (show (consp d) :by (:prop deep no)))))
+
+(lemma kct-elements-cons
+  (implies (consp y) (equal (kc-elements y) y))
+  (assume full (consp y))
+  (show (equal (kc-elements y) y) :by (kc-elements full)))
+
+(lemma kct-visible-more
+  (implies (kcs-visible x l) (kcs-visible x (cons y l)))
+  (assume in (kcs-visible x l))
+  (cases
+    (case (equal x y)
+      (have eq (equal (kcs-visible x (cons y l)) t) :by (:open kcs-visible :then "consp-cons" car-cons))
+      (show (kcs-visible x (cons y l)) :by (calc (kcs-visible x (cons y l)) = eq t)))
+    (case (not (equal x y))
+      (have eq (equal (kcs-visible x (cons y l)) (kcs-visible x l))
+        :by (:open kcs-visible :then "consp-cons" car-cons cdr-cons))
+      (show (kcs-visible x (cons y l)) :by (eq in)))))
+
+(lemma kct-visible-first
+  (kcs-visible x (cons x l))
+  (show (kcs-visible x (cons x l))
+    :by (calc (kcs-visible x (cons x l)) = (:open kcs-visible :then "consp-cons" car-cons "equal-same") t)))
+
+(lemma kct-member-pair
+  (implies (member-equal e xs) (consp xs))
+  (assume in (member-equal e xs))
+  (cases
+    (case (consp xs) (show (consp xs) :by (:prop)))
+    (case (not (consp xs))
+      (have eq (equal (member-equal e xs) nil) :by kct-member-none)
+      (have no (not (member-equal e xs)) :by (calc (not (member-equal e xs)) = eq (not nil) = (:eval) t))
+      (show (consp xs) :by (:prop in no)))))
+
+(lemma kct-member-cons
+  (implies (member-equal e xs) (member-equal e (cons y xs)))
+  (assume in (member-equal e xs))
+  (have full (consp (cons y xs)) :by "consp-cons")
+  (cases
+    (case (equal e y)
+      (have same (equal e y) :by (:prop))
+      (have eq (equal (member-equal e (cons y xs)) (cons y xs))
+        :by (calc (member-equal e (cons y xs))
+              = (kct-member-open full) (if (equal e (car (cons y xs))) (cons y xs) (member-equal e (cdr (cons y xs))))
+              = (car-cons same "equal-same") (cons y xs)))
+      (have some (cons y xs) :by (kct-pair-some full))
+      (show (member-equal e (cons y xs)) :by (some eq)))
+    (case (not (equal e y))
+      (have eq (equal (member-equal e (cons y xs)) (member-equal e xs))
+        :by (calc (member-equal e (cons y xs))
+              = (kct-member-open full) (if (equal e (car (cons y xs))) (cons y xs) (member-equal e (cdr (cons y xs))))
+              = (:open :then car-cons cdr-cons) (member-equal e xs)))
+      (show (member-equal e (cons y xs)) :by (in eq)))))
+
+(lemma kct-member-first
+  (member-equal e (cons e xs))
+  (have full (consp (cons e xs)) :by "consp-cons")
+  (have eq (equal (member-equal e (cons e xs)) (cons e xs))
+    :by (calc (member-equal e (cons e xs))
+          = (kct-member-open full) (if (equal e (car (cons e xs))) (cons e xs) (member-equal e (cdr (cons e xs))))
+          = (car-cons "equal-same") (cons e xs)))
+  (have some (cons e xs) :by (kct-pair-some full))
+  (show (member-equal e (cons e xs)) :by (some eq)))
+
+(lemma kct-append-string
+  (stringp (string-append x y))
+  (abbrev ?z (binary-append (coerce x 'list) (coerce y 'list)))
+  (have open (equal (string-append x y) (coerce ?z 'string))
+    :by (calc (string-append x y)
+          = string-append (return-last 'mbe1-raw (string-append x y) (coerce ?z 'string))
+          = return-last (coerce ?z 'string)))
+  (have other (not (equal 'string 'list)) :by (calc (not (equal 'string 'list)) = (:eval) t))
+  (have text (stringp (coerce ?z 'string)) :by ("stringp-coerce" other))
+  (show (stringp (string-append x y)) :by (open text)))
+
+(lemma kct-say
+  (kc-say (cons x y))
+  (have open (equal (kc-say (cons x y)) (string-append x (kc-say y)))
+    :by (calc (kc-say (cons x y))
+          = kc-say (if (endp (cons x y)) "" (string-append (car (cons x y)) (kc-say (cdr (cons x y)))))
+          = (:open endp atom not :then "consp-cons" car-cons cdr-cons) (string-append x (kc-say y))))
+  (have text (stringp (string-append x (kc-say y))) :by kct-append-string)
+  (have said (stringp (kc-say (cons x y))) :by (open text))
+  (show (kc-say (cons x y)) :by ((:instance kct-string-some (x (kc-say (cons x y)))) said)))
+
+(lemma kct-stack-one
+  (equal (kcs-stack (cons u nil) (cons e nil) l) (cons u l))
+  :by (:open kcs-stack :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kct-all-two
+  (implies (and p q) (and p q))
+  :by (:prop))

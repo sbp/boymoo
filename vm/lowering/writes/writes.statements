@@ -1,0 +1,142 @@
+(in-package "ACL2")
+
+; I is the number of a register whose value must survive.
+(defun KWR-BELOW (I H)
+  (IF (< I H) (QUOTE T) (QUOTE NIL)))
+
+; A write must have a destination above I. These five opcodes have
+; no destination. The source operands need no assumptions here.
+(defun KWR-ROW (I R)
+  (IF (KWR-BELOW I (CAR (CDR R)))
+    (QUOTE T)
+    (MEMBER-EQUAL (CAR R) (QUOTE ("ret" "trap" "brnil" "jmp" "tail")))))
+
+(defun KWR-CODE (I CODE)
+  (IF (ENDP CODE)
+    (QUOTE T)
+    (IF (KWR-ROW I (CAR CODE)) (KWR-CODE I (CDR CODE)) (QUOTE NIL))))
+
+(defthm KWR-CALL
+  (IMPLIES
+    (KWR-BELOW I H)
+    (EQUAL (KWR-CODE I (MV-NTH (QUOTE 1) (KC-CALL NAME XS H TAIL W C))) (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; In argument position the free frontier at exit must also exceed I.
+(defun KWR-BOTH (I Y)
+  (IF (EQUAL (KWR-CODE I (MV-NTH (QUOTE 1) Y)) (QUOTE T))
+    (KWR-BELOW I (MV-NTH (QUOTE 2) Y)) (QUOTE NIL)))
+
+(defun KWR-TERM-FAIL (I H Y)
+  (IF (KWR-BELOW I H)
+    (NOT (EQUAL (KWR-CODE I (MV-NTH (QUOTE 1) Y)) (QUOTE T))) (QUOTE NIL)))
+
+(defun KWR-LIST-FAIL (I H Y) (IF (KWR-BELOW I H) (NOT (KWR-BOTH I Y)) (QUOTE NIL)))
+
+; Choose a failing combination of inputs at this depth if any exists.
+(defchoose KWR-BAD-TERM (X E H TAIL W C PC) (FUEL I)
+  (KWR-TERM-FAIL I H (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+
+(defun KWR-TERMS (FUEL I)
+  (NOT
+    (KWR-TERM-FAIL I
+      (MV-NTH (QUOTE 2)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+      (KSC-RUN FUEL (QUOTE NIL)
+        (MV-NTH (QUOTE 0)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+        (MV-NTH (QUOTE 1)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+        (MV-NTH (QUOTE 2)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+        (MV-NTH (QUOTE 3)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+        (MV-NTH (QUOTE 4)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+        (MV-NTH (QUOTE 5)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))
+        (MV-NTH (QUOTE 6)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 7) (KWR-BAD-TERM FUEL I))))))))
+
+(defthm KWR-TERM-USE
+  (IMPLIES
+    (IF (KWR-TERMS FUEL I) (KWR-BELOW I H) (QUOTE NIL))
+    (EQUAL
+      (KWR-CODE I (MV-NTH (QUOTE 1) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defchoose KWR-BAD-ARGS (XS E H W C PC) (FUEL I)
+  (KWR-LIST-FAIL I H (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC)))
+
+(defun KWR-ARGUMENTS (FUEL I)
+  (NOT
+    (KWR-LIST-FAIL I
+      (MV-NTH (QUOTE 2)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I))))
+      (KSC-RUN FUEL (QUOTE T)
+        (MV-NTH (QUOTE 0)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I))))
+        (MV-NTH (QUOTE 1)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I))))
+        (MV-NTH (QUOTE 2)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I)))) (QUOTE NIL)
+        (MV-NTH (QUOTE 3)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I))))
+        (MV-NTH (QUOTE 4)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I))))
+        (MV-NTH (QUOTE 5)
+            ((LAMBDA (BOYMOO-MV-LIST-DATA) BOYMOO-MV-LIST-DATA) (MV-LIST (QUOTE 6) (KWR-BAD-ARGS FUEL I))))))))
+
+(defthm KWR-ARGS-USE
+  (IMPLIES
+    (IF (KWR-ARGUMENTS FUEL I) (KWR-BELOW I H) (QUOTE NIL))
+    (EQUAL
+      (KWR-CODE I (MV-NTH (QUOTE 1) (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KWR-ROOM
+  (IMPLIES
+    (IF (KWR-ARGUMENTS FUEL I) (KWR-BELOW I H) (QUOTE NIL))
+    (KWR-BELOW I (MV-NTH (QUOTE 2) (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KWR-LIST
+  (IMPLIES
+    (IF (CONSP FUEL)
+      (IF (KWR-TERMS (CDR FUEL) I)
+        (IF (KWR-ARGUMENTS (CDR FUEL) I) (KWR-BELOW I H) (QUOTE NIL)) (QUOTE NIL))
+      (QUOTE NIL))
+    (KWR-BOTH I (KSC-RUN FUEL (QUOTE T) XS E H (QUOTE NIL) W C PC)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KWR-EXPRESSION
+  (IMPLIES
+    (IF (CONSP FUEL)
+      (IF (KWR-TERMS (CDR FUEL) I)
+        (IF (KWR-ARGUMENTS (CDR FUEL) I) (KWR-BELOW I H) (QUOTE NIL)) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL
+      (KWR-CODE I (MV-NTH (QUOTE 1) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KWR-PRESERVE
+  (IF (KWR-TERMS FUEL I) (KWR-ARGUMENTS FUEL I) (QUOTE NIL)) KEYWORD::RULE-CLASSES NIL)
+
+(defthm KWR-PROTECTED
+  (IMPLIES
+    (< I H)
+    (EQUAL
+      (KWR-CODE I (MV-NTH (QUOTE 1) (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+      (QUOTE T))) KEYWORD::RULE-CLASSES NIL)
+
+; I may be any register below the starting frontier.
+(defthm KWR-WRITE-BOUND
+  (IMPLIES
+   (IF (< I H)
+       (IF (MEMBER-EQUAL ROW (MV-NTH (QUOTE 1)
+                              (KSC-RUN FUEL (QUOTE NIL) X E H TAIL W C PC)))
+           (NOT (MEMBER-EQUAL (CAR ROW) (QUOTE ("ret" "trap" "brnil" "jmp" "tail"))))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (< I (CAR (CDR ROW))))
+  KEYWORD::RULE-CLASSES NIL)

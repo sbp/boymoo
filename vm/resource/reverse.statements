@@ -1,0 +1,126 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; A trace summary pairs an instruction count with a byte count.
+(defun K-JOIN (X Y)
+  (CONS (BINARY-+ (CAR X) (CAR Y))
+        (BINARY-+ (CDR X) (CDR Y))))
+
+(defun K-FRAME (R)
+  (BINARY-+ (QUOTE 16) (BINARY-* (QUOTE 8) R)))
+
+(defun K-SIZE (X)
+  (IF (CONSP X) (BINARY-+ (QUOTE 1) (K-SIZE (CDR X))) (QUOTE 0)))
+
+; N and B are the element count and the bytes for one string.
+; In this module the only call pushes a four-register frame.
+(defun K-BYTES (ROW N B)
+  (IF (EQUAL (CAR ROW) (QUOTE CONS))
+      (QUOTE 16)
+    (IF (EQUAL (CAR ROW) (QUOTE CALL))
+        (K-FRAME (QUOTE 4))
+      (IF (EQUAL (CAR ROW) (QUOTE COERCE))
+          (IF (EQUAL ROW (QUOTE (COERCE 1 0 -3)))
+              (BINARY-* (QUOTE 16) N)
+            B)
+        (QUOTE 0)))))
+
+(defun K-BLOCK (CODE N B)
+  (IF (CONSP CODE)
+      (K-JOIN (CONS (QUOTE 1) (K-BYTES (CAR CODE) N B))
+              (K-BLOCK (CDR CODE) N B))
+    (QUOTE (0 . 0))))
+
+(defun K-STEP-CODE NIL
+  (QUOTE ((CONSP 2 0) (BRNIL 2 6) (CDR 2 0) (CAR 3 0)
+          (CONS 3 3 1) (TAIL 1 2 3))))
+
+(defun K-EXIT-CODE NIL
+  (QUOTE ((CONSP 2 0) (BRNIL 2 6) (COERCE 2 1 -4) (RET 2))))
+
+(defun K-ENTRY-CODE NIL
+  (QUOTE ((COERCE 1 0 -3) (CALL 2 1 1 -1) (RET 2))))
+
+; The loop starts with X in register 0 and A in register 1.
+(defun K-WALK (X A B)
+  (IF (CONSP X)
+      (K-JOIN (K-BLOCK (K-STEP-CODE) (QUOTE 0) (QUOTE 0))
+              (K-WALK (CDR X) (CONS (CAR X) A) B))
+    (K-BLOCK (K-EXIT-CODE) (QUOTE 0) B)))
+
+(defun K-REVERSE-COST (X B)
+  (K-JOIN (CONS (QUOTE 0) (BINARY-+ (K-FRAME (QUOTE 3)) B))
+          (K-JOIN (K-BLOCK (K-ENTRY-CODE) (K-SIZE X) B)
+                  (K-WALK X (QUOTE NIL) B))))
+
+(defthm K-STEP-BLOCK
+  (EQUAL (K-BLOCK (K-STEP-CODE) (QUOTE 0) (QUOTE 0))
+         (QUOTE (6 . 16)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm K-EXIT-BLOCK
+  (EQUAL (K-BLOCK (K-EXIT-CODE) (QUOTE 0) B)
+         (CONS (QUOTE 4) (FIX B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm K-ENTRY-BLOCK
+  (EQUAL (K-BLOCK (K-ENTRY-CODE) N B)
+         (CONS (QUOTE 3) (BINARY-+ (BINARY-* (QUOTE 16) N) (QUOTE 48))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm K-WALK-EXACT
+  (EQUAL (K-WALK X A B)
+         (CONS (BINARY-+ (BINARY-* (QUOTE 6) (K-SIZE X)) (QUOTE 4))
+               (BINARY-+ (BINARY-* (QUOTE 16) (K-SIZE X)) (FIX B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm K-REVERSE-EXACT
+  (IMPLIES
+   (ACL2-NUMBERP B)
+   (EQUAL (K-REVERSE-COST X B)
+          (CONS
+           (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE X)))
+           (BINARY-+
+            (BINARY-+ (QUOTE 88) (BINARY-+ B B))
+            (BINARY-* (QUOTE 32) (K-SIZE X))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; K-FINISH follows the accumulator argument of the tail calls.
+(defun K-FINISH (X A)
+  (IF (CONSP X)
+      (K-FINISH (CDR X) (CONS (CAR X) A))
+    A))
+
+(defthm K-OUTPUT-LENGTH
+  (EQUAL (K-SIZE (K-FINISH X A))
+         (BINARY-+ (K-SIZE X) (K-SIZE A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; FREE counts the unused bytes of the current payload word.
+(defun K-PAYLOAD (X FREE)
+  (IF (CONSP X)
+      (BINARY-+ (IF (EQUAL FREE (QUOTE 0)) (QUOTE 8) (QUOTE 0))
+                (K-PAYLOAD (CDR X)
+                           (IF (EQUAL FREE (QUOTE 0))
+                               (QUOTE 7)
+                             (BINARY-+ (QUOTE -1) FREE))))
+    (QUOTE 0)))
+
+(defun K-CHARS (S)
+  (COERCE S (QUOTE LIST)))
+
+(defun K-STORAGE (S)
+  (BINARY-+ (QUOTE 8) (K-PAYLOAD (K-CHARS S) (QUOTE 0))))
+
+(defun K-PROGRAM (S)
+  (K-REVERSE-COST (K-CHARS S) (K-STORAGE S)))
+
+(defthm K-PROGRAM-EXACT
+  (EQUAL
+   (K-PROGRAM S)
+   (CONS
+    (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE (K-CHARS S))))
+    (BINARY-+
+     (BINARY-+ (QUOTE 88) (BINARY-+ (K-STORAGE S) (K-STORAGE S)))
+     (BINARY-* (QUOTE 32) (K-SIZE (K-CHARS S))))))
+  KEYWORD::RULE-CLASSES NIL)

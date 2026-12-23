@@ -1,0 +1,163 @@
+(in-package "ACL2")
+
+(termination kcu-directory :measure (acl2-count a)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kcu-pairs :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kcu-body-eq
+  (equal (kcu-body (kfd-record name c w depth map)) (kcu-function name w depth))
+  :by (:open kcu-body kcu-function khb-h khb-x khb-w khb-d kfd-record
+             :then car-cons cdr-cons :repeat))
+
+(lemma kcu-cons
+  (equal (kcu-directory (cons (cons i (kfd-record name c w depth map)) a))
+         (if (kcu-function name w depth) (kcu-directory a) nil))
+  :by (:open :then (:instance kcu-directory (a (cons (cons i (kfd-record name c w depth map)) a)))
+             "consp-cons" car-cons cdr-cons kcu-body-eq :repeat))
+
+(proof kcu-program
+  (induct (kcu-pairs a p) :measure (acl2-count p)
+    :by ("built-in-clause-1" "built-in-clause-3")
+    (case (not (consp p))
+      (assume ok (kfn-match a p w depth) empty (not (consp p)))
+      (have base (equal a nil) :by (ok kfn-match empty))
+      (show (kcu-directory a) :by (calc (kcu-directory a) = base (kcu-directory nil)
+                                        = kcu-directory t)))
+    (case (consp p)
+      (assume ih (implies (and (kfn-match (cdr a) (cdr p) w depth) (kcu-defs (cdr p) w depth))
+                          (kcu-directory (cdr a)))
+              ok (kfn-match a p w depth) defs (kcu-defs p w depth) ne (consp p))
+      (abbrev ?i (len (cdr p)) ?name (car p) ?c (khb-c (cdar a)) ?n (khb-n (cdar a))
+              ?rec (kfd-record ?name ?c w depth ?n))
+      (have pair (consp a) :by ((:instance kfn-more (p p) (w w) (depth depth)) ok ne))
+      (have top (equal (car a) (cons ?i ?rec)) :by (ok kfn-match ne pair))
+      (have next (kfn-match (cdr a) (cdr p) w depth) :by (kfn-tail ok ne))
+      (have first (kcu-function ?name w depth) :by (defs kcu-defs))
+      (have rest (kcu-defs (cdr p) w depth) :by (defs kcu-defs))
+      (have tail (kcu-directory (cdr a)) :by (ih next rest))
+      (have eq (equal (kcu-directory a) (kcu-directory (cdr a)))
+            :by (calc (kcu-directory a)
+                      = (car-cdr-elim pair) (kcu-directory (cons (car a) (cdr a)))
+                      = top (kcu-directory (cons (cons ?i ?rec) (cdr a)))
+                      = (kcu-cons first) (kcu-directory (cdr a))))
+      (show (kcu-directory a)
+            :by ((:instance ksd-equal-true
+                   (x (kcu-directory a)) (y (kcu-directory (cdr a)))) eq tail)))))
+
+(lemma kcu-batch
+  (implies (kcu-directory (kfd-add xs c w depth map a)) (kcu-directory a))
+  (assume ok (kcu-directory (kfd-add xs c w depth map a)))
+  (cases
+    (case (not (consp xs))
+      (show (kcu-directory a) :by (ok kfd-add)))
+    (case (consp xs)
+      (abbrev ?r (kfd-record (car xs) c w depth map))
+      (have both (kcu-directory (cons (cons (len a) ?r) a)) :by (ok kfd-add))
+      (have test (if (kcu-function (car xs) w depth) (kcu-directory a) nil)
+            :by (both kcu-cons))
+      (show (kcu-directory a) :by test))))
+
+(lemma kcu-before
+  (implies (kcu-directory (kfd-next s depth map a)) (kcu-directory a))
+  (assume ok (kcu-directory (kfd-next s depth map a)))
+  (cases
+    (case (not (consp (car s)))
+      (show (kcu-directory a) :by (ok kfd-next)))
+    (case (consp (car s))
+      (abbrev ?xs (caar s) ?c (cdar s) ?w (caddr s))
+      (have next (kcu-directory (kfd-add ?xs ?c ?w depth map a)) :by (ok kfd-next))
+      (show (kcu-directory a) :by ((:instance kcu-batch
+               (xs ?xs) (c ?c) (w ?w) (depth depth) (map map)) next)))))
+
+(lemma kcu-prior
+  (implies (kcu-directory (kfd-run n s depth a)) (kcu-directory a))
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (assume ok (kcu-directory (kfd-run n s depth a)))
+      (show (kcu-directory a) :by (ok kfd-run)))
+    (case (consp n)
+      (assume ih (implies (kcu-directory
+                           (kfd-run (cdr n) (ksg-advance s depth) depth (kfd-next s depth (car n) a)))
+                          (kcu-directory (kfd-next s depth (car n) a)))
+              ok (kcu-directory (kfd-run n s depth a)))
+      (abbrev ?s (ksg-advance s depth) ?a (kfd-next s depth (car n) a))
+      (have rest (kcu-directory (kfd-run (cdr n) ?s depth ?a)) :by (ok kfd-run))
+      (have step (kcu-directory ?a) :by (ih rest))
+      (show (kcu-directory a)
+            :by ((:instance kcu-before (s s) (depth depth) (map (car n))) step)))))
+
+(lemma kcu-first
+  (implies (and (consp xs) (kcu-directory (kfd-add xs c w depth map a)))
+           (kcu-function (car xs) w depth))
+  (assume ne (consp xs) ok (kcu-directory (kfd-add xs c w depth map a)))
+  (abbrev ?r (kfd-record (car xs) c w depth map))
+  (have both (kcu-directory (cons (cons (len a) ?r) a)) :by (ok kfd-add))
+  (have test (if (kcu-function (car xs) w depth) (kcu-directory a) nil) :by (both kcu-cons))
+  (show (kcu-function (car xs) w depth) :by test))
+
+(lemma kcu-step
+  (implies (and (ksg-ok s k) (kcu-directory (kfd-next s depth map a)))
+           (kcs-step s depth))
+  (assume queue (ksg-ok s k) ok (kcu-directory (kfd-next s depth map a)))
+  (cases
+    (case (not (consp (car s)))
+      (show (kcs-step s depth) :by (calc (kcs-step s depth) = kcs-step t)))
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (abbrev ?xs (caar s) ?c (cdar s) ?w (caddr s) ?p (cadr s)
+              ?name (car ?xs) ?batch (kxs-rev ?xs ?p))
+      (have plan (kxs-plan ?xs (cdr ?c) ?p) :by (ksg-ok queue active))
+      (have base (kxs-all (cdr ?c) ?batch) :by (plan kxs-plan))
+      (have next (kcu-directory (kfd-add ?xs ?c ?w depth map a)) :by (ok kfd-next))
+      (cases
+        (case (not (consp (caar s)))
+          (show (kcs-step s depth) :by (calc (kcs-step s depth) = kcs-step t)))
+        (case (consp (caar s))
+          (assume ne (consp ?xs))
+          (have def (kcu-function ?name ?w depth)
+                :by ((:instance kcu-first (xs ?xs) (c ?c) (map map) (a a)) ne next))
+          (have check (kcs-function ?name ?c ?w depth) :by ((:instance kcu-record (p ?batch)) def base))
+          (have eq (equal (kcs-step s depth) (kcs-function ?name ?c ?w depth)) :by (:open kcs-step))
+          (show (kcs-step s depth)
+                :by ((:instance ksd-equal-true
+                       (x (kcs-step s depth)) (y (kcs-function ?name ?c ?w depth))) eq check)))))))
+
+(proof kcu-run
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (show (kcs-checks n s depth) :by (calc (kcs-checks n s depth) = kcs-checks t)))
+    (case (consp n)
+      (assume ih
+        (implies (and (ksg-ok (ksg-advance s depth) k)
+                      (kcu-directory (kfd-run (cdr n) (ksg-advance s depth) depth
+                                              (kfd-next s depth (car n) a))))
+                 (kcs-checks (cdr n) (ksg-advance s depth) depth))
+        queue (ksg-ok s k) ok (kcu-directory (kfd-run n s depth a)))
+      (abbrev ?s (ksg-advance s depth) ?a (kfd-next s depth (car n) a))
+      (have more (ksg-ok ?s k) :by (ksg-advance-ok queue))
+      (have rest (kcu-directory (kfd-run (cdr n) ?s depth ?a)) :by (ok kfd-run))
+      (have next (kcu-directory ?a)
+            :by ((:instance kcu-prior (n (cdr n)) (s ?s) (depth depth)) rest))
+      (have step (kcs-step s depth)
+            :by ((:instance kcu-step (k k) (map (car n)) (a a)) queue next))
+      (have tail (kcs-checks (cdr n) ?s depth) :by (ih more rest))
+      (have eq (equal (kcs-checks n s depth) (kcs-checks (cdr n) ?s depth))
+            :by (:open kcs-checks :then step))
+      (show (kcs-checks n s depth)
+            :by ((:instance ksd-equal-true
+                   (x (kcs-checks n s depth)) (y (kcs-checks (cdr n) ?s depth))) eq tail)))))
+
+(proof kcu-checks
+  (assume exit (equal (ksg-run n (ksg-start j w ps) depth)
+                      (ksg-image pool packages count acc u p))
+          defs (kcu-defs p w depth))
+  (abbrev ?s (ksg-start j w ps) ?a (kfd-directory n j w ps depth))
+  (have init (ksg-ok (ksg-run nil ?s depth) j) :by ksg-entry)
+  (have start (ksg-ok ?s j) :by (init ksg-run))
+  (have match (kfn-match ?a p w depth)
+        :by ((:instance kfn-complete (pool pool) (packages packages) (count count)
+                                      (acc acc) (u u)) exit))
+  (have all (kcu-directory ?a) :by ((:instance kcu-program (p p) (w w) (depth depth)) match defs))
+  (have run (kcu-directory (kfd-run n ?s depth nil)) :by (kfd-directory all))
+  (show (kcs-checks n ?s depth) :by ((:instance kcu-run (k j) (a nil)) start run)))

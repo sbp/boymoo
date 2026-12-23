@@ -1,0 +1,56 @@
+(in-package "ACL2")
+
+; Each conditional has four instructions. A true test executes
+; the first move and jumps over the other. A false test branches
+; over both the first move and the jump.
+(defun KZL-QUARTET (P D X Y R)
+  (CONS (CONS (QUOTE BRNIL) (CONS P (QUOTE (NIL NIL))))
+        (CONS (CONS (QUOTE MOV) (CONS D X))
+              (CONS (QUOTE (JMP NIL))
+                    (CONS (CONS (QUOTE MOV) (CONS D Y)) R)))))
+
+(defun KZL-INNER NIL
+  (KZL-QUARTET (QUOTE (NIL NIL NIL NIL NIL NIL)) (QUOTE (NIL NIL NIL NIL NIL NIL))
+               (QUOTE (NIL NIL NIL NIL NIL)) (QUOTE (NIL NIL NIL NIL NIL NIL))
+               (QUOTE ((MOV (NIL NIL NIL NIL NIL) NIL NIL NIL NIL NIL NIL NIL)
+                       (MOV (NIL NIL NIL NIL) NIL NIL NIL NIL NIL NIL)))))
+
+(defun KZL-MIDDLE NIL
+  (KZL-QUARTET (QUOTE (NIL NIL NIL NIL NIL)) (QUOTE (NIL NIL NIL NIL NIL))
+               (QUOTE (NIL NIL)) (QUOTE (NIL NIL NIL NIL NIL))
+               (KZL-INNER)))
+
+(defun KZL-ROWS NIL
+  (KZL-QUARTET (QUOTE (NIL)) (QUOTE (NIL NIL NIL NIL))
+               (QUOTE (NIL NIL NIL)) (QUOTE (NIL NIL))
+               (KZL-MIDDLE)))
+
+(defun KZL-TRACE (P Q)
+  (IF P
+      (IF Q (QUOTE (0 1 2 4 5 6 8 9 10 12 13)) (QUOTE (0 1 2 4 5 6 8 11 12 13)))
+    (IF Q (QUOTE (0 3 4 5 6 8 9 10 12 13)) (QUOTE (0 3 4 7 8 11 12 13)))))
+
+; P and Q are the predicates computed before tail entry.
+(defun KZL-REGISTERS (P Q)
+  (CONS P (CONS Q (QUOTE ("x" "y")))))
+
+; The execution visits precisely the PCs in KZL-TRACE.
+(defthm KZL-WITNESS
+  (EQUAL (KDN-RUN (KZL-TRACE P Q) (KDX-PACK (KDX-CODE (QUOTE 0))) (QUOTE 0)
+                  (KZL-REGISTERS P Q) (QUOTE NIL) (QUOTE NIL))
+         (CONS (QUOTE T) (KN-SCAN (KZL-ROWS) (QUOTE NIL) (KZL-REGISTERS P Q)
+                                  (QUOTE NIL) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Pair the answer at return with the charge of the fourteen-row prefix.
+(defun KZL-VIEW (P Q)
+  (CONS (KDX-FINISH (KDX-FILE (KZL-REGISTERS P Q)))
+        (KAB-TICKS
+         (KAZ-PLAN (CDR (KDX-RECORD (QUOTE (NIL NIL NIL NIL)))) (QUOTE NIL) (QUOTE 0)
+                   (KZL-REGISTERS P Q) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))))
+
+(defthm KZL-PRICE
+  (EQUAL (KZL-VIEW P Q)
+         (CONS (IF Q (QUOTE "x") (QUOTE "y"))
+               (IF P (IF Q (QUOTE 11) (QUOTE 10)) (IF Q (QUOTE 10) (QUOTE 8)))))
+  KEYWORD::RULE-CLASSES NIL)

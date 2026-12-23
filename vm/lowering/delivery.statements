@@ -1,0 +1,34 @@
+(in-package "ACL2")
+
+; H denotes an address. The destination operand is (CONS NIL H).
+(defun KC-MOVE (H R)
+  (IF (NOT (EQUAL H R))
+      (CONS (CONS (QUOTE "mov") (CONS H (CONS R (QUOTE NIL)))) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KC-WRITE (X B P)
+  (IF (EQUAL (CAR (CAR X)) (QUOTE "mov"))
+      (KS-SET (CDR (CAR (CDR (CAR X))))
+              (KT-READ (CAR (CDR (CDR (CAR X)))) B P) B)
+    B))
+
+(defthm KC-JOIN
+  (EQUAL (KS-VIEW (CONS (QUOTE NIL) H)
+                  (KC-WRITE (KC-MOVE (CONS (QUOTE NIL) H) R) B P))
+         (CONS (KT-READ R B P) (KS-VIEW H B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KC-RETURN (R TAIL)
+  (IF TAIL
+      (CONS (CONS (QUOTE "ret") (CONS R (QUOTE NIL))) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KC-RESUME (X B P S)
+  (IF (EQUAL (CAR (CAR X)) (QUOTE "ret"))
+      (KT-RETURN (KT-READ (CAR (CDR (CAR X))) B P) S)
+    S))
+
+(defthm KC-RESULT
+  (EQUAL (KC-RESUME (KC-RETURN R TAIL) B P S)
+         (IF TAIL (KT-RETURN (KT-READ R B P) S) S))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,26 @@
+(in-package "ACL2")
+
+; The names of the functions that the compiler finds from the entry of the
+; text S on, in the order in which it finds them, last first. The source
+; meaning numbers its functions by their places. The limit KBT-LIMIT is long
+; enough for every text without a fault, as KCF-FINISHES and KCF-NAMES-ANY
+; say.
+(defun KCF-NAMES (S) (KRD-P (KRD-STATE (KBT-LIMIT S) (KBT-LIMIT S) S)))
+
+; What the program in the text S gives for the input X, by the meaning of its
+; source: a pair (T . string), the pair (NIL . NIL) when it refuses, or NIL
+; when no evaluation of any depth gives one of these. A call of a function
+; that the compiler has an instruction for means what its instructions do. No
+; definition of it in the text can say otherwise: the check of the compiler
+; refuses a text that defines one of these functions in another way than ACL2
+; does. A text without the library cannot define a function of the library
+; either, such as LEN, which the definition of LENGTH calls. The check
+; believes the constant *BOYMOO-INITIAL-NAMES*, which the library gives:
+; where a text has it, the library is taken to be there. So a text that gives
+; this constant itself can still define LEN in its own way. The instruction
+; for LENGTH takes no notice of it, here as in the compiler. Symbols are made
+; by the packages of the ACL2 world in which a theorem is read. A reader has
+; to assume that this world has the packages that the text declares, with the
+; same imports. No theorem states it.
+(defun KCF-SOURCE (S X)
+  (KQN-SOURCE X (KUK-DOCUMENT S) (KCF-NAMES S) (QUOTE T)))

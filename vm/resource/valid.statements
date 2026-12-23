@@ -1,0 +1,77 @@
+(in-package "ACL2")
+
+; KAC-VALID checks the logical allocation order immediately before
+; every possible collection, including those that do not fall due.
+(defthm KRO-ROW
+  (EQUAL (KAC-VALID (CONS (KG-ROW STACK FRESH ROOTS) ROWS) S)
+         (IF (KH-ORDERED (KH-JOIN FRESH (CAR S)))
+             (KAC-VALID ROWS (KY-CHECK (KH-JOIN FRESH (CAR S)) ROOTS (CDR S)))
+           (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-WAIT
+  (IMPLIES
+   (IF (KG-READY S) (KH-ORDERED (CAR S)) (QUOTE NIL))
+   (EQUAL (KAC-VALID (KG-WAIT CODE ROWS) S) (KAC-VALID ROWS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-BLOCK
+  (IMPLIES
+   (IF (KG-READY S)
+       (IF (KH-ORDERED (CAR S)) (KH-ORDERED (CONS OBJ (CAR S))) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KAC-VALID (KG-BLOCK CODE OBJ R ROWS) S)
+          (KAC-VALID ROWS (KY-CHECK (CONS OBJ (CAR S)) R (CDR S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-EXIT
+  (IMPLIES
+   (IF (KG-READY S) (EQUAL (CAR S) (KR-HEAP FULL A B)) (QUOTE NIL))
+   (KAC-VALID (KG-EXIT FULL A BYTES) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-LOOP
+  (IMPLIES
+   (IF (KG-READY S) (EQUAL (CAR S) (KR-HEAP FULL A B)) (QUOTE NIL))
+   (KAC-VALID (KG-LOOP FULL X A) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRO-VALID
+  (KAC-VALID (KK-HISTORY S) (KG-INITIAL))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The collector counts only the bytes added by each instruction.
+; When it copies live objects it may choose a new physical layout.
+(defun KRO-ACCOUNT (S P LAYOUTS OPTIONS)
+  (KAC-ACCOUNT LAYOUTS
+               (KV-ADAPT (KV-HISTORY P (KK-HISTORY S)) OPTIONS
+                         (KV-STATE P (KG-INITIAL)))
+               (KAC-START (KV-STATE P (KG-INITIAL)))))
+
+(defthm KRO-PHYSICAL
+  (EQUAL (KRO-ACCOUNT S P LAYOUTS OPTIONS)
+         (KV-RUN (KK-HISTORY S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The time counter charges whole blocks. The space counter takes
+; the peak of the collector's samples. The value comes from the
+; register execution including the return to the suspended caller.
+(defun KRO-TICKS (S)
+  (KAB-TICKS (KAR-TRACE S (KF-ANSWER (CAR (KF-SEND (KF-ENTER S))) (KF-SEND (KF-ENTER S))))))
+
+(defun KRO-REPORT (S P LAYOUTS OPTIONS)
+  (CONS (CAR (KF-PROGRAM S))
+        (CONS (KRO-TICKS S)
+              (CAR (CDR (KRO-ACCOUNT S P LAYOUTS OPTIONS))))))
+
+(defthm KRO-EXACT
+  (EQUAL (KRO-REPORT S P LAYOUTS OPTIONS)
+         (CONS
+          (COERCE (KN-REVERSE (K-CHARS S)) (QUOTE STRING))
+          (CONS
+           (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (LEN (K-CHARS S))))
+           (BINARY-+
+            (BINARY-+ (QUOTE 104)
+                      (BINARY-* (QUOTE 16) (LEN (KN-WORDS (K-CHARS S) (QUOTE 0)))))
+            (BINARY-* (QUOTE 32) (LEN (K-CHARS S)))))))
+  KEYWORD::RULE-CLASSES NIL)

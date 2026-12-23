@@ -1,0 +1,243 @@
+(in-package "ACL2")
+
+(termination krt-nodes :measure (acl2-count w)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+(termination krt-trace :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination krt-path :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma krt-push
+  (equal (revappend (cons x acc) ys) (revappend acc (cons x ys)))
+  (calc (revappend (cons x acc) ys)
+    = revappend (if (endp (cons x acc)) ys
+                    (revappend (cdr (cons x acc)) (cons (car (cons x acc)) ys)))
+    = (endp atom not "consp-cons" car-cons cdr-cons) (revappend acc (cons x ys))))
+
+(lemma krt-pop
+  (equal (revappend nil xs) xs)
+  (have empty (endp nil) :by (calc (endp nil) = (:eval) t))
+  (show (equal (revappend nil xs) xs) :by (revappend empty)))
+
+(lemma krt-not-string
+  (not (stringp (cons x acc)))
+  :by ("consp-not-stringp" "consp-cons"))
+
+(lemma krt-z
+  (equal (mv-nth 0 (cons x xs)) x)
+  (have zero (zp 0) :by (calc (zp 0) = (:eval) t))
+  (calc (mv-nth 0 (cons x xs))
+    = mv-nth (if (atom (cons x xs)) nil
+                 (if (zp 0) (car (cons x xs)) (mv-nth (+ -1 0) (cdr (cons x xs)))))
+    = (atom not "consp-cons" car-cons zero) x))
+
+(lemma krt-zero
+  (equal (mv-nth 0 (krt-result x j)) x)
+  :by (krt-result krt-z))
+
+(lemma krt-one
+  (equal (mv-nth 1 (krt-result x j)) j)
+  (have one (not (zp 1)) :by (calc (not (zp 1)) = (:eval) t))
+  (have plus (equal (+ -1 1) 0) :by (calc (+ -1 1) = (:eval) 0))
+  (calc (mv-nth 1 (krt-result x j))
+    = mv-nth (if (atom (krt-result x j)) nil
+                 (if (zp 1) (car (krt-result x j)) (mv-nth (+ -1 1) (cdr (krt-result x j)))))
+    = (krt-result atom not "consp-cons" cdr-cons one plus) (mv-nth 0 (cons j nil))
+    = krt-z j))
+
+(lemma krt-body
+  (equal (kc-items fuel s pos pkg event acc)
+    (if (zp fuel) (krt-result (reverse acc) pos)
+      (if (or (not (krt-char s pos)) (equal (krt-char s pos) (krt-close)))
+          (krt-result (reverse acc) (krt-after s pos))
+        (kc-items (+ -1 fuel) s
+          (max (krt-after s pos) (mv-nth 1 (krt-head fuel s pos pkg event))) pkg nil
+          (cons (mv-nth 0 (krt-head fuel s pos pkg event)) acc)))))
+  :by (kc-items krt-result krt-head krt-char krt-close krt-open krt-after))
+(lemma krt-final
+  (implies (and (not (zp fuel)) (equal (krt-char s pos) (krt-close))
+                (not (stringp acc)))
+           (equal (kc-items fuel s pos pkg event acc)
+                  (krt-result (revappend acc nil) (krt-after s pos))))
+  (assume bound (not (zp fuel)) stop (equal (krt-char s pos) (krt-close))
+          proper (not (stringp acc)))
+  (have pos (not (not (krt-close))) :by (calc (not (not (krt-close))) = (:eval) t))
+  (have present (krt-close) :by (:prop pos))
+  (show (equal (kc-items fuel s pos pkg event acc)
+               (krt-result (revappend acc nil) (krt-after s pos)))
+    :by (krt-body bound stop present reverse proper not "equal-same")))
+
+(lemma krt-forward
+  (implies (and (not (zp fuel)) (krt-char s pos) (not (equal (krt-char s pos) (krt-close))))
+           (equal (kc-items fuel s pos pkg event acc)
+             (kc-items (+ -1 fuel) s
+               (max (krt-after s pos) (mv-nth 1 (krt-head fuel s pos pkg event))) pkg nil
+               (cons (mv-nth 0 (krt-head fuel s pos pkg event)) acc))))
+  (assume bound (not (zp fuel)) read (krt-char s pos)
+          step (not (equal (krt-char s pos) (krt-close))))
+  (show (equal (kc-items fuel s pos pkg event acc)
+             (kc-items (+ -1 fuel) s
+               (max (krt-after s pos) (mv-nth 1 (krt-head fuel s pos pkg event))) pkg nil
+               (cons (mv-nth 0 (krt-head fuel s pos pkg event)) acc)))
+    :by (krt-body bound read step not)))
+
+(lemma krt-extract
+  (implies (and (krt-read fuel s pos pkg event w end nil)
+                (krt-trace fuel s pos pkg event w end))
+    (equal (kc-items fuel s pos pkg event nil) (krt-result (krt-nodes w) end)))
+  (assume ok (krt-read fuel s pos pkg event w end nil)
+          inside (krt-trace fuel s pos pkg event w end))
+  (have empty (not (stringp nil)) :by (calc (not (stringp nil)) = (:eval) t))
+  (show (equal (kc-items fuel s pos pkg event nil) (krt-result (krt-nodes w) end))
+    :by (empty krt-read ok inside krt-pop)))
+
+(lemma krt-end
+  (implies (and (krt-char s pos) (equal (krt-char s pos) (krt-close)))
+           (not (krt-step s pos pkg event w sub)))
+  (have pos (not (not (krt-close))) :by (calc (not (not (krt-close))) = (:eval) t))
+  (have present (krt-close) :by (:prop pos))
+  (assume char (krt-char s pos) eq (equal (krt-char s pos) (krt-close)))
+  (show (not (krt-step s pos pkg event w sub)) :by (calc (not (krt-step s pos pkg event w sub)) = (:open krt-step :then eq present "equal-same" not :repeat) t)))
+
+(lemma krt-back
+  (implies (and (krt-char s pos) (not (equal (krt-char s pos) (krt-close)))
+                (< (cadar w) (krt-after s pos)))
+           (not (krt-step s pos pkg event w sub)))
+  (assume char (krt-char s pos) next (not (equal (krt-char s pos) (krt-close)))
+          back (< (cadar w) (krt-after s pos)))
+  (show (not (krt-step s pos pkg event w sub)) :by (calc (not (krt-step s pos pkg event w sub))
+    = (:open krt-step :then char next back not :repeat) t)))
+
+(lemma krt-token-head
+  (implies (not (equal (krt-char s pos) (krt-open)))
+           (equal (krt-head fuel s pos pkg event)
+                  (krl-token s (kc-skip s pos) (if event nil pkg))))
+  (assume plain (not (equal (krt-char s pos) (krt-open))))
+  (abbrev ?g (equal (krt-head fuel s pos pkg event)
+                    (krl-token s (kc-skip s pos) (if event nil pkg))))
+  (cases
+    (case event (show ?g :by (krt-head krl-atom plain not)))
+    (case (not event) (show ?g :by (krt-head krl-atom plain not)))))
+
+(lemma krt-take
+  (implies
+    (and (not (zp fuel))
+         (krt-step s pos pkg event w
+           (krt-trace (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w)))
+         (krt-read (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w) nil))
+    (equal (kc-items fuel s pos pkg event acc)
+           (kc-items (+ -1 fuel) s (cadar w) pkg nil (cons (caar w) acc))))
+  (assume bound (not (zp fuel))
+          step (krt-step s pos pkg event w
+                 (krt-trace (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w)))
+          sub (krt-read (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w) nil))
+  (abbrev ?i (krt-after s pos)
+          ?c (krt-char s pos)
+          ?d (+ -1 fuel)
+          ?j (cadar w)
+          ?x (caar w)
+          ?u (caddar w)
+          ?h (krt-head fuel s pos pkg event)
+          ?g (equal (kc-items fuel s pos pkg event acc)
+                    (kc-items (+ -1 fuel) s (cadar w) pkg nil (cons (caar w) acc))))
+  (have char ?c :by (krt-step step))
+  (have next (not (equal ?c (krt-close))) :by (:prop char step (:instance krt-end (sub (krt-trace ?d s ?i pkg nil ?u ?j)))))
+  (have grow (not (< ?j ?i))
+    :by (:prop char next step (:instance krt-back (sub (krt-trace ?d s ?i pkg nil ?u ?j)))))
+  (have go (equal (kc-items fuel s pos pkg event acc)
+             (kc-items ?d s (max ?i (mv-nth 1 ?h)) pkg nil
+               (cons (mv-nth 0 ?h) acc)))
+    :by (krt-forward bound char next))
+  (cases
+    (case (equal ?c (krt-open))
+      (have tree (krt-trace ?d s ?i pkg nil ?u ?j) :by (krt-step step char next grow))
+      (have value (equal ?x (krt-nodes ?u)) :by (krt-step step char next grow tree))
+      (have inner (equal (kc-items ?d s ?i pkg nil nil) (krt-result (krt-nodes ?u) ?j))
+        :by (krt-extract tree sub))
+      (have seen (equal ?h (krt-result ?x ?j)) :by (krt-head inner value))
+      (show ?g :by (go seen krt-zero krt-one max grow)))
+    (case (not (equal ?c (krt-open)))
+      (have tok (equal (krl-token s (kc-skip s pos) (if event nil pkg)) (krt-result ?x ?j))
+        :by (krt-step step char next grow))
+      (have seen (equal ?h (krt-result ?x ?j)) :by (krt-token-head tok))
+      (show ?g :by (go seen krt-zero krt-one max grow)))))
+
+(lemma krt-done
+  (implies (and (not (zp fuel)) (endp w))
+           (krt-read fuel s pos pkg event w end acc))
+  (assume bound (not (zp fuel)) empty (endp w))
+  (abbrev ?g (krt-read fuel s pos pkg event w end acc))
+  (cases
+    (case (krt-trace fuel s pos pkg event w end)
+      (assume ok (krt-trace fuel s pos pkg event w end))
+      (have close (equal (krt-char s pos) (krt-close))
+        :by (krt-trace bound empty ok))
+      (have offset (equal end (krt-after s pos))
+        :by (krt-trace bound empty close ok))
+      (cases
+        (case (stringp acc) (show ?g :by (calc ?g = (:open krt-read :then ok) t)))
+        (case (not (stringp acc))
+          (show ?g :by (calc ?g = (:open krt-read :then krt-final ok bound close krt-nodes empty offset "equal-same" :repeat) t)))))
+    (case (not (krt-trace fuel s pos pkg event w end))
+      (show ?g :by (calc ?g = (:open krt-read) t)))))
+
+(lemma krt-progress
+  (implies
+    (and (not (zp fuel)) (not (endp w)) (krt-trace fuel s pos pkg event w end)
+         (krt-read (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w) nil)
+         (krt-read (+ -1 fuel) s (cadar w) pkg nil (cdr w) end (cons (caar w) acc)))
+    (equal (kc-items fuel s pos pkg event acc)
+           (krt-result (revappend acc (krt-nodes w)) end)))
+  (assume bound (not (zp fuel)) full (not (endp w)) ok (krt-trace fuel s pos pkg event w end)
+          sub (krt-read (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w) nil)
+          rest (krt-read (+ -1 fuel) s (cadar w) pkg nil (cdr w) end (cons (caar w) acc)))
+  (abbrev ?i (krt-after s pos)
+          ?d (+ -1 fuel)
+          ?j (cadar w)
+          ?x (caar w)
+          ?u (caddar w))
+  (have head (krt-step s pos pkg event w (krt-trace ?d s ?i pkg nil ?u ?j))
+    :by (krt-trace bound full ok))
+  (have tail (krt-trace ?d s ?j pkg nil (cdr w) end)
+    :by (krt-trace bound full ok head))
+  (have answer (equal (kc-items ?d s ?j pkg nil (cons ?x acc))
+                      (krt-result (revappend (cons ?x acc) (krt-nodes (cdr w))) end))
+    :by (krt-read rest tail krt-not-string))
+  (calc (kc-items fuel s pos pkg event acc)
+    = (krt-take head sub bound) (kc-items ?d s ?j pkg nil (cons ?x acc))
+    = answer (krt-result (revappend (cons ?x acc) (krt-nodes (cdr w))) end)
+    = krt-push (krt-result (revappend acc (cons ?x (krt-nodes (cdr w)))) end)
+    = (krt-nodes full) (krt-result (revappend acc (krt-nodes w)) end)))
+
+(proof krt-parse
+  (induct (krt-path fuel s pos pkg event w end acc)
+    :measure (acl2-count fuel) :by ("built-in-clause-9")
+    (case (zp fuel)
+      (abbrev ?g (krt-read fuel s pos pkg event w end acc))
+      (show ?g :by (calc ?g = (:open krt-read krt-trace) t)))
+    (case (not (zp fuel))
+      (assume sub (krt-read (+ -1 fuel) s (krt-after s pos) pkg nil (caddar w) (cadar w) nil)
+              rest (krt-read (+ -1 fuel) s (cadar w) pkg nil (cdr w) end (cons (caar w) acc)))
+      (abbrev ?g (krt-read fuel s pos pkg event w end acc))
+      (cases
+        (case (endp w) (show ?g :by krt-done))
+        (case (not (endp w))
+          (cases
+            (case (krt-trace fuel s pos pkg event w end)
+              (cases
+                (case (stringp acc) (show ?g :by (calc ?g = (:open krt-read) t)))
+                (case (not (stringp acc))
+                  (have done (equal (kc-items fuel s pos pkg event acc)
+                                    (krt-result (revappend acc (krt-nodes w)) end))
+                    :by (:prop sub rest (:instance krt-progress (w w))))
+                  (show ?g :by (calc ?g = (:open krt-read :then done "equal-same") t)))))
+            (case (not (krt-trace fuel s pos pkg event w end))
+              (show ?g :by (calc ?g = (:open krt-read) t)))))))))
+
+(proof krt-list
+  (assume ok (krt-trace (kc-budget s) s pos pkg event w end))
+  (have parses (krt-read (kc-budget s) s pos pkg event w end nil) :by krt-parse)
+  (have xs (equal (kc-items (kc-budget s) s pos pkg event nil) (krt-result (krt-nodes w) end))
+    :by (:prop parses ok (:instance krt-extract (fuel (kc-budget s)))))
+  (show (equal (kc-list s pos pkg event nil) (krt-result (krt-nodes w) end))
+    :by (kc-list xs)))

@@ -1,0 +1,167 @@
+(in-package "ACL2")
+
+(termination kfi-code :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfi-load :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kfi-opcode
+  (implies (kfi-instruction x) (not (equal (car x) "fn")))
+  (assume op (kfi-instruction x))
+  (assume bad (equal (car x) "fn"))
+  (show (not (kfi-instruction x))
+        :by (calc (not (kfi-instruction x)) = (:open kfi-instruction not :then bad) t)))
+
+(lemma kfi-load-inst
+  (implies (kfi-instruction x)
+           (equal (kfi-load (cons x acc) body) (kfi-load acc (cons x body))))
+  (assume op (kfi-instruction x))
+  (have ordinary (not (equal (car x) "fn")) :by kfi-opcode)
+  (show (equal (kfi-load (cons x acc) body) (kfi-load acc (cons x body)))
+        :by (:open kfi-load :then "consp-cons" car-cons cdr-cons ordinary)))
+
+(proof kfi-unwind
+  (induct (kxs-rev code acc)
+    (case (endp code)
+      (assume ok (kfi-code code))
+      (show (equal (kfi-load (kxs-rev code acc) body) (kfi-load acc (binary-append code body)))
+            :by (kxs-rev binary-append)))
+    (case (not (endp code))
+      (assume ih
+        (implies
+         (kfi-code (cdr code))
+         (equal (kfi-load (kxs-rev (cdr code) (cons (car code) acc)) body)
+                (kfi-load (cons (car code) acc) (binary-append (cdr code) body))))
+        ok (kfi-code code))
+      (have ne (consp code) :by ksd-not-end)
+      (have op (kfi-instruction (car code)) :by (ok kfi-code ne))
+      (have tl (kfi-code (cdr code)) :by (ok kfi-code ne))
+      (calc (kfi-load (kxs-rev code acc) body)
+            = kxs-rev (kfi-load (kxs-rev (cdr code) (cons (car code) acc)) body)
+            = (ih tl) (kfi-load (cons (car code) acc) (binary-append (cdr code) body))
+            = (kfi-load-inst op) (kfi-load acc (cons (car code) (binary-append (cdr code) body)))
+            = binary-append (kfi-load acc (binary-append code body))))))
+
+(lemma kfi-right
+  (implies (kfi-code code) (equal (binary-append code nil) code))
+  (induct (len code)
+    (case (not (consp code))
+      (assume ok (kfi-code code))
+      (have z (equal code nil) :by (ok kfi-code))
+      (show (equal (binary-append code nil) code) :by (z kse-append-empty)))
+    (case (consp code)
+      (assume ih (implies (kfi-code (cdr code)) (equal (binary-append (cdr code) nil) (cdr code)))
+              ok (kfi-code code) ne (consp code))
+      (have tl (kfi-code (cdr code)) :by (ok kfi-code))
+      (show (equal (binary-append code nil) code)
+            :by (kse-append-nonempty ih tl car-cdr-elim ne)))))
+
+(lemma kfi-load-header
+  (equal (kfi-load (cons (kfi-header n width code) acc) code)
+         (cons (kfi-function n width code) (kfi-load acc nil)))
+  :by (:open kfi-header kfi-load :then "consp-cons" car-cons cdr-cons "equal-same"))
+
+(proof kfi-load-function
+  (assume ok (kfi-code code))
+  (abbrev ?rows (cons (kfi-header n width code) acc))
+  (calc (kfi-load (kfi-write n width code acc) nil)
+        = kfi-write (kfi-load (kxs-rev code ?rows) nil)
+        = (kfi-unwind ok) (kfi-load ?rows (binary-append code nil))
+        = (kfi-right ok) (kfi-load ?rows code)
+        = kfi-load-header (cons (kfi-function n width code) (kfi-load acc nil))))
+
+(lemma kfi-dest
+  (implies (and (kfi-instruction x) (not (ky-skip x)))
+           (integerp (cadr x)))
+  (assume op (kfi-instruction x) wr (not (ky-skip x)))
+  (have ordinary (not (equal (car x) "fn")) :by kfi-opcode)
+  (show (integerp (cadr x)) :by (op wr kfi-instruction ordinary)))
+
+(lemma kfi-room
+  (implies (and (integerp w) (kfi-instruction x))
+           (integerp (ky-room x w)))
+  (assume iw (integerp w) op (kfi-instruction x))
+  (cases
+    (case (ky-skip x)
+      (show (integerp (ky-room x w)) :by (ky-room iw)))
+    (case (not (ky-skip x))
+      (have dst (integerp (cadr x)) :by kfi-dest)
+      (have plus (integerp (+ 1 (cadr x))) :by (kse-succ-int dst))
+      (have n (integerp (ky-write x)) :by (ky-write plus))
+      (cases
+        (case (< (ky-write x) w)
+          (show (integerp (ky-room x w)) :by (ky-room ka-high iw)))
+        (case (not (< (ky-write x) w))
+          (show (integerp (ky-room x w)) :by (ky-room ka-high n)))))))
+
+(proof kfi-width
+  (induct (ky-scan c w u)
+    (case (endp c)
+      (assume good (kfi-code c) iw (integerp w))
+      (have eq (equal (mv-nth 0 (kc-shape c w u)) w) :by (kc-shape ksd-first))
+      (show (integerp (mv-nth 0 (kc-shape c w u))) :by (eq iw)))
+    (case (not (endp c))
+      (assume ih
+        (implies
+         (and (kfi-code (cdr c)) (integerp (ky-room (car c) w)))
+         (integerp (mv-nth 0 (kc-shape (cdr c) (ky-room (car c) w) (ky-flag (car c) u)))))
+        good (kfi-code c) iw (integerp w))
+      (have ne (consp c) :by ksd-not-end)
+      (have op (kfi-instruction (car c)) :by (good kfi-code ne))
+      (have tl (kfi-code (cdr c)) :by (good kfi-code ne))
+      (have next (integerp (ky-room (car c) w)) :by (kfi-room iw op))
+      (abbrev ?q (kc-shape (cdr c) (ky-room (car c) w) (ky-flag (car c) u)))
+      (have eq (equal (kc-shape c w u) ?q) :by ky-step)
+      (have integer (integerp (mv-nth 0 ?q)) :by (ih tl next))
+      (show (integerp (mv-nth 0 (kc-shape c w u))) :by (eq integer)))))
+
+(lemma kfi-header-row
+  (implies (and (integerp n) (integerp width))
+           (ksi-row (kfi-header n width c) '(t)))
+  (assume ni (integerp n) wi (integerp width))
+  (have i (integerp (len c)) :by ksi-length-int)
+  (have empty (equal (ksi-typed nil nil) t) :by (:eval))
+  (have z (ksi-typed nil nil) :by (krv-assert empty))
+  (have x (ksi-typed (list (len c)) nil) :by (ksi-integer-cons i z))
+  (have y (ksi-typed (list width (len c)) nil) :by (ksi-integer-cons wi x))
+  (have a (ksi-typed (list n width (len c)) nil) :by (ksi-integer-cons ni y))
+  (have tag (equal (ksi-atom "fn" '(t)) t) :by (:eval))
+  (have fn (ksi-atom "fn" '(t)) :by (krv-assert tag))
+  (have h (ksi-row (list "fn" n width (len c)) '(t)) :by (ksi-opcode-cons fn a))
+  (show (ksi-row (kfi-header n width c) '(t)) :by (kfi-header h)))
+
+(lemma kfi-cons
+  (implies (and (ksi-row x fmt) (ksi-section xs fmt))
+           (ksi-section (cons x xs) fmt))
+  (assume row (ksi-row x fmt) section (ksi-section xs fmt))
+  (have eq (equal (ksi-section (cons x xs) fmt) (ksi-section xs fmt))
+        :by (:open ksi-section :then "consp-cons" car-cons cdr-cons row))
+  (assume no (not (ksi-section (cons x xs) fmt)))
+  (show (not (ksi-section xs fmt)) :by (no eq)))
+
+(lemma kfi-extend
+  (implies (and (kfi-code c) (ksi-section a '(t)))
+           (ksi-section (kxs-rev c a) '(t)))
+  (induct (kxs-rev c a)
+    (case (endp c)
+      (assume good (kfi-code c) acc (ksi-section a '(t)))
+      (show (ksi-section (kxs-rev c a) '(t)) :by (kxs-rev acc)))
+    (case (not (endp c))
+      (assume ih (implies (and (kfi-code (cdr c)) (ksi-section (cons (car c) a) '(t)))
+                          (ksi-section (kxs-rev (cdr c) (cons (car c) a)) '(t)))
+              good (kfi-code c) acc (ksi-section a '(t)))
+      (have ne (consp c) :by ksd-not-end)
+      (have op (kfi-instruction (car c)) :by (good kfi-code ne))
+      (have row (ksi-row (car c) '(t)) :by (op kfi-instruction))
+      (have tl (kfi-code (cdr c)) :by (good kfi-code ne))
+      (have pair (ksi-section (cons (car c) a) '(t)) :by (kfi-cons row acc))
+      (have steps (ksi-section (kxs-rev (cdr c) (cons (car c) a)) '(t)) :by (ih tl pair))
+      (show (ksi-section (kxs-rev c a) '(t)) :by (kxs-rev steps)))))
+
+(proof kfi-write-rows
+  (assume good (kfi-code c) ni (integerp n) wi (integerp width) a (ksi-section acc '(t)))
+  (abbrev ?h (kfi-header n width c))
+  (have row (ksi-row ?h '(t)) :by (kfi-header-row ni wi))
+  (have pair (ksi-section (cons ?h acc) '(t)) :by (kfi-cons row a))
+  (have steps (ksi-section (kxs-rev c (cons ?h acc)) '(t)) :by (kfi-extend good pair))
+  (show (ksi-section (kfi-write n width c acc) '(t)) :by (kfi-write steps)))

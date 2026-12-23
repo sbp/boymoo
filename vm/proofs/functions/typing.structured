@@ -1,0 +1,171 @@
+(in-package "ACL2")
+
+(termination kft-tree :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"
+       kdf-count-test kdf-count-yes kdf-count-no kdf-count-body))
+(termination kft-env :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kft-negative-one
+  (integerp -1)
+  (have eq (equal (integerp -1) t) :by (:eval))
+  (show (integerp -1) :by (krv-assert eq)))
+
+(proof kft-leaf
+  (induct (len n)
+    (case (not (consp n))
+      (assume ok (kft-env n))
+      (have z (equal (klr-leaf x n) -1) :by (:open klr-leaf ks-find))
+      (show (integerp (klr-leaf x n)) :by (z kft-negative-one)))
+    (case (consp n)
+      (assume ih (implies (kft-env (cdr n)) (integerp (klr-leaf x (cdr n))))
+              ok (kft-env n))
+      (have i (integerp (cdar n)) :by (ok kft-env))
+      (have tail (kft-env (cdr n)) :by (ok kft-env))
+      (have next (integerp (klr-leaf x (cdr n))) :by (ih tail))
+      (cases
+        (case (equal x (caar n))
+          (have eq (equal (ks-find x n) (cdar n)) :by ks-find)
+          (cases
+            (case (ks-find x n)
+              (have got (integerp (ks-find x n)) :by (eq i))
+              (show (integerp (klr-leaf x n)) :by (klr-leaf got)))
+            (case (not (ks-find x n))
+              (show (integerp (klr-leaf x n)) :by (klr-leaf kft-negative-one)))))
+        (case (not (equal x (caar n)))
+          (have miss (equal (ks-find x n) (ks-find x (cdr n))) :by ks-find)
+          (have eq (equal (klr-leaf x n) (klr-leaf x (cdr n))) :by (klr-leaf miss))
+          (show (integerp (klr-leaf x n)) :by (eq next)))))))
+
+(lemma kft-push
+  (implies (and (kft-env n) (integerp i)) (kft-env (cons (cons x i) n)))
+  (assume ok (kft-env n) hi (integerp i))
+  (have eq (equal (kft-env (cons (cons x i) n)) (kft-env n))
+        :by (:open kft-env :then "consp-cons" car-cons cdr-cons hi))
+  (assume no (not (kft-env (cons (cons x i) n))))
+  (show (not (kft-env n)) :by (eq no)))
+
+(lemma kft-source
+  (implies (and (ksi-typed ss nil) (consp ss)) (integerp (car ss)))
+  (assume valid (ksi-typed ss nil) ne (consp ss))
+  (have ok (ksi-atom (car ss) nil) :by (valid ksi-typed))
+  (have eq (equal (integerp (car ss)) (ksi-atom (car ss) nil)) :by (:open ksi-atom))
+  (show (integerp (car ss)) :by ((:instance ksd-equal-true
+    (x (integerp (car ss))) (y (ksi-atom (car ss) nil))) eq ok)))
+
+(proof kft-bind
+  (induct (kc-bind params ss n) :measure (acl2-count ss)
+          :by ("built-in-clause-1" "built-in-clause-3")
+    (case (not (consp ss))
+      (assume env (kft-env n) valid (ksi-typed ss nil))
+      (show (kft-env (kc-bind params ss n)) :by (kc-bind env)))
+    (case (consp ss)
+      (assume ih (implies (and (kft-env n) (ksi-typed (cdr ss) nil))
+                          (kft-env (kc-bind (cdr params) (cdr ss) n)))
+              env (kft-env n) valid (ksi-typed ss nil) ne (consp ss))
+      (have i (integerp (car ss)) :by (kft-source valid ne))
+      (have tail (ksi-typed (cdr ss) nil) :by (valid ksi-typed))
+      (abbrev ?n (kc-bind (cdr params) (cdr ss) n))
+      (have next (kft-env ?n) :by (ih env tail))
+      (have add (kft-env (cons (cons (car params) (car ss)) ?n)) :by (kft-push next i))
+      (show (kft-env (kc-bind params ss n)) :by (kc-bind add)))))
+
+(lemma kft-cons
+  (implies (and (kfi-instruction x) (kfi-code c)) (kfi-code (cons x c)))
+  (assume op (kfi-instruction x) ok (kfi-code c))
+  (have eq (equal (kfi-code (cons x c)) (kfi-code c))
+        :by (:open kfi-code :then "consp-cons" car-cons cdr-cons op))
+  (assume no (not (kfi-code (cons x c))))
+  (show (not (kfi-code c)) :by (eq no)))
+
+(lemma kft-row
+  (implies (and (ksi-atom op '(t)) (not (equal op "fn")) (integerp i) (ksi-typed xs nil))
+           (kfi-instruction (cons op (cons i xs))))
+  (assume tag (ksi-atom op '(t)) legal (not (equal op "fn")) hi (integerp i) rest (ksi-typed xs nil))
+  (abbrev ?row (cons op (cons i xs)))
+  (have args (ksi-typed (cons i xs) nil) :by (ksi-integer-cons hi rest))
+  (have ok (ksi-row ?row '(t)) :by (ksi-opcode-cons tag args))
+  (have eq (equal (car ?row) op) :by car-cons)
+  (have first (equal (cadr ?row) i) :by (car-cons cdr-cons))
+  (have ordinary (not (equal (car ?row) "fn")) :by (eq legal))
+  (have dst (integerp (cadr ?row)) :by (first hi))
+  (cases
+    (case (ky-skip ?row)
+      (show (kfi-instruction ?row)
+            :by (calc (kfi-instruction ?row) = (:open kfi-instruction :then ok ordinary) t)))
+    (case (not (ky-skip ?row))
+      (have same (equal (kfi-instruction ?row) (integerp (cadr ?row)))
+            :by (:open kfi-instruction :then ok ordinary))
+      (show (kfi-instruction ?row) :by ((:instance ksd-equal-true
+        (x (kfi-instruction ?row)) (y (integerp (cadr ?row)))) same dst)))))
+
+(lemma kft-nil
+  (kfi-code nil)
+  (have e (equal (kfi-code nil) t) :by (:eval))
+  (show (kfi-code nil) :by (krv-assert e)))
+
+(lemma kft-empty-args
+  (ksi-typed nil nil)
+  (have e (equal (ksi-typed nil nil) t) :by (:eval))
+  (show (ksi-typed nil nil) :by (krv-assert e)))
+
+(proof kft-append
+  (induct (kz-append a b)
+    (case (endp a)
+      (assume ha (kfi-code a) hb (kfi-code b))
+      (show (kfi-code (kz-append a b)) :by (kz-append hb)))
+    (case (not (endp a))
+      (assume ih (implies (and (kfi-code (cdr a)) (kfi-code b)) (kfi-code (kz-append (cdr a) b)))
+              ha (kfi-code a) hb (kfi-code b))
+      (have ne (consp a) :by ksd-not-end)
+      (have op (kfi-instruction (car a)) :by (ne ha kfi-code))
+      (have tl (kfi-code (cdr a)) :by (ne ha kfi-code))
+      (have tail (kfi-code (kz-append (cdr a) b)) :by (ih tl hb))
+      (have full (kfi-code (cons (car a) (kz-append (cdr a) b))) :by (kft-cons op tail))
+      (show (kfi-code (kz-append a b)) :by (kz-append full)))))
+
+(lemma kft-code
+  (implies (kft-result m r) (kfi-code (klc-c r)))
+  (assume ok (kft-result m r))
+  (show (kfi-code (klc-c r)) :by (ok kft-result)))
+
+(lemma kft-scalar
+  (implies (kft-result nil r) (integerp (klc-s r)))
+  (assume ok (kft-result nil r))
+  (show (integerp (klc-s r)) :by (ok kft-result)))
+
+(lemma kft-integer
+  (implies (kft-result t r) (integerp (klc-u r)))
+  (assume ok (kft-result t r))
+  (show (integerp (klc-u r)) :by (ok kft-result)))
+
+(lemma kft-vector
+  (implies (kft-result t r) (ksi-typed (klc-s r) nil))
+  (assume ok (kft-result t r))
+  (show (ksi-typed (klc-s r) nil) :by (ok kft-result)))
+
+(lemma kft-value
+  (implies (and (kfi-code c) (integerp s)) (kft-result nil (klc-result s c u)))
+  (assume ok (kfi-code c) hi (integerp s))
+  (have eq (equal (kft-result nil (klc-result s c u)) (integerp s))
+        :by (:open kft-result :then klc-s-result klc-c-result ok))
+  (assume no (not (kft-result nil (klc-result s c u))))
+  (show (not (integerp s)) :by (eq no)))
+
+(lemma kft-list
+  (implies (and (kfi-code c) (integerp u) (ksi-typed ss nil))
+           (kft-result t (klc-result ss c u)))
+  (assume ok (kfi-code c) hi (integerp u) args (ksi-typed ss nil))
+  (have eq (equal (kft-result t (klc-result ss c u)) (ksi-typed ss nil))
+        :by (:open kft-result :then klc-s-result klc-c-result klc-u-result ok hi))
+  (assume no (not (kft-result t (klc-result ss c u))))
+  (show (not (ksi-typed ss nil)) :by (eq no)))
+
+(proof kft-prefix
+  (assume left (kfi-code (klc-c a)) ok (kft-result m b))
+  (have right (kfi-code (klc-c b)) :by ((:instance kft-code (m m)) ok))
+  (have both (kfi-code (kz-append (klc-c a) (klc-c b))) :by (kft-append left right))
+  (have eq (equal (kft-result m (klc-prepend a b)) (kft-result m b))
+        :by (:open kft-result :then klc-s-prepend klc-c-prepend klc-u-prepend both right))
+  (assume no (not (kft-result m (klc-prepend a b))))
+  (show (not (kft-result m b)) :by (eq no)))

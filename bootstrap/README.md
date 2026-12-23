@@ -37,6 +37,7 @@ and target settings.
 | `startup-gamma.sh` | Writes the executable definitions and packages from the startup sources as the Gamma string used to initialize `core.native`. |
 | `light-to-core.core` | A compiler from ACL2 Light to ACL2 Core, written in ACL2 Core. Its header defines ACL2 Light, its input and its output. |
 | `run.sh` | The script that builds the bootstrap stages and the checker. |
+| `join-books.sh` | Joins books of ACL2 Light into the one text that `light-to-core.core` reads, and checks that each `include-book` names a book before it. |
 | `light-to-native.sh` | Compiles a program of ACL2 Light into an executable for this machine, with `light-to-core.core` and the compiler ("Compiling a program of ACL2 Light", below). |
 | `test/` | The tests below. |
 
@@ -60,7 +61,7 @@ sh bootstrap/run.sh [native]
 sh bootstrap/light-to-native.sh [-e ENTRY] [-o EXECUTABLE] FILE...
 ```
 
-compiles a program of ACL2 Light into an executable for this machine, from the root of the repository. Supply `package.lsp` if needed, followed by the books in dependency order. The script assembles one Light input and the Light-to-Core compiler writes native Core events. `ENTRY` is the entry function, written as ACL2 Core writes a symbol, with its package and in capitals, `ACL2::MAIN` unless it is given; the executable gives it its standard input as one string and writes its value, a string. The executable goes to `EXECUTABLE`, made executable, or else to standard output. Two programs compile the text:
+compiles a program of ACL2 Light into an executable for this machine, from the root of the repository. Supply `package.lsp` if needed, followed by the books in dependency order. The script [joins the files](join-books.sh) into one Light input, without their `include-book` events, and the Light-to-Core compiler writes native Core events. A book that includes another which is not among the files before it is refused. `ENTRY` is the entry function, written as ACL2 Core writes a symbol, with its package and in capitals, `ACL2::MAIN` unless it is given; the executable gives it its standard input as one string and writes its value, a string. The executable goes to `EXECUTABLE`, made executable, or else to standard output. Two programs compile the text:
 
 ```
 light-to-core.native FILE... > program.core
@@ -77,7 +78,7 @@ compiler program.core ENTRY-EVENT TARGET-EVENT > EXECUTABLE
   (concatenate 'string "Hello, " input "!" (string #\Newline)))
 ```
 
-`sh bootstrap/light-to-native.sh -o hello hello.lisp` wrote `hello` in 1 s on 2026-11-30, and `printf world | ./hello` printed `Hello, world!`. The same day, `sh bootstrap/light-to-native.sh -e BOYMOO-COMPILER::COMPILE-TEXT -o compiler build/bootstrap/core-to-native.light` compiled the many-pass compiler from its own ACL2 Light text in 2 s, byte for byte `build/compiler/compiler-2`. A function of ACL2's library that `light-to-core.core` does not hold is refused with a report that names it: the same day, with `main` defined as `(string-upcase input)` in a file `shout.lisp`, `sh bootstrap/light-to-native.sh -o shout shout.lisp` wrote `light-to-native.sh: form 2 (COMMON-LISP::DEFUN ACL2::MAIN): the car of the form is neither a function nor a macro in (COMMON-LISP::STRING-UPCASE ACL2::INPUT)` and stopped with status 1.
+`sh bootstrap/light-to-native.sh -o hello hello.lisp` wrote `hello` in 1 s on 2026-11-30, and `printf world | ./hello` printed `Hello, world!`. The script does not make the many-pass compiler itself: the compiler's entry, `BOYMOO-COMPILER::COMPILE-INPUT`, is a definition that `compiler_entry_statement` of `compiler/target.sh` writes, which gives the startup source to `BOYMOO-COMPILER::COMPILE-TEXT-IN-WORLD`, and the script writes only an entry event. The two runs can be made by hand instead. On 2026-12-15, on x86-64 Linux, after `sh bootstrap/run.sh` and `. compiler/target.sh`, `{ cat build/bootstrap/core-to-native.light; printf '\n'; } | build/light-to-native/light-to-core.native` wrote `build/bootstrap/core-to-native.core` byte for byte in 1 s, and `{ cat build/bootstrap/core-to-native.core; compiler_entry_statement build/bootstrap/startup.lisp; target_statement x64; } | build/bootstrap/core-to-native.x64` wrote `build/bootstrap/core-to-native.x64` byte for byte in 5 s. A function of ACL2's library that `light-to-core.core` does not hold is refused with a report that names it: on 2026-11-30, with `main` defined as `(string-upcase input)` in a file `shout.lisp`, `sh bootstrap/light-to-native.sh -o shout shout.lisp` wrote `light-to-native.sh: form 2 (COMMON-LISP::DEFUN ACL2::MAIN): the car of the form is neither a function nor a macro in (COMMON-LISP::STRING-UPCASE ACL2::INPUT)` and stopped with status 1.
 
 ## The tests
 

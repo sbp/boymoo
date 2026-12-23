@@ -1,0 +1,38 @@
+(in-package "ACL2")
+
+; The choice functions quantify over finite derivations. The
+; successful and failed judgments inspect only the serialized
+; module, the input X, symbol interpretation V and primitive facts Q.
+(defchoose KJO-ORDER (L) (TEXT X V Q)
+  (CONSP (KHM-RUN L (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q)))
+
+(defchoose KJO-FAILED (Z) (TEXT X V Q)
+  (CONSP (KHF-EXPLAIN (CAR Z) (CDR Z) (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q)))
+
+; NIL means neither derivation exists. A pair marks termination.
+; Its car distinguishes output from refusal, including empty output.
+(defun KJO-STATUS (A D)
+  (IF (CONSP A)
+      (IF (STRINGP (CDR A))
+          (CONS (QUOTE T) (CDR A))
+        (CONS (QUOTE NIL) (QUOTE NIL)))
+    (IF (CONSP D) (CONS (QUOTE NIL) (QUOTE NIL)) (QUOTE NIL))))
+
+(defun KJO-BEHAVIOR (TEXT X V Q)
+  (KJO-STATUS
+   (KHM-RUN (KJO-ORDER TEXT X V Q) (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q)
+   (KHF-EXPLAIN (CAR (KJO-FAILED TEXT X V Q)) (CDR (KJO-FAILED TEXT X V Q))
+                (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q)))
+
+(defthm KJO-RETURNED
+  (IMPLIES
+   (CONSP (KHM-RUN L (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q))
+   (EQUAL (KJO-BEHAVIOR TEXT X V Q)
+          (KJO-STATUS (KHM-RUN L (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q) D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-REFUSED
+  (IMPLIES
+   (CONSP (KHF-EXPLAIN L N (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q))
+   (EQUAL (KJO-BEHAVIOR TEXT X V Q) (CONS (QUOTE NIL) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

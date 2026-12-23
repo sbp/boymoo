@@ -1,0 +1,36 @@
+(in-package "ACL2")
+
+; The only code and constants used for execution are recovered from
+; the module bytes returned by KRD-MAIN.
+(defthm KRH-EXECUTE
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S)
+            (IF (KRH-CHECKS N D S W V Q)
+                (CONSP (KRD-EVAL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL
+      (KHM-RUN (KRD-CALLS H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)
+               F B (KRD-MAIN N D S) V Q)
+      (KRD-EVAL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Replay the completed dependencies and check the failing path,
+; including the final failed primitive or trap.
+(defthm KRH-REFUSE
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S)
+            (IF (KRH-CHECKS N D S W V Q)
+                (CONSP (KHF-FAIL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL
+      (KHF-EXPLAIN (KHF-DONE H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)
+                   (KHF-FAIL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)
+                   F B (KRD-MAIN N D S) V Q)
+      (KHF-LABELS (KHF-FAIL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q))))
+  KEYWORD::RULE-CLASSES NIL)

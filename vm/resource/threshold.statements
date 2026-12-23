@@ -1,0 +1,142 @@
+(in-package "ACL2")
+
+; A state pairs a heap, newest first, with its threshold. Register
+; zero holds the newest string and is the only root. A string object
+; has an identity and byte charge and no outgoing references.
+(defun KX-OBJECT (ID B)
+  (CONS ID (CONS B (QUOTE NIL))))
+
+(defun KX-STR (H)
+  (CAR (CDR (CAR H))))
+
+(defun KX-TOTAL (H)
+  (IF (CONSP H)
+      (BINARY-+ (KX-STR H) (KX-TOTAL (CDR H)))
+    (QUOTE 0)))
+
+(defun KX-RETAIN (H MARKS)
+  (IF (CONSP H)
+      (IF (KH-IN (KH-ID (CAR H)) MARKS)
+          (CONS (CAR H) (KX-RETAIN (CDR H) MARKS))
+        (KX-RETAIN (CDR H) MARKS))
+    (QUOTE NIL)))
+
+(defun KX-LIMIT (LIVE)
+  (KA-HIGH (QUOTE 8388608) (BINARY-+ LIVE LIVE)))
+
+(defun KX-COLLECT (H ROOTS)
+  (CONS (KX-RETAIN H (KH-MARK H ROOTS))
+        (KX-LIMIT (KH-SCAN H ROOTS))))
+
+(defun KX-GC (S)
+  (IF (< (KX-TOTAL (CAR S)) (CDR S)) S
+    (KX-COLLECT (CAR S) (CONS (KH-ID (CAR (CAR S))) (QUOTE NIL)))))
+
+; Copying the whole string gives a new identity and the same length.
+(defun KX-COPY (S)
+  (CONS (CONS (KX-OBJECT (BINARY-+ (QUOTE 1) (KH-ID (CAR (CAR S))))
+                         (KX-STR (CAR S)))
+              (CAR S))
+        (CDR S)))
+
+(defun KX-SPACE (S)
+  (BINARY-+ (QUOTE 24) (KX-TOTAL (CAR S))))
+
+(defun KX-COUNT (S REST)
+  (CONS (BINARY-+ (QUOTE 1) (CAR REST))
+        (KA-HIGH (KX-SPACE S) (CDR REST))))
+
+; Sample before collection. At the final return the peak cannot rise
+; again, so the terminal sample suffices even if collection is due.
+(defun KX-RUN (CODE S)
+  (IF (CONSP CODE)
+      (IF (EQUAL (CAR CODE) (QUOTE (SUBSEQ 0 0 -3 -1)))
+          (KX-COUNT S (KX-RUN (CDR CODE) (KX-COPY (KX-GC S))))
+        (IF (EQUAL (CAR CODE) (QUOTE (RET 0)))
+            (CONS (QUOTE 1) (KX-SPACE S))
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defun KX-START (B)
+  (CONS (CONS (KX-OBJECT (QUOTE 0) B) (QUOTE NIL)) (QUOTE 8388608)))
+
+(defun KX-PROGRAM (B)
+  (KX-RUN (QUOTE ((SUBSEQ 0 0 -3 -1) (SUBSEQ 0 0 -3 -1) (RET 0)))
+          (KX-START B)))
+
+(defthm KX-BELOW-EXAMPLE
+  (EQUAL (KX-PROGRAM (QUOTE 4194296)) (QUOTE (3 . 12582912)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-AT-EXAMPLE
+  (EQUAL (KX-PROGRAM (QUOTE 4194304)) (QUOTE (3 . 8388632)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The first and second allocations have consecutive identifiers.
+(defun KX-PAIR (B)
+  (CONS (KX-OBJECT (QUOTE 1) B) (CAR (KX-START B))))
+
+(defthm KX-COLLECT-ENTRY
+  (IMPLIES (ACL2-NUMBERP B)
+           (EQUAL (KX-COLLECT (CAR (KX-START B)) (QUOTE (0)))
+                  (CONS (CAR (KX-START B)) (KX-LIMIT B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-COLLECT-PAIR
+  (IMPLIES (ACL2-NUMBERP B)
+           (EQUAL (KX-COLLECT (KX-PAIR B) (QUOTE (1)))
+                  (CONS (CONS (KX-OBJECT (QUOTE 1) B) (QUOTE NIL))
+                        (KX-LIMIT B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The current allocation can only increase the pre-collection sample.
+(defthm KX-GROW
+  (IMPLIES (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+           (< X (BINARY-+ X B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-HIGH
+  (IMPLIES (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+           (EQUAL (KA-HIGH X (BINARY-+ X B)) (BINARY-+ X B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KX-DOUBLE (B)
+  (BINARY-+ (QUOTE 24) (BINARY-+ B B)))
+
+(defun KX-LAST (B LIM)
+  (IF (< (BINARY-+ B B) LIM)
+      (BINARY-+ (KX-DOUBLE B) B)
+    (KX-DOUBLE B)))
+
+(defthm KX-FINAL-SPACE
+  (IMPLIES (ACL2-NUMBERP B)
+           (EQUAL (KX-SPACE (KX-COPY (KX-GC (CONS (KX-PAIR B) LIM))))
+                  (KX-LAST B LIM)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-FINAL-TWO
+  (IMPLIES (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+           (EQUAL (KX-RUN (QUOTE ((SUBSEQ 0 0 -3 -1) (RET 0)))
+                          (CONS (KX-PAIR B) LIM))
+                  (CONS (QUOTE 2) (KX-LAST B LIM))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KX-INITIAL-LIMIT (B)
+  (IF (< B (QUOTE 8388608)) (QUOTE 8388608) (KX-LIMIT B)))
+
+(defthm KX-FIRST-COPY
+  (IMPLIES (ACL2-NUMBERP B)
+           (EQUAL (KX-COPY (KX-GC (KX-START B)))
+                  (CONS (KX-PAIR B) (KX-INITIAL-LIMIT B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-EXACT
+  (IMPLIES
+   (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+   (EQUAL (KX-PROGRAM B)
+          (CONS
+           (QUOTE 3)
+           (IF (< (BINARY-+ B B) (QUOTE 8388608))
+               (BINARY-+ (KX-DOUBLE B) B)
+             (KX-DOUBLE B)))))
+  KEYWORD::RULE-CLASSES NIL)

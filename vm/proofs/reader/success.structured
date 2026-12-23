@@ -1,0 +1,98 @@
+(in-package "ACL2")
+
+(lemma krd-call-good
+  (equal (krd-good (ksg-call xs c w ps needed acc p)) t)
+  :by (:open krd-good ksg-call :then "consp-cons" car-cons :repeat))
+
+(lemma krd-final-good
+  (equal (krd-good (ksg-image pool packages count acc u p)) t)
+  :by (:open krd-good krd-final krd-acc krd-u krd-p krd-count-of krd-pool krd-packages ksg-image
+       :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma krd-clean
+  (implies (equal (krd-good x) t) (equal (krd-good (if bad nil x)) t))
+  (assume ok (equal (krd-good x) t))
+  (cases
+    (case bad (show (equal (krd-good (if bad nil x)) t) :by krd-good))
+    (case (not bad) (show (equal (krd-good (if bad nil x)) t) :by ok))))
+
+(lemma krd-step-good
+  (equal (krd-good (ksg-step xs c w ps needed acc d p)) t)
+  (abbrev ?g (equal (krd-good (ksg-step xs c w ps needed acc d p)) t))
+  (cases
+    (case (consp xs)
+      (assume active (consp xs))
+      (show ?g :by (:open :then kfi-invocation active krd-clean krd-call-good)))
+    (case (not (consp xs))
+      (cases
+        (case (caddr (cdr c)) (show ?g :by (:open ksg-step :then krd-call-good)))
+        (case (not (caddr (cdr c))) (show ?g :by (:open ksg-step :then krd-final-good)))))))
+
+(lemma krd-advanced
+  (implies (krd-good z) (krd-good (ksg-advance z d)))
+  (assume ok (krd-good z))
+  (cases
+    (case (consp (car z))
+      (show (krd-good (ksg-advance z d))
+        :by (calc (krd-good (ksg-advance z d)) = (:open ksg-advance :then krd-step-good) t)))
+    (case (not (consp (car z)))
+      (show (krd-good (ksg-advance z d)) :by (ksg-advance ok)))))
+
+(proof krd-reached
+  (induct (ksg-run n z d) :measure (acl2-count n) :by ("built-in-clause-3")
+    (case (not (consp n))
+      (assume ok (krd-good z))
+      (show (krd-good (ksg-run n z d)) :by (ksg-run ok)))
+    (case (consp n)
+      (assume ih (implies (krd-good (ksg-advance z d))
+                          (krd-good (ksg-run (cdr n) (ksg-advance z d) d))))
+      (assume ok (krd-good z))
+      (have step (krd-good (ksg-advance z d)) :by (krd-advanced ok))
+      (have good (krd-good (ksg-run (cdr n) (ksg-advance z d) d)) :by (step ih))
+      (show (krd-good (ksg-run n z d)) :by (ksg-run good)))))
+
+(proof krd-trace
+  (assume source (krd-source s path w))
+  (have valid (and (krc-valid s w) (krc-walk path (krc-entry w) w))
+    :by (krd-source source))
+  (have launch (equal (krc-main s)
+                     (ksg-start (krc-target path (krc-entry w) w) (krc-world s) (krc-packages w)))
+    :by (:prop valid (:instance krc-launch (p path))))
+  (show (equal (ksg-run n (krd-start s path w) d) (krd-state n d s))
+    :by (:open krd-state krd-start krd-entry :then launch)))
+
+(lemma krd-final-state
+  (implies (and (krd-good z) (krd-print z)) (equal z (krd-final z)))
+  (assume good (krd-good z) image (krd-print z))
+  (cases
+    (case (consp z)
+      (cases
+        (case (consp (car z))
+          (have no (not (krd-print z)) :by (calc (not (krd-print z)) = (:open krd-print not) t))
+          (show (equal z (krd-final z)) :by (:prop image no)))
+        (case (not (consp (car z)))
+          (show (equal z (krd-final z)) :by (krd-good good)))))
+    (case (not (consp z))
+      (have no (not (krd-print z)) :by (calc (not (krd-print z)) = (:open krd-print not) t))
+      (show (equal z (krd-final z)) :by (:prop image no)))))
+
+(lemma krd-truth
+  (implies (and (equal x y) y) x)
+  (assume same (equal x y) ok y)
+  (have yes (and x t) :by (calc (and x t) = (:open :then same ok) t))
+  (show x :by (:prop yes)))
+
+(proof krd-success
+  (assume image (krd-main n d s))
+  (have start (krd-good (krc-main s))
+    :by (calc (krd-good (krc-main s)) = (:open krc-main krc-build :then krd-call-good) t))
+  (have good (krd-good (ksg-run n (krc-main s) d)) :by (krd-reached start))
+  (have printed (equal (krd-print (ksg-run n (krc-main s) d)) (krd-main n d s)) :by krd-main-equal)
+  (have text (krd-print (ksg-run n (krc-main s) d)) :by (:prop printed image
+       (:instance krd-truth (x (krd-print (ksg-run n (krc-main s) d))) (y (krd-main n d s)))))
+  (have final (equal (ksg-run n (krc-main s) d) (krd-final (ksg-run n (krc-main s) d)))
+    :by (:prop good text (:instance krd-final-state (z (ksg-run n (krc-main s) d)))))
+  (calc (krd-state n d s)
+    = krd-state (ksg-run n (krc-main s) d)
+    = final (krd-final (ksg-run n (krc-main s) d))
+    = krd-state (krd-final (krd-state n d s))))

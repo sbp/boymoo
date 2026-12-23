@@ -1,0 +1,463 @@
+(in-package "ACL2")
+
+(lemma kd-leq
+  (implies (and (acl2-numberp x) (acl2-numberp y) (not (< y x))) (kd-le x y))
+  (assume nx (acl2-numberp x) ny (acl2-numberp y) weak (not (< y x)))
+  (abbrev ?d (+ y (- x)))
+  (have nd (acl2-numberp ?d) :by closure)
+  (have flip (equal (< 0 (- ?d)) (< y x))
+    :by (calc (< 0 (- ?d)) = ka-flip (< 0 (+ x (- y))) = ka-order (< y x)))
+  (have pos (not (< 0 (- ?d))) :by (weak flip))
+  (have tri (implies (acl2-numberp ?d)
+                     (or (< 0 ?d) (equal ?d 0) (< 0 (- ?d))))
+    :by (:instance trichotomy (x ?d)))
+  (cases
+    (case (equal x y) (show (kd-le x y) :by (calc (kd-le x y) = kd-le t)))
+    (case (not (equal x y))
+      (assume diff (not (equal x y)))
+      (have add (equal (+ ?d x) y)
+        :by (calc (+ ?d x) = associativity-of-+ (+ y (+ (- x) x))
+                  = commutativity-of-+ (+ y (+ x (- x)))
+                  = inverse-of-+ (+ y 0) = commutativity-of-+ (+ 0 y)
+                  = (ka-zero-left ny) y))
+      (cases
+        (case (equal ?d 0)
+          (assume z (equal ?d 0))
+          (have same (equal x y)
+            :by (calc x = (ka-zero-left nx) (+ 0 x) = z (+ ?d x) = add y))
+          (show (kd-le x y) :by (:prop diff same)))
+        (case (not (equal ?d 0))
+          (assume nz (not (equal ?d 0)))
+          (have increasing (< 0 ?d) :by (:prop tri nz pos nd))
+          (have strict (< x y) :by (increasing ka-order))
+          (show (kd-le x y) :by (calc (kd-le x y) = (kd-le strict) t)))))))
+
+(lemma kd-le-strict
+  (implies (< x y) (kd-le x y))
+  (assume less (< x y))
+  (cases
+    (case (equal x y) (show (kd-le x y) :by (calc (kd-le x y) = kd-le t)))
+    (case (not (equal x y)) (show (kd-le x y) :by (calc (kd-le x y) = (kd-le less) t)))))
+
+(lemma kd-transitive
+  (implies (and (kd-le x y) (kd-le y z)) (kd-le x z))
+  (assume xy (kd-le x y) yz (kd-le y z))
+  (cases
+    (case (equal x y)
+      (assume e (equal x y))
+      (show (kd-le x z) :by (e yz)))
+    (case (not (equal x y))
+      (have less (< x y) :by (xy kd-le))
+      (cases
+        (case (equal y z)
+          (assume e (equal y z))
+          (show (kd-le x z) :by (e xy)))
+        (case (not (equal y z))
+          (have more (< y z) :by (yz kd-le))
+          (have strict (< x z) :by (ka-transitive less more))
+          (show (kd-le x z) :by (kd-le-strict strict)))))))
+
+(termination kd-priority :measure (acl2-count q)
+  :by ("built-in-clause-1" kd-right kd-left))
+
+(lemma kd-head
+  (implies (kd-has k q) (kd-node q))
+  (assume p (kd-has k q))
+  (cases
+    (case (kd-node q) (assume n (kd-node q)) (show (kd-node q) :by n))
+    (case (not (kd-node q))
+      (have no (not (kd-has k q)) :by kd-has)
+      (show (kd-node q) :by (:prop p no)))))
+
+(lemma kd-parts
+  (implies (and (kd-node q) (kd-priority q))
+           (and (kd-family (caar q) (cadr q) (cddr q))
+                (kd-priority (cadr q)) (kd-priority (cddr q))))
+  (assume n (kd-node q) ord (kd-priority q))
+  (abbrev ?a (kd-priority (cadr q)) ?b (kd-priority (cddr q))
+          ?f (kd-family (caar q) (cadr q) (cddr q)))
+  (have here (kd-sorted ?f ?a ?b) :by (kd-priority n ord))
+  (have ok (if ?f (if ?a (if ?b t nil) nil) nil) :by (here kd-sorted))
+  (show (and ?f ?a ?b) :by (:prop ok)))
+
+(lemma kd-bounds
+  (implies (kd-family x a b)
+           (and (acl2-numberp x) (kd-above x a) (kd-above x b)))
+  (assume f (kd-family x a b))
+  (have ok (if (acl2-numberp x) (if (kd-above x a) (if (kd-above x b) t nil) nil) nil)
+    :by (f kd-family))
+  (show (and (acl2-numberp x) (kd-above x a) (kd-above x b)) :by (:prop ok)))
+
+(lemma kd-below
+  (implies (and (kd-has k q) (kd-above x q) (kd-le k (caar q))) (kd-le k x))
+  (assume member (kd-has k q) bound (kd-above x q) sub (kd-le k (caar q)))
+  (have n (kd-node q) :by (kd-head member))
+  (have le (kd-le (caar q) x) :by (bound kd-above n))
+  (show (kd-le k x) :by (kd-transitive le sub)))
+
+(lemma kd-ok-family
+  (implies (and (kd-node q) (kd-priority q)) (kd-family (caar q) (cadr q) (cddr q)))
+  :by (:prop kd-parts))
+
+(lemma kd-ok-left
+  (implies (and (kd-node q) (kd-priority q)) (kd-priority (cadr q)))
+  :by (:prop kd-parts))
+
+(lemma kd-ok-right
+  (implies (and (kd-node q) (kd-priority q)) (kd-priority (cddr q)))
+  :by (:prop kd-parts))
+
+(lemma kd-bound-key
+  (implies (kd-family x a b) (acl2-numberp x))
+  :by (:prop kd-bounds))
+
+(lemma kd-bound-left
+  (implies (kd-family x a b) (kd-above x a))
+  :by (:prop kd-bounds))
+
+(lemma kd-bound-right
+  (implies (kd-family x a b) (kd-above x b))
+  :by (:prop kd-bounds))
+
+(lemma kd-find-right
+  (implies (and (kd-has k q) (not (equal k (caar q))) (not (kd-has k (cadr q))))
+           (kd-has k (cddr q)))
+  (assume present (kd-has k q) other (not (equal k (caar q))) absent (not (kd-has k (cadr q))))
+  (have n (kd-node q) :by (kd-head present))
+  (show (kd-has k (cddr q)) :by (kd-has n other absent present)))
+
+(proof kd-greatest
+  (induct (kd-priority q) :by ("built-in-clause-1" kd-right kd-left)
+    (case (not (kd-node q))
+      (assume mem (kd-has k q))
+      (have yes (kd-node q) :by (kd-head mem))
+      (show (kd-le k (caar q)) :by (:prop yes)))
+    (case (kd-node q)
+      (assume la (implies (and (kd-priority (cadr q)) (kd-has k (cadr q)))
+                          (kd-le k (caar (cadr q))))
+              rb (implies (and (kd-priority (cddr q)) (kd-has k (cddr q)))
+                          (kd-le k (caar (cddr q)))))
+      (assume ok (kd-priority q) mem (kd-has k q))
+      (abbrev ?x (caar q) ?l (cadr q) ?r (cddr q))
+      (have f (kd-family ?x ?l ?r) :by (kd-ok-family ok))
+      (cases
+        (case (equal k ?x)
+          (show (kd-le k ?x) :by (calc (kd-le k ?x) = kd-le t)))
+        (case (not (equal k ?x))
+          (cases
+            (case (kd-has k ?l)
+              (have pl (kd-priority ?l) :by (kd-ok-left ok))
+              (have bl (kd-above ?x ?l) :by ((:instance kd-bound-left (x ?x) (a ?l) (b ?r)) f))
+              (have le (kd-le k (caar ?l)) :by (la kd-left pl))
+              (show (kd-le k ?x) :by ((:instance kd-below (q ?l) (x ?x) (k k)) bl le)))
+            (case (not (kd-has k ?l))
+              (have pr (kd-priority ?r) :by (kd-ok-right ok))
+              (have br (kd-above ?x ?r) :by ((:instance kd-bound-right (x ?x) (a ?l) (b ?r)) f))
+              (have yes (kd-has k ?r) :by (kd-find-right mem))
+              (have le (kd-le k (caar ?r)) :by (rb kd-right pr yes))
+              (show (kd-le k ?x) :by ((:instance kd-below (q ?r) (x ?x) (k k)) br yes le)))))))))
+
+(lemma kd-new-node
+  (equal (kd-node (cons x (cons a b))) t)
+  :by (:open kd-node :then "consp-cons" cdr-cons :repeat))
+
+(lemma kd-new-bound
+  (equal (kd-above x (cons y (cons l r))) (kd-le (car y) x))
+  :by (:open kd-above :then kd-new-node car-cons))
+
+(lemma kd-join-bound
+  (implies (and (kd-above x a) (kd-above x b)) (kd-above x (kd-meld a b)))
+  (assume p (kd-above x a) q (kd-above x b))
+  (cases
+    (case (not (kd-node a))
+      (show (kd-above x (kd-meld a b)) :by (kd-meld q)))
+    (case (kd-node a)
+      (cases
+        (case (not (kd-node b))
+          (show (kd-above x (kd-meld a b)) :by (kd-meld p)))
+        (case (kd-node b)
+          (cases
+            (case (< (caar a) (caar b))
+              (show (kd-above x (kd-meld a b)) :by (kd-meld kd-new-bound kd-above q)))
+            (case (not (< (caar a) (caar b)))
+              (show (kd-above x (kd-meld a b)) :by (kd-meld kd-new-bound kd-above p)))))))))
+
+(lemma kd-complete
+  (implies (and (acl2-numberp x) (kd-above x a) (kd-above x b)) (kd-family x a b))
+  (assume n (acl2-numberp x) l (kd-above x a) r (kd-above x b))
+  (show (kd-family x a b) :by (calc (kd-family x a b) = (kd-family n l r) t)))
+
+(lemma kd-sorted-new
+  (equal (kd-priority (cons x (cons a b)))
+         (kd-sorted (kd-family (car x) a b) (kd-priority a) (kd-priority b)))
+  :by (:open kd-priority :then kd-new-node car-cons cdr-cons))
+
+(lemma kd-build
+  (implies (and (kd-family (car x) a b) (kd-priority a) (kd-priority b))
+           (kd-priority (cons x (cons a b))))
+  (assume f (kd-family (car x) a b) l (kd-priority a) r (kd-priority b))
+  (show (kd-priority (cons x (cons a b)))
+    :by (calc (kd-priority (cons x (cons a b)))
+              = kd-sorted-new (kd-sorted (kd-family (car x) a b) (kd-priority a) (kd-priority b))
+              = (kd-sorted f l r) t)))
+
+(lemma kd-reroot
+  (implies (and (kd-node a) (kd-priority a) (kd-above (caar a) b)
+                (kd-priority (kd-meld (cddr a) b)))
+           (kd-priority (cons (car a) (cons (kd-meld (cddr a) b) (cadr a)))))
+  (assume n (kd-node a) p (kd-priority a) ab (kd-above (caar a) b)
+          sub (kd-priority (kd-meld (cddr a) b)))
+  (abbrev ?x (caar a) ?l (cadr a) ?r (cddr a) ?q (kd-meld ?r b))
+  (have f (kd-family ?x ?l ?r) :by (kd-ok-family n p))
+  (have l (kd-priority ?l) :by (kd-ok-left n p))
+  (have num (acl2-numberp ?x) :by ((:instance kd-bound-key (a ?l) (b ?r)) f))
+  (have high (kd-above ?x ?l) :by ((:instance kd-bound-left (x ?x) (a ?l) (b ?r)) f))
+  (have right (kd-above ?x ?r) :by ((:instance kd-bound-right (x ?x) (a ?l) (b ?r)) f))
+  (have merged (kd-above ?x ?q) :by (kd-join-bound right ab))
+  (have family (kd-family ?x ?q ?l) :by (kd-complete num high merged))
+  (show (kd-priority (cons (car a) (cons ?q ?l))) :by (kd-build family sub l)))
+
+(lemma kd-numeric
+  (implies (and (kd-node a) (kd-priority a)) (acl2-numberp (caar a)))
+  (assume n (kd-node a) p (kd-priority a))
+  (have f (kd-family (caar a) (cadr a) (cddr a)) :by (kd-ok-family n p))
+  (show (acl2-numberp (caar a))
+    :by ((:instance kd-bound-key (a (cadr a)) (b (cddr a))) f)))
+
+(lemma kd-valid
+  (implies (kd-le x y) (equal (kd-le x y) t))
+  (assume valid (kd-le x y))
+  (cases
+    (case (equal x y) (show (equal (kd-le x y) t) :by kd-le))
+    (case (not (equal x y))
+      (have less (< x y) :by (kd-le valid))
+      (show (equal (kd-le x y) t) :by (kd-le less)))))
+
+(lemma kd-over
+  (implies (and (kd-node a) (kd-le (caar a) x)) (kd-above x a))
+  (assume n (kd-node a) le (kd-le (caar a) x))
+  (show (kd-above x a)
+    :by (calc (kd-above x a) = (kd-above n) (kd-le (caar a) x)
+              = (kd-valid le) t)))
+
+(proof kd-meld-priority
+  (induct (kd-meld a b) :measure (acl2-count (cons a b))
+    :by ("built-in-clause-1" kd-shrink kd-shrink-other)
+    (case (and (kd-node a) (not (kd-node b)))
+      (assume p (kd-priority a))
+      (show (kd-priority (kd-meld a b)) :by (kd-meld p)))
+    (case (not (kd-node a))
+      (assume p (kd-priority b))
+      (show (kd-priority (kd-meld a b)) :by (kd-meld p)))
+    (case (and (kd-node a) (kd-node b) (< (caar a) (caar b)))
+      (assume ih (implies (and (kd-priority (cddr b)) (kd-priority a))
+                          (kd-priority (kd-meld (cddr b) a))))
+      (assume p (kd-priority a) q (kd-priority b))
+      (have le (kd-le (caar a) (caar b)) :by kd-le-strict)
+      (have ab (kd-above (caar b) a) :by (kd-over le))
+      (have r (kd-priority (cddr b)) :by (kd-ok-right q))
+      (have sub (kd-priority (kd-meld (cddr b) a)) :by (ih kd-shrink-other r p))
+      (have tree (kd-priority (cons (car b) (cons (kd-meld (cddr b) a) (cadr b))))
+        :by (kd-reroot q ab sub))
+      (show (kd-priority (kd-meld a b)) :by (kd-meld tree)))
+    (case (and (kd-node a) (kd-node b) (not (< (caar a) (caar b))))
+      (assume ih (implies (and (kd-priority (cddr a)) (kd-priority b))
+                          (kd-priority (kd-meld (cddr a) b))))
+      (assume p (kd-priority a) q (kd-priority b))
+      (have x (acl2-numberp (caar a)) :by (kd-numeric p))
+      (have y (acl2-numberp (caar b)) :by (kd-numeric q))
+      (have le (kd-le (caar b) (caar a)) :by (kd-leq x y))
+      (have ab (kd-above (caar a) b) :by (kd-over le))
+      (have r (kd-priority (cddr a)) :by (kd-ok-right p))
+      (have sub (kd-priority (kd-meld (cddr a) b)) :by (ih kd-shrink r q))
+      (have tree (kd-priority (cons (car a) (cons (kd-meld (cddr a) b) (cadr a))))
+        :by (kd-reroot p ab sub))
+      (show (kd-priority (kd-meld a b)) :by (kd-meld tree)))))
+
+(termination kd-ids :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(lemma kd-empty
+  (equal (kd-priority nil) t)
+  :by (:open kd-priority kd-node :repeat))
+
+(lemma kd-single
+  (implies (acl2-numberp x)
+           (kd-priority (cons (cons x nil) (cons nil nil))))
+  (assume nx (acl2-numberp x))
+  (have f (equal (kd-family x nil nil) t)
+    :by (:open kd-family kd-above kd-node :then nx :repeat))
+  (show (kd-priority (cons (cons x nil) (cons nil nil)))
+    :by (calc (kd-priority (cons (cons x nil) (cons nil nil)))
+              = kd-sorted-new (kd-sorted (kd-family (car (cons x nil)) nil nil)
+                                         (kd-priority nil) (kd-priority nil))
+              = (car-cons kd-empty) (kd-sorted (kd-family x nil nil) t t)
+              = f (kd-sorted t t t)
+              = kd-sorted t)))
+
+(proof kd-insert-priority
+  (induct (kd-insert-all xs q)
+    (case (not (consp xs))
+      (assume p (kd-priority q))
+      (show (kd-priority (kd-insert-all xs q)) :by (kd-insert-all p)))
+    (case (consp xs)
+      (assume ih (implies (and (kd-priority q) (kd-ids (cdr xs)))
+                          (kd-priority (kd-insert-all (cdr xs) q))))
+      (assume p (kd-priority q) ids (kd-ids xs))
+      (have rest (if (acl2-numberp (car xs)) (kd-ids (cdr xs)) nil)
+        :by (kd-ids ids))
+      (have num (acl2-numberp (car xs)) :by (:prop rest))
+      (have tail (kd-ids (cdr xs)) :by (:prop rest))
+      (abbrev ?a (cons (cons (car xs) nil) (cons nil nil)) ?b (kd-insert-all (cdr xs) q))
+      (have left (kd-priority ?a) :by (kd-single num))
+      (have right (kd-priority ?b) :by (ih p tail))
+      (have merged (kd-priority (kd-meld ?a ?b)) :by (kd-meld-priority left right))
+      (show (kd-priority (kd-insert-all xs q)) :by (kd-insert-all merged)))))
+
+(lemma kd-pop-priority
+  (implies (and (kd-node q) (kd-priority q)) (kd-priority (kd-pop q)))
+  (assume n (kd-node q) p (kd-priority q))
+  (have left (kd-priority (cadr q)) :by (kd-ok-left n p))
+  (have right (kd-priority (cddr q)) :by (kd-ok-right n p))
+  (have merged (kd-priority (kd-meld (cadr q) (cddr q)))
+    :by (kd-meld-priority left right))
+  (show (kd-priority (kd-pop q)) :by (kd-pop merged)))
+
+(lemma kd-discard-priority
+  (implies (kd-priority q)
+           (kd-priority (kd-discard d id q)))
+  (induct (kd-discard d id q)
+    (case (and (consp d) (kd-node q) (not (equal id (caar q))))
+      (assume p (kd-priority q))
+      (show (kd-priority (kd-discard d id q)) :by (kd-discard p)))
+    (case (and (consp d) (not (kd-node q)))
+      (assume p (kd-priority q))
+      (show (kd-priority (kd-discard d id q)) :by (kd-discard p)))
+    (case (not (consp d))
+      (assume p (kd-priority q))
+      (show (kd-priority (kd-discard d id q)) :by (kd-discard p)))
+    (case (and (consp d) (kd-node q) (equal id (caar q)))
+      (assume ih (implies (kd-priority (kd-pop q))
+                          (kd-priority (kd-discard (cdr d) id (kd-pop q)))))
+      (assume p (kd-priority q))
+      (have rest (kd-priority (kd-pop q)) :by (kd-pop-priority p))
+      (have tail (kd-priority (kd-discard (cdr d) id (kd-pop q))) :by (ih rest))
+      (show (kd-priority (kd-discard d id q)) :by (kd-discard tail)))))
+
+(lemma kd-antisymmetric
+  (implies (and (kd-le x y) (kd-le y x)) (equal x y))
+  (assume p (kd-le x y) q (kd-le y x))
+  (cases
+    (case (equal x y) (assume same (equal x y)) (show (equal x y) :by same))
+    (case (not (equal x y))
+      (assume diff (not (equal x y)))
+      (have xy (< x y) :by (kd-le p diff))
+      (cases
+        (case (equal y x)
+          (assume rev (equal y x))
+          (show (equal x y) :by rev))
+        (case (not (equal y x))
+          (have yx (< y x) :by (kd-le q))
+          (have bad (< x x) :by (ka-transitive xy yx))
+          (show (equal x y) :by (:prop bad (:instance ka-irreflexive))))))))
+
+(lemma kd-top
+  (implies (and (kd-priority q) (kd-above k q) (kd-has k q))
+           (equal k (caar q)))
+  (assume p (kd-priority q) b (kd-above k q) m (kd-has k q))
+  (have n (kd-node q) :by (kd-head m))
+  (have lower (kd-le k (caar q)) :by (kd-greatest p m))
+  (have upper (kd-le (caar q) k) :by (kd-above n b))
+  (show (equal k (caar q)) :by (kd-antisymmetric lower upper)))
+
+(proof kd-head-exact
+  (assume p (kd-priority q) b (kd-above k q))
+  (cases
+    (case (not (kd-node q))
+      (show (equal (kd-hit k q) (kd-has k q)) :by (kd-hit kd-has)))
+    (case (kd-node q)
+      (cases
+        (case (equal k (caar q))
+          (show (equal (kd-hit k q) (kd-has k q)) :by (kd-hit kd-has)))
+        (case (not (equal k (caar q)))
+          (assume diff (not (equal k (caar q))))
+          (have no (not (kd-has k q)) :by (:prop p b diff (:instance kd-top)))
+          (calc (kd-hit k q) = kd-hit nil = no (if (kd-has k q) t nil)
+                = kd-bool (kd-has k q)))))))
+
+(termination kd-ready :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kd-head-scan :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kd-proceed-exact
+  (implies (and (kd-priority q) (kd-above (kh-id obj) q))
+           (equal (kd-proceed d obj q) (kd-next d obj q)))
+  (assume p (kd-priority q) b (kd-above (kh-id obj) q))
+  (have hit (equal (kd-hit (kh-id obj) q) (kd-has (kh-id obj) q))
+    :by (kd-head-exact p b))
+  (abbrev ?i (kh-id obj) ?next (kd-insert-all (kh-edges obj) (kd-discard d (kh-id obj) q)))
+  (calc (kd-proceed d obj q) = kd-proceed (if (kd-hit ?i q) ?next q)
+        = hit (if (kd-has ?i q) ?next q) = kd-next (kd-next d obj q)))
+
+(lemma kd-proceed-priority
+  (implies (and (kd-priority q) (kd-ids (kh-edges obj)))
+           (kd-priority (kd-proceed d obj q)))
+  (assume p (kd-priority q) ids (kd-ids (kh-edges obj)))
+  (abbrev ?i (kh-id obj) ?xs (kh-edges obj) ?tail (kd-discard d (kh-id obj) q))
+  (cases
+    (case (kd-hit ?i q)
+      (have rest (kd-priority ?tail) :by (kd-discard-priority p))
+      (have inserted (kd-priority (kd-insert-all ?xs ?tail))
+        :by (kd-insert-priority rest ids))
+      (show (kd-priority (kd-proceed d obj q)) :by (kd-proceed inserted)))
+    (case (not (kd-hit ?i q))
+      (show (kd-priority (kd-proceed d obj q)) :by (kd-proceed p)))))
+
+(lemma kd-ready-step
+  (implies (and (consp h) (kd-ready d h q))
+           (and (kd-above (kh-id (car h)) q)
+                (kd-ids (kh-edges (car h)))
+                (kd-ready d (cdr h) (kd-proceed d (car h) q))))
+  (assume c (consp h) r (kd-ready d h q))
+  (abbrev ?key (kh-id (car h)) ?xs (kh-edges (car h)) ?p (kd-proceed d (car h) q))
+  (show (and (kd-above ?key q) (kd-ids ?xs) (kd-ready d (cdr h) ?p))
+    :by (kd-ready c r)))
+
+(lemma kd-head-sweep
+  (implies (if (kd-priority q) (kd-ready d h q) nil)
+           (equal (kd-head-scan d h q) (kd-sweep d h q)))
+  (induct (kd-head-scan d h q) :measure (acl2-count h)
+    (case (not (consp h))
+      (show (equal (kd-head-scan d h q) (kd-sweep d h q)) :by (kd-head-scan kd-sweep)))
+    (case (consp h)
+      (assume ih (implies (and (kd-priority (kd-proceed d (car h) q))
+                               (kd-ready d (cdr h) (kd-proceed d (car h) q)))
+                          (equal (kd-head-scan d (cdr h) (kd-proceed d (car h) q))
+                                 (kd-sweep d (cdr h) (kd-proceed d (car h) q)))))
+      (assume p (kd-priority q) r (kd-ready d h q))
+      (abbrev ?x (car h) ?i (kh-id ?x) ?xs (kh-edges ?x) ?tail (cdr h)
+              ?a (kd-proceed d ?x q) ?b (kd-next d ?x q))
+      (have facts (and (kd-above ?i q) (kd-ids ?xs) (kd-ready d ?tail ?a))
+        :by (kd-ready-step r))
+      (have bound (kd-above ?i q) :by facts)
+      (have ids (kd-ids ?xs) :by facts)
+      (have ready (kd-ready d ?tail ?a) :by facts)
+      (have present (equal (kd-hit ?i q) (kd-has ?i q)) :by (kd-head-exact p bound))
+      (have same (equal ?a ?b) :by (kd-proceed-exact p bound))
+      (have sorted (kd-priority ?a) :by (kd-proceed-priority p ids))
+      (have rec (equal (kd-head-scan d ?tail ?a) (kd-sweep d ?tail ?a))
+        :by (ih sorted ready))
+      (calc (kd-head-scan d h q)
+            = kd-head-scan (kh-pay ?x (kd-hit ?i q) (kd-head-scan d ?tail ?a))
+            = (present rec) (kh-pay ?x (kd-has ?i q) (kd-sweep d ?tail ?a))
+            = same (kh-pay ?x (kd-has ?i q) (kd-sweep d ?tail ?b))
+            = kd-sweep (kd-sweep d h q)))))
+
+(proof kd-head-charge
+  (assume ord (kh-ordered h) ids (kd-ids r)
+          ready (kd-ready d h (kd-insert-all r nil)))
+  (abbrev ?q (kd-insert-all r nil))
+  (have empty (kd-priority nil) :by (calc (kd-priority nil) = kd-empty t))
+  (have sorted (kd-priority ?q) :by (kd-insert-priority empty ids))
+  (calc (kd-head-scan d h ?q) = (kd-head-sweep sorted ready) (kd-sweep d h ?q)
+        = (kd-sweep-exact ord) (kh-charge h (kh-mark h r))))

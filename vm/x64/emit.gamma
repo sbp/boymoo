@@ -1,0 +1,574 @@
+# What the shared text on routines needs to know: where the first
+# procedure begins in the runtime image, its first four bytes, a trap
+# (INT3) and the checksum of the runtime.
+const opening = 208
+const prologue = 0xe5894855
+const filler = 0xcc
+const checksum = 0x9b2e5261
+
+# Instruction bytes appear in execution order. Displacements
+# and immediate fields are little endian.
+# The first byte of every instruction is nonzero. Emit its high
+# bytes first. The recursion depth is at most eight.
+proc emit bytes
+    if bytes >> 8
+        e = emit(bytes >> 8)
+    end
+    if pc + bias >= work
+        stop 3
+    end
+    poke pc + bias, bytes
+    pc = pc + 1
+end
+
+proc imm opcode, value
+    e = emit(opcode)
+    return field(value)
+end
+
+# Relative branches count from the instruction following the
+# displacement. A jump takes five bytes, a conditional jump six.
+proc go target
+    return imm(0xe9, target - pc - 5)
+end
+
+proc on condition, target
+    return imm(0x0f80 + condition, target - pc - 6)
+end
+
+# Each hex pair describes an instruction byte. A question mark
+# followed by a condition branches to the evaluator, an equals sign to
+# the stub for equality, an exclamation mark to the host limit exit.
+# The condition digit is the last hexadecimal digit of the x86
+# conditional jump opcode. The translator uses 0 for overflow,
+# 3 for unsigned greater than or equal, 4 and 5 for equal and
+# unequal, 6 and 7 for unsigned less than or equal and greater
+# than, 8 for negative, c and d for signed less than and greater
+# than or equal, and e for signed less than or equal.
+global equals
+proc seq s
+    p = s
+    limit = s + word(s - 8)
+    while p < limit
+        x = byte(p)
+        y = digit(byte(p + 1))
+        if x == 63
+            e = on(y, spill)
+        else
+            if x == 61
+                e = on(y, equals)
+            else
+                if x == 33
+                    e = on(y, exhausted)
+                else
+                    if pc + bias >= work
+                        stop 3
+                    end
+                    poke pc + bias, digit(x) * 16 + y
+                    pc = pc + 1
+                end
+            end
+        end
+        p = p + 2
+    end
+end
+
+# R15 is the Gamma arena base. RBX is the absolute address of the
+# current register vector. R12 holds the heap cursor as an offset.
+# R13 and R14 hold steps and peak. R10 is the next threshold.
+# R11 is the absolute stack base plus the offset of the heap base.
+# R8 and R9 bound the stack and heap respectively.
+proc interface unused
+    start = pc
+    e = seq("498b5f184c01fb4d8b67204d8b6f284d8b77304d8b57384d8b5f404d01fbb8")
+    e = field(stack)
+    e = seq("4901c341b8")
+    e = field(topmost)
+    e = seq("4d01f84d8b4f48498b4710ffe0")
+    # The host limit exit returns one without publishing a result.
+    # The guest return stores RAX and falls through with EDI zero.
+    # All other exits publish the counters and the deferred row.
+    exhausted = pc
+    e = emit(0xb801000000c3)
+    finish = pc
+    e = emit(0x4989475031ff)
+    spill = pc
+    e = seq("4c29fb49895f184d8967204d896f284d89773089f885ff7501c3")
+    # A deferred row goes to slow and then in again from the start.
+    e = imm(0xe8, 65536 + procedure(-2) - source - pc - 5)
+    e = go(start)
+    # Equality of two values that are not the same word: call same,
+    # store the result and go to the successor of the row in EDI. The
+    # program keeps its state in registers here, so same must never
+    # change one besides RAX and RCX. It allocates nothing, so that
+    # neither the peak nor the threshold need be looked at.
+    equals = pc
+    e = seq("504889c8")
+    e = imm(0xe8, 65536 + procedure(-16) - source - pc - 5)
+    return seq("59c1e003498b4c3f10488904cb498b443f40ffe0")
+end
+
+# RBX plus the frame width points just past the live stack.
+# Subtracting R11 from that address plus R12 gives the sum of
+# the stack and heap charges. CMOVA raises R14 only on growth.
+proc high unused
+    e = imm(0x4a8dbc23, 8 * locals)
+    return seq("4c29df4c39f74c0f47f7")
+end
+
+proc require slots
+    e = imm(0x488d83, 8 * slots)
+    return seq("4c39c0!7")
+end
+
+# The register operand is addressed from RBX. Use the short form
+# for a one-byte displacement. The mode contains the register field.
+proc access opcode, mode, slot
+    e = emit(opcode)
+    if slot < 16
+        return emit(((mode + 67) << 8) | (slot * 8))
+    end
+    return imm(mode + 131, slot * 8)
+end
+
+proc dest d
+    if (d < 0) | (d >= locals)
+        stop 2
+    end
+    return access(0x4889, 0, d)
+end
+
+# A write to a 32-bit register clears its upper half. Use that
+# form for unsigned constants that fit and MOVABS for the rest.
+proc fetch reg, x
+    if x >= 0
+        if x >= locals
+            stop 2
+        end
+        return access(0x488b, reg * 8, x)
+    end
+    v = value(-x - 1)
+    if v >> 32
+        e = imm(0x48b8 + reg, v)
+        return field(v >> 32)
+    end
+    return imm(0xb8 + reg, v)
+end
+
+proc initialize arity
+    if locals == arity
+        return 0
+    end
+    e = emit(0x31c0)
+    if locals - arity > 16
+        e = access(0x488d, 56, arity)
+        e = imm(0xb9, locals - arity)
+        # Clear one slot, advance RDI and count down in ECX.
+        return seq("4889074883c708ffc975f5")
+    end
+    while arity < locals
+        e = dest(arity)
+        arity = arity + 1
+    end
+end
+
+proc transfer row, op
+    f = word(row + 24)
+    args = word(f + 8)
+    regs = word(f + 16)
+    xs = word(row + 32)
+    if args != word(row + 40)
+        stop 2
+    end
+    if op == call
+        offset = locals + 2
+    else
+        offset = 0
+    end
+    if regs + offset > locals
+        e = require(regs + offset)
+    end
+    if regs + offset < locals
+        e = high(0)
+    end
+    # Tail transfer can permute or duplicate arbitrary registers.
+    i = 0
+    while i < args
+        x = word(xs + 8 * i)
+        if offset
+            e = fetch(0, x)
+            e = access(0x4889, 0, i + offset)
+        else
+            if i != x
+                e = fetch(0, x)
+                e = emit(0x50)
+            end
+        end
+        i = i + 1
+    end
+    if offset == 0
+        while i
+            i = i - 1
+            if i != word(xs + 8 * i)
+                e = emit(0x58)
+                e = access(0x4889, 0, i)
+            end
+        end
+        return go(word(f))
+    end
+    # Both control words are initialized. The continuation knows the
+    # caller's width and destination, even across a chain of tail calls.
+    e = emit(0x31c0)
+    e = access(0x4889, 0, locals + 1)
+    e = imm(0x48c783, 8 * locals)
+    # The continuation starts after this four-byte field, the
+    # seven-byte frame adjustment and the five-byte jump.
+    e = field(pc + 16)
+    e = imm(0x4881c3, 8 * offset)
+    e = go(word(f))
+    e = imm(0x4881eb, 8 * offset)
+    return dest(word(row + 16))
+end
+
+# SETcc writes AL. Zero-extend it and scale by eight to obtain
+# the reserved word for NIL or T.
+proc truth cc
+    e = emit(0x0f90c0 + cc * 256)
+    return emit(0x0fb6c0c1e003)
+end
+
+proc tagged x, reg
+    if x < 0
+        if value(-x - 1) & 1
+            return 0
+        end
+        return go(spill)
+    end
+    if reg
+        e = emit(0xf6c101)
+    else
+        e = emit(0xa801)
+    end
+    return on(4, spill)
+end
+
+# A right shift of the tagged word needs only its low bit restored.
+# A left shift is exact if shifting back recovers the original high bits.
+proc shiftcode y
+    if y < 0
+        v = value(-y - 1)
+        if (v & 1) == 0
+            return go(spill)
+        end
+        k = fix(v)
+        if k < 0
+            if k < -63
+                k = -63
+            end
+            e = emit(0x48c1f8)
+            e = emit(-k)
+            return emit(0x0c01)
+        end
+        if k > 62
+            return go(spill)
+        end
+        e = imm(0xb9, k)
+    else
+        e = fetch(1, y)
+        e = tagged(y, 1)
+        # After untagging, CL can drive a shift only in the range
+        # from -63 through 62. A negative count selects SAR and jumps
+        # over the left shift and its overflow check.
+        e = seq("48d1f94883f93f?d4883f9c1?c4885c97909f7d948d3f80c01eb1b")
+    end
+    return seq("48ffc84889c248d3e04889c648d3fe4839d6?548ffc0")
+end
+
+proc arithmeticcode op, x, y
+    e = fetch(0, x)
+    if op == isint
+        # Odd values are integers. Of the aligned pointers above T,
+        # only headers 14 and 22 denote integers.
+        return seq("a8017518a807751083f808760b410fb604072c0e24f7740431c0eb05b808000000")
+    end
+    e = tagged(x, 0)
+    if (op == less) & (y < 0)
+        # An immediate integer lies strictly between every negative
+        # boxed integer and every positive boxed integer.
+        k = kind(value(-y - 1))
+        if (k == 14) | (k == 22)
+            return emit(0xb800000000 | ((k == 14) << 27))
+        end
+    end
+    if op == shift
+        return shiftcode(y)
+    end
+    if op == zero
+        e = emit(0x4883f801)
+        return truth(14)
+    end
+    if op == negate
+        return seq("48ffc848f7d8?048ffc0")
+    end
+    e = fetch(1, y)
+    e = tagged(y, 1)
+    if op == less
+        e = emit(0x4839c8)
+        return truth(12)
+    end
+    if op == bitxor
+        return emit(0x4831c84883c801)
+    end
+    # RAX now becomes twice the left integer. Adding the tagged
+    # right integer preserves the tag. Multiplication first removes
+    # the right tag, then restores one tag after the overflow check.
+    e = emit(0x48ffc8)
+    if op == plus
+        return seq("4801c8?0")
+    end
+    if op == times
+        return seq("48d1f9480fafc1?048ffc0")
+    end
+    return go(spill)
+end
+
+proc simple x
+    if x >= 0
+        return 0
+    end
+    v = value(-x - 1)
+    return (v <= 8) | (v & 5)
+end
+
+proc comparison x, y
+    e = fetch(0, x)
+    e = fetch(1, y)
+    e = emit(0x4839c8)
+    if simple(x) | simple(y)
+        return truth(4)
+    end
+    # Equal words need no traversal. A distinct integer or character
+    # cannot equal another word. The first template leaves every other
+    # case to the evaluator. The second also gives NIL for one pair and
+    # one box, for different header tags or string lengths, and for two
+    # static objects that are not strings.
+    if distinct == 0
+        return seq("741b83f808761283f908760d89c209caf6c205=431c0eb05b808000000")
+    end
+    return seq("745b83f808765283f908764d89c209caf6c205754489c231caf6c202753ba8027520410fb61407413a140f752c80fa067510498b1407493b140f751d=43d00000040=381f900000040=331c0eb05b808000000")
+end
+
+proc project op
+    if op == ispair
+        e = emit(0x83e00783f802)
+        return truth(4)
+    end
+    # The pair tag is two. Subtract two to reach the car, or add
+    # six to reach the cdr. An atom projects to NIL.
+    e = seq("89c283e20783fa027507")
+    if op == gethead
+        e = emit(0x498b4407fe)
+    else
+        e = emit(0x498b440706)
+    end
+    return emit(0xeb0231c0)
+end
+
+# EDI identifies a deferred operation. An odd row offset signals a
+# finished cons, or a finished string made from a list, whose result
+# already occupies its slot.
+proc construct row, d, x, y
+    e = fetch(0, x)
+    e = fetch(1, y)
+    # Bound the new cursor before either write. Store both fields
+    # at the old cursor, form its tagged reference and advance R12.
+    # Only after installing the result is the threshold tested.
+    e = seq("498d5424104c39ca!74b8904274b894c2708498d4424024989d4")
+    e = dest(d)
+    e = imm(0xbf, row + 1)
+    return seq("4d39d4?3")
+end
+
+# Direct string operations require a string header. STRINGP of a value
+# that is no box is NIL, and so is CHAR past the end of a string. The
+# evaluator supplies the other ACL2 completions when a guard fails.
+proc directstring op, x, y
+    e = fetch(0, x)
+    # Only aligned offsets above T can denote a string. RDX
+    # receives the header, with the length above its low byte.
+    if op == isstring
+        return seq("a807751583f808761041803c07060f94c00fb6c0c1e003eb0231c0")
+    end
+    e = seq("a807?583f808?6498b140780fa06")
+    e = on(5, spill)
+    if op == length
+        return seq("4889d048c1e8070c01")
+    end
+    e = fetch(1, y)
+    e = tagged(y, 1)
+    return seq("48d1f9?848c1ea084839d173124801c8410fb64407088d04c504000000eb0231c0")
+end
+
+proc characterop op, x
+    e = fetch(0, x)
+    if op == ischar
+        e = emit(0x83e00783f804)
+        return truth(4)
+    end
+    if op == char
+        e = tagged(x, 0)
+        return seq("483d00020000?3c1e002")
+    end
+    return seq("89c283e20783fa04?5c1e802")
+end
+
+proc listitem x, y
+    e = fetch(0, y)
+    e = fetch(1, x)
+    e = tagged(x, 1)
+    # While the tagged index exceeds one and the list is a pair,
+    # take the cdr and subtract two from the tagged index.
+    e = seq("4883f9017e1589c283e20783fa02750b498b4407064883e902ebe5")
+    return project(gethead)
+end
+
+proc instruction row
+    op = word(row + 8)
+    d = word(row + 16)
+    x = word(row + 24)
+    y = word(row + 32)
+    f = word(row + 56)
+    cost = word(row + 48)
+    if cost
+        if cost < 128
+            e = emit(0x4983c500 + cost)
+        else
+            e = imm(0x4981c5, cost)
+        end
+        e = on(0, exhausted)
+    end
+    if op >= call
+        return transfer(row, op)
+    end
+    if op == ret
+        e = high(0)
+        e = fetch(0, d)
+        return seq("488b53f0ffe2")
+    end
+    if op == jump
+        return go(target(f, d))
+    end
+    if op == branch
+        e = fetch(0, d)
+        e = emit(0x4885c0)
+        return on(4, target(f, x))
+    end
+    if op == move
+        e = fetch(0, x)
+        return dest(d)
+    end
+    if op == makepair
+        return construct(row, d, x, y)
+    end
+    if (op >= gethead) & (op <= ispair)
+        e = fetch(0, x)
+        e = project(op)
+        return dest(d)
+    end
+    if (op == nth) & (x < 0)
+        v = value(-x - 1)
+        if (v & 1) & (v > 0) & (v < 10)
+            e = fetch(0, y)
+            while v > 1
+                e = project(gettail)
+                v = v - 2
+            end
+            e = project(gethead)
+            return dest(d)
+        end
+    end
+    e = imm(0xbf, row)
+    if (op == length) | (op == atchar) | (op == isstring)
+        e = directstring(op, x, y)
+        return dest(d)
+    end
+    if (op >= ischar) & (op <= char)
+        e = characterop(op, x)
+        return dest(d)
+    end
+    if op == nth
+        e = listitem(x, y)
+        return dest(d)
+    end
+    if op == equal
+        e = comparison(x, y)
+        return dest(d)
+    end
+    if (op == coerce) & (y < 0)
+        v = value(-y - 1)
+        if (v > 8) & (kind(v) == 46)
+            if matches(word(v + 8), "STRING") & matches(word(v + 16), clpkg)
+                e = fetch(0, x)
+                # Count the conses in RCX; a non-character element
+                # goes to the evaluator.
+                e = seq("4889c231c989d683e60783fe02751b498b7417fe83e60783fe04?548ffc1498b541706ebdb")
+                # Bound the new cursor, write the header, then the bytes.
+                e = seq("488d510f4883e2f84c01e24c39ca!74889ce48c1e6084080ce064b8934274b8d7c270889c683e60783fe027516498b7407fe48c1ee0340883748ffc7498b440706ebe04c89e04989d4")
+                e = dest(d)
+                e = imm(0xbf, row + 1)
+                return seq("4d39d4?3")
+            end
+        end
+    end
+    if (op <= times) | ((op >= shift) & (op <= less)) | (op == zero) | (op == isint)
+        e = arithmeticcode(op, x, y)
+        return dest(d)
+    end
+    return go(spill)
+end
+
+# The runtime procedures same, with samebytes written in place, and
+# copybytes in register code: the same results and order of writes as
+# vm/runtime/primitives.gamma and base.gamma. The assembly source is
+# vm/x64/routines/same-copybytes.s.
+proc fastsame unused
+    at = overwrite(-16, "554889e5535256574150415141524889c2488b451041b8000000304839d00f84f90000004889c14809d1f6c1050f850c0100004883f8080f8e020100004883fa080f8ef80000004889c14831d1f6c1020f85e90000004889c64883e6f84889d74883e7f8a8027570498b0c37493b0c3f0f85c90000004883c6084883c70880f91e73554989c949c1e90880f906740449c1e1034983f9087c1c4d8b14374d3b143f0f85980000004883c6084883c7084983e908ebde4d85c974634d8b14374d33143f49c1e103b9400000004429c949d3e24d85d27569eb45498b0c37493b0c3f750f498b443708498b543f08e92affffff4981f8000000407d534d8b5437084f8914074d8b543f084f895407084983c0104889c8498b143fe9fefeffff4981f80000003074124983e8104b8b04074b8b540708e9e3feffffb801000000eb0231c0415a415941585f5e5a5bc9c3bf03000000b83c0000000f05") # same-copybytes
+    at = overwrite(11, "554889e556574885c07e134889c1488b7d18488b75104c01ff4c01fef3a431c05f5ec9c3") # same-copybytes
+end
+
+# The first procedure of numbers.gamma, nrow, in register code. The
+# source is vm/x64/routines/nrow.s.
+proc fastrow unused
+    at = overwrite(20, "554889e5918b7d388b75304c8b5528488b55104829fe4929fa4c01ffe3304989d1498b043a48f765204c8b1c3e4c335d184c01d84883d2004c01c84883d200483345184889074883c708ffc975d04892c9c3") # nrow
+end
+
+# The runtime procedure slow, with operand, value, sample, the first test
+# of primitive and the small cases of arithmetic written in place, in
+# register code. It calls arithmetic, primitive, collect and report, whose
+# addresses are filled in. The source is vm/x64/routines/slow.s.
+proc fastslow unused
+    at = overwrite(-2, "554889e5534154415541564889c34989c44983e4014c29e3498b441f38498b44071048c1e003490347184989c54d85e40f856c0200004c89e9ba000000d04829d149034f20492b4f4049394f307d0449894f304d8b741f084983fe2b0f846a0200004156498b441f184885c0780e48c1e00349034718498b0407eb1f48f7d0493b87c00000000f8d5002000048c1e003490387a8000000498b040750498b441f204885c0780e48c1e00349034718498b0407eb1f48f7d0493b87c00000000f8d1802000048c1e003490387a8000000498b04074983fe0274064983fe047505b8010000004983fe080f8f6201000050a807740c48d1f8732a48994889d7eb3983f808761e498b0c0780e90e480fbaf1034819d231fffecd7407fecd498b7c0710e305e9db000000498b4407084831d04831d74829d04819d74183f401740e49904989f94989d2488b45d0eba34489f1ffc97437ffc97429ffc9746083e9037264746cffc9740f4c39c04c19cf4c19d283e20892eb444c31c04c31cf4c31d2eb1348f7d048f7d748f7d2f94c11c04c11cf4c11d24889d648d1fa4831d04831d74831d64889c148c1e93e4809f94809f175614831d0488d440001eb554809d74c09cf4c09d7753c49f7e04887d7ebc55951be810000004829ce48d1ce89f148c1ee064883fe02771b525257506a00488d24f4585f5e480fadf8480fadf7480fadd6eb97488d65c85848c7c1186f0100ffd1eb7b4829d04819d74819d675e56bcaf84883ff0180ddfe0fb6d580c10e418b77208d54d608493b574873c74989572049890c37498944370849897c371096eb3d50498b441f284885c0780e48c1e00349034718498b0407eb1b48f7d0493b87c00000007d6748c1e003490387a8000000498b040748c7c1c47d0100ffd1488d65e0498b4c1f1048c1e10349034f184989040f498b4720493b47387c0c4c89e848c7c11c160100ffd1498b441f404989471031c0415e415d415c5bc9c3b80100000048c7c1cc8a0100ffd1ebe7bf02000000b83c0000000f05") # slow
+    e = put32(at + 522, 65536 + procedure(-21) - source)
+    e = put32(at + 647, 65536 + procedure(-5) - source)
+    e = put32(at + 690, 65536 + procedure(19) - source)
+    e = put32(at + 724, 65536 + procedure(-4) - source)
+end
+
+# Write the register code over the runtime procedures, then
+# replace the reserved first Gamma procedure. Requests zero and one
+# are bulk I/O on the arena. Request two installs the initialized
+# tables. The last case enters the compiled program at START.
+proc patch start, data, count
+    e = fastslow(0)
+    e = fastsame(0)
+    e = fastrow(0)
+    pc = source + opening
+    e = seq("83f801770f89c7498b77084c01fe498b170f05c3")
+    e = seq("83f8027516")
+    e = imm(0xbe, data)
+    e = imm(0xb9, count)
+    e = imm(0x498dbf, payload)
+    e = emit(0xf3a431c0c3)
+    e = imm(0xb8, start)
+    return emit(0xffe0)
+end

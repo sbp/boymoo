@@ -1,0 +1,146 @@
+(in-package "ACL2")
+
+(termination kz-walk :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kz-both :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kz-more
+  (implies (and (kx-assoc f links) (kz-walk p f links)) (consp p))
+  (assume hit (kx-assoc f links) valid (kz-walk p f links))
+  (cases
+    (case (consp p) (show (consp p) :by (:prop)))
+    (case (not (consp p))
+      (have z (not (kz-walk p f links)) :by (kz-walk hit))
+      (show (consp p) :by (:prop valid z)))))
+
+(lemma kz-go
+  (implies (and (kx-assoc f links) (kz-walk p f links))
+           (equal (kz-walk p f links)
+                  (kz-walk (cdr p) (cdr (kx-assoc f links)) links)))
+  (assume hit (kx-assoc f links) valid (kz-walk p f links))
+  (have fuel (consp p) :by (kz-more hit valid))
+  (show (equal (kz-walk p f links)
+               (kz-walk (cdr p) (cdr (kx-assoc f links)) links))
+    :by (:open kz-walk :then hit fuel)))
+
+(proof kz-stable
+  (induct (kz-both p q f links) :measure (acl2-count p) :by ("built-in-clause-3")
+    (case (not (consp p))
+      (abbrev ?g (equal (kz-walk p f links) (kz-walk q f links))
+              ?a (kx-assoc f links))
+      (assume one (kz-walk p f links) two (kz-walk q f links)
+              empty (not (consp p)))
+      (have miss (not ?a) :by (:prop empty one kz-more))
+      (show ?g :by (kz-walk miss)))
+    (case (consp p)
+      (assume ih
+        (implies (and (kz-walk (cdr p) (cdr (kx-assoc f links)) links)
+                      (kz-walk (cdr q) (cdr (kx-assoc f links)) links))
+                 (equal (kz-walk (cdr p) (cdr (kx-assoc f links)) links)
+                        (kz-walk (cdr q) (cdr (kx-assoc f links)) links))))
+      (abbrev ?g (equal (kz-walk p f links) (kz-walk q f links))
+              ?a (kx-assoc f links)
+              ?p (kz-walk (cdr p) (cdr ?a) links)
+              ?q (kz-walk (cdr q) (cdr ?a) links))
+      (assume one (kz-walk p f links) two (kz-walk q f links))
+      (cases
+        (case ?a
+          (assume hit ?a)
+          (have peq (equal (kz-walk p f links) ?p) :by (kz-go hit one))
+          (have qeq (equal (kz-walk q f links) ?q) :by (kz-go hit two))
+          (have left ?p :by (one peq))
+          (have right ?q :by (two qeq))
+          (show ?g :by (peq qeq ih left right)))
+        (case (not ?a) (show ?g :by (kz-walk)))))))
+
+(proof kz-result
+  (assume yes (kz-walk p f links))
+  (have choice (kz-walk (kz-path f links) f links) :by (kz-path yes))
+  (have eq (equal (kz-walk (kz-path f links) f links) (kz-walk p f links))
+    :by (kz-stable choice yes))
+  (show (equal (kc-target f links) (car (kz-walk p f links))) :by (kc-target eq)))
+
+(proof kz-equation
+  (abbrev ?a (kx-assoc f links) ?p (kz-walk (cdr p) (cdr ?a) links)
+          ?g (equal (kc-target f links) (if ?a (kc-target (cdr ?a) links) f)))
+  (assume yes (kz-walk p f links))
+  (have here (equal (kc-target f links) (car (kz-walk p f links))) :by (kz-result yes))
+  (cases
+    (case ?a
+      (assume hit ?a)
+      (have peq (equal (kz-walk p f links) ?p) :by (kz-go hit yes))
+      (have next ?p :by (yes peq))
+      (have there (equal (kc-target (cdr ?a) links) (car ?p)) :by (kz-result next))
+      (show ?g :by (hit here peq there)))
+    (case (not ?a) (show ?g :by (here kz-walk car-cons)))))
+
+(termination kz-append :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(proof kz-primitive
+  (assume target (equal (kc-target name (cdr w)) f) op (kc-op f))
+  (show (equal (kc-call name xs h tail w c)
+               (list h (kz-append (kc-primitive (kc-op f) h xs) (kc-return h tail)) c))
+    :by (:open kc-call :then target op)))
+
+(proof kz-trap
+  (assume target (equal (kc-target name (cdr w)) f) op (not (kc-op f))
+          absent (not (kc-get f (car w))))
+  (show (equal (kc-call name xs h tail w c) (list -1 (quote (("trap"))) c))
+    :by (:open kc-call :then target op absent)))
+
+(define kz-code (pair h tail xs pool)
+  (list h (list (kz-row (mv-nth 0 pair) h tail xs)) (cons pool (mv-nth 1 pair))))
+
+(lemma kz-dispatch
+  (implies (and (equal (kc-target name (cdr w)) f) (not (kc-op f))
+                (kc-get f (car w)))
+           (equal (kc-call name xs h tail w c)
+                  (kz-code (kc-id f (cdr c)) h tail xs (car c))))
+  (assume target (equal (kc-target name (cdr w)) f)
+          no (not (kc-op f)) present (kc-get f (car w)))
+  (show (equal (kc-call name xs h tail w c)
+               (kz-code (kc-id f (cdr c)) h tail xs (car c)))
+    :by (:open kc-call kz-code kz-row :then target no present not :repeat)))
+
+(lemma kz-row-index
+  (equal (kz-index (list (kz-row i h tail xs)) tail) i)
+  (abbrev ?g (equal (kz-index (list (kz-row i h tail xs)) tail) i))
+  (cases
+    (case tail (show ?g :by (kz-index kz-row car-cons cdr-cons)))
+    (case (not tail) (show ?g :by (kz-index kz-row car-cons cdr-cons)))))
+
+(lemma kz-one
+  (equal (mv-nth 1 (list i q)) q)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons km-zero))
+
+(lemma kz-observe
+  (equal (kz-view (kz-code (list i q) h tail xs pool) tail k p)
+         (kz-wrap (kx-answer (list i q) k p) h tail xs pool))
+  :by (:open kz-view kz-code kz-wrap kx-answer kx-seen
+         :then car-cons cdr-cons km-zero kz-one kz-row-index :repeat))
+
+(lemma kz-consistent
+  (equal (kz-view (kz-code (kc-id f u) h tail xs pool) tail k p)
+         (kz-wrap (kx-answer (kc-id f u) k p) h tail xs pool))
+  (abbrev ?g (equal (kz-view (kz-code (kc-id f u) h tail xs pool) tail k p)
+                    (kz-wrap (kx-answer (kc-id f u) k p) h tail xs pool)))
+  (cases
+    (case (kc-get f (cadr u)) (show ?g :by (kc-id kz-observe)))
+    (case (not (kc-get f (cadr u))) (show ?g :by (kc-id kz-observe)))))
+
+(proof kz-transfer
+  (abbrev ?q (cdr c) ?r (kx-rows ?q p) ?i (kc-id f ?q))
+  (assume target (equal (kc-target name (cdr w)) f)
+          no (not (kc-op f)) present (kc-get f (car w))
+          n (equal (car ?q) (len ?r))
+          a (equal (kx-find f ?q) (kq-slot f ?r))
+          b (equal (kx-find k ?q) (kq-slot k ?r)))
+  (have id (equal (kx-answer ?i k p) (kx-expect (kp-put f ?r) k))
+    :by (kx-id-correct n a b))
+  (calc (kz-view (kc-call name xs h tail w c) tail k p)
+        = (kz-dispatch target no present) (kz-view (kz-code ?i h tail xs (car c)) tail k p)
+        = kz-consistent (kz-wrap (kx-answer ?i k p) h tail xs (car c))
+        = id (kz-wrap (kx-expect (kp-put f ?r) k) h tail xs (car c))))

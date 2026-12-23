@@ -1,0 +1,100 @@
+(in-package "ACL2")
+
+(lemma kri-call
+  (equal (kri-preserved (ksg-call xs c w ps needed acc p) ps) t)
+  :by (:open kri-preserved ksg-call :then car-cons cdr-cons "consp-cons" :repeat))
+
+(lemma kri-image
+  (equal (kri-preserved (ksg-image pool (if needed ps nil) count acc u p) ps) t)
+  (abbrev ?g (equal (kri-preserved (ksg-image pool (if needed ps nil) count acc u p) ps) t))
+  (cases
+    (case needed
+      (show ?g :by (:open kri-preserved ksg-image krd-packages :then car-cons cdr-cons :repeat)))
+    (case (not needed)
+      (show ?g :by (:open kri-preserved ksg-image krd-packages :then car-cons cdr-cons :repeat)))))
+
+(lemma kri-refusal
+  (implies (equal (kri-preserved x ps) t)
+           (equal (kri-preserved (if bad nil x) ps) t))
+  (assume ok (equal (kri-preserved x ps) t))
+  (cases
+    (case bad
+      (show (equal (kri-preserved (if bad nil x) ps) t)
+        :by (:open kri-preserved krd-packages)))
+    (case (not bad)
+      (show (equal (kri-preserved (if bad nil x) ps) t) :by ok))))
+
+(lemma kri-step
+  (equal (kri-preserved (ksg-step xs c w ps needed acc d p) ps) t)
+  (abbrev ?g (equal (kri-preserved (ksg-step xs c w ps needed acc d p) ps) t))
+  (cases
+    (case (consp xs)
+      (show ?g :by (:open ksg-step :then kri-refusal kri-call)))
+    (case (not (consp xs))
+      (cases
+        (case (caddr (cdr c)) (show ?g :by (:open ksg-step :then kri-call)))
+        (case (not (caddr (cdr c))) (show ?g :by (:open ksg-step :then kri-image)))))))
+
+(lemma kri-advance
+  (implies (kri-preserved z ps) (kri-preserved (ksg-advance z d) ps))
+  (assume ok (kri-preserved z ps))
+  (cases
+    (case (consp (car z))
+      (assume active (consp (car z)))
+      (have packages (equal (cadddr z) ps) :by (kri-preserved ok active))
+      (show (kri-preserved (ksg-advance z d) ps)
+        :by (calc (kri-preserved (ksg-advance z d) ps)
+              = (:open ksg-advance :then packages kri-step) t)))
+    (case (not (consp (car z)))
+      (show (kri-preserved (ksg-advance z d) ps) :by (ksg-advance ok)))))
+
+(proof kri-schedule
+  (induct (ksg-run n z d) :measure (acl2-count n) :by ("built-in-clause-3")
+    (case (not (consp n))
+      (assume ok (kri-preserved z ps))
+      (show (kri-preserved (ksg-run n z d) ps) :by (ksg-run ok)))
+    (case (consp n)
+      (assume ih (implies (kri-preserved (ksg-advance z d) ps)
+                          (kri-preserved (ksg-run (cdr n) (ksg-advance z d) d) ps)))
+      (assume ok (kri-preserved z ps))
+      (have step (kri-preserved (ksg-advance z d) ps) :by (kri-advance ok))
+      (have after (kri-preserved (ksg-run (cdr n) (ksg-advance z d) d) ps) :by (ih step))
+      (show (kri-preserved (ksg-run n z d) ps) :by (ksg-run after)))))
+
+(lemma kri-completed
+  (implies (equal z (krd-final z)) (not (consp (car z))))
+  (assume final (equal z (krd-final z)))
+  (have head (equal (car z) nil)
+    :by (calc (car z) = final (car (krd-final z))
+              = (:open krd-final ksg-image :then car-cons) nil))
+  (show (not (consp (car z))) :by (calc (not (consp (car z))) = head (not (consp nil)) = (:eval) t)))
+
+(proof kri-packages
+  (assume valid (krh-valid s w) ok (krd-main n d s))
+  (abbrev ?l (krc-links w) ?start (krd-start s ?l w) ?ps (krc-packages w)
+          ?z (krd-state n d s) ?pk (krd-packages ?z))
+  (have initial (kri-preserved ?start ?ps)
+    :by (calc (kri-preserved ?start ?ps)
+          = (:open krd-start ksg-start :then kri-call) t))
+  (have start (equal ?start (krc-main s)) :by (krh-launch valid))
+  (have launch (kri-preserved (krc-main s) ?ps) :by (start initial))
+  (have after (kri-preserved (ksg-run n (krc-main s) d) ?ps)
+    :by (kri-schedule launch))
+  (have end (kri-preserved ?z ?ps) :by (krd-state after))
+  (have final (equal ?z (krd-final ?z)) :by (krd-success ok))
+  (have done (not (consp (car ?z))) :by (kri-completed final))
+  (show (if ?pk (equal ?pk ?ps) t) :by (kri-preserved done end)))
+
+(proof kri-lexical
+  (assume valid (krh-valid s w) ok (krd-main n d s) lex (kfp-lexical (krc-packages w)))
+  (abbrev ?pk (krd-packages (krd-state n d s)) ?ps (krc-packages w))
+  (have found (if ?pk (equal ?pk ?ps) t) :by (:prop valid ok (:instance kri-packages)))
+  (cases
+    (case ?pk
+      (have same (equal ?pk ?ps) :by (:prop found))
+      (show (kfp-lexical ?pk) :by (same lex)))
+    (case (not ?pk)
+      (assume no (not ?pk))
+      (have empty (equal ?pk nil) :by ("non-nil-true" no))
+      (show (kfp-lexical ?pk)
+            :by (calc (kfp-lexical ?pk) = empty (kfp-lexical nil) = (:eval) t)))))

@@ -1,0 +1,183 @@
+(in-package "ACL2")
+
+(lemma kfw-destination
+  (implies (and (ky-fits (cons (cons f (cons h ss)) c) b)
+                (not (ky-skip (cons f (cons h ss)))))
+           (kfw-read h b))
+  (assume ok (ky-fits (cons (cons f (cons h ss)) c) b)
+          write (not (ky-skip (cons f (cons h ss)))))
+  (abbrev ?r (cons f (cons h ss)))
+  (have both (and (kfw-dest ?r b) (ky-fits c b)) :by (ok kfw-fits-cons))
+  (have first (kfw-dest ?r b) :by both)
+  (have width (kd-le (ky-write ?r) b) :by (first kfw-dest write))
+  (have le (kd-le (+ 1 h) b) :by (ky-write cdr-cons car-cons width))
+  (show (kfw-read h b) :by (kfw-written le)))
+
+(lemma kfw-single
+  (implies (ky-reads (ky-inputs r) b) (kfw-check (list r) b))
+  (assume src (ky-reads (ky-inputs r) b))
+  (have empty (kfw-check nil b) :by kfw-clear)
+  (show (kfw-check (list r) b) :by (kfw-row src empty)))
+
+(lemma kfw-ret
+  (implies (kfw-read i b) (kfw-check (list (list "ret" i)) b))
+  (assume slot (kfw-read i b))
+  (have src (ky-reads (list i) b) :by (kfw-one slot))
+  (have eq (equal (ky-inputs (list "ret" i)) (list i))
+        :by (:open ky-inputs member-equal endp atom not :then car-cons cdr-cons :repeat))
+  (have ok (ky-reads (ky-inputs (list "ret" i)) b) :by (eq src))
+  (show (kfw-check (list (list "ret" i)) b) :by (kfw-single ok)))
+
+(proof kfw-return
+  (assume slot (kfw-read i b))
+  (cases
+    (case tail
+      (have yes (kfw-check (list (list "ret" i)) b) :by (kfw-ret slot))
+      (show (kfw-check (kc-return i tail) b) :by (kc-return yes)))
+    (case (not tail)
+      (have empty (kfw-check nil b) :by kfw-clear)
+      (show (kfw-check (kc-return i tail) b) :by (kc-return empty)))))
+
+(proof kfw-value
+  (assume env (kfw-env n b))
+  (abbrev ?s (klr-leaf x n) ?c (kc-return ?s tail))
+  (have slot (kfw-read ?s b) :by (kfw-leaf env))
+  (have code (kfw-check ?c b) :by (kfw-return slot))
+  (have out (kfw-out nil tail ?s b) :by (kfw-out-one slot))
+  (have ok (kfw-law nil tail (klc-result ?s ?c nil) b) :by (kfw-result code out))
+  (show (kfw-law nil tail (klg-leaf x n tail) b) :by (klg-leaf ok)))
+
+(lemma kfw-transfer-inputs
+  (equal (ky-inputs (kz-row f h tail ss)) ss)
+  (cases
+    (case tail
+      (show (equal (ky-inputs (kz-row f h tail ss)) ss)
+            :by (:open kz-row ky-inputs member-equal endp atom not :then car-cons cdr-cons :repeat)))
+    (case (not tail)
+      (show (equal (ky-inputs (kz-row f h tail ss)) ss)
+            :by (:open kz-row ky-inputs member-equal endp atom not :then car-cons cdr-cons :repeat)))))
+
+(lemma kfw-call-out
+  (implies (ky-fits (list (kz-row f h tail ss)) b) (kfw-out nil tail h b))
+  (assume ok (ky-fits (list (kz-row f h tail ss)) b))
+  (cases
+    (case tail
+      (assume yes tail)
+      (show (kfw-out nil tail h b) :by (kfw-out-tail yes)))
+    (case (not tail)
+      (abbrev ?row (cons "call" (cons h (cons f ss))))
+      (have fit (ky-fits (list ?row) b) :by (kz-row ok))
+      (have write (not (ky-skip ?row))
+            :by (calc (not (ky-skip ?row)) = (:open not ky-skip member-equal endp atom :then car-cons :repeat) t))
+      (have low (kfw-read h b)
+            :by ((:instance kfw-destination (f "call") (ss (cons f ss)) (c nil)) fit write))
+      (show (kfw-out nil tail h b) :by (kfw-out-one low)))))
+
+(proof kfw-transfer
+  (assume args (ky-reads ss b))
+  (abbrev ?row (kz-row f h tail ss) ?code (list ?row) ?r (klc-result h ?code nil)
+          ?g (kfw-law nil tail ?r b))
+  (have inputs (ky-reads (ky-inputs ?row) b) :by (kfw-transfer-inputs args))
+  (have check (kfw-check ?code b) :by (kfw-single inputs))
+  (cases
+    (case (not (ky-fits (klc-c ?r) b))
+      (assume bad (not (ky-fits (klc-c ?r) b)))
+      (show ?g :by (kfw-law-not bad)))
+    (case (ky-fits (klc-c ?r) b)
+      (assume ok (ky-fits (klc-c ?r) b))
+      (have fit (ky-fits ?code b) :by (ok klc-c-result))
+      (have out (kfw-out nil tail h b)
+            :by ((:instance kfw-call-out (f f) (ss ss)) fit))
+      (show ?g :by (kfw-result check out)))))
+
+(lemma kfw-distinct
+  (implies (and (kli-primitive f) (not (kli-primitive op))) (not (equal f op)))
+  (assume yes (kli-primitive f) no (not (kli-primitive op)))
+  (assume eq (equal f op))
+  (show (not (kli-primitive f)) :by (eq no)))
+
+(lemma kfw-primitive-inputs
+  (implies (kli-primitive f) (equal (ky-inputs (cons f (cons h ss))) ss))
+  (assume ok (kli-primitive f))
+  (have no-ret (not (kli-primitive "ret")) :by (calc (not (kli-primitive "ret")) = (:eval) t))
+  (have ret (not (equal f "ret")) :by (kfw-distinct ok no-ret))
+  (have no-brnil (not (kli-primitive "brnil")) :by (calc (not (kli-primitive "brnil")) = (:eval) t))
+  (have br (not (equal f "brnil")) :by (kfw-distinct ok no-brnil))
+  (have no-call (not (kli-primitive "call")) :by (calc (not (kli-primitive "call")) = (:eval) t))
+  (have call (not (equal f "call")) :by (kfw-distinct ok no-call))
+  (show (equal (ky-inputs (cons f (cons h ss))) ss)
+        :by (:open ky-inputs member-equal endp atom not
+                   :then car-cons cdr-cons ret br call :repeat)))
+
+(lemma kfw-primitive-write
+  (implies (kli-primitive f) (not (ky-skip (cons f (cons h ss)))))
+  (assume ok (kli-primitive f))
+  (have no-ret (not (kli-primitive "ret")) :by (calc (not (kli-primitive "ret")) = (:eval) t))
+  (have ret (not (equal f "ret")) :by (kfw-distinct ok no-ret))
+  (have no-brnil (not (kli-primitive "brnil")) :by (calc (not (kli-primitive "brnil")) = (:eval) t))
+  (have br (not (equal f "brnil")) :by (kfw-distinct ok no-brnil))
+  (have no-jmp (not (kli-primitive "jmp")) :by (calc (not (kli-primitive "jmp")) = (:eval) t))
+  (have jmp (not (equal f "jmp")) :by (kfw-distinct ok no-jmp))
+  (have no-trap (not (kli-primitive "trap")) :by (calc (not (kli-primitive "trap")) = (:eval) t))
+  (have trap (not (equal f "trap")) :by (kfw-distinct ok no-trap))
+  (have no-tail (not (kli-primitive "tail")) :by (calc (not (kli-primitive "tail")) = (:eval) t))
+  (have tail (not (equal f "tail")) :by (kfw-distinct ok no-tail))
+  (show (not (ky-skip (cons f (cons h ss))))
+        :by (calc (not (ky-skip (cons f (cons h ss))))
+                  = (:open not ky-skip member-equal endp atom
+                           :then car-cons ret br jmp trap tail :repeat) t)))
+
+(lemma kfw-primitive
+  (implies (and (kli-primitive f) (ky-reads ss b))
+           (kfw-law nil tail (klc-result h (cons (cons f (cons h ss)) (kc-return h tail)) nil) b))
+  (assume op (kli-primitive f) args (ky-reads ss b))
+  (abbrev ?row (cons f (cons h ss)) ?code (cons ?row (kc-return h tail))
+          ?r (klc-result h ?code nil) ?g (kfw-law nil tail ?r b))
+  (have eq (equal (ky-inputs ?row) ss) :by (kfw-primitive-inputs op))
+  (have inputs (ky-reads (ky-inputs ?row) b) :by (eq args))
+  (cases
+    (case (not (ky-fits (klc-c ?r) b))
+      (assume bad (not (ky-fits (klc-c ?r) b)))
+      (show ?g :by (kfw-law-not bad)))
+    (case (ky-fits (klc-c ?r) b)
+      (assume ok (ky-fits (klc-c ?r) b))
+      (have fit (ky-fits ?code b) :by (ok klc-c-result))
+      (have write (not (ky-skip ?row)) :by (kfw-primitive-write op))
+      (have low (kfw-read h b)
+            :by ((:instance kfw-destination (f f) (ss ss) (c (kc-return h tail))) fit write))
+      (have ret (kfw-check (kc-return h tail) b) :by (kfw-return low))
+      (have check (kfw-check ?code b) :by (kfw-row inputs ret))
+      (have out (kfw-out nil tail h b) :by (kfw-out-one low))
+      (show ?g :by (kfw-result check out)))))
+
+(lemma kfw-trap
+  (kfw-law nil tail (klc-result -1 '(("trap")) nil) b)
+  (have eq (equal (ky-inputs '("trap")) nil) :by (:eval))
+  (have empty (ky-reads nil b) :by kfw-empty)
+  (have inputs (ky-reads (ky-inputs '("trap")) b) :by (eq empty))
+  (have check (kfw-check (list '("trap")) b) :by (kfw-single inputs))
+  (have literal (equal (list '("trap")) '(("trap"))) :by (:eval))
+  (have code (kfw-check '(("trap")) b) :by (literal check))
+  (have low (kfw-read -1 b) :by kfw-default)
+  (have out (kfw-out nil tail -1 b) :by (kfw-out-one low))
+  (show (kfw-law nil tail (klc-result -1 '(("trap")) nil) b) :by (kfw-result code out)))
+
+(proof kfw-call
+  (assume args (ky-reads ss b))
+  (abbrev ?g (kfw-law nil tail (klg-call f ss h tail) b))
+  (cases
+    (case (acl2-numberp f)
+      (have transfer (kfw-law nil tail (klc-result h (list (kz-row f h tail ss)) nil) b)
+            :by (kfw-transfer args))
+      (show ?g :by (klg-call transfer)))
+    (case (not (acl2-numberp f))
+      (cases
+        (case (klg-op f)
+          (assume valid (klg-op f))
+          (have op (kli-primitive f) :by (valid klg-op))
+          (have prim (kfw-law nil tail (klc-result h (cons (cons f (cons h ss)) (kc-return h tail)) nil) b)
+                :by (kfw-primitive op args))
+          (show ?g :by (klg-call prim)))
+        (case (not (klg-op f))
+          (have trap (kfw-law nil tail (klc-result -1 '(("trap")) nil) b) :by kfw-trap)
+          (show ?g :by (klg-call trap)))))))

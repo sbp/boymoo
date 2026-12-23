@@ -1,0 +1,168 @@
+(in-package "ACL2")
+
+(termination krd-functions :measure (acl2-count krd-ticks)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof krd-print-image
+  (show (equal (krd-print (ksg-image pool packages count acc u p))
+               (kc-image pool packages count acc))
+    :by (:open krd-print ksg-image :then "consp-cons" car-cons cdr-cons :repeat)))
+
+(lemma krd-rev
+  (equal (kxs-rev x y) (revappend x y))
+  (induct (kxs-rev x y)
+    (case (endp x)
+      (show (equal (kxs-rev x y) (revappend x y)) :by (kxs-rev revappend)))
+    (case (not (endp x))
+      (assume ih (equal (kxs-rev (cdr x) (cons (car x) y)) (revappend (cdr x) (cons (car x) y))))
+      (show (equal (kxs-rev x y) (revappend x y)) :by (:open kxs-rev revappend :then ih)))))
+
+(lemma krd-reverse
+  (equal (kxs-reverse x) (reverse x))
+  :by (:open kxs-reverse reverse :then krd-rev))
+
+(lemma krd-next
+  (equal (krd-continue n d (ksg-call xs c w ps needed acc p))
+         (krd-functions n d xs c w ps needed acc))
+  :by (:open krd-continue ksg-call :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma krd-text
+  (equal (krd-continue n d (ksg-image pool packages count acc u p))
+         (kc-image pool packages count acc))
+  :by (:open krd-continue krd-print ksg-image :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma krd-split
+  (equal (krd-continue n d (if test x y))
+         (if test (krd-continue n d x) (krd-continue n d y)))
+  (abbrev ?g (equal (krd-continue n d (if test x y))
+                    (if test (krd-continue n d x) (krd-continue n d y))))
+  (cases
+    (case test (show ?g :by (:open)))
+    (case (not test) (show ?g :by (:open)))))
+
+(lemma krd-refuse (equal (krd-continue n d nil) nil)
+  :by (:open krd-continue krd-print))
+
+(lemma krd-ne
+  (equal (/= x y) (ksg-ne x y))
+  :by (/= ksg-ne))
+
+(proof krd-tick
+  (assume more (consp n))
+  (abbrev ?g (equal (krd-functions n d xs c w ps needed acc)
+                    (krd-continue (cdr n) d (ksg-step xs c w ps needed acc d p))))
+  (cases
+    (case (consp xs)
+      (show ?g :by (:open krd-functions ksg-step
+                    :then more krd-ne krd-split krd-refuse krd-next krd-rev)))
+    (case (not (consp xs))
+      (cases
+        (case (caddr (cdr c))
+          (show ?g :by (:open krd-functions ksg-step :then more krd-next krd-reverse)))
+        (case (not (caddr (cdr c)))
+          (show ?g :by (:open krd-functions ksg-step :then more krd-text)))))))
+
+(lemma krd-finish
+  (implies (not (consp n)) (equal (krd-continue n d s) (krd-print s)))
+  (assume exhausted (not (consp n)))
+  (cases
+    (case (consp (car s))
+      (show (equal (krd-continue n d s) (krd-print s))
+            :by (:open krd-continue krd-functions krd-print)))
+    (case (not (consp (car s)))
+      (show (equal (krd-continue n d s) (krd-print s)) :by krd-continue))))
+
+(lemma krd-advance
+  (implies (consp n)
+           (equal (krd-continue n d s) (krd-continue (cdr n) d (ksg-advance s d))))
+  (assume more (consp n))
+  (abbrev ?g (equal (krd-continue n d s) (krd-continue (cdr n) d (ksg-advance s d))))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (abbrev ?step (ksg-step (caar s) (cdar s) (caddr s) (cadddr s)
+                               (car (cddddr s)) (cdr (cddddr s)) d (cadr s)))
+      (calc (krd-continue n d s)
+        = (krd-continue active)
+          (krd-functions n d (caar s) (cdar s) (caddr s) (cadddr s)
+                                 (car (cddddr s)) (cdr (cddddr s)))
+        = ((:instance krd-tick (p (cadr s))) more) (krd-continue (cdr n) d ?step)
+        = (ksg-advance active) (krd-continue (cdr n) d (ksg-advance s d))))
+    (case (not (consp (car s)))
+      (show ?g :by (:open krd-continue ksg-advance)))))
+
+(proof krd-run
+  (induct (ksg-run n s d) :measure (acl2-count n) :by ("built-in-clause-3")
+    (case (not (consp n))
+      (assume done (not (consp n)))
+      (show (equal (krd-continue n d s) (krd-print (ksg-run n s d)))
+        :by (:open ksg-run :then krd-finish done)))
+    (case (consp n)
+      (assume ih (equal (krd-continue (cdr n) d (ksg-advance s d))
+                        (krd-print (ksg-run (cdr n) (ksg-advance s d) d))))
+      (assume more (consp n))
+      (calc (krd-continue n d s)
+        = (krd-advance more) (krd-continue (cdr n) d (ksg-advance s d))
+        = ih (krd-print (ksg-run (cdr n) (ksg-advance s d) d))
+        = ksg-run (krd-print (ksg-run n s d))))))
+
+(proof krd-main-equal
+  (calc (krd-main n d s)
+    = (:open krd-main krc-main krc-build :then krd-next) (krd-continue n d (krc-main s))
+    = krd-run (krd-print (ksg-run n (krc-main s) d))))
+
+(proof krd-image
+  (assume source (krd-source s path w)
+          done (equal (ksg-run n (krd-start s path w) d)
+                      (ksg-image pool packages count acc u p)))
+  (have valid (and (krc-valid s w) (krc-walk path (krc-entry w) w))
+    :by (krd-source source))
+  (have launch (equal (krc-main s)
+                     (ksg-start (krc-target path (krc-entry w) w) (krc-world s) (krc-packages w)))
+    :by (:prop valid (:instance krc-launch (p path))))
+  (have start (equal (krc-main s) (krd-start s path w))
+    :by (:open krd-start krd-entry :then launch))
+  (calc (krd-main n d s)
+    = krd-main-equal (krd-print (ksg-run n (krc-main s) d))
+    = (start done) (krd-print (ksg-image pool packages count acc u p))
+    = krd-print-image (kc-image pool packages count acc)))
+
+(proof krd-deliver
+  (assume source (krd-source s path w)
+          done (equal (ksg-run n (krd-start s path w) d) (ksg-image pool packages count acc u p))
+          valid (kfi-steps n (krd-start s path w) d)
+          data (kfi-data pool packages))
+  (abbrev ?start (ksg-start (krd-entry path w) (krc-world s) (krc-packages w))
+          ?text (kc-image pool packages count acc))
+  (have image (equal (krd-main n d s) ?text)
+    :by (:prop source done (:instance krd-image)))
+  (have state (equal ?start (krd-start s path w)) :by krd-start)
+  (have run (equal (ksg-run n ?start d) (ksg-image pool packages count acc u p))
+    :by (:open :then state done))
+  (have ok (kfi-steps n ?start d) :by (state valid))
+  (have correct (equal (kfi-fetch k u ?text) (kfi-by-name k (kfi-log n (krd-entry path w) (krc-world s) (krc-packages w) d)))
+    :by (:prop run ok data (:instance kfi-deliver
+               (j (krd-entry path w)) (w (krc-world s)) (ps (krc-packages w)) (depth d))))
+  (calc (kfi-fetch k u (krd-main n d s))
+    = image (kfi-fetch k u ?text)
+    = correct (kfi-by-name k (kfi-log n (krd-entry path w) (krc-world s) (krc-packages w) d))))
+
+(proof krd-count
+  (assume source (krd-source s path w)
+          done (equal (ksg-run n (krd-start s path w) d) (ksg-image pool packages count acc u p))
+          valid (kfi-steps n (krd-start s path w) d)
+          data (kfi-data pool packages))
+  (abbrev ?start (ksg-start (krd-entry path w) (krc-world s) (krc-packages w))
+          ?text (kc-image pool packages count acc))
+  (have image (equal (krd-main n d s) ?text)
+    :by (:prop source done (:instance krd-image)))
+  (have state (equal ?start (krd-start s path w)) :by krd-start)
+  (have run (equal (ksg-run n ?start d) (ksg-image pool packages count acc u p))
+    :by (:open :then state done))
+  (have ok (kfi-steps n ?start d) :by (state valid))
+  (have correct (equal (len (kfi-functions ?text)) count)
+    :by (:prop run ok data (:instance kfi-count
+               (j (krd-entry path w)) (w (krc-world s)) (ps (krc-packages w)) (depth d))))
+  (calc (len (kfi-functions (krd-main n d s)))
+    = image (len (kfi-functions ?text))
+    = correct count))

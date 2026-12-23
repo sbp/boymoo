@@ -1,0 +1,35 @@
+(in-package "ACL2")
+
+; A is the finite directory of source expressions and their contexts.
+; Z contains the final constants of this compilation. V interprets
+; symbol spellings and Q supplies primitive answers.
+(defun KRD-DIRECTORY (N D S PATH W)
+  (KFD-DIRECTORY N (KRD-ENTRY PATH W) (KRC-WORLD S) (KRC-PACKAGES W) D))
+
+(defun KRD-READY (N D S PATH W V Q)
+  (IF (KFI-STEPS N (KRD-START S PATH W) D)
+      (KHM-READY (KRD-DIRECTORY N D S PATH W)
+                 (KRD-POOL (KRD-STATE N D S)) (KRD-PACKAGES (KRD-STATE N D S)) V Q)
+      (QUOTE NIL)))
+
+(defun KRD-EVAL (H F B A Z V Q)
+  (KHM-EVAL H F B A (KRD-POOL Z) (KRD-PACKAGES Z) V Q))
+
+(defun KRD-CALLS (H F B A Z V Q)
+  (KHM-CALLS H F B A (KRD-POOL Z) (KRD-PACKAGES Z) V Q))
+
+(defthm KRD-EXECUTE
+  (IMPLIES
+    (IF (KRD-SOURCE S PATH W)
+        (IF (KRD-MAIN N D S)
+            (IF (KRD-READY N D S PATH W V Q)
+                (CONSP (KRD-EVAL H F B (KRD-DIRECTORY N D S PATH W)
+                                 (KRD-STATE N D S) V Q))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL
+      (KHM-RUN (KRD-CALLS H F B (KRD-DIRECTORY N D S PATH W) (KRD-STATE N D S) V Q)
+               F B (KRD-MAIN N D S) V Q)
+      (KRD-EVAL H F B (KRD-DIRECTORY N D S PATH W) (KRD-STATE N D S) V Q)))
+  KEYWORD::RULE-CLASSES NIL)

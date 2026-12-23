@@ -1,0 +1,208 @@
+(in-package "ACL2")
+
+(termination kx-total :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kx-retain :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kx-run :measure (acl2-count code)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kx-below-example :by (:eval))
+(proof kx-at-example :by (:eval))
+
+(lemma kx-add-zero
+  (implies (acl2-numberp b) (equal (+ b 0) b))
+  (assume num (acl2-numberp b))
+  (calc (+ b 0) = commutativity-of-+ (+ 0 b) = (ka-zero-left num) b))
+
+(proof kx-collect-entry
+  (assume num (acl2-numberp b))
+  (show (equal (kx-collect (car (kx-start b)) '(0))
+               (cons (car (kx-start b)) (kx-limit b)))
+        :by (:open kx-collect kx-start kx-object kx-retain kh-mark kh-step
+                   kh-edges kh-id kh-join kh-in kh-scan kh-pay
+                   :then car-cons cdr-cons "consp-cons" kx-add-zero num :repeat)))
+
+(proof kx-collect-pair
+  (assume num (acl2-numberp b))
+  (show (equal (kx-collect (kx-pair b) '(1))
+               (cons (cons (kx-object 1 b) nil) (kx-limit b)))
+        :by (:open kx-collect kx-pair kx-start kx-object kx-retain kh-mark kh-step
+                   kh-edges kh-id kh-join kh-in kh-scan kh-pay
+                   :then car-cons cdr-cons "consp-cons" kx-add-zero num :repeat)))
+
+(proof kx-grow
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (have step (equal (+ (+ x b) (- x)) b)
+    :by (calc (+ (+ x b) (- x))
+              = commutativity-of-+ (+ (+ b x) (- x))
+              = associativity-of-+ (+ b (+ x (- x)))
+              = inverse-of-+ (+ b 0)
+              = (kx-add-zero num) b))
+  (have bigger (< 0 (+ (+ x b) (- x))) :by (step pos))
+  (show (< x (+ x b)) :by (ka-order bigger)))
+
+(lemma kx-reverse-order
+  (implies (< x y) (not (< y x)))
+  (assume less (< x y) more (< y x))
+  (have loop (< x x) :by (ka-transitive less more))
+  (show (not (< y x)) :by (:prop less loop (:instance ka-irreflexive))))
+
+(proof kx-high
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (have bigger (< x (+ x b)) :by (kx-grow num pos))
+  (have safe (not (< (+ x b) x)) :by (kx-reverse-order bigger))
+  (show (equal (ka-high x (+ x b)) (+ x b)) :by (ka-high safe)))
+
+(lemma kx-pair-size
+  (implies (acl2-numberp b) (equal (kx-total (kx-pair b)) (+ b b)))
+  (assume num (acl2-numberp b))
+  (show (equal (kx-total (kx-pair b)) (+ b b))
+        :by (:open kx-total kx-pair kx-start kx-str kx-object
+                   :then car-cons cdr-cons "consp-cons" kx-add-zero num :repeat)))
+
+(lemma kx-pair-gc
+  (implies (acl2-numberp b)
+    (equal (kx-gc (cons (kx-pair b) lim))
+           (if (< (+ b b) lim)
+               (cons (kx-pair b) lim)
+             (cons (cons (kx-object 1 b) nil) (kx-limit b)))))
+  (assume num (acl2-numberp b))
+  (abbrev ?h (kx-pair b))
+  (have id (equal (kh-id (car ?h)) 1) :by (kx-pair kh-id kx-object car-cons))
+  (calc (kx-gc (cons ?h lim))
+        = (kx-gc car-cons cdr-cons kx-pair-size num id)
+        (if (< (+ b b) lim) (cons ?h lim) (kx-collect ?h '(1)))
+        = (kx-collect-pair num)
+        (if (< (+ b b) lim) (cons ?h lim) (cons (cons (kx-object 1 b) nil) (kx-limit b)))))
+
+(proof kx-final-space
+  (assume num (acl2-numberp b))
+  (abbrev ?h (kx-pair b))
+  (cases
+    (case (< (+ b b) lim)
+      (calc (kx-space (kx-copy (kx-gc (cons ?h lim))))
+            = (kx-pair-gc num)
+            (kx-space (kx-copy (cons ?h lim)))
+            = (:open kx-space kx-copy kx-pair kx-start kx-str kx-object kx-total
+                     :then car-cons cdr-cons "consp-cons" kx-add-zero num :repeat)
+            (+ 24 (+ b (+ b b)))
+            = associativity-of-+ (+ 24 (+ (+ b b) b))
+            = associativity-of-+ (+ (+ 24 (+ b b)) b)
+            = (kx-last kx-double) (kx-last b lim)))
+    (case (not (< (+ b b) lim))
+      (calc (kx-space (kx-copy (kx-gc (cons ?h lim))))
+            = (kx-pair-gc num)
+            (kx-space (kx-copy (cons (cons (kx-object 1 b) nil) (kx-limit b))))
+            = (:open kx-space kx-copy kx-str kx-object kx-total
+                     :then car-cons cdr-cons "consp-cons" kx-add-zero num :repeat)
+            (+ 24 (+ b b))
+            = (kx-last kx-double) (kx-last b lim)))))
+
+(lemma kx-last-max
+  (implies (and (acl2-numberp b) (< 0 b))
+    (equal (ka-high (kx-double b) (kx-last b lim)) (kx-last b lim)))
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (cases
+    (case (< (+ b b) lim)
+      (show (equal (ka-high (kx-double b) (kx-last b lim)) (kx-last b lim))
+            :by (kx-last kx-high num pos)))
+    (case (not (< (+ b b) lim))
+      (show (equal (ka-high (kx-double b) (kx-last b lim)) (kx-last b lim))
+            :by (kx-last ka-high ka-irreflexive)))))
+
+(proof kx-final-two
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (abbrev ?s (cons (kx-pair b) lim))
+  (calc (kx-run '((subseq 0 0 -3 -1) (ret 0)) ?s)
+        = (:open kx-run :repeat)
+        (kx-count ?s (cons 1 (kx-space (kx-copy (kx-gc ?s)))))
+        = (kx-final-space num)
+        (kx-count ?s (cons 1 (kx-last b lim)))
+        = (kx-count car-cons cdr-cons kx-space kx-pair-size num kx-double)
+        (cons 2 (ka-high (kx-double b) (kx-last b lim)))
+        = (kx-last-max num pos) (cons 2 (kx-last b lim))))
+
+(lemma kx-entry-size
+  (implies (acl2-numberp b) (equal (kx-total (car (kx-start b))) b))
+  (assume num (acl2-numberp b))
+  (show (equal (kx-total (car (kx-start b))) b)
+        :by (:open kx-total kx-start kx-str kx-object
+                   :then car-cons cdr-cons "consp-cons" kx-add-zero num :repeat)))
+
+(proof kx-first-copy
+  (assume num (acl2-numberp b))
+  (abbrev ?s (kx-start b))
+  (have id (equal (kh-id (car (car ?s))) 0) :by (kx-start kh-id kx-object car-cons))
+  (have lim (equal (cdr ?s) 8388608) :by (kx-start cdr-cons))
+  (have gc (equal (kx-gc ?s) (if (< b 8388608) ?s (kx-collect (car ?s) '(0))))
+        :by (kx-gc num kx-entry-size id lim))
+  (cases
+    (case (< b 8388608)
+      (calc (kx-copy (kx-gc ?s))
+            = gc (kx-copy ?s)
+            = (kx-copy kx-pair kx-start kx-initial-limit kh-id kx-object kx-str car-cons cdr-cons)
+            (cons (kx-pair b) (kx-initial-limit b))))
+    (case (not (< b 8388608))
+      (calc (kx-copy (kx-gc ?s))
+            = gc (kx-copy (kx-collect (car ?s) '(0)))
+            = (num kx-collect-entry)
+            (kx-copy (cons (car ?s) (kx-limit b)))
+            = (kx-copy kx-pair kx-start kx-initial-limit kh-id kx-object kx-str car-cons cdr-cons)
+            (cons (kx-pair b) (kx-initial-limit b))))))
+
+(lemma kx-last-limit
+  (implies (and (acl2-numberp b) (< 0 b))
+    (equal (kx-last b (kx-initial-limit b)) (kx-last b 8388608)))
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (cases
+    (case (< b 8388608)
+      (show (equal (kx-last b (kx-initial-limit b)) (kx-last b 8388608))
+            :by kx-initial-limit))
+    (case (not (< b 8388608))
+      (assume large (not (< b 8388608)))
+      (have grow (< b (+ b b)) :by (num pos kx-grow))
+      (have enough (not (< (+ b b) 8388608))
+        :by (:prop grow large (:instance ka-transitive (x b) (y (+ b b)) (z 8388608))))
+      (calc (kx-last b (kx-initial-limit b))
+            = (kx-initial-limit kx-limit ka-high enough) (kx-last b (+ b b))
+            = (ka-irreflexive kx-last) (kx-double b)
+            = (kx-last enough) (kx-last b 8388608)))))
+
+(lemma kx-peak
+  (implies (and (acl2-numberp b) (< 0 b))
+    (equal (ka-high (kx-space (kx-start b)) (kx-last b lim)) (kx-last b lim)))
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (have step (equal (kx-double b) (+ (+ 24 b) b)) :by (kx-double associativity-of-+))
+  (have grow (< (+ 24 b) (+ (+ 24 b) b)) :by (num pos kx-grow))
+  (have low (< (+ 24 b) (kx-double b)) :by (grow step))
+  (have start (equal (kx-space (kx-start b)) (+ 24 b)) :by (kx-space kx-entry-size num))
+  (cases
+    (case (< (+ b b) lim)
+      (have last (< (kx-double b) (+ (kx-double b) b)) :by (num pos kx-grow))
+      (have high (< (+ 24 b) (+ (kx-double b) b)) :by (low last (:instance ka-transitive (x (+ 24 b)) (y (kx-double b)) (z (+ (kx-double b) b)))))
+      (have ok (not (< (+ (kx-double b) b) (+ 24 b))) :by (high (:instance kx-reverse-order (x (+ 24 b)) (y (+ (kx-double b) b)))))
+      (show (equal (ka-high (kx-space (kx-start b)) (kx-last b lim)) (kx-last b lim))
+            :by (start kx-last ka-high ok)))
+    (case (not (< (+ b b) lim))
+      (have ok (not (< (kx-double b) (+ 24 b))) :by (low (:instance kx-reverse-order (x (+ 24 b)) (y (kx-double b)))))
+      (show (equal (ka-high (kx-space (kx-start b)) (kx-last b lim)) (kx-last b lim))
+            :by (start kx-last ka-high ok)))))
+
+(proof kx-exact
+  (assume num (acl2-numberp b) pos (< 0 b))
+  (abbrev ?s (kx-start b) ?l (kx-initial-limit b)
+          ?rest '((subseq 0 0 -3 -1) (ret 0)))
+  (calc (kx-program b)
+        = (:open kx-program kx-run :repeat)
+        (kx-count ?s (kx-run ?rest (kx-copy (kx-gc ?s))))
+        = (kx-first-copy num)
+        (kx-count ?s (kx-run ?rest (cons (kx-pair b) ?l)))
+        = (kx-final-two num pos)
+        (kx-count ?s (cons 2 (kx-last b ?l)))
+        = (kx-count car-cons cdr-cons)
+        (cons 3 (ka-high (kx-space ?s) (kx-last b ?l)))
+        = (kx-peak num pos) (cons 3 (kx-last b ?l))
+        = (kx-last-limit num pos) (cons 3 (kx-last b 8388608))
+        = kx-last
+        (cons 3 (if (< (+ b b) 8388608) (+ (kx-double b) b) (kx-double b)))))

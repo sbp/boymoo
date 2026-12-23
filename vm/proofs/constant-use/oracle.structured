@@ -1,0 +1,170 @@
+(in-package "ACL2")
+
+(termination kcu-oracle :measure (acl2-count q)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kcu-table-hit
+  (implies (and (kcu-oracle q) (kto-hit k q)) (klg-op (car k)))
+  (induct (len q)
+    (case (not (consp q))
+      (show (not (kto-hit k q)) :by (calc (not (kto-hit k q)) = (kto-hit not) t)))
+    (case (consp q)
+      (assume ih (implies (and (kcu-oracle (cdr q)) (kto-hit k (cdr q))) (klg-op (car k)))
+              ok (kcu-oracle q) hit (kto-hit k q))
+      (have op (klg-op (car (caar q))) :by (ok kcu-oracle))
+      (have tail (kcu-oracle (cdr q)) :by (ok kcu-oracle))
+      (cases
+        (case (equal k (caar q))
+          (assume same (equal k (caar q)))
+          (show (klg-op (car k)) :by (op same)))
+        (case (not (equal k (caar q)))
+          (have rest (kto-hit k (cdr q)) :by (hit kto-hit))
+          (show (klg-op (car k)) :by (ih tail rest)))))))
+
+(lemma kcu-law
+  (implies (kcu-oracle q) (klg-law k q))
+  (assume ok (kcu-oracle q))
+  (cases
+    (case (kto-hit k q)
+      (assume hit (kto-hit k q))
+      (have op (klg-op (car k)) :by ((:instance kcu-table-hit (q q)) ok hit))
+      (have eq (equal (klg-law k q) (klg-op (car k))) :by (:open klg-law))
+      (show (klg-law k q)
+            :by ((:instance ksd-equal-true (x (klg-law k q)) (y (klg-op (car k)))) eq op)))
+    (case (not (kto-hit k q))
+      (show (klg-law k q) :by (calc (klg-law k q) = klg-law t)))))
+
+(proof kcu-table-ok
+  (assume ok (kcu-oracle q))
+  (have law (klg-law (klg-bad q) q) :by (kcu-law ok))
+  (show (klg-table q) :by (law klg-table)))
+
+(lemma kcu-join
+  (implies (kcu-oracle q) (equal (ks-join q nil) q))
+  (induct (len q)
+    (case (not (consp q))
+      (assume ok (kcu-oracle q))
+      (have eq (equal q nil) :by (ok kcu-oracle))
+      (show (equal (ks-join q nil) q) :by (ks-join eq)))
+    (case (consp q)
+      (assume ih (implies (kcu-oracle (cdr q)) (equal (ks-join (cdr q) nil) (cdr q)))
+              ok (kcu-oracle q))
+      (have tail (kcu-oracle (cdr q)) :by (ok kcu-oracle))
+      (show (equal (ks-join q nil) q) :by (ks-join ih tail car-cdr-elim)))))
+
+(lemma kcu-source-cons
+  (equal (khb-source (cons (cons i r) a))
+         (cons (cons i (khb-def r)) (khb-source a)))
+  :by (:open khb-source khb-project :then "consp-cons" car-cons cdr-cons))
+
+(lemma kcu-different
+  (implies (and (not (acl2-numberp f)) (acl2-numberp i)) (not (equal f i)))
+  (assume key (not (acl2-numberp f)) num (acl2-numberp i))
+  (assume same (equal f i))
+  (show (acl2-numberp f) :by (num same)))
+
+(lemma kcu-find-old
+  (implies (not (equal f i))
+           (equal (ks-find f (cons (cons i v) a)) (ks-find f a)))
+  (assume diff (not (equal f i)))
+  (show (equal (ks-find f (cons (cons i v) a)) (ks-find f a))
+        :by (:open :then (:instance ks-find (x f) (table (cons (cons i v) a)))
+                   "consp-cons" car-cons cdr-cons diff :repeat)))
+
+(lemma kcu-fresh
+  (implies (not (acl2-numberp f))
+           (equal (ks-find f (khb-source (cons (cons (len a) r) a)))
+                  (ks-find f (khb-source a))))
+  (assume key (not (acl2-numberp f)))
+  (have num (acl2-numberp (len a)) :by kcp-number)
+  (have diff (not (equal f (len a))) :by (kcu-different key num))
+  (calc (ks-find f (khb-source (cons (cons (len a) r) a)))
+        = kcu-source-cons (ks-find f (cons (cons (len a) (khb-def r)) (khb-source a)))
+        = (kcu-find-old diff) (ks-find f (khb-source a))))
+
+(lemma kcu-free
+  (implies (not (acl2-numberp f))
+           (equal (ks-find f (khb-source (kfd-add xs c w depth map a)))
+                  (ks-find f (khb-source a))))
+  (assume key (not (acl2-numberp f)))
+  (abbrev ?g (equal (ks-find f (khb-source (kfd-add xs c w depth map a)))
+                    (ks-find f (khb-source a))))
+  (cases
+    (case (consp xs)
+      (show ?g :by (kfd-add kcu-fresh key)))
+    (case (not (consp xs))
+      (show ?g :by kfd-add))))
+
+(lemma kcu-unchanged
+  (implies (not (acl2-numberp f))
+           (equal (ks-find f (khb-source (kfd-next s depth map a)))
+                  (ks-find f (khb-source a))))
+  (assume key (not (acl2-numberp f)))
+  (abbrev ?g (equal (ks-find f (khb-source (kfd-next s depth map a)))
+                    (ks-find f (khb-source a))))
+  (cases
+    (case (consp (car s))
+      (show ?g :by (kfd-next kcu-free key)))
+    (case (not (consp (car s)))
+      (show ?g :by kfd-next))))
+
+(lemma kcu-lookup
+  (implies (not (acl2-numberp f))
+           (equal (ks-find f (khb-source (kfd-run n s depth a)))
+                  (ks-find f (khb-source a))))
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (show (equal (ks-find f (khb-source (kfd-run n s depth a)))
+                   (ks-find f (khb-source a))) :by kfd-run))
+    (case (consp n)
+      (assume ih
+        (implies (not (acl2-numberp f))
+                 (equal (ks-find f (khb-source
+                           (kfd-run (cdr n) (ksg-advance s depth) depth
+                                    (kfd-next s depth (car n) a))))
+                        (ks-find f (khb-source (kfd-next s depth (car n) a)))))
+        key (not (acl2-numberp f)))
+      (abbrev ?s (ksg-advance s depth) ?a (kfd-next s depth (car n) a))
+      (calc (ks-find f (khb-source (kfd-run n s depth a)))
+            = kfd-run (ks-find f (khb-source (kfd-run (cdr n) ?s depth ?a)))
+            = (ih key) (ks-find f (khb-source ?a))
+            = (kcu-unchanged key) (ks-find f (khb-source a))))))
+
+(proof kcu-disjoint
+  (assume key (not (acl2-numberp f)))
+  (calc (ks-find f (khb-source (kfd-directory n j w ps depth)))
+        = kfd-directory (ks-find f (khb-source (kfd-run n (ksg-start j w ps) depth nil)))
+        = (kcu-lookup key) (ks-find f (khb-source nil))
+        = (khb-source khb-project ks-find) nil))
+
+(lemma kcu-separate
+  (implies (kcu-oracle q)
+           (kto-prims q (khb-source (kfd-directory n j w ps depth))))
+  (induct (len q)
+    (case (not (consp q))
+      (abbrev ?m (khb-source (kfd-directory n j w ps depth)))
+      (show (kto-prims q ?m) :by (calc (kto-prims q ?m) = kto-prims t)))
+    (case (consp q)
+      (assume ih (implies (kcu-oracle (cdr q))
+                          (kto-prims (cdr q) (khb-source (kfd-directory n j w ps depth))))
+              ok (kcu-oracle q))
+      (abbrev ?m (khb-source (kfd-directory n j w ps depth)) ?f (car (caar q)))
+      (have key (not (acl2-numberp ?f)) :by (ok kcu-oracle))
+      (have miss (equal (ks-find ?f ?m) nil) :by (kcu-disjoint key))
+      (have rest (kcu-oracle (cdr q)) :by (ok kcu-oracle))
+      (have tail (kto-prims (cdr q) ?m) :by (ih rest))
+      (have eq (equal (kto-prims q ?m) (kto-prims (cdr q) ?m))
+            :by (:open kto-prims :then miss))
+      (show (kto-prims q ?m)
+            :by ((:instance ksd-equal-true
+                   (x (kto-prims q ?m)) (y (kto-prims (cdr q) ?m))) eq tail)))))
+
+(proof kcu-prims
+  (assume ok (kcu-oracle q))
+  (abbrev ?a (kfd-directory n j w ps depth))
+  (have typed (klg-table q) :by (kcu-table-ok ok))
+  (have separate (kto-prims q (khb-source ?a)) :by (kcu-separate ok))
+  (have proper (equal (ks-join q nil) q) :by (kcu-join ok))
+  (show (khm-prims ?a q)
+        :by (calc (khm-prims ?a q)
+                  = (:open khm-prims :then typed separate proper "equal-same") t)))

@@ -1,0 +1,127 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; A task evaluates a term, a list of terms, or a call with all of
+; its arguments in hand. A successful answer is T paired with its
+; value. An exhausted bound or an undefined primitive has no answer.
+(defun KUE-TERM (X E) (CONS (QUOTE NIL) (CONS X E)))
+(defun KUE-LIST (X E) (CONS (QUOTE T) (CONS X E)))
+(defun KUE-CALL (F B) (CONS (QUOTE CALL) (CONS F B)))
+(defun KUE-ASK (S) (EQUAL (CAR S) (QUOTE CALL)))
+(defun KUE-X (S) (CAR (CDR S)))
+(defun KUE-E (S) (CDR (CDR S)))
+
+; The two children of a compound task are evaluated in sequence.
+; The value of the first child selects a branch, supplies bindings,
+; or forms the actual argument vector of a call.
+(defun KUE-SPLIT (S)
+  (IF (NOT (KUE-ASK S)) (CONSP (KUE-X S)) (QUOTE NIL)))
+
+(defun KUE-LEFT (S)
+  (IF (CAR S) (KUE-TERM (CAR (KUE-X S)) (KUE-E S))
+    (IF (KDF-TESTP (KUE-X S))
+        (KUE-TERM (KB-TEST (KUE-X S)) (KUE-E S))
+      (KUE-LIST (CDR (KUE-X S)) (KUE-E S)))))
+
+(defun KUE-RIGHT (S V)
+  (IF (CAR S) (KUE-LIST (CDR (KUE-X S)) (KUE-E S))
+    (IF (KDF-TESTP (KUE-X S))
+        (KUE-TERM (IF V (KB-YES (KUE-X S)) (KB-NO (KUE-X S))) (KUE-E S))
+      (IF (KDF-LAMBDAP (KUE-X S))
+          (KUE-TERM (KB-YES (CAR (KUE-X S)))
+                    (KL-BIND (KB-TEST (CAR (KUE-X S))) V (KUE-E S)))
+        (KUE-CALL (CAR (KUE-X S)) V)))))
+
+(defun KUE-MAKE (S A B)
+  (IF (CONSP A)
+      (IF (CONSP B)
+          (IF (CAR S) (CONS (QUOTE T) (CONS (CDR A) (CDR B))) B)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KUE-USER (S M)
+  (IF (KUE-ASK S) (CONSP (KS-FIND (KUE-X S) M)) (QUOTE NIL)))
+
+(defun KUE-BODY (F B P)
+  (KUE-TERM (KTO-X F) (KT-ENV (KTO-N F) B P)))
+
+(defun KUE-ENTER (S M P)
+  (KUE-BODY (KS-FIND (KUE-X S) M) (KUE-E S) P))
+
+; O interprets calls. During recursive source evaluation only the
+; primitive facts Q are used here, and only for the base cases.
+(defun KUE-ANSWER (S O)
+  (IF (KUE-ASK S)
+      (IF (KTO-HIT (CDR S) O) (CONS (QUOTE T) (KS-FIND (CDR S) O)) (QUOTE NIL))
+    (IF (KUD-SOURCE (CAR S) (KUE-X S) (KUE-E S) O) (QUOTE NIL)
+      (CONS (QUOTE T) (KDF-DIRECT (CAR S) (KUE-X S) (KUE-E S) O)))))
+
+; D gives a bound on the depth of a finite evaluation. Calls can
+; return to any definition, including the current one. No table of
+; user calls or values enters this computation.
+(defun KUE-EVAL (D S M P Q)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT S)
+          (KUE-MAKE S
+                    (KUE-EVAL (CDR D) (KUE-LEFT S) M P Q)
+                    (KUE-EVAL (CDR D)
+                              (KUE-RIGHT S (CDR (KUE-EVAL (CDR D) (KUE-LEFT S) M P Q)))
+                              M P Q))
+        (IF (KUE-USER S M)
+            (KUE-EVAL (CDR D) (KUE-ENTER S M P) M P Q)
+          (KUE-ANSWER S Q)))
+    (QUOTE NIL)))
+
+; L is the list already accumulated. A repeated key refers to
+; its earliest completed evaluation. No guesses of the values
+; enter the list or the duplicate test.
+(defun KUE-ADD (K L)
+  (IF (KTF-LISTED K L) L (CONS K L)))
+
+(defun KUE-KEYS (D S M P Q L)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT S)
+          (KUE-KEYS (CDR D)
+                    (KUE-RIGHT S (CDR (KUE-EVAL (CDR D) (KUE-LEFT S) M P Q)))
+                    M P Q (KUE-KEYS (CDR D) (KUE-LEFT S) M P Q L))
+        (IF (KUE-USER S M)
+            (KUE-ADD (CDR S) (KUE-KEYS (CDR D) (KUE-ENTER S M P) M P Q L))
+          L))
+    L))
+
+; Follow the same recursion, retaining both children for induction.
+(defun KUE-WALK (D S M P Q L)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT S)
+          (CONS
+           (KUE-WALK (CDR D) (KUE-LEFT S) M P Q L)
+           (KUE-WALK (CDR D)
+                     (KUE-RIGHT S (CDR (KUE-EVAL (CDR D) (KUE-LEFT S) M P Q)))
+                     M P Q (KUE-KEYS (CDR D) (KUE-LEFT S) M P Q L)))
+        (IF (KUE-USER S M)
+            (KUE-WALK (CDR D) (KUE-ENTER S M P) M P Q L)
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+
+; A later traversal adds at the front. X remains a suffix of Y.
+(defun KUE-AFTER (X Y)
+  (IF (EQUAL X Y) (QUOTE T)
+    (IF (CONSP Y) (KUE-AFTER X (CDR Y)) (QUOTE NIL))))
+
+(defthm KUE-PREFIX
+  (KUE-AFTER L (KUE-KEYS D S M P Q L))
+  KEYWORD::RULE-CLASSES NIL)
+
+
+(defun KUE-CHECK (M X E O)
+  (IF (KUD-SOURCE M X E O) (QUOTE NIL) (CONS (QUOTE T) (KDF-DIRECT M X E O))))
+
+(defthm KUE-COMBINE
+  (IMPLIES
+   (KUE-SPLIT S)
+   (EQUAL (KUE-ANSWER S O)
+          (KUE-MAKE S
+                    (KUE-ANSWER (KUE-LEFT S) O)
+                    (KUE-ANSWER (KUE-RIGHT S (CDR (KUE-ANSWER (KUE-LEFT S) O))) O))))
+  KEYWORD::RULE-CLASSES NIL)

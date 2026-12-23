@@ -1,0 +1,31 @@
+(in-package "ACL2")
+
+; P is the pool vector, S its representation at negative addresses,
+; Q the primitive answers. User calls obtain no answers from Q.
+(defun KHD-READY (A P S Q)
+  (IF (KHB-ALL A)
+      (IF (KHA-POOL P S)
+          (IF (KLG-TABLE Q)
+              (IF (KTO-PRIMS Q (KHB-SOURCE A))
+                  (EQUAL (KS-JOIN Q (QUOTE NIL)) Q)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KHD-CALLS (D F B A P Q)
+  (KUE-KEYS D (KUE-CALL F B) (KHB-SOURCE A) P Q (QUOTE NIL)))
+
+(defun KHD-OBTAIN (L F B CODE S Q)
+  (IF (CONSP (KHC-BUILD L CODE S Q))
+      (KLI-LOOK F B (CDR (KHC-BUILD L CODE S Q)))
+    (QUOTE NIL)))
+
+(defthm KHD-EXECUTE
+  (IMPLIES
+   (IF (KHD-READY A P S Q)
+       (CONSP (KUE-EVAL D (KUE-CALL F B) (KHB-SOURCE A) P Q))
+     (QUOTE NIL))
+   (EQUAL (KHD-OBTAIN (KHD-CALLS D F B A P Q) F B (KHB-EMIT A) S Q)
+          (KUE-EVAL D (KUE-CALL F B) (KHB-SOURCE A) P Q)))
+  KEYWORD::RULE-CLASSES NIL)

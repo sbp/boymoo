@@ -1,0 +1,436 @@
+(in-package "ACL2")
+
+(termination kdn-code :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kdn-run :measure (acl2-count f)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kdn-plan :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kdn-step
+  (equal (kdn-after (+ 1 pc) n) (kdn-target pc n))
+  (cases
+    (case (consp n)
+      (calc (kdn-after (+ 1 pc) n)
+            = (kdn-after kdn-target) (+ (len (cdr n)) (+ 1 (+ 1 pc)))
+            = kd-one-swap (+ 1 (+ (len (cdr n)) (+ 1 pc)))
+            = associativity-of-+ (+ (+ 1 (len (cdr n))) (+ 1 pc))
+            = (kdn-target len) (kdn-target pc n)))
+    (case (not (consp n))
+      (have num (acl2-numberp (+ 1 pc)) :by closure)
+      (calc (kdn-after (+ 1 pc) n)
+            = kdn-after (+ 1 pc)
+            = (ka-zero-left num) (+ 0 (+ 1 pc))
+            = (kdn-target len) (kdn-target pc n)))))
+
+(lemma kdn-first
+  (equal (kdn-target pc nil) (+ 1 pc))
+  (calc (kdn-target pc nil) = kdn-step (kdn-after (+ 1 pc) nil)
+        = kdn-after (+ 1 pc)))
+
+(lemma kdn-forward-pc
+  (< pc (kdn-target pc n))
+  (have pos (km-pos (+ 1 (len n))) :by km-succ)
+  (have gt (< 0 (+ 1 (len n))) :by (km-pos pos))
+  (have same (equal (+ (kdn-target pc n) (- pc)) (+ 1 (len n)))
+    :by (calc (+ (kdn-target pc n) (- pc))
+              = kdn-target (+ (+ (len n) (+ 1 pc)) (- pc))
+              = associativity-of-+ (+ (len n) (+ (+ 1 pc) (- pc)))
+              = associativity-of-+ (+ (len n) (+ 1 (+ pc (- pc))))
+              = inverse-of-+ (+ (len n) (+ 1 0))
+              = (:eval) (+ (len n) 1)
+              = commutativity-of-+ (+ 1 (len n))))
+  (have larger (< 0 (+ (kdn-target pc n) (- pc))) :by (same gt))
+  (show (< pc (kdn-target pc n)) :by (ka-order larger)))
+
+(lemma kdn-distance
+  (equal (+ (kdn-target pc n) (- (+ 1 pc))) (len n))
+  (have num (acl2-numberp (len n)) :by kd-length-number)
+  (calc (+ (kdn-target pc n) (- (+ 1 pc)))
+        = kdn-target (+ (+ (len n) (+ 1 pc)) (- (+ 1 pc)))
+        = associativity-of-+ (+ (len n) (+ (+ 1 pc) (- (+ 1 pc))))
+        = inverse-of-+ (+ (len n) 0)
+        = commutativity-of-+ (+ 0 (len n))
+        = (ka-zero-left num) (len n)))
+
+(lemma kdn-decoded
+  (equal (kd-target (kdn-target pc n) pc rest) (kd-suffix (len n) rest))
+  (have up (< pc (kdn-target pc n)) :by kdn-forward-pc)
+  (calc (kd-target (kdn-target pc n) pc rest)
+        = (kd-target up) (kd-suffix (+ (kdn-target pc n) (- (+ 1 pc))) rest)
+        = kdn-distance (kd-suffix (len n) rest)))
+
+(termination kdn-path :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kdn-empty
+  (equal (kd-suffix (len n) nil) nil)
+  (induct (len n)
+    (case (not (consp n))
+      (calc (kd-suffix (len n) nil) = len (kd-suffix 0 nil) = (:eval) nil))
+    (case (consp n)
+      (assume ih (equal (kd-suffix (len (cdr n)) nil) nil))
+      (calc (kd-suffix (len n) nil) = len (kd-suffix (+ 1 (len (cdr n))) nil)
+            = (kd-suffix kd-positive km-dec completion-of-cdr)
+            (kd-suffix (len (cdr n)) nil)
+            = ih nil))))
+
+(lemma kdn-suffix
+  (equal (kd-suffix (len n) (kdn-code c pc p))
+         (kdn-code (kb-advance c n) (kdn-after pc n) p))
+  (induct (kdn-path c n pc) :measure (acl2-count n)
+    (case (and (consp c) (not (consp n)))
+      (have z (zp 0) :by (calc (zp 0) = (:eval) t))
+      (show (equal (kd-suffix (len n) (kdn-code c pc p))
+                   (kdn-code (kb-advance c n) (kdn-after pc n) p))
+        :by (len kd-suffix z kb-advance kdn-after)))
+    (case (not (consp c))
+      (show (equal (kd-suffix (len n) (kdn-code c pc p))
+                   (kdn-code (kb-advance c n) (kdn-after pc n) p))
+        :by (kdn-code kb-advance kdn-empty)))
+    (case (and (consp c) (consp n))
+      (assume ih (equal (kd-suffix (len (cdr n)) (kdn-code (cdr c) (+ 1 pc) p))
+                        (kdn-code (kb-advance (cdr c) (cdr n))
+                                  (kdn-after (+ 1 pc) (cdr n)) p)))
+      (abbrev ?i (+ 1 (len (cdr n))) ?s (kdn-code (cdr c) (+ 1 pc) p))
+      (calc (kd-suffix (len n) (kdn-code c pc p))
+            = len (kd-suffix ?i (kdn-code c pc p))
+            = (kd-suffix kd-positive) (kd-suffix (+ -1 ?i) (cdr (kdn-code c pc p)))
+            = (kdn-code cdr-cons km-dec) (kd-suffix (len (cdr n)) ?s)
+            = ih (kdn-code (kb-advance (cdr c) (cdr n)) (kdn-after (+ 1 pc) (cdr n)) p)
+            = (kb-advance kdn-after kdn-step)
+            (kdn-code (kb-advance c n) (kdn-after pc n) p)))))
+
+(lemma kdn-tail
+  (not (integerp (kdn-code c pc p)))
+  (cases
+    (case (consp c)
+      (abbrev ?x (cons (kdn-line (car c) pc p) (kdn-code (cdr c) (+ 1 pc) p)))
+      (have pair (consp ?x) :by "consp-cons")
+      (have cell (consp (kdn-code c pc p)) :by (kdn-code pair))
+      (show (not (integerp (kdn-code c pc p))) :by (kd-tail cell)))
+    (case (not (consp c))
+      (show (not (integerp (kdn-code c pc p)))
+        :by (calc (not (integerp (kdn-code c pc p))) = kdn-code (not (integerp nil))
+                  = (:eval) t)))))
+
+(proof kdn-forward
+  (abbrev ?t (kdn-target pc n) ?s (kdn-code c (+ 1 pc) p)
+          ?z (kdn-code (kb-advance c n) ?t p))
+  (have tail (not (integerp ?z)) :by kdn-tail)
+  (calc (kdn-transfer ?t pc ?s fn)
+        = (kdn-transfer kdn-decoded) (kd-jump (kd-suffix (len n) ?s) fn)
+        = (kdn-suffix kdn-step) (kd-jump ?z fn)
+        = (kd-jump tail) ?z))
+
+(lemma kdn-effects
+  (equal (kdn-alter (kdn-line i pc p) b o) (kn-alter i b p o))
+  (abbrev ?g (equal (kdn-alter (kdn-line i pc p) b o) (kn-alter i b p o)))
+  (cases
+    (case (equal (car i) 'op)
+      (show ?g :by (kdn-alter kdn-line kn-alter car-cons cdr-cons
+                              kd-args-exact kd-write-exact)))
+    (case (not (equal (car i) 'op))
+      (cases
+        (case (equal (car i) 'mov)
+          (show ?g :by (kdn-alter kdn-line kn-alter car-cons cdr-cons
+                                  kd-operand-exact kd-write-exact)))
+        (case (not (equal (car i) 'mov))
+          (cases
+            (case (equal (car i) 'brnil)
+              (show ?g :by (kdn-alter kdn-line kn-alter car-cons)))
+            (case (not (equal (car i) 'brnil))
+              (cases
+                (case (equal (car i) 'jmp)
+                  (show ?g :by (kdn-alter kdn-line kn-alter car-cons)))
+                (case (not (equal (car i) 'jmp))
+                  (show ?g :by (kdn-alter kdn-line kn-alter)))))))))))
+
+(lemma kdn-jump
+  (equal (kdn-next (kdn-line i pc p) pc b) (kdn-target pc (kn-skip i b p)))
+  (abbrev ?g (equal (kdn-next (kdn-line i pc p) pc b) (kdn-target pc (kn-skip i b p))))
+  (cases
+    (case (equal (car i) 'op)
+      (assume op (equal (car i) 'op))
+      (show ?g :by (kdn-next kdn-line kn-skip car-cons op kdn-first)))
+    (case (not (equal (car i) 'op))
+      (cases
+        (case (equal (car i) 'mov)
+          (assume mov (equal (car i) 'mov))
+          (show ?g :by (kdn-next kdn-line kn-skip car-cons mov kdn-first)))
+        (case (not (equal (car i) 'mov))
+          (cases
+            (case (equal (car i) 'brnil)
+              (assume br (equal (car i) 'brnil))
+              (cases
+                (case (kt-read (cadr i) b p)
+                  (show ?g :by (kdn-next kdn-line kn-skip car-cons cdr-cons
+                                         kd-operand-exact br kdn-first)))
+                (case (not (kt-read (cadr i) b p))
+                  (show ?g :by (kdn-next kdn-line kn-skip car-cons cdr-cons
+                                         kd-operand-exact br)))))
+            (case (not (equal (car i) 'brnil))
+              (cases
+                (case (equal (car i) 'jmp)
+                  (show ?g :by (kdn-next kdn-line kn-skip car-cons cdr-cons)))
+                (case (not (equal (car i) 'jmp))
+                  (show ?g :by (kdn-next kdn-line kn-skip kdn-first)))))))))))
+
+(lemma kdn-take
+  (equal (kdn-run (cons pc f) (cons i c) pc b o fn)
+         (kdn-run f (kdn-transfer (kdn-next i pc b) pc c fn)
+                  (kdn-next i pc b) (kdn-alter i b o) o fn))
+  :by (kdn-run "consp-cons" car-cons cdr-cons "equal-same"))
+
+(lemma kdn-line-step
+  (equal (kdn-run (cons pc f) (kdn-code (cons i c) pc p) pc b o fn)
+         (kdn-run f (kdn-code (kb-advance c (kn-skip i b p))
+                              (kdn-target pc (kn-skip i b p)) p)
+                  (kdn-target pc (kn-skip i b p))
+                  (kn-alter i b p o) o fn))
+  (abbrev ?i (kdn-line i pc p) ?rest (kdn-code c (+ 1 pc) p)
+          ?s (kn-skip i b p) ?n (kdn-target pc ?s) ?b (kn-alter i b p o))
+  (calc (kdn-run (cons pc f) (kdn-code (cons i c) pc p) pc b o fn)
+        = (kdn-code "consp-cons" car-cons cdr-cons)
+        (kdn-run (cons pc f) (cons ?i ?rest) pc b o fn)
+        = kdn-take (kdn-run f (kdn-transfer (kdn-next ?i pc b) pc ?rest fn)
+                             (kdn-next ?i pc b) (kdn-alter ?i b o) o fn)
+        = (kdn-effects kdn-jump) (kdn-run f (kdn-transfer ?n pc ?rest fn) ?n ?b o fn)
+        = kdn-forward (kdn-run f (kdn-code (kb-advance c ?s) ?n p) ?n ?b o fn)))
+
+; The scanner may have rows left to skip. The absolute machine is
+; already at the first row after them, with its precise position.
+(define kdn-start (c skip pc p)
+  (kdn-code (kb-advance c skip) (kdn-after pc skip) p))
+
+(define kdn-check (c skip pc b p o fn)
+  (kdn-run (kdn-plan c skip pc b p o)
+           (kdn-start c skip pc p) (kdn-after pc skip) b o fn))
+
+(lemma kdn-arrived
+  (implies (not (consp skip)) (equal (kdn-start c skip pc p) (kdn-code c pc p)))
+  (assume plain (not (consp skip)))
+  (abbrev ?g (equal (kdn-start c skip pc p) (kdn-code c pc p)))
+  (cases
+    (case (consp c) (show ?g :by (kdn-start kb-advance kdn-after plain)))
+    (case (not (consp c)) (show ?g :by (kdn-start kb-advance kdn-after plain)))))
+
+(lemma kdn-scan
+  (equal (kdn-check c skip pc b p o fn) (cons t (kn-scan c skip b p o)))
+  (induct (kdn-plan c skip pc b p o) :measure (acl2-count c)
+    (case (not (consp c))
+      (show (equal (kdn-check c skip pc b p o fn) (cons t (kn-scan c skip b p o)))
+        :by (kdn-check kdn-plan kdn-start kdn-run kdn-code kb-advance kn-scan)))
+    (case (and (consp c) (consp skip))
+      (assume ih (equal (kdn-check (cdr c) (cdr skip) (+ 1 pc) b p o fn)
+                        (cons t (kn-scan (cdr c) (cdr skip) b p o))))
+      (abbrev ?x (cdr c) ?s (cdr skip) ?n (+ 1 pc))
+      (have moved (equal (kdn-after pc skip) (kdn-after ?n ?s))
+        :by (calc (kdn-after pc skip) = kdn-after (kdn-target pc ?s)
+                  = kdn-step (kdn-after ?n ?s)))
+      (have next (equal (kdn-start c skip pc p) (kdn-start ?x ?s ?n p))
+        :by (kdn-start kb-advance moved))
+      (calc (kdn-check c skip pc b p o fn)
+            = kdn-check (kdn-run (kdn-plan c skip pc b p o) (kdn-start c skip pc p)
+                                 (kdn-after pc skip) b o fn)
+            = (kdn-plan next moved) (kdn-run (kdn-plan ?x ?s ?n b p o)
+                                         (kdn-start ?x ?s ?n p) (kdn-after ?n ?s) b o fn)
+            = kdn-check (kdn-check ?x ?s ?n b p o fn)
+            = ih (cons t (kn-scan ?x ?s b p o))
+            = kn-scan (cons t (kn-scan c skip b p o))))
+    (case (and (consp c) (not (consp skip)))
+      (assume ih (equal
+                  (kdn-check (cdr c) (kn-skip (car c) b p) (+ 1 pc)
+                             (kn-alter (car c) b p o) p o fn)
+                  (cons t (kn-scan (cdr c) (kn-skip (car c) b p)
+                                    (kn-alter (car c) b p o) p o))))
+      (abbrev ?i (car c) ?x (cdr c) ?s (kn-skip ?i b p) ?n (+ 1 pc)
+              ?r (kn-alter ?i b p o) ?f (kdn-plan ?x ?s ?n ?r p o)
+              ?t (kdn-target pc ?s))
+      (calc (kdn-check c skip pc b p o fn)
+            = (kdn-check kdn-plan kdn-arrived kdn-after)
+            (kdn-run (cons pc ?f) (kdn-code c pc p) pc b o fn)
+            = car-cdr-elim (kdn-run (cons pc ?f) (kdn-code (cons ?i ?x) pc p) pc b o fn)
+            = kdn-line-step (kdn-run ?f (kdn-code (kb-advance ?x ?s) ?t p) ?t ?r o fn)
+            = kdn-step (kdn-run ?f (kdn-code (kb-advance ?x ?s) (kdn-after ?n ?s) p)
+                                (kdn-after ?n ?s) ?r o fn)
+            = (kdn-check kdn-start) (kdn-check ?x ?s ?n ?r p o fn)
+            = ih (cons t (kn-scan ?x ?s ?r p o))
+            = kn-scan (cons t (kn-scan c skip b p o))))))
+
+(proof kdn-execute
+  (have bare (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (have start (equal (kdn-start c nil pc p) (kdn-code c pc p)) :by (kdn-arrived bare))
+  (have here (equal (kdn-after pc nil) pc) :by kdn-after)
+  (calc (kdn-run (kdn-plan c nil pc b p o) (kdn-code c pc p) pc b o fn)
+        = (kdn-check start here) (kdn-check c nil pc b p o fn)
+        = kdn-scan (cons t (kn-scan c nil b p o))))
+
+(termination kdn-pair :measure (acl2-count f)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kdn-done
+  (implies (and (kdn-run f c pc b o fn) (not (consp c))) (equal f nil))
+  (assume ok (kdn-run f c pc b o fn) halt (not (consp c)))
+  (cases
+    (case f
+      (have no (not (kdn-run f c pc b o fn))
+        :by (calc (not (kdn-run f c pc b o fn)) = (kdn-run halt) (not nil) = (:eval) t))
+      (show (equal f nil) :by (:prop ok no)))
+    (case (not f)
+      (assume bare (not f))
+      (show (equal f nil) :by (bare kp-not)))))
+
+(lemma kdn-need
+  (implies (and (kdn-run f c pc b o fn) (consp c)) (consp f))
+  (assume ok (kdn-run f c pc b o fn) row (consp c))
+  (show (consp f) :by (kdn-run ok row)))
+
+(lemma kdn-present
+  (implies (and (kdn-run f c pc b o fn) (consp c) (consp f)) (equal (car f) pc))
+  (assume ok (kdn-run f c pc b o fn) row (consp c) head (consp f))
+  (show (equal (car f) pc) :by (kdn-run ok row head)))
+
+(lemma kdn-later
+  (implies (and (kdn-run f c pc b o fn) (consp c) (consp f))
+           (kdn-run (cdr f)
+                    (kdn-transfer (kdn-next (car c) pc b) pc (cdr c) fn)
+                    (kdn-next (car c) pc b) (kdn-alter (car c) b o) o fn))
+  (assume ok (kdn-run f c pc b o fn) row (consp c) head (consp f))
+  (have same (equal (car f) pc) :by (kdn-present ok row head))
+  (show (kdn-run (cdr f)
+                 (kdn-transfer (kdn-next (car c) pc b) pc (cdr c) fn)
+                 (kdn-next (car c) pc b) (kdn-alter (car c) b o) o fn)
+    :by (kdn-run ok row head same)))
+
+(proof kdn-unique
+  (induct (kdn-pair f g c pc b o fn) :measure (acl2-count f)
+    (case (and (consp c) (consp f) (not (consp g)))
+      (assume x (kdn-run f c pc b o fn) y (kdn-run g c pc b o fn))
+      (have bad (consp g) :by (kdn-need y))
+      (show (equal f g) :by (:prop bad)))
+    (case (and (consp c) (not (consp f)))
+      (assume x (kdn-run f c pc b o fn) y (kdn-run g c pc b o fn))
+      (have bad (consp f) :by (kdn-need x))
+      (show (equal f g) :by (:prop bad)))
+    (case (not (consp c))
+      (assume x (kdn-run f c pc b o fn) y (kdn-run g c pc b o fn))
+      (have a (equal f nil) :by (kdn-done x))
+      (have b1 (equal g nil) :by (kdn-done y))
+      (calc f = a nil = b1 g))
+    (case (and (consp c) (consp f) (consp g))
+      (assume ih
+        (implies
+         (and (kdn-run (cdr f)
+                       (kdn-transfer (kdn-next (car c) pc b) pc (cdr c) fn)
+                       (kdn-next (car c) pc b) (kdn-alter (car c) b o) o fn)
+              (kdn-run (cdr g)
+                       (kdn-transfer (kdn-next (car c) pc b) pc (cdr c) fn)
+                       (kdn-next (car c) pc b) (kdn-alter (car c) b o) o fn))
+         (equal (cdr f) (cdr g)))
+        x (kdn-run f c pc b o fn) y (kdn-run g c pc b o fn))
+      (abbrev ?i (car c) ?j (kdn-next ?i pc b)
+              ?s (kdn-transfer ?j pc (cdr c) fn) ?r (kdn-alter ?i b o))
+      (have a (equal (car f) pc) :by (kdn-present x))
+      (have b1 (equal (car g) pc) :by (kdn-present y))
+      (have ff (kdn-run (cdr f) ?s ?j ?r o fn) :by (kdn-later x))
+      (have gg (kdn-run (cdr g) ?s ?j ?r o fn) :by (kdn-later y))
+      (have tail (equal (cdr f) (cdr g)) :by (ih ff gg))
+      (calc f = car-cdr-elim (cons (car f) (cdr f))
+            = (a tail) (cons pc (cdr g))
+            = b1 (cons (car g) (cdr g))
+            = car-cdr-elim g))))
+
+(lemma kdn-present-value
+  (implies (consp x) x)
+  (assume pair (consp x))
+  (cases
+    (case (not x)
+      (assume empty (not x))
+      (have eq (equal x nil) :by (empty kp-not))
+      (have no (not (consp x))
+        :by (calc (not (consp x)) = eq (not (consp nil)) = (:eval) t))
+      (show x :by (:prop pair no)))
+    (case x (assume yes x) (show x :by yes))))
+
+(proof kdn-trace
+  (abbrev ?trace (kdn-plan c nil pc b p o) ?code (kdn-code c pc p)
+          ?result (cons t (kn-scan c nil b p o))
+          ?run (kdn-run f ?code pc b o fn))
+  (cases
+    (case (equal f ?trace)
+      (assume same (equal f ?trace))
+      (calc ?run = same (kdn-run ?trace ?code pc b o fn) = kdn-execute ?result
+            = () (if (equal f ?trace) ?result nil)))
+    (case (not (equal f ?trace))
+      (assume wrong (not (equal f ?trace)))
+      (abbrev ?run2 (kdn-run ?trace ?code pc b o fn))
+      (have pair (consp ?result) :by "consp-cons")
+      (have top (consp ?run2) :by (kdn-execute pair))
+      (have yes ?run2 :by (kdn-present-value top))
+      (have fail (not ?run)
+        :by (:prop yes wrong (:instance kdn-unique (f f) (g ?trace) (c ?code))))
+      (have empty (equal ?run nil) :by (fail kp-not))
+      (calc ?run = empty nil = wrong (if (equal f ?trace) ?result nil)))))
+
+(proof kdn-accept
+  (abbrev ?c (kdn-rows d m x h n))
+  (calc (kdn-checked ?c pc b p o)
+        = (kdn-checked kdn-execute) (cons t (kn-scan ?c nil b p o))
+        = (kdn-rows kn-fragment) (cons t (kn-fragment d m x h b n p o))))
+
+(lemma kdn-fragment-exact
+  (equal (kdn-fragment d m x h b n p o pc) (kn-fragment d m x h b n p o))
+  :by (kdn-fragment kdn-accept cdr-cons))
+
+(lemma kdn-return
+  (equal (kdn-leave r h p) (kn-leave r h p))
+  (abbrev ?stay (if (kt-allowed (car r) h) t (equal (cdar r) h))
+          ?g (equal (kdn-leave r h p) (kn-leave r h p)))
+  (cases
+    (case ?stay (show ?g :by (kdn-leave kn-leave kl-finish)))
+    (case (not ?stay)
+      (show ?g :by (kdn-leave kn-leave kl-finish kd-write-exact kd-operand-exact)))))
+
+(lemma kdn-body-same
+  (equal (kdn-body d y j h a n p o pc) (kn-body d y j h a n p o))
+  (abbrev ?s (kt-resolve (ks-loc y j) n) ?r (kn-fragment d nil y j a n p o))
+  (calc (kdn-body d y j h a n p o pc)
+        = (kdn-body kdn-fragment-exact) (kdn-leave (cons ?s ?r) h p)
+        = kdn-return (kn-leave (cons ?s ?r) h p)
+        = (kn-leave car-cons cdr-cons) (kl-finish ?s h ?r p)
+        = kn-body (kn-body d y j h a n p o)))
+
+(termination kdn-exec :measure (acl2-count l)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kdn-resolved
+  (induct (kdn-exec l d v x y h b n p o pc) :measure (acl2-count l)
+    (case (not (consp l))
+      (show (equal (kdn-exec l d v x y h b n p o pc) (kn-exec l d v x y h b n p o))
+        :by (kdn-exec kn-exec kdn-fragment-exact kdn-body-same)))
+    (case (consp l)
+      (assume ih
+        (equal (kdn-exec (cdr l) d v x y (ks-top (cdar l) h)
+                         (kdn-fragment d 'args (cdar l) h b n p o pc)
+                         (kl-names (caar l) (cdar l) h n) p o
+                         (kdn-follow pc d (cdar l) h n))
+               (kn-exec (cdr l) d v x y (ks-top (cdar l) h)
+                        (kdn-fragment d 'args (cdar l) h b n p o pc)
+                        (kl-names (caar l) (cdar l) h n) p o)))
+      (abbrev ?j (ks-top (cdar l) h) ?m (kl-names (caar l) (cdar l) h n)
+              ?a (kdn-fragment d 'args (cdar l) h b n p o pc)
+              ?pc (kdn-follow pc d (cdar l) h n))
+      (calc (kdn-exec l d v x y h b n p o pc)
+            = kdn-exec (kdn-leave (kdn-exec (cdr l) d v x y ?j ?a ?m p o ?pc) h p)
+            = ih (kdn-leave (kn-exec (cdr l) d v x y ?j ?a ?m p o) h p)
+            = kdn-return (kn-leave (kn-exec (cdr l) d v x y ?j ?a ?m p o) h p)
+            = (kdn-fragment-exact kn-exec) (kn-exec l d v x y h b n p o)))))
+
+(proof kdn-correct
+  (assume ok (kt-protected h n))
+  (abbrev ?z (kdn-exec l d v x y h b n p o pc))
+  (calc (kdn-obs ?z h p)
+        = (kdn-obs kd-operand-exact kl-obs) (kl-obs ?z h p)
+        = kdn-resolved (kl-obs (kn-exec l d v x y h b n p o) h p)
+        = (kn-correct ok) (cons (kn-direct l d v x y (kt-env n b p) o) (ks-view h b))))

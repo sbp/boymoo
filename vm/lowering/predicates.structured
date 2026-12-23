@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+(proof kp-eq :by eq)
+(proof kp-eql :by eql)
+(proof kp-equal :by =)
+(proof kp-null :by (null eq))
+
+(lemma kp-ne
+  (implies (not (equal x nil)) (equal (equal x nil) nil))
+  (assume nz (not (equal x nil)))
+  (show (equal (equal x nil) nil)
+    :by (:prop nz (:instance "equal-different" (x x) (y nil)))))
+
+(lemma kp-if-true
+  (implies (not (equal x nil)) (equal (if x nil t) nil))
+  (assume nz (not (equal x nil)))
+  (show (equal (if x nil t) nil)
+    :by (:prop nz (:instance "if-non-nil" (x x) (y nil) (z t)))))
+
+(proof kp-not
+  (cases
+    (case (equal x nil)
+      (assume zero (equal x nil))
+      (show (equal (not x) (equal x nil)) :by (zero not)))
+    (case (not (equal x nil))
+      (calc (not x) = not (if x nil t) = kp-if-true nil = kp-ne (equal x nil)))))
+
+(proof kp-atom :by (atom kp-not))
+(proof kp-endp :by (endp kp-atom))
+
+(proof kp-zp :by (zp not))
+
+(lemma kp-not-endp
+  (implies (not (endp l)) (consp l))
+  (assume a (not (consp l)))
+  (show (endp l) :by (calc (endp l) = (endp atom not a) t)))
+
+(termination kp-select :measure (acl2-count l)
+  :by ("built-in-clause-1" "built-in-clause-3" kp-not-endp))
+(proof kp-nth
+  (induct (mv-nth n l) :measure (acl2-count l)
+    (case (atom l)
+      (show (equal (kp-select n l) (mv-nth n l)) :by (kp-select endp mv-nth)))
+    (case (and (not (atom l)) (zp n))
+      (show (equal (kp-select n l) (mv-nth n l)) :by (kp-select endp mv-nth)))
+    (case (and (not (atom l)) (not (zp n)))
+      (assume ih (equal (kp-select (+ -1 n) (cdr l)) (mv-nth (+ -1 n) (cdr l))))
+      (show (equal (kp-select n l) (mv-nth n l)) :by (kp-select endp mv-nth ih)))))

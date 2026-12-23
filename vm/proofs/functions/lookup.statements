@@ -1,0 +1,31 @@
+(in-package "ACL2")
+
+; A history records pairs of names and emitted function records.
+; The projections preserve the compiler's convention, newest first.
+(defun KFI-NAMES (H)
+  (IF (CONSP H)
+      (CONS (CAR (CAR H)) (KFI-NAMES (CDR H)))
+    (QUOTE NIL)))
+
+(defun KFI-TABLE (H)
+  (IF (CONSP H)
+      (CONS (CDR (CAR H)) (KFI-TABLE (CDR H)))
+    (QUOTE NIL)))
+
+(defun KFI-BY-NAME (K H)
+  (IF (CONSP H)
+      (IF (EQUAL K (CAR (CAR H))) (CDR (CAR H)) (KFI-BY-NAME K (CDR H)))
+    (QUOTE NIL)))
+
+(defun KFI-BY-INDEX (I TABLE)
+  (IF (CONSP TABLE)
+      (IF (EQUAL I (LEN (CDR TABLE))) (CAR TABLE) (KFI-BY-INDEX I (CDR TABLE)))
+    (QUOTE NIL)))
+
+(defthm KFI-LENGTH
+  (EQUAL (LEN (KFI-TABLE H)) (LEN (KFI-NAMES H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFI-LOOKUP
+  (EQUAL (KFI-BY-INDEX (KQ-SLOT K (KFI-NAMES H)) (KFI-TABLE H)) (KFI-BY-NAME K H))
+  KEYWORD::RULE-CLASSES NIL)

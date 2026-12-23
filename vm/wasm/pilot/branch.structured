@@ -1,0 +1,206 @@
+(in-package "BOYMOO-ISA")
+
+(lemma kw-or
+  (implies x (if x x y))
+  (assume hx x)
+  (show (if x x y) :by hx))
+
+(termination wasm-clz-loop :measure (acl2-count width)
+  :by ("built-in-clause-1" "built-in-clause-9" kw-or))
+(termination wasm-ctz-loop :measure (acl2-count width)
+  :by ("built-in-clause-1" "built-in-clause-9" kw-or))
+(termination wasm-popcnt-loop :measure (acl2-count width)
+  :by ("built-in-clause-1" "built-in-clause-9" kw-or))
+(termination wasm-divrem-loop :measure (acl2-count left)
+  :by ("built-in-clause-1" "built-in-clause-9" kw-or))
+
+(proof kw-drop
+  (assume hs (equal (wasm-frame-stack fr) (cons x tail)))
+  (show (equal (wasm-execute-parametric '(:drop) fr machine)
+               (wasm-continue-with-stack tail fr machine))
+        :by (wasm-execute-parametric hs "consp-cons" cdr-cons)))
+
+(lemma kw-eqz-member
+  (equal (member-equal :i64.eqz '(:i32.eqz :i64.eqz)) '(:i64.eqz))
+  :by (:eval))
+
+(proof kw-eqz
+  :by (wasm-integer-unary wasm-value-bits kw-eqz-member return-last))
+
+(proof kw-select
+  (assume hs (equal (wasm-frame-stack fr)
+                    (cons test (cons fall (cons jump rest)))))
+  (assume ht (wasm-value-has-type-p :i32 test))
+  (assume hj (wasm-value-has-type-p (wasm-value-type jump) jump))
+  (assume hf (wasm-value-has-type-p (wasm-value-type jump) fall))
+  (show
+    (equal
+     (wasm-execute-parametric '(:select) fr machine)
+     (wasm-continue-with-stack
+       (cons (if (equal (cdr test) 0) fall jump) rest) fr machine))
+    :by (wasm-execute-parametric hs ht hj hf car-cons cdr-cons eq wasm-value-bits)))
+
+(lemma kw-boolean-present
+  (wasm-boolean-value x)
+  (assume absent (not (wasm-boolean-value x)))
+  (cases
+    (case x
+      (have z (equal (if (wasm-boolean-value x) t nil) nil) :by absent)
+      (have no (equal t nil) :by (z wasm-boolean-value))
+      (have nt nil :by (no acl2::sp-true))
+      (show (wasm-boolean-value x) :by (no nt)))
+    (case (not x)
+      (have z (equal (if (wasm-boolean-value x) t nil) nil) :by absent)
+      (have no (equal t nil) :by (z wasm-boolean-value))
+      (have nt nil :by (no acl2::sp-true))
+      (show (wasm-boolean-value x) :by (no nt)))))
+
+(proof kw-br-test
+  (assume hs (equal (wasm-frame-stack fr) (cons x rest)))
+  (assume hx (wasm-value-has-type-p :i64 x))
+  (show
+    (equal
+     (wasm-execute-integer :i64.eqz '((:i64) (:i32)) fr machine)
+     (wasm-continue-with-stack
+      (cons (wasm-boolean-value (equal (cdr x) 0)) rest) fr machine))
+    :by (wasm-execute-integer hs hx car-cons cdr-cons kw-eqz kw-boolean-present)))
+
+; Compute each power once. Each step opens one call of EXPT.
+(lemma kw-exponent
+  (equal (expt 2 32) 4294967296)
+  (have p0 (equal (expt 2 0) 1) :by (:eval))
+  (have p1 (equal (expt 2 1) 2) :by (:open zip fix = :then expt p0 :repeat))
+  (have p2 (equal (expt 2 2) 4) :by (:open zip fix = :then expt p1 :repeat))
+  (have p3 (equal (expt 2 3) 8) :by (:open zip fix = :then expt p2 :repeat))
+  (have p4 (equal (expt 2 4) 16) :by (:open zip fix = :then expt p3 :repeat))
+  (have p5 (equal (expt 2 5) 32) :by (:open zip fix = :then expt p4 :repeat))
+  (have p6 (equal (expt 2 6) 64) :by (:open zip fix = :then expt p5 :repeat))
+  (have p7 (equal (expt 2 7) 128) :by (:open zip fix = :then expt p6 :repeat))
+  (have p8 (equal (expt 2 8) 256) :by (:open zip fix = :then expt p7 :repeat))
+  (have p9 (equal (expt 2 9) 512) :by (:open zip fix = :then expt p8 :repeat))
+  (have p10 (equal (expt 2 10) 1024) :by (:open zip fix = :then expt p9 :repeat))
+  (have p11 (equal (expt 2 11) 2048) :by (:open zip fix = :then expt p10 :repeat))
+  (have p12 (equal (expt 2 12) 4096) :by (:open zip fix = :then expt p11 :repeat))
+  (have p13 (equal (expt 2 13) 8192) :by (:open zip fix = :then expt p12 :repeat))
+  (have p14 (equal (expt 2 14) 16384) :by (:open zip fix = :then expt p13 :repeat))
+  (have p15 (equal (expt 2 15) 32768) :by (:open zip fix = :then expt p14 :repeat))
+  (have p16 (equal (expt 2 16) 65536) :by (:open zip fix = :then expt p15 :repeat))
+  (have p17 (equal (expt 2 17) 131072) :by (:open zip fix = :then expt p16 :repeat))
+  (have p18 (equal (expt 2 18) 262144) :by (:open zip fix = :then expt p17 :repeat))
+  (have p19 (equal (expt 2 19) 524288) :by (:open zip fix = :then expt p18 :repeat))
+  (have p20 (equal (expt 2 20) 1048576) :by (:open zip fix = :then expt p19 :repeat))
+  (have p21 (equal (expt 2 21) 2097152) :by (:open zip fix = :then expt p20 :repeat))
+  (have p22 (equal (expt 2 22) 4194304) :by (:open zip fix = :then expt p21 :repeat))
+  (have p23 (equal (expt 2 23) 8388608) :by (:open zip fix = :then expt p22 :repeat))
+  (have p24 (equal (expt 2 24) 16777216) :by (:open zip fix = :then expt p23 :repeat))
+  (have p25 (equal (expt 2 25) 33554432) :by (:open zip fix = :then expt p24 :repeat))
+  (have p26 (equal (expt 2 26) 67108864) :by (:open zip fix = :then expt p25 :repeat))
+  (have p27 (equal (expt 2 27) 134217728) :by (:open zip fix = :then expt p26 :repeat))
+  (have p28 (equal (expt 2 28) 268435456) :by (:open zip fix = :then expt p27 :repeat))
+  (have p29 (equal (expt 2 29) 536870912) :by (:open zip fix = :then expt p28 :repeat))
+  (have p30 (equal (expt 2 30) 1073741824) :by (:open zip fix = :then expt p29 :repeat))
+  (have p31 (equal (expt 2 31) 2147483648) :by (:open zip fix = :then expt p30 :repeat))
+  (show (equal (expt 2 32) 4294967296) :by (:open zip fix = :then expt p31 :repeat)))
+
+(proof kw-ash32
+  :by (ash ifix kw-exponent floor =))
+
+(proof kw-boolean-i32
+  (abbrev ?q (equal (wasm-value-has-type-p :i32 (wasm-boolean-value x)) t))
+  (cases
+    (case x
+      (show ?q :by (:open wasm-value-has-type-p wasm-value-width wasm-value-bits
+                          wasm-value-type wasm-boolean-value eql eq natp not
+                          :then kw-ash32 car-cons cdr-cons :repeat)))
+    (case (not x)
+      (show ?q :by (:open wasm-value-has-type-p wasm-value-width wasm-value-bits
+                          wasm-value-type wasm-boolean-value eql eq natp not
+                          :then kw-ash32 car-cons cdr-cons :repeat)))))
+
+(proof kw-stack
+  :by (:open wasm-frame-stack wasm-frame-with-stack update-nth nth zp endp atom not
+       :then "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kw-replace
+  :by (:open wasm-frame-with-stack update-nth zp not
+       :then car-cons cdr-cons :repeat))
+
+(proof kw-continue
+  :by (wasm-continue-with-stack wasm-replace-frame wasm-state-with-frames
+       wasm-state-frames cdr-cons car-cons kw-replace))
+
+(lemma kw-resume-stack
+  (equal (wasm-frame-stack
+           (car (wasm-state-frames (wasm-continue-with-stack stack fr machine))))
+         stack)
+  :by (wasm-continue-with-stack wasm-replace-frame wasm-state-with-frames
+       wasm-state-frames car-cons kw-stack))
+
+(lemma kw-reentry
+  (equal (wasm-continue-with-stack
+           new (wasm-frame-with-stack old next)
+           (wasm-continue-with-stack old fr machine))
+         (wasm-continue-with-stack new next machine))
+  :by (wasm-continue-with-stack wasm-replace-frame wasm-state-with-frames
+       wasm-state-frames car-cons cdr-cons kw-replace))
+
+(lemma kw-type-present
+  (wasm-value-has-type-p :i32 (wasm-boolean-value c))
+  (abbrev ?q (wasm-value-has-type-p :i32 (wasm-boolean-value c)))
+  (assume absent (not ?q))
+  (have z (equal (if ?q t nil) nil) :by absent)
+  (have no (equal t nil) :by (z kw-boolean-i32))
+  (have nt nil :by (no acl2::sp-true))
+  (show ?q :by nt))
+
+(lemma kw-decision
+  (equal (if (equal (cdr (wasm-boolean-value c)) 0) fall jump)
+         (if c jump fall))
+  (abbrev ?choice
+    (equal (if (equal (cdr (wasm-boolean-value c)) 0) fall jump)
+           (if c jump fall)))
+  (cases
+    (case c (show ?choice :by (wasm-boolean-value cdr-cons)))
+    (case (not c) (show ?choice :by (wasm-boolean-value cdr-cons)))))
+
+(proof kw-choose
+  (assume hj (wasm-value-has-type-p (wasm-value-type jump) jump))
+  (assume hf (wasm-value-has-type-p (wasm-value-type jump) fall))
+  (abbrev ?st (cons (wasm-boolean-value c) (cons fall (cons jump rest))))
+  (abbrev ?fr (wasm-frame-with-stack ?st next))
+  (abbrev ?m (wasm-continue-with-stack ?st fr machine))
+  (have ss (equal (wasm-frame-stack ?fr) ?st) :by kw-stack)
+  (have hb (wasm-value-has-type-p :i32 (wasm-boolean-value c)) :by kw-type-present)
+  (have sel
+    (equal
+     (wasm-execute-parametric '(:select) ?fr ?m)
+     (wasm-continue-with-stack
+      (cons (if (equal (cdr (wasm-boolean-value c)) 0) fall jump) rest) ?fr ?m))
+    :by (kw-select ss hb hj hf))
+  (calc (kw-then-select next ?m)
+        = (kw-then-select kw-resume-stack)
+        (wasm-execute-parametric '(:select) ?fr ?m)
+        = sel
+        (wasm-continue-with-stack
+          (cons (if (equal (cdr (wasm-boolean-value c)) 0) fall jump) rest) ?fr ?m)
+        = kw-decision
+        (wasm-continue-with-stack (cons (if c jump fall) rest) ?fr ?m)
+        = kw-reentry
+        (wasm-continue-with-stack (cons (if c jump fall) rest) next machine)))
+
+(proof kw-brnil
+  (abbrev ?rest (cons fall (cons jump rest)))
+  (assume hs (equal (wasm-frame-stack fr) (cons x ?rest)))
+  (assume hx (wasm-value-has-type-p :i64 x))
+  (assume hj (wasm-value-has-type-p (wasm-value-type jump) jump))
+  (assume hf (wasm-value-has-type-p (wasm-value-type jump) fall))
+  (calc (kw-then-select
+          next (wasm-execute-integer :i64.eqz '((:i64) (:i32)) fr machine))
+        = (kw-br-test hs hx)
+        (kw-then-select
+          next (wasm-continue-with-stack
+                 (cons (wasm-boolean-value (equal (cdr x) 0)) ?rest)
+                 fr machine))
+        = (kw-choose hj hf)
+        (wasm-continue-with-stack
+          (cons (if (equal (cdr x) 0) jump fall) rest) next machine)))

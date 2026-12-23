@@ -1,0 +1,40 @@
+(in-package "ACL2")
+
+(termination kfx-all :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma kfx-absent
+  (kfx-name nil)
+  (have eq (equal (kfx-name nil) t) :by (:eval))
+  (show (kfx-name nil) :by (krv-assert eq)))
+
+(proof kfx-assoc
+  (induct (kfx-all xs)
+    (case (endp xs)
+      (assume ok (kfx-all xs))
+      (show (kfx-name (cdr (assoc-equal f xs))) :by (assoc-equal kfx-absent)))
+    (case (and (not (endp xs)) (not (kfx-name (cdar xs))))
+      (assume ok (kfx-all xs))
+      (have bad (not (kfx-all xs)) :by (calc (not (kfx-all xs)) = (:open not kfx-all) t))
+      (show (kfx-name (cdr (assoc-equal f xs))) :by (:prop ok bad)))
+    (case (and (not (endp xs)) (kfx-name (cdar xs)))
+      (assume ih (implies (kfx-all (cdr xs)) (kfx-name (cdr (assoc-equal f (cdr xs)))))
+              ok (kfx-all xs))
+      (have tl (kfx-all (cdr xs)) :by (ok kfx-all))
+      (have old (kfx-name (cdr (assoc-equal f (cdr xs)))) :by (ih tl))
+      (cases
+        (case (equal f (caar xs))
+          (assume current (kfx-name (cdar xs)))
+          (show (kfx-name (cdr (assoc-equal f xs))) :by (assoc-equal current)))
+        (case (not (equal f (caar xs)))
+          (show (kfx-name (cdr (assoc-equal f xs))) :by (assoc-equal old)))))))
+
+(lemma kfx-ops
+  (kfx-all (kfx-table t))
+  (have eq (equal (kfx-all (kfx-table t)) t) :by (:eval))
+  (show (kfx-all (kfx-table t)) :by (krv-assert eq)))
+
+(proof kfx-primitive
+  (have op (kfx-name (cdr (assoc-equal f (kfx-table t)))) :by (kfx-assoc kfx-ops))
+  (have eq (equal (kc-op f) (cdr (assoc-equal f (kfx-table t)))) :by (kc-op kfx-table))
+  (show (kfx-name (kc-op f)) :by (eq op)))

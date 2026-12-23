@@ -1,0 +1,68 @@
+
+; Compilation of a text without a fault finishes within KBT-LIMIT.
+
+(defun KBT-TWO-UP (N A B)
+  (IF (CONSP N)
+      (KBT-TWO-UP (CDR N) (CONS (QUOTE NIL) A) (CONS (QUOTE NIL) B))
+    (CONS A B)))
+
+(defthm KBT-NOT-PENDING
+  (IMPLIES
+    (IF (KRC-VALID S V)
+        (IF (KBT-IMPORTS (KRT-NODES V)) (EQUAL (KFI-ARITY J (KRC-WORLD S)) (QUOTE 1)) (QUOTE NIL))
+      (QUOTE NIL))
+    (NOT (CONSP (CAR (KSG-RUN (KBT-LIMIT S) (KSG-START J (KRC-WORLD S) PS) D)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KBT-PRINTED
+  (IMPLIES (IF (CONSP Z) (NOT (CONSP (CAR Z))) (QUOTE NIL)) (KRD-PRINT Z))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Suppose any definition of J in W agrees with KC-KNOWN. If KC-ARITY
+; returns one or NIL, the compiled entry takes one argument.
+(defthm KBT-ENTRY-ONE
+  (IMPLIES
+    (IF (IF (KC-GET J (CAR W)) (EQUAL (KC-KNOWN J (CAR W)) (KC-GET J (CAR W))) (QUOTE T))
+        (IF (KC-ARITY J (CAR W)) (EQUAL (KC-ARITY J (CAR W)) (QUOTE 1)) (QUOTE T))
+      (QUOTE NIL))
+    (EQUAL (KFI-ARITY J W) (QUOTE 1)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-IMPORTED extracts the imports from a DEFPKG event.
+(defun KBT-IMPORTED (X)
+  (IF (CONSP (CAR (CDR (CDR X)))) (KC-ELEMENTS (CAR (CDR (CAR (CDR (CDR X)))))) (QUOTE NIL)))
+
+(defun KBT-SEEN (XS SEEN)
+  (IF (CONSP XS)
+      (KBT-SEEN (CDR XS) (KC-PUT (KC-NAME (CAR XS)) (CAR XS) SEEN))
+    SEEN))
+
+(defthm KBT-STRING-IMPORTS
+  (IMPLIES (KCF-PASSED XS PS DEFS AS) (KBT-IMPORTS XS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-IMPORTS
+  (IMPLIES (NOT (KC-FAULT S)) (KBT-IMPORTS (KRT-NODES (KUK-DOCUMENT S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Compilation starts at the target of the entry after following its
+; attachments. That target takes one argument.
+(defthm KCF-START
+  (IMPLIES (NOT (KC-FAULT S))
+           (IF (EQUAL (KRC-MAIN S)
+                      (KSG-START (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S)))
+                                 (KRC-WORLD S) (KRC-PACKAGES (KUK-DOCUMENT S))))
+               (EQUAL (KFI-ARITY (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S))) (KRC-WORLD S))
+                      (QUOTE 1))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-FINISHES
+  (IMPLIES (NOT (KC-FAULT S)) (KRD-MAIN (KBT-LIMIT S) (KBT-LIMIT S) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-REACHED
+  (IMPLIES (NOT (KC-FAULT S))
+           (KBT-REACHED (KCF-NAMES S) (KRC-WORLD S)
+                        (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S)))))
+  KEYWORD::RULE-CLASSES NIL)

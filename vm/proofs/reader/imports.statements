@@ -1,0 +1,28 @@
+(in-package "ACL2")
+
+; Pending states preserve the entire package list. A finished image
+; either omits it or uses that same list.
+(defun KRI-PRESERVED (Z PS)
+  (IF (CONSP (CAR Z))
+      (EQUAL (CAR (CDR (CDR (CDR Z)))) PS)
+      (IF (KRD-PACKAGES Z) (EQUAL (KRD-PACKAGES Z) PS) (QUOTE T))))
+
+(defthm KRI-SCHEDULE
+  (IMPLIES (KRI-PRESERVED Z PS) (KRI-PRESERVED (KSG-RUN N Z D) PS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRI-PACKAGES
+  (IMPLIES
+    (IF (KRH-VALID S W) (KRD-MAIN N D S) (QUOTE NIL))
+    (IF (KRD-PACKAGES (KRD-STATE N D S))
+        (EQUAL (KRD-PACKAGES (KRD-STATE N D S)) (KRC-PACKAGES W))
+        (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRI-LEXICAL
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S) (KFP-LEXICAL (KRC-PACKAGES W)) (QUOTE NIL))
+        (QUOTE NIL))
+    (KFP-LEXICAL (KRD-PACKAGES (KRD-STATE N D S))))
+  KEYWORD::RULE-CLASSES NIL)

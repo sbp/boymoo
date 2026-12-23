@@ -1,0 +1,26 @@
+(in-package "ACL2")
+
+; Check the input or output register numbers of every instruction
+; against the declared width. N resolves names to slots and literals.
+(defun KW-ROW (Q I W N)
+  (IF Q
+      (KT-ALLOWED-ALL (KT-RESOLVE-ALL (CDR (CDR I)) N) W)
+    (KT-BELOW (CAR I) W)))
+
+(defun KW-CHECK (Q C W N)
+  (IF (CONSP C)
+      (IF (KW-ROW Q (CAR C) W N) (KW-CHECK Q (CDR C) W N) (QUOTE NIL))
+    (QUOTE T)))
+
+; Check the sources delivered to a consumer of the fragment.
+(defun KW-OUT (M X H W N)
+  (IF M
+      (IF (KT-ALLOWED-ALL (KT-RESOLVE-ALL (KS-SLOTS X H) N) W) (QUOTE T) (QUOTE NIL))
+    (IF (KT-ALLOWED (KT-RESOLVE (KS-LOC X H) N) W) (QUOTE T) (QUOTE NIL))))
+
+(defthm KW-WIDTH
+  (IMPLIES (IF (KT-PROTECTED W N) (KW-CHECK (QUOTE NIL) (KS-ASSEMBLE M X H) W N) (QUOTE NIL))
+           (IF (KW-CHECK (QUOTE T) (KS-ASSEMBLE M X H) W N)
+               (KW-OUT M X H W N)
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

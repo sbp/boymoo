@@ -1,0 +1,43 @@
+(in-package "ACL2")
+
+; The operators used by the compiler's predicate expansions.
+(defthm KP-EQ
+  (EQUAL (EQ X Y) (EQUAL X Y))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-EQL
+  (EQUAL (EQL X Y) (EQUAL X Y))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-EQUAL
+  (EQUAL (= X Y) (EQUAL X Y))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-NULL
+  (EQUAL (NULL X) (EQUAL X (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-NOT
+  (EQUAL (NOT X) (EQUAL X (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-ATOM
+  (EQUAL (ATOM X) (EQUAL (CONSP X) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-ENDP
+  (EQUAL (ENDP X) (EQUAL (CONSP X) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KP-ZP
+  (EQUAL (ZP X)
+         (IF (INTEGERP X) (IF (< (QUOTE 0) X) (QUOTE NIL) (QUOTE T)) (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KP-SELECT (N L)
+  (IF (ENDP L) (QUOTE NIL)
+      (IF (ZP N) (CAR L) (KP-SELECT (BINARY-+ (QUOTE -1) N) (CDR L)))))
+
+(defthm KP-NTH
+  (EQUAL (KP-SELECT N L) (MV-NTH N L))
+  KEYWORD::RULE-CLASSES NIL)

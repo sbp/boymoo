@@ -1,0 +1,65 @@
+(in-package "ACL2")
+
+; A code row has an opcode and integer operands. Each writing
+; instruction has a destination. The tag "fn" is a delimiter.
+(defun KFI-INSTRUCTION (X)
+  (IF (KSI-ROW X (QUOTE (T)))
+      (IF (EQUAL (CAR X) (QUOTE "fn")) (QUOTE NIL)
+        (IF (KY-SKIP X) (QUOTE T) (INTEGERP (CAR (CDR X)))))
+    (QUOTE NIL)))
+
+(defun KFI-CODE (C)
+  (IF (CONSP C)
+      (IF (KFI-INSTRUCTION (CAR C)) (KFI-CODE (CDR C)) (QUOTE NIL))
+    (EQUAL C (QUOTE NIL))))
+
+(defun KFI-FUNCTION (N WIDTH CODE)
+  (CONS N (CONS WIDTH (CONS CODE (QUOTE NIL)))))
+
+(defun KFI-HEADER (N WIDTH CODE)
+  (CONS (QUOTE "fn") (CONS N (CONS WIDTH (CONS (LEN CODE) (QUOTE NIL))))))
+
+(defun KFI-WRITE (N WIDTH CODE ACC)
+  (KXS-REV CODE (CONS (KFI-HEADER N WIDTH CODE) ACC)))
+
+; Rows arrive in reverse order. A header consumes the assembled body.
+(defun KFI-LOAD (ROWS BODY)
+  (IF (CONSP ROWS)
+      (IF (EQUAL (CAR (CAR ROWS)) (QUOTE "fn"))
+          (IF (EQUAL (CAR (CDR (CDR (CDR (CAR ROWS))))) (LEN BODY))
+              (CONS (KFI-FUNCTION (CAR (CDR (CAR ROWS)))
+                                  (CAR (CDR (CDR (CAR ROWS)))) BODY)
+                    (KFI-LOAD (CDR ROWS) (QUOTE NIL)))
+            (QUOTE NIL))
+        (KFI-LOAD (CDR ROWS) (CONS (CAR ROWS) BODY)))
+    (QUOTE NIL)))
+
+(defthm KFI-UNWIND
+  (IMPLIES
+   (KFI-CODE CODE)
+   (EQUAL (KFI-LOAD (KXS-REV CODE ACC) BODY)
+          (KFI-LOAD ACC (BINARY-APPEND CODE BODY))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFI-LOAD-FUNCTION
+  (IMPLIES
+   (KFI-CODE CODE)
+   (EQUAL (KFI-LOAD (KFI-WRITE N WIDTH CODE ACC) (QUOTE NIL))
+          (CONS (KFI-FUNCTION N WIDTH CODE) (KFI-LOAD ACC (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFI-WIDTH
+  (IMPLIES
+   (IF (KFI-CODE C) (INTEGERP W) (QUOTE NIL))
+   (INTEGERP (MV-NTH (QUOTE 0) (KC-SHAPE C W U))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFI-WRITE-ROWS
+  (IMPLIES
+   (IF (KFI-CODE C)
+       (IF (INTEGERP N)
+           (IF (INTEGERP WIDTH) (KSI-SECTION ACC (QUOTE (T))) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KSI-SECTION (KFI-WRITE N WIDTH C ACC) (QUOTE (T))))
+  KEYWORD::RULE-CLASSES NIL)

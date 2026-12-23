@@ -1,0 +1,79 @@
+(in-package "ACL2")
+
+; The recursion may use any update function in place of ASH. The
+; choice formula is true for every candidate result, including NIL.
+(defchoose KX-SHIFT (X) (I C)
+  (EQUAL (CONS I (CONS C X)) (CONS I (CONS C X))))
+
+; KX-CHAR and KP-SELECT are the startup definitions of CHAR and NTH.
+(defun KX-CHAR (S N)
+  (KP-SELECT N (COERCE S (QUOTE LIST))))
+
+(defun KC-HASH (S N STOP H)
+  (IF (IF (ZP N) (ZP N) (NOT (< STOP N))) H
+    (KC-HASH S (BINARY-+ (QUOTE -1) N) STOP
+             (BINARY-+ (BINARY-* (QUOTE 33) H)
+                       (CHAR-CODE (KX-CHAR S (BINARY-+ (QUOTE -1) N)))))))
+
+(defun KC-PATH (S)
+  ((LAMBDA (N S)
+     (KC-HASH S N (BINARY-+ (QUOTE -10) N) (QUOTE 0)))
+   (LENGTH S) S))
+
+; These names denote the startup definitions of ASSOC-EQUAL and ACONS.
+(defun KX-ASSOC (X ALIST)
+  (IF (ENDP ALIST) (QUOTE NIL)
+    (IF (EQUAL X (CAR (CAR ALIST))) (CAR ALIST)
+      (KX-ASSOC X (CDR ALIST)))))
+
+(defun KX-ACONS (KEY DATUM ALIST)
+  (CONS (CONS KEY DATUM) ALIST))
+
+(defun KC-INDEX (KEY VAL H DEPTH TREE)
+  (IF (ZP DEPTH)
+      (IF VAL (KX-ACONS KEY VAL TREE) (CDR (KX-ASSOC KEY TREE)))
+    ((LAMBDA (Q TREE DEPTH VAL KEY H)
+       ((LAMBDA (LEFT KEY VAL Q DEPTH TREE)
+          ((LAMBDA (CHILD LEFT TREE DEPTH Q VAL KEY)
+             ((LAMBDA (X TREE LEFT VAL)
+                (IF (NOT VAL) X
+                  (IF LEFT (CONS X (CDR TREE)) (CONS (CAR TREE) X))))
+              (KC-INDEX KEY VAL Q (BINARY-+ (QUOTE -1) DEPTH) CHILD)
+              TREE LEFT VAL))
+           (IF LEFT (CAR TREE) (CDR TREE)) LEFT TREE DEPTH Q VAL KEY))
+        (EQUAL (BINARY-* (QUOTE 2) Q) H) KEY VAL Q DEPTH TREE))
+     (KX-SHIFT H (QUOTE -1)) TREE DEPTH VAL KEY H)))
+
+(defun KC-GET (KEY TREE)
+  (KC-INDEX KEY (QUOTE NIL) (KC-PATH KEY) (QUOTE 11) TREE))
+
+(defun KC-PUT (KEY VALUE TREE)
+  (KC-INDEX KEY VALUE (KC-PATH KEY) (QUOTE 11) TREE))
+
+; Follow the updating key down the tree, advancing both hashes.
+(defun KX-NEXT (H) (KX-SHIFT H (QUOTE -1)))
+
+(defun KX-LEFT (H) (EQUAL (BINARY-* (QUOTE 2) (KX-NEXT H)) H))
+
+(defun KX-DESCEND (H G D R)
+  (IF (ZP D) (CONS H (CONS G R))
+    (IF (KX-LEFT H)
+        (KX-DESCEND (KX-NEXT H) (KX-NEXT G) (BINARY-+ (QUOTE -1) D) (CAR R))
+      (KX-DESCEND (KX-NEXT H) (KX-NEXT G) (BINARY-+ (QUOTE -1) D) (CDR R)))))
+
+(defthm KX-UPDATE
+  (IMPLIES
+   (IF V (IF (EQUAL K J) (EQUAL G H) (QUOTE T)) (QUOTE NIL))
+   (EQUAL (KC-INDEX K (QUOTE NIL) G D (KC-INDEX J V H D R))
+          (IF (EQUAL K J) V (KC-INDEX K (QUOTE NIL) G D R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-LOOKUP
+  (IMPLIES V
+           (EQUAL (KC-GET K (KC-PUT J V R))
+                  (IF (EQUAL K J) V (KC-GET K R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KX-ABSENT
+  (EQUAL (KC-GET K (QUOTE NIL)) (QUOTE NIL))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,69 @@
+(in-package "ACL2")
+
+(lemma klw-one
+  (equal (mv-nth 1 (cons a (cons b c))) b)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma klw-two
+  (equal (mv-nth 2 (cons a (cons b (cons c d)))) c)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma klw-three
+  (equal (mv-nth 3 (list a b c d)) d)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma klw-slot (equal (mv-nth 0 (klw-pack m r c)) (klc-s r))
+  :by (klw-pack km-zero))
+
+(lemma klw-rows (equal (mv-nth 1 (klw-pack m r c)) (klc-c r))
+  :by (klw-pack klw-one))
+
+(lemma klw-context (equal (mv-nth 2 (klw-pack nil r c)) c)
+  :by (klw-pack klw-two))
+
+(lemma klw-level (equal (mv-nth 2 (klw-pack t r c)) (klc-u r))
+  :by (klw-pack klw-two))
+
+(lemma klw-after (equal (mv-nth 3 (klw-pack t r c)) c)
+  :by (klw-pack klw-three))
+
+(lemma klw-index
+  (equal (klw-end pc (klw-pack m r c)) (klc-end r pc))
+  :by (klw-end klw-rows klc-end kli-end))
+
+(lemma klw-next
+  (equal (klw-first (klw-pack nil r c) h) (klg-next r h))
+  :by (klw-first klw-slot klg-next klr-next))
+
+(proof klw-pair
+  :by (klw-join klw-pack klg-pair km-zero klw-one klw-two klw-three
+       klc-s-result klc-c-result klc-u-result))
+
+(lemma klw-call
+  (equal (klw-prefix (klw-pack t r c) (klw-pack nil s d))
+         (klw-pack nil (klc-prepend r s) d))
+  :by (klw-prefix klw-pack km-zero klw-one klw-two klc-s-prepend klc-c-prepend))
+
+(lemma klw-dst (equal (klc-s (klg-move s h)) h)
+  :by (klg-move klc-s-prepend klc-s-result))
+
+(lemma klw-code
+  (equal (klc-c (klg-move s h)) (kz-append (klc-c s) (kc-move h (klc-s s))))
+  :by (klg-move klc-c-prepend klc-c-result))
+
+(lemma klw-moved
+  (equal (klw-pack nil (klc-prepend r (klg-move s h)) d)
+         (list h (kz-append (klc-c r) (kz-append (klc-c s) (kc-move h (klc-s s)))) d))
+  :by (klw-pack klc-s-prepend klc-c-prepend klw-dst klw-code))
+
+(proof klw-leave
+  (abbrev ?g (equal (klw-scope (klw-pack t r c) (klw-pack nil s d) h tail)
+                    (klw-pack nil (klc-prepend r (klg-leave s h tail)) d)))
+  (cases
+    (case tail (show ?g :by (klw-scope not klg-leave klw-call)))
+    (case (not tail)
+      (cases
+        (case (< h (klc-s s))
+          (show ?g :by (klw-scope not klw-slot klw-rows klw-context klg-leave klw-moved)))
+        (case (not (< h (klc-s s)))
+          (show ?g :by (klw-scope not klw-slot klg-leave klw-call)))))))

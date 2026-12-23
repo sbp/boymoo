@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+(termination boymoo-isa::rv64-run :measure (acl2-count boymoo-isa::steps)
+  :by ("built-in-clause-1" "built-in-clause-9"))

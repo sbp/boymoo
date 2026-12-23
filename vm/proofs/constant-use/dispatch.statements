@@ -1,0 +1,13 @@
+(in-package "ACL2")
+
+; The two predicate macros refer to the constant NIL at operand -1.
+; Resolution of all other calls is independent of the operand map.
+(defthm KCS-NIL
+  (IMPLIES (KCP-ENV N S) (EQUAL (KLR-LEAF (QUOTE -1) N) (QUOTE -1)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-CALL
+  (IMPLIES
+    (IF (KCP-ENV N S) (KLV-LEGAL X W P (QUOTE NIL)) (QUOTE NIL))
+    (KLV-LEGAL X W P N))
+  KEYWORD::RULE-CLASSES NIL)

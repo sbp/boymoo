@@ -1,0 +1,155 @@
+(in-package "ACL2")
+
+(lemma krc-result
+  (implies (krc-valid s w)
+           (equal (krc-query k w)
+                  (cons (cons (kc-get k (car (krc-world s))) (cdr (krc-world s)))
+                        (cdr (krc-read s)))))
+  (assume ok (krc-valid s w))
+  (have valid (krg-document w s 0 nil nil) :by (krc-valid ok))
+  (calc (krc-query k w)
+    = krc-query (kre-result k (krt-nodes w) nil nil nil "ACL2::MAIN")
+    = (krg-events valid) (kre-observe k (kc-events s 0 nil nil nil nil "ACL2::MAIN"))
+    = (kre-observe krc-world krc-read)
+      (cons (cons (kc-get k (car (krc-world s))) (cdr (krc-world s))) (cdr (krc-read s)))))
+
+(proof krc-get
+  (assume ok (krc-valid s w))
+  (have answer (equal (krc-query k w)
+                  (cons (cons (kc-get k (car (krc-world s))) (cdr (krc-world s)))
+                        (cdr (krc-read s))))
+    :by (:prop ok (:instance krc-result (k k))))
+  (show (equal (kc-get k (car (krc-world s))) (krc-body k w))
+    :by (:open krc-body :then answer car-cons cdr-cons)))
+
+(proof krc-attachments
+  (assume ok (krc-valid s w))
+  (have answer (equal (krc-query nil w)
+                  (cons (cons (kc-get nil (car (krc-world s))) (cdr (krc-world s)))
+                        (cdr (krc-read s))))
+    :by (:prop ok (:instance krc-result (k nil))))
+  (show (equal (cdr (krc-world s)) (krc-links w))
+    :by (:open krc-links :then answer car-cons cdr-cons)))
+
+(proof krc-alias
+  (assume ok (krc-valid s w) ends (krc-walk p name w))
+  (have term (kz-walk p name (krc-links w)) :by (ends krc-walk))
+  (calc (kc-target name (cdr (krc-world s)))
+    = (krc-attachments ok) (kc-target name (krc-links w))
+    = (kz-result term) (car (kz-walk p name (krc-links w)))
+    = (krc-target krc-walk) (krc-target p name w)))
+
+(lemma krc-zero
+  (equal (mv-nth 0 x) (car x))
+  (have z (zp 0) :by (calc (zp 0) = (:eval) t))
+  (have eq (equal (mv-nth 0 x) (if (atom x) nil (if (zp 0) (car x) (mv-nth (+ -1 0) (cdr x))))) :by mv-nth)
+  (cases
+    (case (consp x)
+      (calc (mv-nth 0 x)
+        = (:open :then eq atom not z) (car x)))
+    (case (not (consp x))
+      (calc (mv-nth 0 x)
+        = (:open :then eq atom not) nil
+        = completion-of-car (car x)))))
+
+(lemma krc-one
+  (equal (mv-nth 1 x) (cadr x))
+  (have z (not (zp 1)) :by (calc (not (zp 1)) = (:eval) t))
+  (have eq (equal (mv-nth 1 x) (if (atom x) nil (if (zp 1) (car x) (mv-nth (+ -1 1) (cdr x))))) :by mv-nth)
+  (cases
+    (case (consp x)
+      (calc (mv-nth 1 x)
+        = (:open :then eq atom not z) (mv-nth 0 (cdr x))
+        = krc-zero (cadr x)))
+    (case (not (consp x))
+      (calc (mv-nth 1 x)
+        = (:open :then eq atom not) nil
+        = (:eval) (car nil)
+        = completion-of-cdr (cadr x)))))
+
+(lemma krc-two
+  (equal (mv-nth 2 x) (caddr x))
+  (have z (not (zp 2)) :by (calc (not (zp 2)) = (:eval) t))
+  (have eq (equal (mv-nth 2 x) (if (atom x) nil (if (zp 2) (car x) (mv-nth (+ -1 2) (cdr x))))) :by mv-nth)
+  (cases
+    (case (consp x)
+      (calc (mv-nth 2 x)
+        = (:open :then eq atom not z) (mv-nth 1 (cdr x))
+        = krc-one (caddr x)))
+    (case (not (consp x))
+      (calc (mv-nth 2 x)
+        = (:open :then eq atom not) nil
+        = (:eval) (cadr nil)
+        = completion-of-cdr (caddr x)))))
+
+(lemma krc-start
+  (equal (krc-main s)
+         (ksg-start (kc-target (caddr (krc-read s)) (cdr (krc-world s)))
+                    (krc-world s) (cadr (krc-read s))))
+  :by (:open krc-main krc-build ksg-start krc-world krc-read
+         :then krc-zero krc-one krc-two :repeat))
+
+(proof krc-launch
+  (assume ok (krc-valid s w) ends (krc-walk p (krc-entry w) w))
+  (have answer (equal (krc-query nil w)
+                  (cons (cons (kc-get nil (car (krc-world s))) (cdr (krc-world s)))
+                        (cdr (krc-read s))))
+    :by (:prop ok (:instance krc-result (k nil))))
+  (have entry (equal (caddr (krc-read s)) (krc-entry w))
+    :by (:open krc-entry :then answer cdr-cons))
+  (have packages (equal (cadr (krc-read s)) (krc-packages w))
+    :by (:open krc-packages :then answer cdr-cons))
+  (have target (equal (kc-target (krc-entry w) (cdr (krc-world s)))
+                      (krc-target p (krc-entry w) w))
+    :by (:prop ok ends (:instance krc-alias (name (krc-entry w)))))
+  (show (equal (krc-main s)
+               (ksg-start (krc-target p (krc-entry w) w) (krc-world s) (krc-packages w)))
+    :by (krc-start entry packages target)))
+
+(lemma krc-rows
+  (implies (and (krc-valid s w) (equal (kc-target name (cdr (krc-world s))) f))
+           (equal (kc-call name xs h tail (krc-world s) c)
+                  (krc-emit f xs h tail w c)))
+  (assume ok (krc-valid s w) target (equal (kc-target name (cdr (krc-world s))) f))
+  (have body (equal (kc-get f (car (krc-world s))) (krc-body f w))
+    :by (:prop ok (:instance krc-get (k f))))
+  (abbrev ?g (equal (kc-call name xs h tail (krc-world s) c)
+                    (krc-emit f xs h tail w c)))
+  (cases
+    (case (kc-op f)
+      (show ?g :by (:open kc-call krc-emit :then target)))
+    (case (not (kc-op f))
+      (cases
+        (case (krc-body f w)
+          (show ?g :by (:open kc-call krc-emit :then target body not kz-row)))
+        (case (not (krc-body f w))
+          (show ?g :by (:open kc-call krc-emit :then target body not)))))))
+
+(proof krc-call
+  (assume ok (krc-valid s w) ends (krc-walk p name w))
+  (abbrev ?f (krc-target p name w))
+  (have target (equal (kc-target name (cdr (krc-world s))) ?f)
+    :by (:prop ok ends krc-alias))
+  (show (equal (kc-call name xs h tail (krc-world s) c)
+               (krc-emit ?f xs h tail w c))
+    :by (:prop ok target (:instance krc-rows (f ?f)))))
+
+(proof krc-transfer
+  (assume ok (krc-valid s w) ends (krc-walk p name w)
+          resolved (equal (krc-target p name w) f)
+          user (not (kc-op f)) present (krc-body f w)
+          size (equal (cadr c) (len (kx-rows (cdr c) old)))
+          slot (equal (kx-find f (cdr c)) (kq-slot f (kx-rows (cdr c) old)))
+          other (equal (kx-find k (cdr c)) (kq-slot k (kx-rows (cdr c) old))))
+  (have alias (equal (kc-target name (cdr (krc-world s))) (krc-target p name w))
+    :by (:prop ok ends krc-alias))
+  (have target (equal (kc-target name (cdr (krc-world s))) f) :by (alias resolved))
+  (have body (equal (kc-get f (car (krc-world s))) (krc-body f w))
+    :by (:prop ok (:instance krc-get (k f))))
+  (have found (kc-get f (car (krc-world s)))
+    :by (present body (:instance krb-true
+        (x (kc-get f (car (krc-world s)))) (y (krc-body f w)))))
+  (show (equal (kz-view (kc-call name xs h tail (krc-world s) c) tail k old)
+               (kz-wrap (kx-expect (kp-put f (kx-rows (cdr c) old)) k) h tail xs (car c)))
+    :by (target user found size slot other
+         (:instance kz-transfer (w (krc-world s)) (p old)))))

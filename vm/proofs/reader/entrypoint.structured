@@ -1,0 +1,62 @@
+(in-package "ACL2")
+
+(lemma kut-at-zero
+  (implies (kut-given n d s w p q)
+           (equal (kut-call w p x) (kue-call 0 (cons x nil))))
+  (assume ok (kut-given n d s w p q))
+  (have entry (equal (kut-index w p) 0)
+    :by ((:instance kut-entry (n n) (d d) (s s) (q q)) ok))
+  (show (equal (kut-call w p x) (kue-call 0 (cons x nil))) :by (kut-call entry)))
+
+(proof kut-execute
+  (assume ok (kut-given n d s w p q) term (consp (kut-eval h x w p v q)))
+  (abbrev ?a (kut-call w p x) ?b (cons x nil) ?r (kue-call 0 ?b) ?m (krx-program n d s v)
+          ?res (krx-eval h ?r ?m q) ?l (krx-keys h ?r ?m q nil))
+  (have inputs (kri-given n d s w q) :by (ok kut-given))
+  (have bytes (equal (kc-main s) (krd-main n d s)) :by ((:instance kru-main (w w) (q q)) inputs))
+  (have code (equal ?m (kut-program w p v)) :by ((:instance kut-program-equal (q q)) ok))
+  (have entry (equal ?a ?r) :by ((:instance kut-at-zero (n n) (d d) (s s) (q q)) ok))
+  (have same (equal ?res (kut-eval h x w p v q)) :by (:open kut-eval :then entry code))
+  (have order (equal ?l (kut-keys h x w p v q)) :by (:open kut-keys :then entry code))
+  (have done (consp ?res) :by (same term))
+  (have answer (equal (khm-run ?l 0 ?b (krd-main n d s) v q) ?res)
+    :by ((:instance krx-execute (w w)) inputs done))
+  (calc (khm-run (kut-keys h x w p v q) 0 ?b (kc-main s) v q)
+    = (order bytes) (khm-run ?l 0 ?b (krd-main n d s) v q)
+    = answer ?res
+    = same (kut-eval h x w p v q)))
+
+(proof kut-refuse
+  (assume ok (kut-given n d s w p q) term (consp (kut-path h x w p v q)))
+  (abbrev ?a (kut-call w p x) ?b (cons x nil) ?r (kue-call 0 ?b) ?m (krx-program n d s v)
+          ?path (krx-path h ?r ?m q) ?l (krx-done h ?r ?m q nil))
+  (have inputs (kri-given n d s w q) :by (ok kut-given))
+  (have bytes (equal (kc-main s) (krd-main n d s)) :by ((:instance kru-main (w w) (q q)) inputs))
+  (have code (equal ?m (kut-program w p v)) :by ((:instance kut-program-equal (q q)) ok))
+  (have entry (equal ?a ?r) :by ((:instance kut-at-zero (n n) (d d) (s s) (q q)) ok))
+  (have same (equal ?path (kut-path h x w p v q)) :by (:open kut-path :then entry code))
+  (have order (equal ?l (kut-done h x w p v q)) :by (:open kut-done :then entry code))
+  (have done (consp ?path) :by (same term))
+  (have answer (equal (khf-explain ?l ?path 0 ?b (krd-main n d s) v q) (khf-labels ?path))
+    :by ((:instance krx-refuse (w w)) inputs done))
+  (calc (khf-explain (kut-done h x w p v q) (kut-path h x w p v q) 0 ?b (kc-main s) v q)
+    = (order same bytes) (khf-explain ?l ?path 0 ?b (krd-main n d s) v q)
+    = answer (khf-labels ?path)
+    = same (khf-labels (kut-path h x w p v q))))
+
+(proof kut-frames
+  (assume ok (kut-given n d s w p q))
+  (have inputs (kri-given n d s w q) :by (ok kut-given))
+  (have bytes (equal (kc-main s) (krd-main n d s)) :by ((:instance kru-main (w w) (q q)) inputs))
+  (have frames (kfw-table (kfi-functions (krd-main n d s)))
+    :by ((:instance kfw-source (w w) (q q)) inputs))
+  (show (kfw-table (kfi-functions (kc-main s))) :by (bytes frames)))
+
+(proof kut-imports
+  (assume ok (kut-given n d s w p q))
+  (abbrev ?pk (krd-packages (krd-state n d s)) ?expected (if ?pk (kfp-source (krc-packages w) v nil) nil))
+  (have inputs (kri-given n d s w q) :by (ok kut-given))
+  (have bytes (equal (kc-main s) (krd-main n d s)) :by ((:instance kru-main (w w) (q q)) inputs))
+  (calc (kfp-packages (kc-main s) v)
+    = bytes (kfp-packages (krd-main n d s) v)
+    = ((:instance kri-imports (q q)) inputs) ?expected))

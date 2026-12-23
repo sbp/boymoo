@@ -1,0 +1,22 @@
+(in-package "ACL2")
+
+; A and B are the tables before and after the expression.
+; Its local conclusion holds whenever U extends B.
+(defun KFR-PASS (A B P U OK)
+  (IF (KXS-ALL B P)
+      (IF (KFR-BEFORE A B)
+          (IF (KFR-BEFORE B U) OK (QUOTE T))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KFR-SEQUENCE
+  (IMPLIES
+   (IF (KFR-PASS A B P U X) (KFR-PASS B C P U Y) (QUOTE NIL))
+   (KFR-PASS A C P U (KLV-BOTH X Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-RESOLVE
+  (IMPLIES
+   (KXS-ALL (CDR C) P)
+   (KFR-PASS (CDR C) (CDR (CDR (KLN-RESOLVE F A W C))) P U (KFR-CALL F W C U)))
+  KEYWORD::RULE-CLASSES NIL)

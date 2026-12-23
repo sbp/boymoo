@@ -1,0 +1,70 @@
+(in-package "ACL2")
+
+; In a linked expression a numeric leaf names a constant. In the
+; corresponding source term its value appears under QUOTE.
+(defun KRX-LEAF (X S)
+  (IF (ACL2-NUMBERP X) (KRX-QUOTE (KS-FIND X (KCV-MAP S))) X))
+
+(defun KRX-LIFT (M X S)
+  (IF (CONSP X)
+      (IF M
+          (CONS (KRX-LIFT (QUOTE NIL) (CAR X) S) (KRX-LIFT (QUOTE T) (CDR X) S))
+        (IF (KDF-TESTP X)
+            (KLW-TEST (KRX-LIFT (QUOTE NIL) (KB-TEST X) S)
+                      (KRX-LIFT (QUOTE NIL) (KB-YES X) S)
+                      (KRX-LIFT (QUOTE NIL) (KB-NO X) S))
+          (IF (KDF-LAMBDAP X)
+              (KLW-BIND (KB-TEST (CAR X))
+                        (KRX-LIFT (QUOTE NIL) (KB-YES (CAR X)) S)
+                        (KRX-LIFT (QUOTE T) (CDR X) S))
+            (KRX-APPLY (CAR X) (KRX-LIFT (QUOTE T) (CDR X) S)))))
+    (IF M (QUOTE NIL) (KRX-LEAF X S))))
+
+(defun KRX-AND (A B) (IF A B (QUOTE NIL)))
+
+(defun KRX-FRESH (M X)
+  (IF (CONSP X)
+      (IF M
+          (KRX-AND (KRX-FRESH (QUOTE NIL) (CAR X)) (KRX-FRESH (QUOTE T) (CDR X)))
+        (IF (KDF-TESTP X)
+            (KRX-AND (KRX-FRESH (QUOTE NIL) (KB-TEST X))
+              (KRX-AND (KRX-FRESH (QUOTE NIL) (KB-YES X))
+                       (KRX-FRESH (QUOTE NIL) (KB-NO X))))
+          (IF (KDF-LAMBDAP X)
+              (KRX-AND (KCP-FORMALS (KB-TEST (CAR X)))
+                (KRX-AND (KRX-FRESH (QUOTE T) (CDR X))
+                         (KRX-FRESH (QUOTE NIL) (KB-YES (CAR X)))))
+            (KRX-FRESH (QUOTE T) (CDR X)))))
+    (QUOTE T)))
+
+; A lexical binding must never shadow a constant address.
+(defun KRX-CLEAN (E)
+  (IF (CONSP E)
+      (IF (ACL2-NUMBERP (CAR (CAR E))) (QUOTE NIL) (KRX-CLEAN (CDR E)))
+    (QUOTE T)))
+
+(defthm KRX-EXTEND
+  (IMPLIES
+   (IF (KCP-FORMALS V) (KRX-CLEAN E) (QUOTE NIL))
+   (KRX-CLEAN (KL-BIND V XS E)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-FORMALS
+  (IMPLIES (KCP-FORMALS V) (KRX-CLEAN (KCS-BIND V B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-BIND
+  (EQUAL (KS-JOIN (KL-BIND V XS E) C) (KL-BIND V XS (KS-JOIN E C)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-NUMBER
+  (IMPLIES
+   (IF (KRX-CLEAN E) (ACL2-NUMBERP X) (QUOTE NIL))
+   (EQUAL (KS-FIND X (KS-JOIN E C)) (KS-FIND X C)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-SYMBOL
+  (IMPLIES
+   (NOT (ACL2-NUMBERP X))
+   (EQUAL (KS-FIND X (KS-JOIN E (KCV-MAP S))) (KS-FIND X E)))
+  KEYWORD::RULE-CLASSES NIL)

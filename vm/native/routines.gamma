@@ -1,0 +1,82 @@
+# An emitter for a processor can write machine code of its own over
+# procedures of the Gamma runtime. It finds them by position and fills in
+# their addresses. The sources are in vm/TARGET/routines, and
+# vm/native/routines.sh compares them with the bytes in the emitter. Each
+# emitter defines the constants prologue, the first four bytes of every
+# procedure, and filler, the byte of which traps are made. The list of
+# procedures lies at the address stack, which only a program needs.
+const starts = 0xd0000000
+global procedures
+
+# The code from FIRST, a procedure, to LAST is that of the runtime. List
+# where its procedures start. The machine code stands for the Gamma text
+# of one runtime, so refuse one with another checksum than SUM. It has 32
+# bits and guards against a change made by accident.
+proc scan first, last, sum
+    p = first
+    procedures = 0
+    h = 0
+    w = 0
+    while p < last
+        h = (h * 131 + byte(p)) & 0xffffffff
+        w = (w >> 8) | (byte(p) << 24)
+        p = p + 1
+        if w == prologue
+            store starts + 8 * procedures, p - 4
+            procedures = procedures + 1
+        end
+    end
+    store starts + 8 * procedures, last
+    if h != sum
+        e = message("The runtime differs from the one that the machine code of the emitter stands for. See vm/FAST.md.")
+        err 10
+        stop 2
+    end
+end
+
+# The address of procedure K. K counts from the reserved first one, 0, in
+# the order of the runtime sources. A negative K counts back from the
+# last one, -1, so that the procedures of primitives.gamma and
+# execute.gamma are found even if numbers.gamma gains a procedure.
+proc procedure k
+    if k < 0
+        k = k + procedures
+    end
+    return word(starts + 8 * k)
+end
+
+# Write the machine code that the hexadecimal digits of S give at P.
+# Return the address behind it.
+proc write p, s
+    i = 0
+    while i < word(s - 8)
+        poke p, digit(byte(s + i)) * 16 + digit(byte(s + i + 1))
+        p = p + 1
+        i = i + 2
+    end
+    return p
+end
+
+# Write machine code over the body of procedure K, up to the next
+# procedure, and pad the rest with traps. Return its address.
+proc overwrite k, s
+    at = procedure(k)
+    upto = procedure(k + 1)
+    if 2 * (upto - at) < word(s - 8)
+        stop 2
+    end
+    p = write(at, s)
+    while p < upto
+        poke p, filler
+        p = p + 1
+    end
+    return at
+end
+
+# The 32-bit little-endian word X at P.
+proc put32 p, x
+    poke p, x
+    poke p + 1, x >> 8
+    poke p + 2, x >> 16
+    poke p + 3, x >> 24
+end

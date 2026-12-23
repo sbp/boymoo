@@ -1,0 +1,12 @@
+(in-package "ACL2")
+
+(termination kfa-uses :measure (acl2-count sites)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfa-all :measure (acl2-count rest)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kfa-arities
+  (assume ok (kut-given n d s w p q))
+  (abbrev ?a (kfa-out (kfi-functions (kc-main s))) ?b (kfa-input (kut-program w p v)))
+  (have eq (equal ?a ?b) :by ((:instance kfa-main (n n) (d d) (q q)) ok))
+  (show (equal (kfa-valid ?a) (kfa-valid ?b)) :by eq))

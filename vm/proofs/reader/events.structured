@@ -1,0 +1,89 @@
+(in-package "ACL2")
+
+(termination kre-forms :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kre-result :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+(termination kre-path :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma kre-alias
+  (equal (kc-aliases (kc-keyword x) x links) (kre-link x links))
+  :by (kc-aliases kre-link kre-pair acons))
+
+(lemma kre-select
+  (equal (kc-entry (kc-keyword x) x entry) (kre-start x entry))
+  (abbrev ?g (equal (kc-entry (kc-keyword x) x entry) (kre-start x entry)))
+  (cases
+    (case (equal (kc-keyword x) "table")
+      (cases
+        (case (equal (cadr x) "ACL2::BOYMOO-PROGRAM")
+          (show ?g :by (kc-entry kre-start)))
+        (case (not (equal (cadr x) "ACL2::BOYMOO-PROGRAM"))
+          (show ?g :by (kc-entry kre-start)))))
+    (case (not (equal (kc-keyword x) "table"))
+      (show ?g :by (kc-entry kre-start)))))
+
+(lemma kre-next
+  (implies (and (not (zp fuel)) (kre-more s pos))
+    (equal (kc-scan fuel s pos pkg ps defs links entry)
+           (kc-scan (+ -1 fuel) s (kre-j s pos pkg)
+             (kre-current (kre-x s pos pkg) pkg ps)
+             (kre-packages (kre-x s pos pkg) ps)
+             (kc-bodies (kc-keyword (kre-x s pos pkg)) (kre-x s pos pkg) defs)
+             (kre-link (kre-x s pos pkg) links)
+             (kre-start (kre-x s pos pkg) entry))))
+  (assume bound (not (zp fuel)) more (kre-more s pos))
+  (abbrev ?x (kre-x s pos pkg))
+  (have inside (< (kc-skip s pos) (length s)) :by (kre-more more))
+  (show (equal (kc-scan fuel s pos pkg ps defs links entry)
+               (kc-scan (+ -1 fuel) s (kre-j s pos pkg)
+                 (kre-current ?x pkg ps) (kre-packages ?x ps)
+                 (kc-bodies (kc-keyword ?x) ?x defs)
+                 (kre-link ?x links) (kre-start ?x entry)))
+    :by (kc-scan bound inside not kre-current kre-packages
+              kre-x kre-j kre-parse kre-alias kre-select)))
+
+(lemma kre-first
+  (equal (kre-result k (cons x xs) old ps links entry)
+         (kre-result k xs (kre-update k (kc-keyword x) x old)
+           (kre-packages x ps) (kre-link x links) (kre-start x entry)))
+  :by (:open kre-result :then endp atom not "consp-cons" car-cons cdr-cons))
+
+(proof kre-scan
+  (induct (kre-path fuel s pos pkg ps defs links entry)
+    :measure (acl2-count fuel) :by ("built-in-clause-9")
+    (case (zp fuel)
+      (show (equal (kre-observe k (kc-scan fuel s pos pkg ps defs links entry))
+                   (kre-result k (kre-forms fuel s pos pkg ps) (kc-get k defs) ps links entry))
+        :by (:open kc-scan kre-observe kre-result kre-forms endp atom not :then car-cons cdr-cons :repeat)))
+    (case (not (zp fuel))
+      (assume ih
+        (equal
+          (kre-observe k
+            (kc-scan (+ -1 fuel) s (kre-j s pos pkg)
+              (kre-current (kre-x s pos pkg) pkg ps)
+              (kre-packages (kre-x s pos pkg) ps)
+              (kc-bodies (kc-keyword (kre-x s pos pkg)) (kre-x s pos pkg) defs)
+              (kre-link (kre-x s pos pkg) links)
+              (kre-start (kre-x s pos pkg) entry)))
+          (kre-result k
+            (kre-forms (+ -1 fuel) s (kre-j s pos pkg)
+              (kre-current (kre-x s pos pkg) pkg ps)
+              (kre-packages (kre-x s pos pkg) ps))
+            (kc-get k (kc-bodies (kc-keyword (kre-x s pos pkg)) (kre-x s pos pkg) defs))
+            (kre-packages (kre-x s pos pkg) ps)
+            (kre-link (kre-x s pos pkg) links)
+            (kre-start (kre-x s pos pkg) entry))))
+      (abbrev ?g (equal (kre-observe k (kc-scan fuel s pos pkg ps defs links entry))
+                        (kre-result k (kre-forms fuel s pos pkg ps) (kc-get k defs) ps links entry)))
+      (cases
+        (case (kre-more s pos)
+          (show ?g :by (kre-next ih kre-forms kre-first kre-bodies)))
+        (case (not (kre-more s pos))
+          (assume end (not (kre-more s pos)))
+          (have done (not (< (kc-skip s pos) (length s))) :by (end kre-more))
+          (show ?g :by (:open kc-scan kre-observe kre-forms kre-result
+                                endp atom not :then done car-cons cdr-cons :repeat)))))))
+
+(proof kre-events :by (kc-events kre-scan kx-absent))

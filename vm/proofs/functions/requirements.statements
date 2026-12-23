@@ -1,0 +1,48 @@
+(in-package "ACL2")
+
+; Calls to primitive opcodes have the arities in the IR specification.
+(defun KFA-OPCOUNT (F)
+  (IF (MEMBER-EQUAL F
+        (QUOTE ("consp" "characterp" "stringp" "symbolp" "integerp" "rationalp"
+                "numberp" "complexp" "neg" "recip" "numerator" "denominator"
+                "realpart" "imagpart" "car" "cdr" "charcode" "codechar"
+                "symbolname" "symbolpackage" "imports" "witness" "zp" "length")))
+      (QUOTE 1)
+    (IF (MEMBER-EQUAL F
+          (QUOTE ("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
+                  "intern" "ash" "xor" "char" "nth")))
+        (QUOTE 2)
+      (IF (EQUAL F (QUOTE "subseq")) (QUOTE 3) (QUOTE NIL)))))
+
+; A missing target has no arity. Every actual count is a length,
+; so the equality also checks that a user target exists.
+(defun KFA-EXPECTED (SITE SIGS)
+  (IF (CAR SITE)
+      (CAR (KFI-BY-INDEX (CAR (CDR SITE)) SIGS))
+    (KFA-OPCOUNT (CAR (CDR SITE)))))
+
+(defun KFA-USES (SITES SIGS)
+  (IF (CONSP SITES)
+      (IF (EQUAL (CDR (CDR (CAR SITES))) (KFA-EXPECTED (CAR SITES) SIGS))
+          (KFA-USES (CDR SITES) SIGS)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KFA-ALL (REST SIGS)
+  (IF (CONSP REST)
+      (IF (KFA-USES (CDR (CAR REST)) SIGS)
+          (KFA-ALL (CDR REST) SIGS)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KFA-VALID (SIGS)
+  (IF (EQUAL (CAR (KFI-BY-INDEX (QUOTE 0) SIGS)) (QUOTE 1))
+      (KFA-ALL SIGS SIGS)
+    (QUOTE NIL)))
+
+(defthm KFA-ARITIES
+  (IMPLIES
+   (KUT-GIVEN N D S W P Q)
+   (EQUAL (KFA-VALID (KFA-OUT (KFI-FUNCTIONS (KC-MAIN S))))
+          (KFA-VALID (KFA-INPUT (KUT-PROGRAM W P V)))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,256 @@
+(in-package "ACL2")
+
+(lemma klx-append
+  (equal (kz-append (kz-append x y) z)
+         (kz-append x (kz-append y z)))
+  (induct (ks-join x y)
+    (case (not (consp x))
+      (show (equal (kz-append (kz-append x y) z) (kz-append x (kz-append y z)))
+        :by kli-append-empty))
+    (case (consp x)
+      (assume ih (equal (kz-append (kz-append (cdr x) y) z)
+                        (kz-append (cdr x) (kz-append y z))))
+      (calc (kz-append (kz-append x y) z)
+            = kli-append-more (kz-append (cons (car x) (kz-append (cdr x) y)) z)
+            = klw-cons (cons (car x) (kz-append (kz-append (cdr x) y) z))
+            = ih (cons (car x) (kz-append (cdr x) (kz-append y z)))
+            = kli-append-more (kz-append x (kz-append y z))))))
+
+(lemma klx-unary
+  (equal (klg-gen t (list x) n h nil pc)
+         (klg-pair (klg-gen nil x n h nil pc)
+                   (klc-result nil nil (klg-next (klg-gen nil x n h nil pc) h))))
+  :by (klw-list klw-empty))
+
+(lemma klx-pair-slot
+  (equal (klc-s (klg-pair x y)) (cons (klc-s x) (klc-s y)))
+  :by (klg-pair klc-s-result))
+
+(lemma klx-pair-code
+  (equal (klc-c (klg-pair x y)) (kz-append (klc-c x) (klc-c y)))
+  :by (klg-pair klc-c-result))
+
+(lemma klx-slot
+  (equal (klc-s (klg-gen t (list x) n h nil pc))
+         (list (klc-s (klg-gen nil x n h nil pc))))
+  :by (klx-unary klx-pair-slot klc-s-result))
+
+(lemma klx-code
+  (equal (klc-c (klg-gen t (list x) n h nil pc))
+         (kz-append (klc-c (klg-gen nil x n h nil pc)) nil))
+  :by (klx-unary klx-pair-code klc-c-result))
+
+(lemma klx-minus
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klg-gen nil -1 n h nil pc) (klc-result -1 nil nil)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (have bare (atom -1) :by (calc (atom -1) = (:eval) t))
+  (calc (klg-gen nil -1 n h nil pc)
+        = (klw-ref bare low) (klc-result -1 (kc-return -1 nil) nil)
+        = kc-return (klc-result -1 nil nil)))
+
+(lemma klx-second-slot
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klc-s (klg-gen t (list -1) n h nil pc)) (list -1)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (calc (klc-s (klg-gen t (list -1) n h nil pc))
+        = klx-slot (list (klc-s (klg-gen nil -1 n h nil pc)))
+        = (klx-minus low) (list (klc-s (klc-result -1 nil nil)))
+        = klc-s-result (list -1)))
+
+(lemma klx-second-empty
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klc-c (klg-gen t (list -1) n h nil pc)) nil))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (calc (klc-c (klg-gen t (list -1) n h nil pc))
+        = klx-code (kz-append (klc-c (klg-gen nil -1 n h nil pc)) nil)
+        = (klx-minus low) (kz-append (klc-c (klc-result -1 nil nil)) nil)
+        = (klc-c-result klw-nil) nil))
+
+(lemma klx-binary
+  (equal (klg-gen t (list x -1) n h nil pc)
+         (klg-pair (klg-gen nil x n h nil pc)
+                   (klg-gen t (list -1) n (klg-next (klg-gen nil x n h nil pc) h)
+                            nil (klc-end (klg-gen nil x n h nil pc) pc))))
+  :by ((:instance klw-list (a (list -1)))))
+
+(lemma klx-double
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klc-s (klg-gen t (list x -1) n h nil pc))
+                  (list (klc-s (klg-gen nil x n h nil pc)) -1)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (abbrev ?r (klg-gen nil x n h nil pc)
+          ?s (klg-gen t (list -1) n (klg-next ?r h) nil (klc-end ?r pc)))
+  (calc (klc-s (klg-gen t (list x -1) n h nil pc))
+        = klx-binary (klc-s (klg-pair ?r ?s))
+        = klx-pair-slot (cons (klc-s ?r) (klc-s ?s))
+        = (klx-second-slot low) (list (klc-s ?r) -1)))
+
+(lemma klx-double-code
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klc-c (klg-gen t (list x -1) n h nil pc))
+                  (kz-append (klc-c (klg-gen nil x n h nil pc)) nil)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (abbrev ?r (klg-gen nil x n h nil pc)
+          ?s (klg-gen t (list -1) n (klg-next ?r h) nil (klc-end ?r pc)))
+  (calc (klc-c (klg-gen t (list x -1) n h nil pc))
+        = klx-binary (klc-c (klg-pair ?r ?s))
+        = klx-pair-code (kz-append (klc-c ?r) (klc-c ?s))
+        = (klx-second-empty low) (kz-append (klc-c ?r) nil)))
+
+(lemma klx-join
+  (equal (klc-prepend r (klc-result h c nil))
+         (klc-result h (kz-append (klc-c r) c) nil))
+  :by (klc-prepend klc-s-result klc-c-result klc-u-result))
+
+(lemma klx-regular
+  (implies (and (klw-name f) (klg-op f) (not (acl2-numberp f)))
+           (equal (klg-gen nil (cons f a) n h tail pc)
+                  (klc-result
+                   h (kz-append (klc-c (klg-gen t a n h nil pc))
+                                (cons (cons f (cons h (klc-s (klg-gen t a n h nil pc))))
+                                      (kc-return h tail)))
+                   nil)))
+  (assume plain (klw-name f) ok (klg-op f) symbol (not (acl2-numberp f)))
+  (abbrev ?r (klg-gen t a n h nil pc) ?c (cons (cons f (cons h (klc-s ?r))) (kc-return h tail)))
+  (calc (klg-gen nil (cons f a) n h tail pc)
+        = (klw-form plain) (klc-prepend ?r (klg-call f (klc-s ?r) h tail))
+        = (klg-call ok symbol) (klc-prepend ?r (klc-result h ?c nil))
+        = klx-join (klc-result h (kz-append (klc-c ?r) ?c) nil)))
+
+(lemma klx-equal-name
+  (klw-name "equal") :by (calc (klw-name "equal") = klw-name t))
+(lemma klx-consp-name
+  (klw-name "consp") :by (calc (klw-name "consp") = klw-name t))
+(lemma klx-equal-op
+  (klg-op "equal") :by (calc (klg-op "equal") = (klg-op kli-primitive) t))
+(lemma klx-consp-op
+  (klg-op "consp") :by (calc (klg-op "consp") = (klg-op kli-primitive) t))
+(lemma klx-equal-type
+  (not (acl2-numberp "equal")) :by (calc (not (acl2-numberp "equal")) = (:eval) t))
+(lemma klx-consp-type
+  (not (acl2-numberp "consp")) :by (calc (not (acl2-numberp "consp")) = (:eval) t))
+
+(lemma klx-flat
+  (equal (kz-append (kz-append c nil) y) (kz-append c y))
+  (calc (kz-append (kz-append c nil) y)
+        = klx-append (kz-append c (kz-append nil y))
+        = klw-nil (kz-append c y)))
+
+(lemma klx-negate
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klg-gen nil (list "equal" x -1) n h tail pc)
+                  (klc-result h
+                              (kz-append (klc-c (klg-gen nil x n h nil pc))
+                                         (cons (list "equal" h (klc-s (klg-gen nil x n h nil pc)) -1)
+                                               (kc-return h tail))) nil)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (abbrev ?r (klg-gen nil x n h nil pc) ?s (klg-gen t (list x -1) n h nil pc)
+          ?z (cons (list "equal" h (klc-s ?r) -1) (kc-return h tail)))
+  (have ss (equal (klc-s ?s) (list (klc-s ?r) -1)) :by (klx-double low))
+  (have rows (equal (klc-c ?s) (kz-append (klc-c ?r) nil)) :by (klx-double-code low))
+  (calc (klg-gen nil (list "equal" x -1) n h tail pc)
+        = (klx-regular klx-equal-name klx-equal-op klx-equal-type)
+        (klc-result h (kz-append (klc-c ?s)
+                                 (cons (cons "equal" (cons h (klc-s ?s))) (kc-return h tail))) nil)
+        = (ss rows) (klc-result h (kz-append (kz-append (klc-c ?r) nil) ?z) nil)
+        = klx-flat (klc-result h (kz-append (klc-c ?r) ?z) nil)))
+
+(lemma klx-consp
+  (equal (klg-gen nil (cons "consp" (list x)) n h nil pc)
+         (klc-result h (kz-append (klc-c (klg-gen t (list x) n h nil pc))
+                                  (list (list "consp" h (klc-s (klg-gen nil x n h nil pc)))))
+                     nil))
+  (abbrev ?r (klg-gen t (list x) n h nil pc) ?s (klg-gen nil x n h nil pc))
+  (calc (klg-gen nil (cons "consp" (list x)) n h nil pc)
+        = (klx-regular klx-consp-name klx-consp-op klx-consp-type)
+        (klc-result h (kz-append (klc-c ?r)
+                                 (cons (cons "consp" (cons h (klc-s ?r))) (kc-return h nil))) nil)
+        = (klx-slot kc-return)
+        (klc-result h (kz-append (klc-c ?r) (list (list "consp" h (klc-s ?s)))) nil)))
+
+(lemma klx-not-emit
+  (equal (klx-emit "not" r h tail)
+         (klc-result h (kz-append (klc-c r)
+                                  (cons (list "equal" h (car (klc-s r)) -1)
+                                        (kc-return h tail))) nil))
+  :by (klx-emit klx-join kc-primitive klw-single))
+
+(lemma klx-atom-emit
+  (equal (klx-emit "atom" r h tail)
+         (klc-result h (kz-append (klc-c r)
+                                  (cons (list "consp" h (car (klc-s r)))
+                                        (cons (list "equal" h h -1)
+                                              (kc-return h tail)))) nil))
+  :by (klx-emit klx-join kc-primitive klw-cons klw-single))
+
+(lemma klx-not
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klg-gen nil (klx-op "not" (list x)) n h tail pc)
+                  (klx-emit "not" (klg-gen t (list x) n h nil pc) h tail)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (abbrev ?r (klg-gen t (list x) n h nil pc) ?s (klg-gen nil x n h nil pc)
+          ?z (cons (list "equal" h (klc-s ?s) -1) (kc-return h tail)))
+  (calc (klg-gen nil (klx-op "not" (list x)) n h tail pc)
+        = (klx-op car-cons) (klg-gen nil (list "equal" x -1) n h tail pc)
+        = (klx-negate low) (klc-result h (kz-append (klc-c ?s) ?z) nil)
+        = klx-flat (klc-result h (kz-append (kz-append (klc-c ?s) nil) ?z) nil)
+        = klx-code (klc-result h (kz-append (klc-c ?r) ?z) nil)
+        = (klx-not-emit klx-slot car-cons) (klx-emit "not" ?r h tail)))
+
+(lemma klx-atom
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klg-gen nil (klx-op "atom" (list x)) n h tail pc)
+                  (klx-emit "atom" (klg-gen t (list x) n h nil pc) h tail)))
+  (assume low (equal (klr-leaf -1 n) -1))
+  (abbrev ?r (klg-gen t (list x) n h nil pc) ?s (klg-gen nil x n h nil pc)
+          ?a (cons "consp" (list x)) ?v (klg-gen nil ?a n h nil pc)
+          ?i (list "consp" h (klc-s ?s))
+          ?z (cons (list "equal" h h -1) (kc-return h tail)))
+  (have slot (equal (klc-s ?v) h) :by (klx-consp klc-s-result))
+  (have rows (equal (klc-c ?v) (kz-append (klc-c ?r) (list ?i))) :by (klx-consp klc-c-result))
+  (calc (klg-gen nil (klx-op "atom" (list x)) n h tail pc)
+        = klx-op (klg-gen nil (list "equal" ?a -1) n h tail pc)
+        = (klx-negate low)
+        (klc-result h (kz-append (klc-c ?v)
+                                 (cons (list "equal" h (klc-s ?v) -1) (kc-return h tail))) nil)
+        = (slot rows) (klc-result h (kz-append (kz-append (klc-c ?r) (list ?i)) ?z) nil)
+        = klx-append (klc-result h (kz-append (klc-c ?r) (kz-append (list ?i) ?z)) nil)
+        = klw-single (klc-result h (kz-append (klc-c ?r) (cons ?i ?z)) nil)
+        = (klx-atom-emit klx-slot car-cons) (klx-emit "atom" ?r h tail)))
+
+(lemma klx-ordinary
+  (implies (and (not (equal op "atom")) (not (equal op "not")) (klx-ready op a n))
+           (equal (klg-gen nil (klx-op op a) n h tail pc)
+                  (klx-emit op (klg-gen t a n h nil pc) h tail)))
+  (assume first (not (equal op "atom")) second (not (equal op "not")) ok (klx-ready op a n))
+  (have name (klw-name op) :by (ok klx-ready first second))
+  (have valid (klg-op op) :by (ok klx-ready first second name))
+  (have plain (not (acl2-numberp op)) :by (ok klx-ready first second name valid))
+  (abbrev ?r (klg-gen t a n h nil pc) ?i (cons op (cons h (klc-s ?r))))
+  (calc (klg-gen nil (klx-op op a) n h tail pc)
+        = (klx-op first second) (klg-gen nil (cons op a) n h tail pc)
+        = (klx-regular name valid plain)
+        (klc-result h (kz-append (klc-c ?r) (cons ?i (kc-return h tail))) nil)
+        = (klx-emit klx-join kc-primitive first second klw-single)
+        (klx-emit op ?r h tail)))
+
+(proof klx-primitive
+  (assume ok (klx-ready op a n))
+  (abbrev ?g (equal (klg-gen nil (klx-op op a) n h tail pc)
+                    (klx-emit op (klg-gen t a n h nil pc) h tail)))
+  (cases
+    (case (equal op "atom")
+      (assume atom (equal op "atom"))
+      (have low (equal (klr-leaf -1 n) -1) :by (ok klx-ready atom))
+      (have one (equal a (list (car a))) :by (ok klx-ready atom low))
+      (show ?g :by (atom one klx-atom low)))
+    (case (not (equal op "atom"))
+      (assume plain (not (equal op "atom")))
+      (cases
+        (case (equal op "not")
+          (assume neg (equal op "not"))
+          (have low (equal (klr-leaf -1 n) -1) :by (ok klx-ready plain neg))
+          (have one (equal a (list (car a))) :by (ok klx-ready plain neg low))
+          (show ?g :by (neg one klx-not low)))
+        (case (not (equal op "not")) (show ?g :by (klx-ordinary plain ok)))))))

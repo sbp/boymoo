@@ -1,0 +1,58 @@
+(in-package "ACL2")
+
+(lemma kfx-slot
+  (integerp (car (kp-put j rows)))
+  (cases
+    (case (consp (kp-search j rows))
+      (have i (integerp (len (cdr (kp-search j rows)))) :by ksi-length-int)
+      (show (integerp (car (kp-put j rows))) :by (kp-put car-cons i)))
+    (case (not (consp (kp-search j rows)))
+      (have i (integerp (len rows)) :by ksi-length-int)
+      (show (integerp (car (kp-put j rows))) :by (kp-put car-cons i)))))
+
+(proof kfx-id
+  (assume ok (kxs-all u p))
+  (abbrev ?rows (kx-rows u p) ?next (kp-put j ?rows) ?id (kc-id j u))
+  (have check (kxs-check u p j) :by (kxs-every ok))
+  (have size (equal (car u) (len ?rows)) :by (check kxs-check))
+  (have find (equal (kx-find j u) (kq-slot j ?rows)) :by (check kxs-check size))
+  (have ans (equal (kx-answer ?id j p) (kx-expect ?next j))
+        :by ((:instance kx-id-correct (k j)) size find))
+  (have eq (equal (mv-nth 0 ?id) (car ?next))
+        :by (calc (mv-nth 0 ?id)
+                  = krc-zero (car ?id)
+                  = (kx-answer kx-seen car-cons) (caar (kx-answer ?id j p))
+                  = ans (caar (kx-expect ?next j))
+                  = (kx-expect car-cons) (car ?next)))
+  (have i (integerp (car ?next)) :by kfx-slot)
+  (show (integerp (mv-nth 0 ?id)) :by (eq i)))
+
+(lemma kfx-integer
+  (implies (integerp i) (kfx-name i))
+  (assume hi (integerp i))
+  (have num (acl2-numberp i) :by (krv-number hi))
+  (have pair (not (consp i)) :by (ksd-int-not-cons hi))
+  (have hd (equal (car i) nil) :by (completion-of-car pair))
+  (have sym (not (acl2-numberp 'if)) :by (calc (not (acl2-numberp 'if)) = (:eval) t))
+  (cases
+    (case (equal i 'if)
+      (assume same (equal i 'if))
+      (have bad (acl2-numberp 'if) :by (same num))
+      (show (kfx-name i) :by (:prop bad sym)))
+    (case (not (equal i 'if))
+      (have name (klw-name i) :by (calc (klw-name i) = (klw-name hd) t))
+      (have op (equal (kft-op i) (integerp i)) :by (:open kft-op :then num))
+      (have eq (equal (kfx-name i) (integerp i)) :by (:open kfx-name :then name op))
+      (show (kfx-name i) :by ((:instance ksd-equal-true
+        (x (kfx-name i)) (y (integerp i))) eq hi)))))
+
+(proof kfx-number
+  (assume ok (kxs-all (cdr c) p))
+  (have hi (integerp (mv-nth 0 (kc-id f (cdr c)))) :by ((:instance kfx-id (p p)) ok))
+  (have i (integerp (kln-number f c)) :by (kln-number hi))
+  (show (kfx-name (kln-number f c)) :by (kfx-integer i)))
+
+(proof kfx-add
+  (assume ok (kxs-all (cdr c) p))
+  (have more (kxs-all (cadr (kc-id f (cdr c))) p) :by (kxs-insert ok))
+  (show (kxs-all (cdr (kln-add f c)) p) :by (kln-add cdr-cons krc-one more)))

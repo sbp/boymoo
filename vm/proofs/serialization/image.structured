@@ -1,0 +1,41 @@
+(in-package "ACL2")
+
+(termination kc-package-rows :measure (acl2-count packages)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma ksi-output
+  (equal (kc-image pool packages count code)
+         (coerce (ksi-module (ksi-final pool packages) (ksi-imports pool packages) count code) 'string))
+  :by (:open kc-image ksi-module ksi-body ksi-header ksi-final ksi-imports))
+
+(proof ksi-image
+  (assume ok (ksi-ready (ksi-final pool packages) (ksi-imports pool packages) count code))
+  (abbrev ?p (ksi-final pool packages) ?ps (ksi-imports pool packages))
+  (calc (ksi-read-image (kc-image pool packages count code))
+        = ksi-output (ksi-read-image (coerce (ksi-module ?p ?ps count code) 'string))
+        = (ksi-module-roundtrip ok)
+          (list (ksi-header (car ?p) (len ?ps) count) (caddr ?p) ?ps code)))
+
+(lemma ksi-no-packages
+  (equal (kc-package-rows nil p a) (list a p))
+  :by (:open endp atom not :then kc-package-rows :repeat))
+
+(lemma ksi-initial
+  (equal (ksi-final pool nil) pool)
+  :by (ksi-final ksi-no-packages ksd-second))
+
+(lemma ksi-empty
+  (equal (ksi-imports pool nil) nil)
+  :by (ksi-imports ksi-no-packages ksd-first))
+
+(proof ksi-no-imports
+  (assume ok (ksi-ready pool nil count code))
+  (calc (ksi-read-image (kc-image pool nil count code))
+        = ksi-output
+          (ksi-read-image (coerce (ksi-module (ksi-final pool nil) (ksi-imports pool nil) count code) 'string))
+        = (ksi-initial ksi-empty)
+          (ksi-read-image (coerce (ksi-module pool nil count code) 'string))
+        = (ksi-module-roundtrip ok)
+          (list (ksi-header (car pool) (len nil) count) (caddr pool) nil code)
+        = (:eval)
+          (list (ksi-header (car pool) 0 count) (caddr pool) nil code)))

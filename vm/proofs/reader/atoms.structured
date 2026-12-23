@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+(proof krl-package
+  (assume ok (krp-valid (krp-names x)))
+  (abbrev ?p (assoc-equal (cadr x) (kc-package x ps)))
+  (have hit (equal ?p (krp-record x (assoc-equal (cadr x) ps)))
+    :by (krp-declaration "equal-same"))
+  (have fields (equal (cadddr ?p) (krp-names x))
+    :by (calc (cadddr ?p)
+              = hit (cadddr (krp-record x (assoc-equal (cadr x) ps)))
+              = (:open krp-record :then car-cons cdr-cons) (krp-names x)))
+  (have index (equal (kc-get key (car (cddddr ?p))) (krp-imported key (krp-names x)))
+    :by (krp-resolve ok))
+  (show (equal (krl-bound key ?p) (krl-qualify key ?p))
+    :by (krl-bound krl-qualify fields index)))
+
+(lemma krl-atom-body
+  (equal (kc-atom s i pkg)
+    (if (equal (char s (krl-end s i)) (krl-colon))
+        (cons (subseq s i (krl-second s i)) (cons (krl-second s i) nil))
+      (if (or (not pkg) (equal (krl-raw s i) ".")
+              (member-eql-exec (char s i) (krl-marks))
+              (krl-numeric (char s i) (krl-raw s i)))
+          (cons (krl-raw s i) (cons (krl-end s i) nil))
+        (cons (krl-bound (krl-raw s i) pkg) (cons (krl-end s i) nil)))))
+  :by (kc-atom krl-numeric krl-colon krl-minus krl-marks krl-end krl-second krl-raw krl-bound))
+
+(proof krl-atom
+  (abbrev ?x (krl-raw s i)
+          ?c (char s i)
+          ?g (equal (kc-atom s i pkg) (krl-token s i pkg)))
+  (cases
+    (case (equal (char s (krl-end s i)) (krl-colon))
+      (show ?g :by (krl-atom-body krl-token)))
+    (case (not (equal (char s (krl-end s i)) (krl-colon)))
+      (cases
+        (case (not pkg) (show ?g :by (krl-atom-body krl-token not)))
+        (case pkg
+          (cases
+            (case (equal ?x ".")
+              (show ?g :by (krl-atom-body krl-token krl-special not)))
+            (case (not (equal ?x "."))
+              (cases
+                (case (member-eql-exec ?c (krl-marks))
+                  (show ?g :by (krl-atom-body krl-token krl-special not)))
+                (case (not (member-eql-exec ?c (krl-marks)))
+                  (cases
+                    (case (krl-numeric ?c ?x)
+                      (show ?g :by (krl-atom-body krl-token krl-special not)))
+                    (case (not (krl-numeric ?c ?x))
+                      (show ?g :by (krl-atom-body krl-token krl-special not)))))))))))))

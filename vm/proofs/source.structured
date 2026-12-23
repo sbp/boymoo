@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+(termination kc-bind :measure (acl2-count args)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kd-bind
+  (induct (kc-bind p x e) :measure (acl2-count x)
+    (case (not (consp x))
+      (show (equal (kc-bind p x e) (kl-bind p x e)) :by (kc-bind kl-bind)))
+    (case (consp x)
+      (assume ih (equal (kc-bind (cdr p) (cdr x) e) (kl-bind (cdr p) (cdr x) e)))
+      (show (equal (kc-bind p x e) (kl-bind p x e)) :by (kc-bind kl-bind ih)))))
+
+(termination kc-values :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kd-mvs :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kd-mv
+  (induct (len x)
+    (case (not (consp x))
+      (show (equal (kd-mvs x (kc-values x) e o) (ks-eval t x e o))
+        :by (kd-mvs kc-values ks-eval)))
+    (case (consp x)
+      (assume ih (equal (kd-mvs (cdr x) (kc-values (cdr x)) e o) (ks-eval t (cdr x) e o)))
+      (show (equal (kd-mvs x (kc-values x) e o) (ks-eval t x e o))
+        :by (kd-mvs kc-values ks-eval car-cons cdr-cons ih)))))
+
+(proof kd-bind-env
+  :by (kd-bind kl-bind-env kt-operands))

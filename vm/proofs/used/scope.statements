@@ -1,0 +1,97 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+
+(defthm KCT-VISIBLE
+  (IMPLIES (IF (KCT-WITHIN V L) (MEMBER-EQUAL X V) (QUOTE NIL))
+           (KCS-VISIBLE X L))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-WITHIN-MORE
+  (IMPLIES (KCT-WITHIN V L) (KCT-WITHIN V (CONS X L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-WITHIN-SELF
+  (KCT-WITHIN V V)
+  KEYWORD::RULE-CLASSES NIL)
+
+; When a lambda has as many formal parameters as arguments, KCS-STACK puts
+; the parameters before the surrounding names.
+(defthm KCT-WITHIN-STACK
+  (IMPLIES (IF (EQUAL (LEN V) (LEN XS)) (KCT-WITHIN U L) (QUOTE NIL))
+           (KCT-WITHIN (BINARY-APPEND V U) (KCS-STACK V XS L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-WITHIN-FORMALS
+  (IMPLIES (EQUAL (LEN V) (LEN XS))
+           (KCT-WITHIN V (KCS-STACK V XS L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KCT-ROUTE tracks the bound variables V of the check and the names L
+; visible to the compiler. Inside a lambda body, the check uses only the
+; formal parameters. The compiler also keeps the surrounding names in L.
+(defun KCT-ROUTE (D M X V L)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (CONS V L)
+            (CONS (KCT-ROUTE (CDR D) (QUOTE NIL) (CAR X) V L)
+                  (KCT-ROUTE (CDR D) (QUOTE T) (CDR X) V L)))
+        (IF (ATOM X)
+            (CONS V L)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (CONS V L)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (CONS (KCT-ROUTE (CDR D) (QUOTE NIL) (KB-TEST X) V L)
+                      (CONS (KCT-ROUTE (CDR D) (QUOTE NIL) (KB-YES X) V L)
+                            (KCT-ROUTE (CDR D) (QUOTE NIL) (KB-NO X) V L)))
+              (IF (EQUAL (CAR X) (QUOTE "ACL2::MV"))
+                  (KCT-ROUTE (CDR D) (QUOTE NIL) (KC-VALUES (CDR X)) V L)
+                (IF (EQUAL (CAR X) (QUOTE "ACL2::MV-LET"))
+                    (IF (CONSP (CDR D))
+                        (IF (CONSP (CDR (CDR D)))
+                            (CONS (KCT-ROUTE (CDR (CDR D)) (QUOTE T) (CONS (KB-YES X) (QUOTE NIL)) V L)
+                                  (KCT-ROUTE (CDR (CDR (CDR D))) (QUOTE NIL) (CAR (LAST X))
+                                             (BINARY-APPEND (KB-TEST X) V)
+                                             (KCS-STACK (KB-TEST X) (KC-PROJECT (KB-TEST X) (QUOTE 0))
+                                                        (CONS (QUOTE NIL) L))))
+                          (CONS V L))
+                      (CONS V L))
+                  (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::LET"))
+                      (IF (CONSP (CDR D))
+                          (CONS (KCT-ROUTE (CDR (CDR D)) (QUOTE T)
+                                           (CONS (CAR (CDR (CAR (KB-TEST X)))) (QUOTE NIL)) V L)
+                                (KCT-ROUTE (CDR (CDR D)) (QUOTE NIL) (KB-YES X)
+                                           (CONS (CAR (CAR (KB-TEST X))) V)
+                                           (CONS (CAR (CAR (KB-TEST X))) L)))
+                        (CONS V L))
+                    (IF (CONSP (CAR X))
+                        (CONS (KCT-ROUTE (CDR D) (QUOTE T) (CDR X) V L)
+                              (KCT-ROUTE (CDR D) (QUOTE NIL) (KB-YES (CAR X))
+                                         (KC-ELEMENTS (KB-TEST (CAR X)))
+                                         (KCS-STACK (KB-TEST (CAR X)) (CDR X) L)))
+                      (IF (KLN-MBE X)
+                          (KCT-ROUTE (CDR D) (QUOTE NIL) (KB-NO X) V L)
+                        (KCT-ROUTE (CDR D) (QUOTE T) (CDR X) V L))))))))))
+    (CONS V L)))
+
+; If the check succeeds and the variables in V are visible in L, the scope
+; conditions hold at any depth sufficient for X in a world satisfying
+; KCT-WORLD.
+(defthm KCT-SCOPE-ANY
+  (IMPLIES
+    (IF (KBT-DEEP D M X)
+        (IF (KCT-SOUND M X V W)
+            (IF (KCT-WITHIN V L) (KCT-WORLD W) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCU-NAMES D M X L W))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-SCOPE
+  (IMPLIES
+    (IF (NOT (KC-TERM-FAULT X V W))
+        (IF (KCT-WORLD W) (KBT-DEEP D (QUOTE NIL) X) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCU-NAMES D (QUOTE NIL) X V W))
+  KEYWORD::RULE-CLASSES NIL)

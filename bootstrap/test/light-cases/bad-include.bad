@@ -1,2 +1,2 @@
 (in-package "ACL2")
-(include-book)
+(include-book "arithmetic")

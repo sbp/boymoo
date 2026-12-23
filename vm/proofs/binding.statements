@@ -1,0 +1,16 @@
+(in-package "ACL2")
+
+; Execute a lambda body with its parameters bound in the environment.
+(defun KB-BODY (D Y J A E O)
+  (KB-SEEN (QUOTE NIL) Y J
+           (KB-RUN (KS-JOIN (KB-GEN D (QUOTE NIL) Y J) (QUOTE NIL)) A E O) E))
+
+; A is the frame after the argument code. The resulting pair contains
+; the value and the entire preserved prefix, including the arguments.
+(defthm KB-APPLY
+  (IMPLIES
+   (EQUAL A (KB-RUN (KS-JOIN (KB-GEN D (QUOTE ARGS) X H) (QUOTE NIL)) B E O))
+   (EQUAL (KB-BODY D Y (KS-TOP X H) A (KC-BIND V (KS-FETCH (KS-SLOTS X H) A E) E) O)
+          (CONS (KB-DIRECT D (QUOTE NIL) Y (KL-BIND V (KB-DIRECT D (QUOTE ARGS) X E O) E) O)
+                (KS-VIEW (KS-TOP X H) A))))
+  KEYWORD::RULE-CLASSES NIL)

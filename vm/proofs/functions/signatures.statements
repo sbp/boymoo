@@ -1,0 +1,58 @@
+(in-package "ACL2")
+
+; A call site records a user flag, a function identifier and the
+; number of actuals. It records no operand values or destinations.
+(defun KFA-SITE (F XS)
+  (IF (KLG-OP F)
+      (CONS (CONS (IF (ACL2-NUMBERP F) (QUOTE T) (QUOTE NIL)) (CONS F (LEN XS)))
+            (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KFA-TERMS (M X)
+  (IF (CONSP X)
+      (IF M
+          (KZ-APPEND (KFA-TERMS (QUOTE NIL) (CAR X))
+                     (KFA-TERMS (QUOTE T) (CDR X)))
+        (IF (KRX-QUOTED X) (QUOTE NIL)
+          (IF (KDF-TESTP X)
+              (KZ-APPEND (KFA-TERMS (QUOTE NIL) (KB-TEST X))
+                         (KZ-APPEND (KFA-TERMS (QUOTE NIL) (KB-YES X))
+                                    (KFA-TERMS (QUOTE NIL) (KB-NO X))))
+            (IF (KDF-LAMBDAP X)
+                (KZ-APPEND (KFA-TERMS (QUOTE T) (CDR X))
+                           (KFA-TERMS (QUOTE NIL) (KB-YES (CAR X))))
+              (KZ-APPEND (KFA-TERMS (QUOTE T) (CDR X))
+                         (KFA-SITE (CDR (CAR X)) (CDR X)))))))
+    (QUOTE NIL)))
+
+(defun KFA-ROW (R)
+  (IF (EQUAL (CAR R) (QUOTE "call"))
+      (CONS (QUOTE T) (CONS (CAR (CDR (CDR R))) (LEN (CDR (CDR (CDR R))))))
+    (IF (EQUAL (CAR R) (QUOTE "tail"))
+        (CONS (QUOTE T) (CONS (CAR (CDR R)) (LEN (CDR (CDR R)))))
+      (IF (MEMBER-EQUAL (CAR R) (QUOTE ("mov" "ret" "jmp" "brnil" "trap")))
+          (QUOTE NIL)
+        (CONS (QUOTE NIL) (CONS (CAR R) (LEN (CDR (CDR R)))))))))
+
+(defun KFA-CODE (C)
+  (IF (CONSP C)
+      (IF (CONSP (KFA-ROW (CAR C)))
+          (CONS (KFA-ROW (CAR C)) (KFA-CODE (CDR C)))
+        (KFA-CODE (CDR C)))
+    (QUOTE NIL)))
+
+(defun KFA-GEN (R) (KFA-CODE (KLC-C R)))
+
+(defthm KFA-APPEND
+  (EQUAL (KFA-CODE (KZ-APPEND C K))
+         (KZ-APPEND (KFA-CODE C) (KFA-CODE K)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFA-EMPTY
+  (EQUAL (KZ-APPEND (KFA-CODE C) (QUOTE NIL)) (KFA-CODE C))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFA-PREFIX
+  (EQUAL (KFA-GEN (KLC-PREPEND R S))
+         (KZ-APPEND (KFA-GEN R) (KFA-GEN S)))
+  KEYWORD::RULE-CLASSES NIL)

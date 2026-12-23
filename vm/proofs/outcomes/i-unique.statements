@@ -1,0 +1,21 @@
+(in-package "ACL2")
+
+; L and J can be unrelated orders, of different lengths and
+; containing different keys. Both must actually return an answer.
+(defthm KJO-UNIQUE
+  (IMPLIES
+   (IF (KJO-CODE CODE)
+       (IF (CONSP (KHD-OBTAIN L F B CODE P Q))
+           (CONSP (KHD-OBTAIN J F B CODE P Q))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHD-OBTAIN L F B CODE P Q) (KHD-OBTAIN J F B CODE P Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-DETERMINATE
+  (IMPLIES
+   (IF (CONSP (KHM-RUN L F B TEXT V Q))
+       (CONSP (KHM-RUN J F B TEXT V Q))
+     (QUOTE NIL))
+   (EQUAL (KHM-RUN L F B TEXT V Q) (KHM-RUN J F B TEXT V Q)))
+  KEYWORD::RULE-CLASSES NIL)

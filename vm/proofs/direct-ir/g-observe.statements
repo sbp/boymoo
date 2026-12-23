@@ -1,0 +1,33 @@
+(in-package "ACL2")
+
+; A schedule is a pair of the completed keys and a refusal depth bound.
+; Only the schedule is chosen. Every primitive is computed at the row.
+(defun KJE-TEST (Z TEXT X V P)
+  (CONSP (KJE-TRIAL (CAR Z) (CDR Z) TEXT X V P)))
+
+(defchoose KJE-CHOOSE (Z) (TEXT X V P) (KJE-TEST Z TEXT X V P))
+
+(defun KJE-IR (TEXT X V P)
+  (IF (KJE-TEST (KJE-CHOOSE TEXT X V P) TEXT X V P)
+      (KJE-TRIAL (CAR (KJE-CHOOSE TEXT X V P)) (CDR (KJE-CHOOSE TEXT X V P)) TEXT X V P)
+    (QUOTE NIL)))
+
+(defthm KJE-WITNESS
+  (IMPLIES (KJD-PROOF L N Q A TEXT X V P)
+           (EQUAL (KJE-TRIAL L N TEXT X V P) A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJE-SOUND
+  (IMPLIES (CONSP (KJE-TRIAL L N TEXT X V P))
+           (KJD-PROOF L N (KJE-FILE L N TEXT X V P)
+                      (KJE-TRIAL L N TEXT X V P) TEXT X V P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJE-DETERMINATE
+  (IMPLIES (CONSP (KJE-TRIAL L N TEXT X V P))
+           (EQUAL (KJD-IR TEXT X V P) (KJE-TRIAL L N TEXT X V P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJE-EQUIVALENT
+  (EQUAL (KJE-IR TEXT X V P) (KJD-IR TEXT X V P))
+  KEYWORD::RULE-CLASSES NIL)

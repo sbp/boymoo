@@ -1,0 +1,46 @@
+(in-package "ACL2")
+
+; Sweeping keeps the surviving objects in allocation order.
+(defthm KV-RETAIN-ORDER
+  (IMPLIES (KH-ORDERED H) (KH-ORDERED (KX-RETAIN H X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-RETAIN-TOTAL
+  (EQUAL (KX-TOTAL (KX-RETAIN H X)) (KH-CHARGE H X))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Every marking step that takes a field is still present in the sweep.
+(defthm KV-RETAIN-MARK
+  (EQUAL (KH-MARK (KX-RETAIN H (KH-MARK H R)) R) (KH-MARK H R))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The new threshold can be computed directly from the actual survivors.
+(defthm KV-THRESHOLD
+  (IMPLIES (KH-ORDERED H)
+    (EQUAL (CDR (KX-COLLECT H R))
+           (KX-LIMIT (KX-TOTAL (CAR (KX-COLLECT H R))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-COLLECT-TWICE
+  (IMPLIES (KH-ORDERED H)
+    (EQUAL (KX-COLLECT (CAR (KX-COLLECT H R)) R) (KX-COLLECT H R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Every collection leaves space below the next threshold.
+(defthm KV-RESERVE
+  (IMPLIES (KH-ORDERED H)
+    (< (KX-TOTAL (CAR (KX-COLLECT H R))) (CDR (KX-COLLECT H R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A row with no fresh object cannot trigger collection after a sample.
+(defthm KV-QUIET
+  (IMPLIES (IF (KH-ORDERED (KV-BEFORE X S))
+               (NOT (CONSP (CAR (CDR Y)))) (QUOTE NIL))
+           (NOT (KV-DUE Y (KV-NEXT X S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-IDLE
+  (IMPLIES (IF (KH-ORDERED (KV-BEFORE X S))
+               (NOT (CONSP (CAR (CDR Y)))) (QUOTE NIL))
+           (EQUAL (KV-NEXT Y (KV-NEXT X S)) (KV-NEXT X S)))
+  KEYWORD::RULE-CLASSES NIL)

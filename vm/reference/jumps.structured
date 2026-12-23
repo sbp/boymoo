@@ -1,0 +1,127 @@
+(in-package "ACL2")
+
+(termination kd-suffix :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(proof kd-suffix-exact
+  (induct (kb-advance c n)
+    (case (and (consp c) (not (consp n)))
+      (have z (zp 0) :by (calc (zp 0) = (:eval) t))
+      (show (equal (kd-suffix (len n) c) (kb-advance c n)) :by (len kd-suffix z kb-advance)))
+    (case (not (consp c))
+      (assume valid (consp (kb-advance c n)))
+      (have present (consp c) :by (kb-advance valid))
+      (show (equal (kd-suffix (len n) c) (kb-advance c n)) :by (:prop present)))
+    (case (and (consp c) (consp n))
+      (assume ih (implies (consp (kb-advance (cdr c) (cdr n)))
+                          (equal (kd-suffix (len (cdr n)) (cdr c))
+                                 (kb-advance (cdr c) (cdr n)))))
+      (assume valid (consp (kb-advance c n)))
+      (have tail (consp (kb-advance (cdr c) (cdr n))) :by (kb-advance valid))
+      (abbrev ?i (+ 1 (len (cdr n))))
+      (calc (kd-suffix (len n) c)
+            = len (kd-suffix ?i c)
+            = (kd-suffix kd-positive) (kd-suffix (+ -1 ?i) (cdr c))
+            = km-dec (kd-suffix (len (cdr n)) (cdr c))
+            = (ih tail) (kb-advance (cdr c) (cdr n))
+            = kb-advance (kb-advance c n)))))
+
+(lemma kd-length-integer
+  (integerp (len h))
+  (cases
+    (case (consp h)
+      (have pos (km-pos (+ 1 (len (cdr h)))) :by km-succ)
+      (have i (integerp (+ 1 (len (cdr h)))) :by (pos km-pos))
+      (show (integerp (len h)) :by (len i)))
+    (case (not (consp h))
+      (show (integerp (len h)) :by (calc (integerp (len h)) = len (integerp 0) = (:eval) t)))))
+
+(lemma kd-length-number
+  (acl2-numberp (len h))
+  (have integer (integerp (len h)) :by kd-length-integer)
+  (have rat (rationalp (len h)) :by (integer-implies-rational integer))
+  (show (acl2-numberp (len h)) :by ("rationalp-acl2-numberp" rat)))
+
+(lemma kd-one-swap
+  (equal (+ 1 (+ x y)) (+ x (+ 1 y)))
+  (calc (+ 1 (+ x y)) = associativity-of-+ (+ (+ 1 x) y)
+        = commutativity-of-+ (+ (+ x 1) y)
+        = associativity-of-+ (+ x (+ 1 y))))
+
+(lemma kd-pc-length
+  (equal (len (kb-pc p n)) (+ (len n) (+ 1 (len p))))
+  (induct (kb-span p)
+    (case (not (consp p))
+      (calc (len (kb-pc p n))
+            = (kb-pc kb-span ks-join) (len (cons nil n))
+            = (len "consp-cons" cdr-cons) (+ 1 (len n))
+            = commutativity-of-+ (+ (len n) 1)
+            = (:eval) (+ (len n) (+ 1 0))
+            = len (+ (len n) (+ 1 (len p)))))
+    (case (consp p)
+      (assume ih (equal (len (kb-pc (cdr p) n)) (+ (len n) (+ 1 (len (cdr p))))))
+      (abbrev ?q (kb-pc (cdr p) n) ?s (+ 1 (len (cdr p))))
+      (calc (len (kb-pc p n))
+            = (kb-pc kb-span kb-join-cons) (len (cons nil ?q))
+            = (len "consp-cons" cdr-cons) (+ 1 (len ?q))
+            = ih (+ 1 (+ (len n) ?s))
+            = kd-one-swap (+ (len n) (+ 1 ?s))
+            = len (+ (len n) (+ 1 (len p)))))))
+
+(proof kd-displacement
+  (abbrev ?p (+ 1 (len p)) ?n (len n))
+  (have number (acl2-numberp ?n) :by kd-length-number)
+  (calc (+ (len (kb-pc p n)) (- ?p))
+        = kd-pc-length (+ (+ ?n ?p) (- ?p))
+        = associativity-of-+ (+ ?n (+ ?p (- ?p)))
+        = inverse-of-+ (+ ?n 0)
+        = commutativity-of-+ (+ 0 ?n)
+        = unicity-of-0 (fix ?n)
+        = (fix number) ?n))
+
+(proof kd-backward
+  (assume ok (and (not (< pc (len n))) (consp (kb-advance (cdr fn) n))))
+  (calc (kd-jump (kd-target (len n) pc code) fn)
+        = (kd-target ok) (kd-jump (len n) fn)
+        = (kd-jump kd-length-integer) (kd-suffix (len n) (cdr fn))
+        = (kd-suffix-exact ok) (kb-advance (cdr fn) n)))
+
+(lemma kd-relative
+  (equal (kb-advance (ks-join p (cons i rest)) (kb-pc p n))
+         (kb-advance rest n))
+  :by (kb-pc kb-advance-prefix kb-advance-one))
+
+(lemma kd-tail
+  (implies (consp x) (not (integerp x)))
+  (assume node (consp x))
+  (have notnum (not (acl2-numberp x)) :by ("consp-not-acl2-numberp" node))
+  (have notrat (not (rationalp x)) :by ("rationalp-acl2-numberp" notnum))
+  (show (not (integerp x)) :by (integer-implies-rational notrat)))
+
+(proof kd-absolute
+  (assume valid (consp (kb-advance rest n)))
+  (abbrev ?t (len (kb-pc p n)) ?pc (len p) ?c (ks-join p (cons i rest))
+          ?f (cons size ?c) ?ans (kb-advance rest n))
+  (cases
+    (case (< ?pc ?t)
+      (have tail (not (integerp ?ans)) :by (kd-tail valid))
+      (calc (kd-jump (kd-target ?t ?pc rest) ?f)
+            = kd-target (kd-jump (kd-suffix (+ ?t (- (+ 1 ?pc))) rest) ?f)
+            = kd-displacement (kd-jump (kd-suffix (len n) rest) ?f)
+            = (kd-suffix-exact valid) (kd-jump ?ans ?f)
+            = (kd-jump tail) ?ans
+            = kd-relative (kb-advance ?c (kb-pc p n))))
+    (case (not (< ?pc ?t))
+      (have ok (consp (kb-advance (cdr ?f) (kb-pc p n)))
+        :by (cdr-cons kd-relative valid))
+      (calc (kd-jump (kd-target ?t ?pc rest) ?f)
+            = (kd-backward ok) (kb-advance (cdr ?f) (kb-pc p n))
+            = cdr-cons (kb-advance ?c (kb-pc p n))))))
+
+(proof kd-branch-run
+  (assume valid (consp (kb-advance rest (kb-skip i b e))))
+  (abbrev ?n (kb-pc p (kb-skip i b e)) ?c (ks-join p (cons i rest))
+          ?d (kb-alter i b e o))
+  (calc (kb-run (kd-jump (kd-target (len ?n) (len p) rest) (cons size ?c)) ?d e o)
+        = (kd-absolute valid) (kb-run (kb-advance ?c ?n) ?d e o)
+        = kb-absolute-target (kb-run (cons i rest) b e o)))

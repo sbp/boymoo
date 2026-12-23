@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; An opcode position never contains a function number. Only call
+; and tail can therefore request a user answer from the table.
+(defun KJO-ROWS (C)
+  (IF (CONSP C)
+      (IF (ACL2-NUMBERP (CAR (CAR C))) (QUOTE NIL) (KJO-ROWS (CDR C)))
+    (QUOTE T)))
+
+(defun KJO-TABLE (TABLE)
+  (IF (CONSP TABLE)
+      (IF (KJO-ROWS (CAR (CDR (CDR (CAR TABLE))))) (KJO-TABLE (CDR TABLE)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KJO-CODE (CODE)
+  (IF (CONSP CODE)
+      (IF (ACL2-NUMBERP (CAR (CAR CODE)))
+          (IF (KJO-ROWS (CDR (CAR CODE))) (KJO-CODE (CDR CODE)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KJO-LOADED
+  (KJO-CODE (KFD-MODULE (KFI-FUNCTIONS TEXT)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-LOOKUP
+  (IMPLIES
+   (KJO-CODE CODE)
+   (IF (KJO-ROWS (KS-FIND I CODE))
+       (IF (CONSP (KS-FIND I CODE)) (ACL2-NUMBERP I) (QUOTE T))
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

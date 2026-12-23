@@ -1,0 +1,83 @@
+(in-package "ACL2")
+
+(termination khe-find :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma khe-nil (equal (kud-or nil y) y) :by kud-or)
+
+(lemma khe-assoc
+  (equal (kud-or x (kud-or y z)) (kud-or (kud-or x y) z))
+  (abbrev ?g (equal (kud-or x (kud-or y z)) (kud-or (kud-or x y) z)))
+  (cases
+    (case x (show ?g :by kud-or))
+    (case (not x) (show ?g :by kud-or))))
+
+(lemma khe-empty
+  (equal (khe-find nil pc s o) nil) :by khe-find)
+
+(lemma khe-cons
+  (equal (khe-find (cons i c) pc s o)
+         (kud-or (khe-visit i pc s o)
+                 (khe-find c (+ 1 pc) (kli-visit i pc s o) o)))
+  :by (khe-find "consp-cons" car-cons cdr-cons))
+
+(proof khe-join
+  (induct (kli-scan c pc s o)
+    (case (not (consp c))
+      (assume num (acl2-numberp pc))
+      (have zero (equal (kli-end pc c) pc)
+        :by (calc (kli-end pc c) = (kli-end len) (kli-end pc nil) = (kli-zero num) pc))
+      (show (equal (khe-find (kz-append c k) pc s o)
+                   (kud-or (khe-find c pc s o)
+                           (khe-find k (kli-end pc c) (kli-scan c pc s o) o)))
+        :by (kli-append-empty khe-find kli-scan zero khe-nil)))
+    (case (consp c)
+      (assume ih (implies (acl2-numberp (+ 1 pc))
+                          (equal (khe-find (kz-append (cdr c) k) (+ 1 pc)
+                                           (kli-visit (car c) pc s o) o)
+                                 (kud-or (khe-find (cdr c) (+ 1 pc) (kli-visit (car c) pc s o) o)
+                                         (khe-find k (kli-end (+ 1 pc) (cdr c))
+                                                   (kli-scan (cdr c) (+ 1 pc)
+                                                             (kli-visit (car c) pc s o) o) o))))
+              num (acl2-numberp pc))
+      (have next (acl2-numberp (+ 1 pc)) :by closure)
+      (show (equal (khe-find (kz-append c k) pc s o)
+                   (kud-or (khe-find c pc s o)
+                           (khe-find k (kli-end pc c) (kli-scan c pc s o) o)))
+        :by (kli-append-more khe-cons ih next kli-advance kli-scan khe-find khe-assoc)))))
+
+(lemma khe-halted
+  (equal (khe-visit i pc (kli-halt a) o) nil)
+  :by (khe-visit kli-halt car-cons))
+
+(proof khe-inactive
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (show (equal (khe-find c pc (kli-halt a) o) nil) :by khe-find))
+    (case (consp c)
+      (assume ih (equal (khe-find (cdr c) (+ 1 pc) (kli-halt a) o) nil))
+      (show (equal (khe-find c pc (kli-halt a) o) nil)
+        :by (khe-find khe-halted khe-nil kli-halted ih)))))
+
+(proof khe-skip
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume ok (kd-le (kli-end pc c) target))
+      (show (equal (khe-find c pc (kli-go target b) o) nil) :by khe-find))
+    (case (consp c)
+      (assume ih (implies (kd-le (kli-end (+ 1 pc) (cdr c)) target)
+                          (equal (khe-find (cdr c) (+ 1 pc) (kli-go target b) o) nil))
+              ok (kd-le (kli-end pc c) target))
+      (abbrev ?i (+ 1 pc) ?s (kli-go target b) ?z (kli-end ?i (cdr c)))
+      (have next (acl2-numberp ?i) :by closure)
+      (have rest (kd-le ?z target) :by (kli-advance ok))
+      (have nonneg (kd-le ?i ?z) :by (kli-monotone next))
+      (have wide (kd-le ?i target) :by ((:instance kd-transitive (y ?z)) nonneg rest))
+      (have low (< pc ?i) :by klr-inc)
+      (have before (< pc target) :by ((:instance klr-wider (h ?i)) low wide))
+      (have diff (not (equal pc target)) :by (klr-not-equal before))
+      (have pass (equal (kli-visit (car c) pc ?s o) ?s)
+        :by (kli-visit kli-pc kli-go car-cons cdr-cons diff))
+      (have none (equal (khe-visit (car c) pc ?s o) nil)
+        :by (khe-visit kli-pc kli-go car-cons cdr-cons diff))
+      (show (equal (khe-find c pc ?s o) nil) :by (khe-find none khe-nil pass ih rest)))))

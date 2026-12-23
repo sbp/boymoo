@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+; A matching qualified import shadows the fallback spelling. A valid
+; package has at most one matching import and every symbol is a string.
+(defun KRP-VALID (XS)
+  (IF (ENDP XS) (QUOTE T)
+      (IF (CAR XS) (KRP-VALID (CDR XS)) (QUOTE NIL))))
+
+(defun KRP-IMPORTED (KEY XS)
+  (IF (ENDP XS) (QUOTE NIL)
+      ((LAMBDA (TAIL KEY XS)
+         (IF TAIL TAIL
+             (IF (EQUAL KEY (KC-NAME (CAR XS))) (CAR XS) (QUOTE NIL))))
+       (KRP-IMPORTED KEY (CDR XS)) KEY XS)))
+
+(defthm KRP-IMPORTS
+  (IMPLIES (KRP-VALID XS)
+           (EQUAL (KC-GET KEY (KC-IMPORTS XS TREE))
+                  (IF (KRP-IMPORTED KEY XS) (KRP-IMPORTED KEY XS)
+                      (KC-GET KEY TREE))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KRP-NAMES (X)
+  (KC-ELEMENTS (CAR (CDR (CAR (CDR (CDR X)))))))
+
+(defun KRP-HIDDEN (X OLD)
+  (IF (CDR (CDR (CDR X)))
+      (IF (EQUAL (CAR (CDR (CDR OLD))) (QUOTE 0)) (QUOTE 0) (QUOTE 1))
+    (QUOTE 0)))
+
+(defun KRP-RECORD (X OLD)
+  (CONS (CAR (CDR X))
+    (CONS (STRING-APPEND (KC-SPELL (KC-DECODE (CAR (CDR X)))) (QUOTE "::"))
+      (CONS (KRP-HIDDEN X OLD)
+        (CONS (KRP-NAMES X)
+          (CONS (KC-IMPORTS (KRP-NAMES X) (QUOTE NIL)) (QUOTE NIL)))))))
+
+(defthm KRP-DECLARATION
+  (EQUAL (ASSOC-EQUAL KEY (KC-PACKAGE X PS))
+         (IF (EQUAL KEY (CAR (CDR X)))
+             (KRP-RECORD X (ASSOC-EQUAL KEY PS))
+           (ASSOC-EQUAL KEY PS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRP-RESOLVE
+  (IMPLIES (KRP-VALID (KRP-NAMES X))
+           (EQUAL
+             (KC-GET KEY
+               (CAR (CDR (CDR (CDR (CDR (ASSOC-EQUAL (CAR (CDR X)) (KC-PACKAGE X PS))))))))
+             (KRP-IMPORTED KEY (KRP-NAMES X))))
+  KEYWORD::RULE-CLASSES NIL)

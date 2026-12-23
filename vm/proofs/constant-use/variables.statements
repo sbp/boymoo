@@ -1,0 +1,26 @@
+(in-package "ACL2")
+
+; Check the shape of the source variables and quotes without a
+; compiler context, operand map or register bound.
+(defun KCS-VARS (D M X)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH (KCS-VARS (CDR D) (QUOTE NIL) (CAR X))
+                      (KCS-VARS (CDR D) (QUOTE T) (CDR X))))
+        (IF (ATOM X)
+            (NOT (ACL2-NUMBERP X))
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (KCX-LEXICAL (KB-TEST X) (QUOTE NIL))
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH (KCS-VARS (CDR D) (QUOTE NIL) (KB-TEST X))
+                          (KLV-BOTH (KCS-VARS (CDR D) (QUOTE NIL) (KB-YES X))
+                                    (KCS-VARS (CDR D) (QUOTE NIL) (KB-NO X))))
+              (IF (KLN-SUGAR X)
+                  (KCS-VARS (CDR D) (QUOTE NIL) (KLN-EXPAND X))
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH (KCS-VARS (CDR D) (QUOTE T) (CDR X))
+                              (KCS-VARS (CDR D) (QUOTE NIL) (KB-YES (CAR X))))
+                  (KCS-VARS (CDR D) (QUOTE T) (CDR X))))))))
+    (QUOTE NIL)))

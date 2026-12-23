@@ -4,10 +4,11 @@
 #
 #   sh bootstrap/light-to-native.sh [-e ENTRY] [-o EXECUTABLE] FILE...
 #
-# The FILEs, joined in the order given with a line feed after each, are the
+# The FILEs, which bootstrap/join-books.sh joins in the order given, are the
 # program as one text, which is how light-to-core.core reads it (its header
 # defines ACL2 Light): the program's package.lsp, if it has one, and then
-# its books, each after the books it includes. ENTRY is the program's entry
+# its books, each after the books it includes. A book that includes another
+# which is not among them is refused. ENTRY is the program's entry
 # function, written as ACL2 Core writes a symbol, with its package and in
 # capitals: ACL2::MAIN unless it is given. The executable gives the entry
 # its standard input as one string and writes the entry's value, a string,
@@ -107,11 +108,8 @@ then
   mv "$work/light-to-core.native" "$light"
 fi
 
-if ! for file
-  do
-    cat "$file"
-    printf '\n'
-  done | "$light" > "$work/program.core"
+sh bootstrap/join-books.sh "$@" > "$work/text" || exit 1
+if ! "$light" < "$work/text" > "$work/program.core"
 then
   echo "light-to-native.sh: $light failed" >&2
   exit 1

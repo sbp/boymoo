@@ -1,0 +1,40 @@
+(in-package "ACL2")
+
+; B is a proposed frame width. Negative operands designate constants.
+(defun KFW-READ (I B)
+  (IF (< I (QUOTE 0)) (QUOTE T) (KD-LE (BINARY-+ (QUOTE 1) I) B)))
+
+(defun KFW-ENV (N B)
+  (IF (CONSP N)
+      (IF (KFW-READ (CDR (CAR N)) B) (KFW-ENV (CDR N) B) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KFW-BELOW
+  (IMPLIES
+   (KT-BELOW I H)
+   (KD-LE (BINARY-+ (QUOTE 1) (LEN I)) (LEN H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-ADDRESS
+  (IMPLIES
+   (IF (KT-ALLOWED V H) (KD-LE (LEN H) B) (QUOTE NIL))
+   (KFW-READ (KHA-ADDRESS V) B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-MAP
+  (IMPLIES
+   (IF (KT-PROTECTED H N) (KD-LE (LEN H) B) (QUOTE NIL))
+   (KFW-ENV (KHA-MAP N) B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-LEAF
+  (IMPLIES
+   (KFW-ENV N B)
+   (KFW-READ (KLR-LEAF X N) B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-BIND
+  (IMPLIES
+   (IF (KFW-ENV N B) (KY-READS SS B) (QUOTE NIL))
+   (KFW-ENV (KC-BIND PARAMS SS N) B))
+  KEYWORD::RULE-CLASSES NIL)

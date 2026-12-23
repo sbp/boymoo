@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+; Any graph containing the observed keys gives the direct result.
+; Entries for unexecuted calls cannot turn a refusal into a value.
+(defun KQA-ENOUGH (D S R P Q)
+  (IF (KQA-GRAPH Q P) (KQA-SUB (KQA-ANSWERS D S R P) Q) (QUOTE NIL)))
+
+(defthm KQA-ALL
+  (KQA-ENOUGH D S R P (KQA-ANSWERS D S R P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-SAME
+  (IMPLIES (KQA-ENOUGH D S R P Q)
+           (EQUAL (KRX-EVAL D S R Q) (KQA-EVAL D S R P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-DIRECT
+  (EQUAL (KRX-EVAL D S R (KQA-ANSWERS D S R P)) (KQA-EVAL D S R P))
+  KEYWORD::RULE-CLASSES NIL)

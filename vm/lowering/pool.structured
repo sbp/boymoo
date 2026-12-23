@@ -1,0 +1,305 @@
+(in-package "ACL2")
+
+(define kp-bound (i p) (< 0 (+ (len p) (- i))))
+(termination kp-get
+  :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kp-ok
+  :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kp-add
+  (implies (and (< 0 x) (< 0 y)) (< 0 (+ x y)))
+  :by positive)
+
+(lemma kp-bound-next
+  (implies (kp-bound i p) (kp-bound i (cons r p)))
+  (assume h (kp-bound i p))
+  (abbrev ?d (+ (len p) (- i)))
+  (have pos (< 0 ?d) :by (h kp-bound))
+  (have one (< 0 1) :by (calc (< 0 1) = (:eval) t))
+  (have sum (< 0 (+ 1 ?d)) :by (kp-add one pos))
+  (show (kp-bound i (cons r p))
+    :by (sum kp-bound len "consp-cons" cdr-cons associativity-of-+)))
+
+(lemma kp-below
+  (kp-bound (len p) (cons r p))
+  (abbrev ?g (kp-bound (len p) (cons r p)))
+  (show ?g :by (calc ?g
+      = (kp-bound len "consp-cons" cdr-cons associativity-of-+ inverse-of-+) (< 0 (+ 1 0))
+      = (:eval) t)))
+
+(termination kp-old
+  :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kp-old-bound
+  (implies (kp-old i p) (kp-bound i p))
+  (induct (len p)
+    (case (not (consp p))
+      (show (not (kp-old i p)) :by (calc (not (kp-old i p)) = (kp-old not) t)))
+    (case (consp p)
+      (assume h (kp-old i p)
+              ih (implies (kp-old i (cdr p)) (kp-bound i (cdr p))))
+      (cases
+        (case (equal i (len (cdr p)))
+          (assume e (equal i (len (cdr p))))
+          (have f (kp-bound (len (cdr p)) (cons (car p) (cdr p))) :by kp-below)
+          (show (kp-bound i p) :by (f e car-cdr-elim)))
+        (case (not (equal i (len (cdr p))))
+          (have t0 (kp-old i (cdr p)) :by (h kp-old))
+          (have b (kp-bound i (cdr p)) :by (ih t0))
+          (have x (kp-bound i (cons (car p) (cdr p))) :by (kp-bound-next b))
+          (show (kp-bound i p) :by (x car-cdr-elim)))))))
+
+(lemma kp-distinct
+  (implies (kp-bound i p) (not (equal i (len p))))
+  (assume same (equal i (len p)))
+  (show (not (kp-bound i p))
+    :by (calc (not (kp-bound i p))
+              = (kp-bound same inverse-of-+) (not (< 0 0))
+              = (:eval) t)))
+
+(lemma kp-miss
+  (implies (kp-old i p) (not (equal i (len p))))
+  (assume h (kp-old i p))
+  (have b (kp-bound i p) :by (kp-old-bound h))
+  (show (not (equal i (len p))) :by (kp-distinct b)))
+
+(lemma kp-new
+  (kp-old (len p) (cons r p))
+  :by (calc (kp-old (len p) (cons r p))
+            = (kp-old "consp-cons" cdr-cons "equal-same") t))
+
+(lemma kp-older
+  (implies (kp-old i p) (kp-old i (cons r p)))
+  (assume h (kp-old i p))
+  (show (kp-old i (cons r p)) :by (kp-old h kp-miss "consp-cons" cdr-cons)))
+
+(lemma kp-keep
+  (implies (kp-old i p)
+           (equal (kp-get i (cons r p)) (kp-get i p)))
+  (assume h (kp-old i p))
+  (show (equal (kp-get i (cons r p)) (kp-get i p))
+    :by (kp-get "consp-cons" cdr-cons kp-miss h)))
+
+(lemma kp-fresh
+  (equal (kp-get (len p) (cons r p)) (kp-value r p))
+  (abbrev ?g (equal (kp-get (len p) (cons r p)) (kp-value r p)))
+  (cases
+    (case (car r)
+      (show ?g :by (kp-get kp-value "consp-cons" car-cons cdr-cons "equal-same")))
+    (case (not (car r))
+      (show ?g :by (kp-get kp-value "consp-cons" car-cons cdr-cons "equal-same")))))
+
+(termination kp-search
+  :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kp-safe-grow
+  (implies (kp-safe r p) (kp-safe r (cons a p)))
+  (assume h (kp-safe r p))
+  (cases
+    (case (car r)
+      (have l (kp-old (cadr r) p) :by (h kp-safe))
+      (have m (kp-old (cddr r) p) :by (h kp-safe))
+      (have ll (kp-old (cadr r) (cons a p)) :by (kp-older l))
+      (have mm (kp-old (cddr r) (cons a p)) :by (kp-older m))
+      (show (kp-safe r (cons a p)) :by (mm kp-safe ll)))
+    (case (not (car r))
+      (show (kp-safe r (cons a p)) :by (calc (kp-safe r (cons a p)) = kp-safe t)))))
+
+(lemma kp-value-grow
+  (implies (kp-safe r p) (equal (kp-value r (cons a p)) (kp-value r p)))
+  (assume h (kp-safe r p))
+  (cases
+    (case (car r)
+      (have l (kp-old (cadr r) p) :by (h kp-safe))
+      (have m (kp-old (cddr r) p) :by (h kp-safe))
+      (show (equal (kp-value r (cons a p)) (kp-value r p))
+        :by (kp-value kp-keep l m)))
+    (case (not (car r))
+      (show (equal (kp-value r (cons a p)) (kp-value r p)) :by kp-value))))
+
+(lemma kp-entry-new
+  (implies (kp-safe r p) (kp-entry r (cons r p) (cons r p)))
+  (assume h (kp-safe r p))
+  (abbrev ?q (cons r p) ?i (len (cdr ?q)))
+  (have old (kp-old ?i ?q) :by (kp-new cdr-cons))
+  (have val (equal (kp-get ?i ?q) (kp-value r ?q))
+    :by (cdr-cons kp-fresh kp-value-grow h))
+  (show (kp-entry r ?q ?q)
+    :by (calc (kp-entry r ?q ?q) = (kp-entry old kp-safe-grow h val "equal-same") t)))
+
+(lemma kp-entry-grow
+  (implies (kp-entry r q p) (kp-entry r q (cons a p)))
+  (assume h (kp-entry r q p))
+  (abbrev ?i (len (cdr q)))
+  (have o (kp-old ?i p) :by (h kp-entry))
+  (have ok (kp-safe r p) :by (h kp-entry))
+  (have v (equal (kp-get ?i p) (kp-value r p)) :by (h kp-entry))
+  (have up (kp-old ?i (cons a p)) :by (kp-older o))
+  (have s (kp-safe r (cons a p)) :by (kp-safe-grow ok))
+  (have eq (equal (kp-get ?i (cons a p)) (kp-value r (cons a p)))
+    :by (kp-keep o v kp-value-grow ok))
+  (show (kp-entry r q (cons a p))
+    :by (calc (kp-entry r q (cons a p)) = (kp-entry up s eq "equal-same") t)))
+
+(lemma kp-hit
+  (implies (and (kp-ok p) (consp (kp-search r p)))
+           (kp-entry r (kp-search r p) p))
+  (induct (len p)
+    (case (not (consp p))
+      (assume ok (kp-ok p))
+      (show (not (consp (kp-search r p)))
+        :by (calc (not (consp (kp-search r p))) = (kp-search not) t)))
+    (case (consp p)
+      (assume ok (kp-ok p)
+              h (consp (kp-search r p))
+              ih (implies (and (kp-ok (cdr p)) (consp (kp-search r (cdr p))))
+                          (kp-entry r (kp-search r (cdr p)) (cdr p))))
+      (abbrev ?q (kp-search r (cdr p)) ?p (cons (car p) (cdr p)))
+      (have t0 (kp-ok (cdr p)) :by (ok kp-ok))
+      (have s (kp-safe (car p) (cdr p)) :by (ok kp-ok))
+      (cases
+        (case (equal r (car p))
+          (assume eq (equal r (car p)))
+          (have new (kp-entry (car p) ?p ?p)
+            :by (kp-entry-new s))
+          (show (kp-entry r (kp-search r p) p)
+            :by (new car-cdr-elim eq kp-search)))
+        (case (not (equal r (car p)))
+          (have u (consp ?q) :by (h kp-search))
+          (have k (kp-entry r ?q (cdr p)) :by (ih t0 u))
+          (have n (kp-entry r ?q ?p)
+            :by (kp-entry-grow k))
+          (show (kp-entry r (kp-search r p) p)
+            :by (n kp-search car-cdr-elim)))))))
+
+(lemma kp-put-preserves
+  (implies (kp-old i p) (kp-preserves i p (cdr (kp-put r p))))
+  (assume h (kp-old i p))
+  (abbrev ?g (kp-preserves i p (cdr (kp-put r p))))
+  (cases
+    (case (consp (kp-search r p))
+      (show ?g :by (calc ?g = (kp-put cdr-cons kp-preserves h "equal-same") t)))
+    (case (not (consp (kp-search r p)))
+      (show ?g :by (calc ?g = (kp-put cdr-cons kp-preserves kp-older kp-keep h "equal-same") t)))))
+
+(lemma kp-put-correct
+  (implies (and (kp-ok p) (kp-safe r p))
+           (kp-result (kp-value r p) (kp-put r p)))
+  (assume ok (kp-ok p) s (kp-safe r p))
+  (abbrev ?q (kp-search r p) ?i (len (cdr ?q))
+          ?g (kp-result (kp-value r p) (kp-put r p)))
+  (cases
+    (case (consp ?q)
+      (have f (kp-entry r ?q p) :by (kp-hit ok))
+      (have o (kp-old ?i p) :by (f kp-entry))
+      (have v (equal (kp-get ?i p) (kp-value r p)) :by (f kp-entry))
+      (show ?g :by (calc ?g = (kp-put kp-result car-cons cdr-cons ok o v "equal-same") t)))
+    (case (not (consp ?q))
+      (have q (kp-ok (cons r p)) :by (kp-ok "consp-cons" car-cons cdr-cons s ok))
+      (show ?g :by (calc ?g = (kp-put kp-result car-cons cdr-cons q kp-new kp-fresh "equal-same") t)))))
+
+(termination kp-encode
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+
+(lemma kp-compose
+  (implies (and (kp-preserves i p q) (kp-preserves i q s))
+           (kp-preserves i p s))
+  (assume a (kp-preserves i p q) b (kp-preserves i q s))
+  (have old (kp-old i s) :by (b kp-preserves))
+  (have l (equal (kp-get i q) (kp-get i p)) :by (a kp-preserves))
+  (have r (equal (kp-get i s) (kp-get i q)) :by (b kp-preserves))
+  (show (kp-preserves i p s)
+    :by (calc (kp-preserves i p s) = (kp-preserves old l r "equal-same") t)))
+
+; ID and IA name the induction hypotheses for the cdr and car.
+; The abbreviation ?D pairs the cdr index with its pool. The car
+; starts from that pool, returning the pair ?A.
+(proof kp-encode-preserves
+  (induct (kp-encode x p)
+    (case (not (consp x))
+      (assume h (kp-old i p))
+      (show (kp-preserves i p (cdr (kp-encode x p)))
+        :by ((:instance kp-put-preserves (r (cons nil x))) h kp-encode)))
+    (case (consp x)
+      (assume h (kp-old i p)
+              ia (implies (kp-old i (cdr (kp-encode (cdr x) p)))
+                            (kp-preserves i (cdr (kp-encode (cdr x) p)) (cdr (kp-encode (car x) (cdr (kp-encode (cdr x) p))))))
+              id (implies (kp-old i p)
+                             (kp-preserves i p (cdr (kp-encode (cdr x) p)))))
+      (abbrev ?d (kp-encode (cdr x) p)
+              ?a (kp-encode (car x) (cdr ?d)))
+      (have d (kp-preserves i p (cdr ?d)) :by (id h))
+      (have od (kp-old i (cdr ?d)) :by (d kp-preserves))
+      (have a (kp-preserves i (cdr ?d) (cdr ?a)) :by (ia od))
+      (have oa (kp-old i (cdr ?a)) :by (a kp-preserves))
+      (have sub (kp-preserves i p (cdr ?a)) :by ((:instance kp-compose (q (cdr ?d))) d a))
+      (have put (kp-preserves i (cdr ?a)
+                      (cdr (kp-put (cons t (cons (car ?a) (car ?d))) (cdr ?a))))
+        :by (kp-put-preserves oa))
+      (have up (kp-preserves i (cdr ?a) (cdr (kp-link ?a ?d))) :by (put kp-link))
+      (have full (kp-preserves i p (cdr (kp-link ?a ?d)))
+        :by ((:instance kp-compose (q (cdr ?a))) sub up))
+      (show (kp-preserves i p (cdr (kp-encode x p))) :by (full kp-encode)))))
+
+(proof kp-binary-correct
+  (assume k tag ok (kp-ok p) l (kp-old i p) r (kp-old j p))
+  (abbrev ?row (cons tag (cons i j)))
+  (have s (kp-safe ?row p) :by (r l kp-safe car-cons cdr-cons))
+  (have res (kp-result (kp-value ?row p) (kp-put ?row p))
+    :by (kp-put-correct ok s))
+  (show (kp-result (kp-build tag (kp-get i p) (kp-get j p)) (kp-put ?row p))
+    :by (res kp-value k car-cons cdr-cons)))
+
+(lemma kp-link-correct
+  (implies (and (kp-result x a)
+                (kp-result y d)
+                (kp-preserves (car d) (cdr d) (cdr a)))
+           (kp-result (cons x y) (kp-link a d)))
+  (assume a0 (kp-result x a)
+          d0 (kp-result y d)
+          k (kp-preserves (car d) (cdr d) (cdr a)))
+  (abbrev ?i (car a) ?j (car d) ?p (cdr a) ?r (cons t (cons ?i ?j)))
+  (have ok (kp-ok ?p) :by (a0 kp-result))
+  (have l (kp-old ?i ?p) :by (a0 kp-result))
+  (have r (kp-old ?j ?p) :by (k kp-preserves))
+  (have vx (equal (kp-get ?i ?p) x) :by (a0 kp-result))
+  (have vy (equal (kp-get ?j (cdr d)) y) :by (d0 kp-result))
+  (have eq (equal (kp-get ?j ?p) (kp-get ?j (cdr d))) :by (k kp-preserves))
+  (have tag t :by (calc t = (:eval) t))
+  (have row (kp-result (kp-build t (kp-get ?i ?p) (kp-get ?j ?p)) (kp-put ?r ?p))
+    :by (kp-binary-correct tag ok l r))
+  (show (kp-result (cons x y) (kp-link a d)) :by (row kp-build vx eq vy kp-link)))
+
+(proof kp-encode-correct
+  (induct (kp-encode x p)
+    (case (not (consp x))
+      (assume ok (kp-ok p))
+      (abbrev ?r (cons nil x))
+      (have s (kp-safe ?r p) :by (calc (kp-safe ?r p) = (kp-safe car-cons) t))
+      (have g (kp-result (kp-value ?r p) (kp-put ?r p))
+        :by (kp-put-correct ok s))
+      (show (kp-result x (kp-encode x p))
+        :by (g kp-encode kp-value car-cons cdr-cons)))
+    (case (consp x)
+      (assume ok (kp-ok p)
+              ia (implies (kp-ok (cdr (kp-encode (cdr x) p)))
+                            (kp-result (car x)
+                              (kp-encode (car x) (cdr (kp-encode (cdr x) p)))))
+              id (implies (kp-ok p) (kp-result (cdr x) (kp-encode (cdr x) p))))
+      (abbrev ?d (kp-encode (cdr x) p)
+              ?a (kp-encode (car x) (cdr ?d)))
+      (have d (kp-result (cdr x) ?d) :by (id ok))
+      (have ok1 (kp-ok (cdr ?d)) :by (d kp-result))
+      (have old (kp-old (car ?d) (cdr ?d)) :by (d kp-result))
+      (have a (kp-result (car x) ?a) :by (ia ok1))
+      (have k (kp-preserves (car ?d) (cdr ?d) (cdr ?a))
+        :by (kp-encode-preserves old))
+      (have link (kp-result (cons (car x) (cdr x)) (kp-link ?a ?d))
+        :by (kp-link-correct a d k))
+      (show (kp-result x (kp-encode x p))
+        :by (link car-cdr-elim kp-encode)))))

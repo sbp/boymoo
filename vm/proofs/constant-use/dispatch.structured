@@ -1,0 +1,54 @@
+(in-package "ACL2")
+
+(lemma kcs-nil-key
+  (equal (klr-leaf -1 (kcp-keys s)) -1)
+  (induct (len s)
+    (case (not (consp s))
+      (show (equal (klr-leaf -1 (kcp-keys s)) -1) :by (klr-leaf kcp-keys ks-find)))
+    (case (consp s)
+      (assume ih (equal (klr-leaf -1 (kcp-keys (cdr s))) -1))
+      (abbrev ?i (kcv-slot (len (cdr s))) ?b (kcp-keys s) ?r (kcp-keys (cdr s)))
+      (cases
+        (case (equal -1 (kcv-slot (len (cdr s))))
+          (assume hit (equal -1 ?i))
+          (have eq (equal ?i -1) :by hit)
+          (have val (equal (ks-find -1 ?b) -1) :by (:open :then kcp-first eq "equal-same"))
+          (show (equal (klr-leaf -1 ?b) -1) :by (klr-leaf val)))
+        (case (not (equal -1 (kcv-slot (len (cdr s)))))
+          (have eq (equal (ks-find -1 ?b) (ks-find -1 ?r)) :by kcp-first)
+          (calc (klr-leaf -1 ?b)
+                = (:open klr-leaf :then eq) (klr-leaf -1 ?r)
+                = ih -1))))))
+
+(proof kcs-nil
+  (assume env (kcp-env n s))
+  (have num (acl2-numberp -1) :by (calc (acl2-numberp -1) = (:eval) t))
+  (have eq (equal (ks-find -1 n) (ks-find -1 (kcp-keys s))) :by (kcp-env-keys env num))
+  (calc (klr-leaf -1 n)
+        = (:open klr-leaf :then eq) (klr-leaf -1 (kcp-keys s))
+        = kcs-nil-key -1))
+
+(lemma kcs-primitive
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (klx-ready op a n) (klx-ready op a nil)))
+  (assume addr (equal (klr-leaf -1 n) -1))
+  (have empty (equal (klr-leaf -1 nil) -1) :by (:eval))
+  (show (equal (klx-ready op a n) (klx-ready op a nil))
+        :by (:open klx-ready :then addr empty)))
+
+(lemma kcs-target
+  (implies (equal (klr-leaf -1 n) -1)
+           (equal (kln-legal f a w c n) (kln-legal f a w c nil)))
+  (assume addr (equal (klr-leaf -1 n) -1))
+  (have eq (equal (klx-ready (kc-op f) a n) (klx-ready (kc-op f) a nil))
+        :by (kcs-primitive addr))
+  (show (equal (kln-legal f a w c n) (kln-legal f a w c nil))
+        :by (:open kln-legal :then eq)))
+
+(proof kcs-call
+  (assume env (kcp-env n s) ok (klv-legal x w p nil))
+  (have addr (equal (klr-leaf -1 n) -1) :by ((:instance kcs-nil (s s)) env))
+  (have eq (equal (klv-legal x w p n) (klv-legal x w p nil))
+        :by (:open klv-legal :then kcs-target addr))
+  (show (klv-legal x w p n)
+        :by ((:instance ksd-equal-true (x (klv-legal x w p n)) (y (klv-legal x w p nil))) eq ok)))

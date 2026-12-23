@@ -1,0 +1,45 @@
+(in-package "ACL2")
+
+; Every new charge in a reversal history is nonnegative. The rows
+; between two allocating instructions have no fresh records.
+(defthm KRW-ROW
+  (IMPLIES
+   (KAS-UP (QUOTE 0) (KX-TOTAL FRESH))
+   (EQUAL (KAS-WIDTHS (CONS (KG-ROW STACK FRESH ROOTS) ROWS))
+          (KAS-WIDTHS ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRW-WAIT
+  (EQUAL (KAS-WIDTHS (KG-WAIT CODE ROWS)) (KAS-WIDTHS ROWS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRW-BLOCK
+  (IMPLIES
+   (KAS-UP (QUOTE 0) (KX-TOTAL (CONS OBJ (QUOTE NIL))))
+   (EQUAL (KAS-WIDTHS (KG-BLOCK CODE OBJ R ROWS))
+          (KAS-WIDTHS ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRW-LOOP
+  (KAS-WIDTHS (KG-LOOP FULL X A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRW-WIDTHS
+  (KAS-WIDTHS (KK-HISTORY S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; EXTRAS may request any further samples in addition to those at a
+; collection, a stack decrease or the last instruction.
+(defun KRW-REPORT (S P LAYOUTS OPTIONS EXTRAS)
+  (CONS (CAR (KF-PROGRAM S))
+        (CONS (KRO-TICKS S)
+              (KAS-PEAK LAYOUTS
+                        (KV-ADAPT (KV-HISTORY P (KK-HISTORY S)) OPTIONS
+                                  (KV-STATE P (KG-INITIAL)))
+                        (KAC-START (KV-STATE P (KG-INITIAL)))
+                        EXTRAS))))
+
+(defthm KRW-EXACT
+  (EQUAL (KRW-REPORT S P LAYOUTS OPTIONS EXTRAS)
+         (KRO-REPORT S P LAYOUTS OPTIONS))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,1044 @@
+(in-package "ACL2")
+
+(termination ke-run :measure (acl2-count f)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination ke-value :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination ke-look :measure (acl2-count m)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ke-valid :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination ke-plan :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination ke-path :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+
+; Separate one guarded comparison from the recursive calls.
+(lemma ke-open
+  (implies (consp f)
+           (equal (ke-run f x y todo) (ke-step (cdr f) x y todo)))
+  (assume s (consp f))
+  (show (equal (ke-run f x y todo) (ke-step (cdr f) x y todo))
+    :by ((:instance ke-run (f f) (x x) (y y) (todo todo))
+         s ke-step ke-hit ke-test ke-resume ke-push)))
+
+(lemma ke-next
+  (equal (ke-run (cons a f) x y todo) (ke-step f x y todo))
+  :by (ke-open "consp-cons" cdr-cons))
+
+(lemma ke-known-value
+  (implies (ke-valid d x m) (ke-known d x m))
+  (assume valid (ke-valid d x m))
+  (cases
+    (case (consp d) (show (ke-known d x m) :by (valid ke-valid)))
+    (case (not (consp d)) (show (ke-known d x m) :by (valid ke-valid)))))
+
+(lemma ke-identity
+  (implies (and (ke-known d x m) (ke-known e y m) (ke-hit x y))
+           (equal (ke-value d x) (ke-value e y)))
+  (assume left (ke-known d x m) right (ke-known e y m) same (ke-hit x y))
+  (have a (consp x) :by (ke-hit same))
+  (have b (consp y) :by (ke-hit same))
+  (have i (< 0 (car x)) :by (ke-hit same))
+  (have eq (equal (car x) (car y)) :by (ke-hit same))
+  (have j (< 0 (car y)) :by (i eq))
+  (have owner (equal (ke-value e y) (ke-look (car y) m)) :by (ke-known right b j))
+  (calc (ke-value d x)
+        = (ke-known left a i) (ke-look (car x) m)
+        = eq (ke-look (car y) m)
+        = owner (ke-value e y)))
+
+(lemma ke-ne
+  (implies (not (equal x y)) (equal (equal x y) nil))
+  (assume neq (not (equal x y)))
+  (show (equal (equal x y) nil) :by (:prop neq (:instance "equal-different" (x x) (y y)))))
+
+(lemma ke-atom-test
+  (implies (and (ke-ok x) (ke-ok y))
+           (equal (ke-test x y) (equal (ke-atom x) (ke-atom y))))
+  (assume left (ke-ok x) right (ke-ok y))
+  (abbrev ?g (equal (ke-test x y) (equal (ke-atom x) (ke-atom y))))
+  (cases
+    (case (kd-symbolp x)
+      (cases
+        (case (kd-symbolp y)
+          (calc (ke-test x y)
+                = ((:instance ke-test (x x) (y y)))
+                (if (equal (kd-home x) (kd-home y))
+                    (equal (kd-raw (kd-name x)) (kd-raw (kd-name y))) nil)
+                = cons-equal (equal (cons (kd-home x) (kd-raw (kd-name x)))
+                                    (cons (kd-home y) (kd-raw (kd-name y))))
+                = (ke-atom (:instance cons-equal (x1 's) (x2 's))) (equal (ke-atom x) (ke-atom y))))
+        (case (not (kd-symbolp y)) (show ?g :by (ke-test ke-atom cons-equal)))))
+    (case (not (kd-symbolp x))
+      (cases
+        (case (not (kd-symbolp y)) (show ?g :by (ke-test ke-atom cons-equal)))
+        (case (kd-symbolp y)
+          (have no (not (ke-tag (kd-raw x))) :by (left ke-ok))
+          (have yes (ke-tag (kd-raw y)) :by (right ke-ok))
+          (cases
+            (case (equal (kd-raw x) (kd-raw y))
+              (assume same (equal (kd-raw x) (kd-raw y)))
+              (have contra (ke-tag (kd-raw x)) :by (yes same))
+              (show ?g :by (:prop contra no)))
+            (case (not (equal (kd-raw x) (kd-raw y)))
+              (assume neq (not (equal (kd-raw x) (kd-raw y))))
+              (have false (equal (equal (kd-raw x) (kd-raw y)) nil) :by (ke-ne neq))
+              (show ?g :by (ke-test ke-atom cons-equal false)))))))))
+
+(lemma ke-mixed
+  (implies (consp d) (not (equal (ke-value d x) (ke-atom y))))
+  (assume pair (consp d))
+  (abbrev ?g (not (equal (ke-value d x) (ke-atom y))))
+  (cases
+    (case (kd-symbolp y) (show ?g :by (calc ?g = (ke-value ke-atom cons-equal not) t)))
+    (case (not (kd-symbolp y)) (show ?g :by (calc ?g = (ke-value ke-atom cons-equal not) t)))))
+
+(lemma ke-reverse
+  (implies (not (equal x y)) (not (equal y x)))
+  (assume neq (not (equal x y)))
+  (cases
+    (case (equal y x)
+      (assume same (equal y x))
+      (have contra (equal x y) :by same)
+      (show (not (equal y x)) :by (:prop contra neq)))
+    (case (not (equal y x)) (show (not (equal y x))))))
+
+(lemma ke-hit-plan
+  (implies (ke-hit x y) (equal (ke-plan d x y f) (cons nil f)))
+  (assume hit (ke-hit x y))
+  (cases
+    (case (consp d) (show (equal (ke-plan d x y f) (cons nil f)) :by (ke-plan hit)))
+    (case (not (consp d)) (show (equal (ke-plan d x y f) (cons nil f)) :by ke-plan))))
+
+(lemma ke-short
+  (implies (and (ke-valid d x m) (ke-valid e y m) (ke-hit x y))
+           (equal (ke-run (ke-plan d x y f) x y todo)
+                  (if (equal (ke-value d x) (ke-value e y))
+                      (ke-resume f todo) nil)))
+  (assume a (ke-valid d x m) b (ke-valid e y m) hit (ke-hit x y))
+  (have l (ke-known d x m) :by (ke-known-value a))
+  (have r (ke-known e y m) :by (ke-known-value b))
+  (have eq (equal (ke-value d x) (ke-value e y)) :by (ke-identity l r hit))
+  (calc (ke-run (ke-plan d x y f) x y todo)
+        = (ke-hit-plan hit) (ke-run (cons nil f) x y todo)
+        = ke-next (ke-step f x y todo)
+        = (ke-step hit) (ke-resume f todo)
+        = eq (if (equal (ke-value d x) (ke-value e y))
+                 (ke-resume f todo) nil)))
+
+(lemma ke-base
+  (implies (and (ke-valid d x m) (ke-valid e y m) (not (consp d)))
+           (equal (ke-run (ke-plan d x y f) x y todo)
+                  (if (equal (ke-value d x) (ke-value e y))
+                      (ke-resume f todo) nil)))
+  (assume a (ke-valid d x m) b (ke-valid e y m) leaf (not (consp d)))
+  (abbrev ?g (equal (ke-run (ke-plan d x y f) x y todo)
+                    (if (equal (ke-value d x) (ke-value e y))
+                        (ke-resume f todo) nil)))
+  (have atom (not (kd-pairp x)) :by (a ke-valid leaf))
+  (have u (ke-ok x) :by (a ke-valid leaf))
+  (have open (equal (ke-run (ke-plan d x y f) x y todo) (ke-step f x y todo))
+    :by (calc (ke-run (ke-plan d x y f) x y todo)
+              = ke-plan (ke-run (cons nil f) x y todo)
+              = ke-next (ke-step f x y todo)))
+  (cases
+    (case (ke-hit x y) (show ?g :by (ke-short a b)))
+    (case (not (ke-hit x y))
+      (abbrev ?g2 (if (equal (ke-value d x) (ke-value e y)) (ke-resume f todo) nil))
+      (cases
+        (case (consp e)
+          (have pair (kd-pairp y) :by (b ke-valid))
+          (have diff (not (equal (ke-value e y) (ke-atom x))) :by ke-mixed)
+          (have flipped (not (equal (ke-atom x) (ke-value e y))) :by (ke-reverse diff))
+          (have mismatch (not (equal (ke-value d x) (ke-value e y)))
+            :by (leaf ke-value flipped))
+          (calc (ke-run (ke-plan d x y f) x y todo)
+                = open (ke-step f x y todo)
+                = (ke-step atom pair) nil
+                = (sp-if-false mismatch) ?g2))
+        (case (not (consp e))
+          (have other (not (kd-pairp y)) :by (b ke-valid))
+          (have v (ke-ok y) :by (b ke-valid))
+          (have same (equal (ke-test x y) (equal (ke-atom x) (ke-atom y))) :by (ke-atom-test u v))
+          (calc (ke-run (ke-plan d x y f) x y todo)
+                = open (ke-step f x y todo)
+                = (ke-step atom other) (if (ke-test x y) (ke-resume f todo) nil)
+                = (same ke-value) ?g2))))))
+
+(lemma ke-both
+  (equal (if a (if b z nil) nil) (if (if a b nil) z nil))
+  (abbrev ?g (equal (if a (if b z nil) nil) (if (if a b nil) z nil)))
+  (cases
+    (case a (show ?g :by sp-if-true))
+    (case (not a) (show ?g :by sp-if-false))))
+
+(lemma ke-pair-same
+  (implies (and (consp d) (consp e))
+           (equal (equal (ke-value d x) (ke-value e y))
+                  (if (equal (ke-value (car d) (cadr x)) (ke-value (car e) (cadr y)))
+                      (equal (ke-value (cdr d) (cddr x)) (ke-value (cdr e) (cddr y)))
+                    nil)))
+  (assume a (consp d) b (consp e))
+  (abbrev ?u (ke-value (car d) (cadr x)) ?v (ke-value (car e) (cadr y))
+          ?r (ke-value (cdr d) (cddr x)) ?s (ke-value (cdr e) (cddr y)))
+  (calc (equal (ke-value d x) (ke-value e y))
+        = (ke-value (:instance cons-equal (x1 'p) (x2 'p)) a b)
+        (equal (cons ?u ?r) (cons ?v ?s))
+        = cons-equal (if (equal ?u ?v) (equal ?r ?s) nil)))
+
+(lemma ke-if-cons
+  (equal (if (cons x y) u v) u)
+  (cases
+    (case (equal (cons x y) nil)
+      (assume same (equal (cons x y) nil))
+      (have pos (consp (cons x y)) :by "consp-cons")
+      (have neg (not (consp (cons x y)))
+        :by (calc (not (consp (cons x y))) = same (not (consp nil)) = (:eval) t))
+      (show (equal (if (cons x y) u v) u) :by (:prop pos neg)))
+    (case (not (equal (cons x y) nil))
+      (assume diff (not (equal (cons x y) nil)))
+      (show (equal (if (cons x y) u v) u)
+        :by (:prop diff (:instance "if-non-nil" (x (cons x y)) (y u) (z v)))))))
+
+(lemma ke-right
+  (equal (ke-resume f (ke-push x y todo)) (ke-run f (cddr x) (cddr y) todo))
+  (abbrev ?a (cddr x) ?b (cddr y) ?p (cons (cons ?a ?b) todo))
+  (calc (ke-resume f (ke-push x y todo))
+        = ke-push (ke-resume f ?p)
+        = ke-resume (if ?p (ke-run f (caar ?p) (cdar ?p) (cdr ?p)) t)
+        = ke-if-cons (ke-run f (caar ?p) (cdar ?p) (cdr ?p))
+        = (car-cons cdr-cons) (ke-run f ?a ?b todo)))
+
+; The plan leaves the suffix F for pending comparisons on success.
+; Failure discards all pending work. The induction simulates both
+; the left descent and the right comparison saved on the stack.
+(lemma ke-flow
+  (implies (and (ke-valid d x m) (ke-valid e y m))
+           (equal (ke-run (ke-plan d x y f) x y todo)
+                  (if (equal (ke-value d x) (ke-value e y)) (ke-resume f todo) nil)))
+  (induct (ke-path d e x y f todo)
+    (case (not (consp d))
+      (assume a (ke-valid d x m) b (ke-valid e y m))
+      (show (equal (ke-run (ke-plan d x y f) x y todo)
+                   (if (equal (ke-value d x) (ke-value e y)) (ke-resume f todo) nil))
+        :by ((:instance ke-base (m m)) a b)))
+    (case (consp d)
+      (assume
+        left (implies
+              (and (ke-valid (car d) (cadr x) m) (ke-valid (car e) (cadr y) m))
+              (equal (ke-run (ke-plan (car d) (cadr x) (cadr y)
+                                      (ke-plan (cdr d) (cddr x) (cddr y) f))
+                             (cadr x) (cadr y) (ke-push x y todo))
+                     (if (equal (ke-value (car d) (cadr x)) (ke-value (car e) (cadr y)))
+                         (ke-resume (ke-plan (cdr d) (cddr x) (cddr y) f) (ke-push x y todo))
+                       nil)))
+        right (implies
+               (and (ke-valid (cdr d) (cddr x) m) (ke-valid (cdr e) (cddr y) m))
+               (equal (ke-run (ke-plan (cdr d) (cddr x) (cddr y) f) (cddr x) (cddr y) todo)
+                      (if (equal (ke-value (cdr d) (cddr x)) (ke-value (cdr e) (cddr y)))
+                          (ke-resume f todo) nil)))
+        a (ke-valid d x m) b (ke-valid e y m))
+      (abbrev ?z (ke-resume f todo)
+              ?r (ke-plan (cdr d) (cddr x) (cddr y) f)
+              ?l (ke-plan (car d) (cadr x) (cadr y) ?r)
+              ?p (ke-push x y todo)
+              ?start (ke-run (ke-plan d x y f) x y todo)
+              ?end (if (equal (ke-value d x) (ke-value e y)) ?z nil))
+      (have xpair (kd-pairp x) :by (a ke-valid))
+      (cases
+        (case (ke-hit x y) (show (equal ?start ?end) :by ((:instance ke-short (m m)) a b)))
+        (case (not (ke-hit x y))
+          (have step (equal ?start (ke-step ?l x y todo))
+            :by (calc ?start = ke-plan (ke-run (cons nil ?l) x y todo)
+                      = ke-next (ke-step ?l x y todo)))
+          (cases
+            (case (not (consp e))
+              (have atom (not (kd-pairp y)) :by (b ke-valid))
+              (have diff (not (equal (ke-value d x) (ke-atom y))) :by ke-mixed)
+              (have neq (not (equal (ke-value d x) (ke-value e y))) :by (ke-value diff))
+              (calc ?start = step (ke-step ?l x y todo)
+                    = (ke-step xpair atom) nil = (sp-if-false neq) ?end))
+            (case (consp e)
+              (have ypair (kd-pairp y) :by (b ke-valid))
+              (have ax (ke-valid (car d) (cadr x) m) :by (a ke-valid))
+              (have ay (ke-valid (car e) (cadr y) m) :by (b ke-valid))
+              (have dx (ke-valid (cdr d) (cddr x) m) :by (a ke-valid))
+              (have dy (ke-valid (cdr e) (cddr y) m) :by (b ke-valid))
+              (abbrev ?a (equal (ke-value (car d) (cadr x)) (ke-value (car e) (cadr y)))
+                      ?b (equal (ke-value (cdr d) (cddr x)) (ke-value (cdr e) (cddr y))))
+              (calc ?start
+                    = step (ke-step ?l x y todo)
+                    = (ke-step xpair ypair) (ke-run ?l (cadr x) (cadr y) ?p)
+                    = (left ax ay) (if ?a (ke-resume ?r ?p) nil)
+                    = ke-right (if ?a (ke-run ?r (cddr x) (cddr y) todo) nil)
+                    = (right dx dy) (if ?a (if ?b ?z nil) nil)
+                    = ke-both (if (if ?a ?b nil) ?z nil)
+                    = ke-pair-same ?end))))))))
+
+(lemma ke-boolean
+  (equal (if (equal a b) t nil) (equal a b))
+  (abbrev ?g (equal (if (equal a b) t nil) (equal a b)))
+  (cases
+    (case (equal a b)
+      (assume same (equal a b))
+      (show ?g :by (same "equal-same")))
+    (case (not (equal a b)) (show ?g :by ke-ne))))
+
+(proof ke-equal
+  (assume a (ke-valid d x m) b (ke-valid e y m))
+  (abbrev ?v (equal (ke-value d x) (ke-value e y)))
+  (calc (ke-run (ke-plan d x y nil) x y nil)
+        = (ke-flow a b) (if ?v (ke-resume nil nil) nil)
+        = ke-resume (if ?v t nil)
+        = ke-boolean ?v))
+
+(lemma ke-unwrapped
+  (implies (not (consp x)) (equal (kd-raw x) x))
+  (assume atom (not (consp x)))
+  (show (equal (kd-raw x) x) :by (kd-raw atom)))
+
+(lemma ke-plain-shape
+  (implies (and (not (consp x)) (ke-valid d x m)) (not (consp d)))
+  (assume atom (not (consp x)) valid (ke-valid d x m))
+  (have no (not (kd-pairp x))
+    :by (calc (not (kd-pairp x))
+              = (kd-pairp completion-of-cdr atom) (not nil)
+              = (:eval) t))
+  (cases
+    (case (consp d)
+      (have yes (kd-pairp x) :by (ke-valid valid))
+      (show (not (consp d)) :by (:prop no yes)))
+    (case (not (consp d)) (show (not (consp d))))))
+
+(lemma ke-decoded
+  (implies (and (not (consp x)) (ke-ok x)) (equal (ke-plain (ke-atom x)) x))
+  (assume atom (not (consp x)) ok (ke-ok x))
+  (abbrev ?g (equal (ke-plain (ke-atom x)) x))
+  (cases
+    (case (not (kd-symbolp x))
+      (show ?g :by (ke-plain ke-atom car-cons cdr-cons ke-unwrapped atom)))
+    (case (kd-symbolp x)
+      (have tag (ke-tag x) :by (ke-ok ok ke-unwrapped atom))
+      (cases
+        (case (equal x nil)
+          (assume zero (equal x nil))
+          (calc (ke-plain (ke-atom x)) = zero (ke-plain (ke-atom nil)) = (:eval) nil = zero x))
+        (case (not (equal x nil))
+          (assume nz (not (equal x nil)))
+          (have win (equal (if x (equal x t) t) (equal x t))
+            :by (:prop nz (:instance "if-non-nil" (x x) (y (equal x t)) (z t))))
+          (have good (equal (ke-tag x) (equal x t))
+            :by (calc (ke-tag x) = (ke-tag atom) (if x (equal x t) t) = win (equal x t)))
+          (have one (equal x t) :by (tag good))
+          (calc (ke-plain (ke-atom x)) = one (ke-plain (ke-atom t)) = (:eval) t = one x))))))
+
+(lemma ke-injective
+  (implies (and (not (consp x)) (not (consp y)) (ke-ok x) (ke-ok y))
+           (equal (equal x y) (equal (ke-atom x) (ke-atom y))))
+  (assume a (not (consp x)) b (not (consp y)) u (ke-ok x) v (ke-ok y))
+  (abbrev ?g (equal (equal x y) (equal (ke-atom x) (ke-atom y))))
+  (cases
+    (case (equal x y)
+      (assume eq (equal x y))
+      (show ?g :by (eq "equal-same")))
+    (case (not (equal x y))
+      (assume diff (not (equal x y)))
+      (cases
+        (case (equal (ke-atom x) (ke-atom y))
+          (assume eq (equal (ke-atom x) (ke-atom y)))
+          (have same (equal x y)
+            :by (calc x = (ke-decoded a u) (ke-plain (ke-atom x))
+                        = eq (ke-plain (ke-atom y))
+                        = (ke-decoded b v) y))
+          (show ?g :by (:prop diff same)))
+        (case (not (equal (ke-atom x) (ke-atom y)))
+          (calc (equal x y) = ke-ne nil = ke-ne (equal (ke-atom x) (ke-atom y))))))))
+
+(proof ke-primitive
+  (assume a (ke-valid d x m) b (ke-valid e y m))
+  (abbrev ?g (equal (ke-compare d x y) (equal (ke-value d x) (ke-value e y))))
+  (have rec (equal (ke-run (ke-plan d x y nil) x y nil)
+                   (equal (ke-value d x) (ke-value e y))) :by (ke-equal a b))
+  (cases
+    (case (consp x) (show ?g :by (ke-compare rec)))
+    (case (not (consp x))
+      (cases
+        (case (consp y) (show ?g :by (ke-compare rec)))
+        (case (not (consp y))
+          (have l (not (consp d)) :by (ke-plain-shape a))
+          (have r (not (consp e)) :by (ke-plain-shape b))
+          (have u (ke-ok x) :by (l ke-valid a))
+          (have v (ke-ok y) :by (r ke-valid b))
+          (calc (ke-compare d x y) = ke-compare (equal x y)
+                = (ke-injective u v) (equal (ke-atom x) (ke-atom y))
+                = (ke-value l r) (equal (ke-value d x) (ke-value e y))))))))
+
+(termination ke-fresh :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+
+(lemma ke-stable
+  (implies (and (ke-known d x m) (not (equal (car x) i)))
+           (ke-known d x (cons (cons i v) m)))
+  (assume old (ke-known d x m) neq (not (equal (car x) i)))
+  (abbrev ?g (ke-known d x (cons (cons i v) m)))
+  (cases
+    (case (not (consp x)) (show ?g :by (calc ?g = ke-known t)))
+    (case (consp x)
+      (cases
+        (case (not (< 0 (car x))) (show ?g :by (calc ?g = ke-known t)))
+        (case (< 0 (car x))
+          (have before (equal (ke-value d x) (ke-look (car x) m)) :by (ke-known old))
+          (have diff (not (equal i (car x))) :by (ke-reverse neq))
+          (have stayed (equal (ke-look (car x) (cons (cons i v) m)) (ke-look (car x) m))
+            :by (ke-look "consp-cons" car-cons cdr-cons diff))
+          (show ?g :by (calc ?g = (ke-known stayed before) t)))))))
+
+(proof ke-keep
+  (induct (ke-value d x)
+    (case (not (consp d))
+      (assume old (ke-valid d x m) new (ke-fresh i d x))
+      (have neq (not (equal (car x) i)) :by (ke-fresh new))
+      (have yes (ke-known d x m) :by (old ke-known-value))
+      (have stable (ke-known d x (cons (cons i v) m)) :by (yes neq ke-stable))
+      (have atom (not (kd-pairp x)) :by (ke-valid old))
+      (have ok (ke-ok x) :by (ke-valid old))
+      (have eq (equal (ke-valid d x (cons (cons i v) m)) (ke-valid d x m))
+        :by (calc (ke-valid d x (cons (cons i v) m))
+                  = (ke-valid atom stable) (ke-ok x) = (ke-valid atom yes) (ke-valid d x m)))
+      (show (ke-valid d x (cons (cons i v) m)) :by (eq old)))
+    (case (consp d)
+      (assume one (implies (and (ke-valid (car d) (cadr x) m) (ke-fresh i (car d) (cadr x)))
+                           (ke-valid (car d) (cadr x) (cons (cons i v) m)))
+              two (implies (and (ke-valid (cdr d) (cddr x) m) (ke-fresh i (cdr d) (cddr x)))
+                           (ke-valid (cdr d) (cddr x) (cons (cons i v) m)))
+              old (ke-valid d x m) new (ke-fresh i d x))
+      (have neq (not (equal (car x) i)) :by (ke-fresh new))
+      (have yes (ke-known d x m) :by (old ke-known-value))
+      (have stable (ke-known d x (cons (cons i v) m)) :by (yes neq ke-stable))
+      (have pair (kd-pairp x) :by (ke-valid old))
+      (have a (ke-valid (car d) (cadr x) m) :by (ke-valid old))
+      (have b (ke-valid (cdr d) (cddr x) m) :by (ke-valid old))
+      (have u (ke-fresh i (car d) (cadr x)) :by (ke-fresh new))
+      (have v1 (ke-fresh i (cdr d) (cddr x)) :by (ke-fresh new))
+      (abbrev ?q (cons (cons i v) m))
+      (have l (ke-valid (car d) (cadr x) ?q) :by (one a u))
+      (have r (ke-valid (cdr d) (cddr x) ?q) :by (two b v1))
+      (have same (equal (ke-valid d x ?q) (ke-valid (cdr d) (cddr x) ?q))
+        :by (ke-valid stable pair l))
+      (show (ke-valid d x ?q) :by (same r)))))
+
+(proof ke-pair-value :by (ke-value ke-cons "consp-cons" car-cons cdr-cons))
+
+(lemma ke-pair-tag
+  (implies (not (equal x :symbol)) (kd-pairp (ke-cons n x y)))
+  (assume ok (not (equal x :symbol)))
+  (show (kd-pairp (ke-cons n x y))
+    :by (calc (kd-pairp (ke-cons n x y))
+              = (ke-cons kd-pairp "consp-cons" car-cons cdr-cons eq not ok) t)))
+
+(lemma ke-own
+  (implies (< 0 (+ n 16))
+           (ke-known (cons d e) (ke-cons n x y) (ke-add (+ n 16) d e x y m)))
+  (assume pos (< 0 (+ n 16)))
+  (abbrev ?i (+ n 16) ?q (ke-add ?i d e x y m)
+          ?z (ke-cons n x y) ?h (cons d e)
+          ?v (cons 'p (cons (ke-value d x) (ke-value e y))))
+  (have hit (equal (ke-look ?i ?q) ?v)
+    :by (ke-add ke-look "consp-cons" car-cons cdr-cons))
+  (have key (equal (car ?z) ?i) :by (ke-cons car-cons))
+  (have cell (consp (cons ?i (cons x y))) :by "consp-cons")
+  (have present (consp ?z) :by (ke-cons cell))
+  (show (ke-known ?h ?z ?q)
+    :by (calc (ke-known ?h ?z ?q)
+              = (ke-known present key pos) (equal (ke-value ?h ?z) (ke-look ?i ?q))
+              = (ke-pair-value hit) t)))
+
+(proof ke-allocate
+  (assume a (ke-valid d x m) b (ke-valid e y m)
+          guest (not (equal x :symbol)) pos (< 0 (+ n 16))
+          fx (ke-fresh (+ n 16) d x) fy (ke-fresh (+ n 16) e y))
+  (abbrev ?i (+ n 16) ?q (ke-add ?i d e x y m)
+          ?z (ke-cons n x y) ?h (cons d e)
+          ?v (cons 'p (cons (ke-value d x) (ke-value e y))))
+  (have tag (kd-pairp ?z) :by (ke-pair-tag guest))
+  (have own (ke-known ?h ?z ?q) :by (ke-own pos))
+  (have lv (ke-valid d x (cons (cons ?i ?v) m)) :by (ke-keep fx a))
+  (have rv (ke-valid e y (cons (cons ?i ?v) m)) :by (ke-keep fy b))
+  (have l (ke-valid d x ?q) :by (ke-add lv))
+  (have r (ke-valid e y ?q) :by (ke-add rv))
+  (have fst (equal (cadr ?z) x) :by (ke-cons car-cons cdr-cons))
+  (have snd (equal (cddr ?z) y) :by (ke-cons cdr-cons))
+  (have same (equal (ke-valid ?h ?z ?q) (ke-valid e y ?q))
+    :by (ke-valid own "consp-cons" tag car-cons cdr-cons fst snd l))
+  (show (ke-valid ?h ?z ?q) :by (same r)))
+
+(lemma ke-empty
+  (ke-valid nil nil m)
+  (have ok (ke-known nil nil m) :by (calc (ke-known nil nil m) = ke-known t))
+  (have bare (not (kd-pairp nil)) :by (calc (not (kd-pairp nil)) = (:eval) t))
+  (show (ke-valid nil nil m) :by (calc (ke-valid nil nil m) = (ke-valid ok bare) (ke-ok nil)
+                                        = (:eval) t)))
+
+(proof ke-first-valid
+  (assume good (ke-valid d x m))
+  (abbrev ?g (ke-valid (car d) (kd-first x) m))
+  (cases
+    (case (consp d)
+      (have yes (kd-pairp x) :by (ke-valid good))
+      (have first (ke-valid (car d) (cadr x) m) :by (ke-valid good))
+      (show ?g :by (kd-first yes first)))
+    (case (not (consp d))
+      (have no (not (kd-pairp x)) :by (ke-valid good))
+      (show ?g :by (kd-first no completion-of-car ke-empty)))))
+
+(proof ke-rest-valid
+  (assume good (ke-valid d x m))
+  (abbrev ?g (ke-valid (cdr d) (kd-rest x) m))
+  (cases
+    (case (consp d)
+      (have yes (kd-pairp x) :by (ke-valid good))
+      (have rest (ke-valid (cdr d) (cddr x) m) :by (ke-valid good))
+      (show ?g :by (kd-rest yes rest)))
+    (case (not (consp d))
+      (have no (not (kd-pairp x)) :by (ke-valid good))
+      (show ?g :by (kd-rest no completion-of-cdr ke-empty)))))
+
+(lemma ke-choose-atom
+  (equal (ke-choose (ke-atom x) first) (ke-atom nil))
+  (abbrev ?g (equal (ke-choose (ke-atom x) first) (ke-atom nil)))
+  (cases
+    (case (kd-symbolp x) (show ?g :by (ke-choose ke-atom car-cons)))
+    (case (not (kd-symbolp x)) (show ?g :by (ke-choose ke-atom car-cons)))))
+
+(proof ke-select
+  (assume good (ke-valid d x m))
+  (abbrev ?v (if first (ke-value (car d) (kd-first x))
+                 (ke-value (cdr d) (kd-rest x)))
+          ?g (equal ?v (ke-choose (ke-value d x) first)))
+  (cases
+    (case (not (consp d))
+      (have no (not (kd-pairp x)) :by (good ke-valid))
+      (calc ?v = (no completion-of-car completion-of-cdr kd-first kd-rest sp-if-same)
+            (ke-value nil nil)
+            = ke-value (ke-atom nil)
+            = ke-choose-atom (ke-choose (ke-atom x) first)
+            = ke-value (ke-choose (ke-value d x) first)))
+    (case (consp d)
+      (have pair (kd-pairp x) :by (good ke-valid))
+      (cases
+        (case first (show ?g :by (ke-choose ke-value kd-first pair car-cons cdr-cons)))
+        (case (not first) (show ?g :by (ke-choose ke-value kd-rest pair car-cons cdr-cons)))))))
+
+(lemma ke-wrap
+  (implies (and (not (kd-pairp (cons i x))) (ke-ok (cons i x)))
+           (ke-valid nil (cons i x) (ke-note i (cons i x) m)))
+  (abbrev ?z (cons i x) ?q (ke-note i ?z m))
+  (assume no (not (kd-pairp ?z)) ok (ke-ok ?z))
+  (have hit (equal (ke-look i ?q) (ke-value nil ?z))
+    :by (ke-note ke-look "consp-cons" car-cons cdr-cons ke-value))
+  (have own (ke-known nil ?z ?q)
+     :by (calc (ke-known nil ?z ?q)
+               = (ke-known "consp-cons" car-cons)
+               (if (< 0 i) (equal (ke-value nil ?z) (ke-look i ?q)) t)
+               = (hit "equal-same" sp-if-same) t))
+  (have same (equal (ke-valid nil ?z ?q) (ke-ok ?z))
+    :by (calc (ke-valid nil ?z ?q) = (ke-valid own no) (ke-ok ?z)))
+  (have win (if (ke-valid nil ?z ?q) t nil)
+    :by (calc (if (ke-valid nil ?z ?q) t nil) = same (if (ke-ok ?z) t nil) = ok t))
+  (show (ke-valid nil ?z ?q) :by (:prop win)))
+
+(lemma ke-non-tag
+  (implies (not (ke-tag x)) (not (consp x)))
+  (assume a (not (ke-tag x)))
+  (cases
+    (case (consp x)
+      (have b (ke-tag x) :by (calc (ke-tag x) = ke-tag t))
+      (show (not (consp x)) :by (:prop a b)))
+    (case (not (consp x)) (assume bare (not (consp x))) (show (not (consp x)) :by bare))))
+
+(lemma ke-different
+  (not (equal (cons x y) t))
+  (cases
+    (case (equal (cons x y) t)
+      (assume same (equal (cons x y) t))
+      (have pos (consp (cons x y)) :by "consp-cons")
+      (have neg (not (consp (cons x y)))
+        :by (calc (not (consp (cons x y))) = same (not (consp t)) = (:eval) t))
+      (show (not (equal (cons x y) t)) :by (:prop pos neg)))
+    (case (not (equal (cons x y) t))
+      (assume diff (not (equal (cons x y) t)))
+      (show (not (equal (cons x y) t)) :by diff))))
+
+(lemma ke-wrap-nz
+  (equal (not (cons i x)) nil)
+  (calc (not (cons i x)) = not (if (cons i x) nil t) = ke-if-cons nil))
+
+(lemma ke-wrap-other
+  (not (eq (cons i x) t))
+  (show (not (eq (cons i x) t))
+    :by (calc (not (eq (cons i x) t)) = eq (not (equal (cons i x) t))
+              = (ke-different not) t)))
+
+(lemma ke-wrap-symbolp
+  (equal (kd-symbolp (cons i x)) (eq (car x) :symbol))
+  (show (equal (kd-symbolp (cons i x)) (eq (car x) :symbol))
+     :by (calc (kd-symbolp (cons i x))
+               = (kd-symbolp cdr-cons ke-wrap-nz ke-wrap-other eq ke-different)
+               (equal (car x) :symbol)
+               = eq (eq (car x) :symbol))))
+
+(proof ke-box-value
+  (assume a (not (ke-tag x)))
+  (have bare (not (consp x)) :by (ke-non-tag a))
+  (have other (not (kd-symbolp (cons i x)))
+    :by (calc (not (kd-symbolp (cons i x)))
+              = ke-wrap-symbolp (not (eq (car x) :symbol))
+              = (bare completion-of-car) (not (eq nil :symbol))
+              = (:eval) t))
+  (calc (ke-value nil (cons i x))
+        = ke-value (ke-atom (cons i x))
+        = (ke-atom other) (cons 'a (kd-raw (cons i x)))
+        = (kd-raw "consp-cons" cdr-cons atom bare) (cons 'a x)))
+
+(proof ke-box
+  (assume a (not (ke-tag x)))
+  (have bare (not (consp x)) :by (ke-non-tag a))
+  (have other (not (kd-symbolp (cons i x)))
+    :by (calc (not (kd-symbolp (cons i x)))
+              = ke-wrap-symbolp (not (eq (car x) :symbol))
+              = (bare completion-of-car) (not (eq nil :symbol))
+              = (:eval) t))
+  (have ok (ke-ok (cons i x))
+    :by (calc (ke-ok (cons i x))
+              = (ke-ok other) (not (ke-tag (kd-raw (cons i x))))
+              = (kd-raw "consp-cons" cdr-cons atom bare) (not (ke-tag x))
+              = (a not) t))
+  (have no (not (kd-pairp (cons i x)))
+    :by (calc (not (kd-pairp (cons i x)))
+              = (kd-pairp cdr-cons bare) (not nil) = (:eval) t))
+  (show (ke-valid nil (cons i x) (ke-note i (cons i x) m)) :by (ke-wrap no ok)))
+
+(lemma ke-wrapper-value
+  (equal (ke-value nil (cons i (cons :symbol (cons h n))))
+         (cons 's (cons h (kd-raw n))))
+  (abbrev ?z (cons i (cons :symbol (cons h n))))
+  (have symbol (kd-symbolp ?z) :by (calc (kd-symbolp ?z)
+        = (ke-wrap-symbolp car-cons) (eq :symbol :symbol) = (:eval) t))
+  (have home (equal (kd-home ?z) h)
+    :by (kd-home ke-wrap-nz ke-wrap-other car-cons cdr-cons eq ke-different))
+  (have name (equal (kd-name ?z) n)
+    :by (kd-name ke-wrap-nz ke-wrap-other car-cons cdr-cons eq ke-different))
+  (calc (ke-value nil ?z)
+        = ke-value (ke-atom ?z)
+        = (ke-atom symbol) (cons 's (cons (kd-home ?z) (kd-raw (kd-name ?z))))
+        = (home name) (cons 's (cons h (kd-raw n)))))
+
+(lemma ke-wrapper-valid
+  (ke-valid nil (cons i (cons :symbol (cons h n)))
+            (ke-note i (cons i (cons :symbol (cons h n))) m))
+  (abbrev ?z (cons i (cons :symbol (cons h n))))
+  (have symbol (kd-symbolp ?z) :by (calc (kd-symbolp ?z)
+        = (ke-wrap-symbolp car-cons) (eq :symbol :symbol) = (:eval) t))
+  (have ok (ke-ok ?z) :by (calc (ke-ok ?z)
+      = (ke-ok symbol) (ke-tag (kd-raw ?z))
+      = (kd-raw atom "consp-cons" cdr-cons) (ke-tag ?z)
+      = (ke-tag "consp-cons") t))
+  (have no (not (kd-pairp ?z))
+    :by (calc (not (kd-pairp ?z))
+              = (kd-pairp "consp-cons" cdr-cons car-cons)
+              (not (not (eq :symbol :symbol))) = (:eval) t))
+  (show (ke-valid nil ?z (ke-note i ?z m)) :by (ke-wrap no ok)))
+
+(lemma ke-true
+  (ke-valid nil t m)
+  (have ok (ke-known nil t m) :by (calc (ke-known nil t m) = ke-known t))
+  (have bare (not (kd-pairp t)) :by (calc (not (kd-pairp t)) = (:eval) t))
+  (show (ke-valid nil t m) :by (calc (ke-valid nil t m) = (ke-valid ok bare) (ke-ok t)
+                                      = (:eval) t)))
+
+(proof ke-symbol-value
+  (abbrev ?g (equal (ke-value nil (kd-symbol i h n)) (cons 's (cons h (kd-raw n)))))
+  (cases
+    (case (not (equal h "COMMON-LISP")) (show ?g :by (kd-symbol ke-wrapper-value)))
+    (case (equal h "COMMON-LISP")
+      (assume common (equal h "COMMON-LISP"))
+      (cases
+        (case (equal (kd-raw n) "NIL")
+          (assume empty (equal (kd-raw n) "NIL"))
+          (show ?g :by (calc ?g
+                = (kd-symbol common empty)
+                (equal (ke-value nil nil) (cons 's (cons "COMMON-LISP" "NIL"))) = (:eval) t)))
+        (case (not (equal (kd-raw n) "NIL"))
+          (cases
+            (case (equal (kd-raw n) "T")
+              (assume one (equal (kd-raw n) "T"))
+              (show ?g :by (calc ?g
+                    = (kd-symbol common one)
+                    (equal (ke-value nil t) (cons 's (cons "COMMON-LISP" "T"))) = (:eval) t)))
+            (case (not (equal (kd-raw n) "T"))
+              (show ?g :by (kd-symbol common ke-wrapper-value)))))))))
+
+(proof ke-symbol
+  (abbrev ?z (kd-symbol i h n) ?g (ke-valid nil ?z (ke-note i ?z m)))
+  (cases
+    (case (not (equal h "COMMON-LISP")) (show ?g :by (kd-symbol ke-wrapper-valid)))
+    (case (equal h "COMMON-LISP")
+      (cases
+        (case (equal (kd-raw n) "NIL")
+          (have v (if ?g t nil)
+            :by (calc (if ?g t nil)
+                      = kd-symbol (if (ke-valid nil nil (ke-note i nil m)) t nil)
+                        = ke-empty t))
+          (show ?g :by (:prop v)))
+        (case (not (equal (kd-raw n) "NIL"))
+          (cases
+            (case (equal (kd-raw n) "T")
+              (have v (if ?g t nil)
+                :by (calc (if ?g t nil)
+                          = kd-symbol (if (ke-valid nil t (ke-note i t m)) t nil)
+                            = ke-true t))
+              (show ?g :by (:prop v)))
+            (case (not (equal (kd-raw n) "T"))
+              (show ?g :by (kd-symbol ke-wrapper-valid)))))))))
+
+(termination ke-bound :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+
+(lemma ke-level-fresh
+  (implies (and (ke-level n x) (< n i)) (not (equal (car x) i)))
+  (assume old (ke-level n x) up (< n i))
+  (have low (not (< n (car x))) :by (ke-level old))
+  (cases
+    (case (equal (car x) i)
+      (assume same (equal (car x) i))
+      (have no (not (< n i)) :by (low same))
+      (show (not (equal (car x) i)) :by (:prop no up)))
+    (case (not (equal (car x) i))
+      (assume diff (not (equal (car x) i)))
+      (show (not (equal (car x) i)) :by diff))))
+
+(lemma ke-level-up
+  (implies (and (ke-level n x) (< n i)) (ke-level i x))
+  (assume old (ke-level n x) up (< n i))
+  (have low (not (< n (car x))) :by (ke-level old))
+  (have guest (not (equal x :symbol)) :by (ke-level old))
+  (have keep (not (< i (car x)))
+    :by (:prop low up (:instance ka-transitive (x n) (y i) (z (car x)))))
+  (show (ke-level i x) :by (calc (ke-level i x) = (ke-level guest) (not (< i (car x)))
+                                 = (keep not) t)))
+
+(lemma ke-fresh-next
+  (implies (and (ke-bound n d x) (< n i)) (ke-fresh i d x))
+  (induct (ke-value d x)
+    (case (not (consp d))
+      (assume old (ke-bound n d x) up (< n i))
+      (have low (ke-level n x) :by (ke-bound old))
+      (have neq (not (equal (car x) i)) :by (ke-level-fresh low up))
+      (show (ke-fresh i d x) :by (calc (ke-fresh i d x) = ke-fresh (not (equal (car x) i))
+                                       = (neq not) t)))
+    (case (consp d)
+      (assume left (implies (and (ke-bound n (car d) (cadr x)) (< n i))
+                            (ke-fresh i (car d) (cadr x)))
+              right (implies (and (ke-bound n (cdr d) (cddr x)) (< n i))
+                             (ke-fresh i (cdr d) (cddr x)))
+              old (ke-bound n d x) up (< n i))
+      (have low (ke-level n x) :by (ke-bound old))
+      (have neq (not (equal (car x) i)) :by (ke-level-fresh low up))
+      (have a (ke-bound n (car d) (cadr x)) :by (ke-bound old))
+      (have b (ke-bound n (cdr d) (cddr x)) :by (ke-bound old))
+      (have fa (ke-fresh i (car d) (cadr x)) :by (left a up))
+      (have fb (ke-fresh i (cdr d) (cddr x)) :by (right b up))
+      (have fs (equal (ke-fresh i d x) (ke-fresh i (cdr d) (cddr x)))
+        :by (ke-fresh neq fa))
+      (show (ke-fresh i d x) :by (fs fb)))))
+
+(lemma ke-bound-next
+  (implies (and (ke-bound n d x) (< n i)) (ke-bound i d x))
+  (induct (ke-value d x)
+    (case (not (consp d))
+      (assume old (ke-bound n d x) up (< n i))
+      (have low (ke-level n x) :by (ke-bound old))
+      (have yes (ke-level i x) :by (ke-level-up low up))
+      (have g (if (ke-bound i d x) t nil)
+        :by (calc (if (ke-bound i d x) t nil)
+                  = ke-bound (if (ke-level i x) t nil) = yes t))
+      (show (ke-bound i d x) :by (:prop g)))
+    (case (consp d)
+      (assume left (implies (and (ke-bound n (car d) (cadr x)) (< n i))
+                            (ke-bound i (car d) (cadr x)))
+              right (implies (and (ke-bound n (cdr d) (cddr x)) (< n i))
+                             (ke-bound i (cdr d) (cddr x)))
+              old (ke-bound n d x) up (< n i))
+      (have low (ke-level n x) :by (ke-bound old))
+      (have yes (ke-level i x) :by (ke-level-up low up))
+      (have a (ke-bound n (car d) (cadr x)) :by (ke-bound old))
+      (have b (ke-bound n (cdr d) (cddr x)) :by (ke-bound old))
+      (have la (ke-bound i (car d) (cadr x)) :by (left a up))
+      (have lb (ke-bound i (cdr d) (cddr x)) :by (right b up))
+      (have ls (equal (ke-bound i d x) (ke-bound i (cdr d) (cddr x)))
+        :by (ke-bound yes la))
+      (show (ke-bound i d x) :by (ls lb)))))
+
+(proof ke-increase
+  (assume old (ke-bound n d x) up (< n i))
+  (have f (ke-fresh i d x) :by (ke-fresh-next old up))
+  (have g (ke-bound i d x) :by (ke-bound-next old up))
+  (show (and (ke-fresh i d x) (ke-bound i d x)) :by (:prop f g)))
+
+(proof ke-extend
+  (assume old (ke-fits n d x m) up (< n i))
+  (have valid (ke-valid d x m) :by (ke-fits old))
+  (have low (ke-bound n d x) :by (ke-fits old))
+  (have f (ke-fresh i d x) :by (ke-fresh-next low up))
+  (have g (ke-bound i d x) :by (ke-bound-next low up))
+  (abbrev ?q (cons (cons i v) m))
+  (have next (ke-valid d x ?q) :by (ke-keep valid f))
+  (have same (equal (ke-fits i d x ?q) (ke-bound i d x)) :by (ke-fits next))
+  (have ok (if (ke-fits i d x ?q) t nil)
+    :by (calc (if (ke-fits i d x ?q) t nil) = same (if (ke-bound i d x) t nil) = g t))
+  (show (ke-fits i d x ?q) :by (:prop ok)))
+
+(lemma ke-more
+  (< n (+ n 16))
+  (show (< n (+ n 16)) :by (calc (< n (+ n 16))
+        = ka-order (< 0 (+ (+ n 16) (- n)))
+        = commutativity-of-+ (< 0 (+ (+ 16 n) (- n)))
+        = associativity-of-+ (< 0 (+ 16 (+ n (- n))))
+        = inverse-of-+ (< 0 (+ 16 0))
+        = (:eval) t)))
+
+(lemma ke-room
+  (implies (if (equal n 0) t (< 0 n)) (< 0 (+ n 16)))
+  (assume count (if (equal n 0) t (< 0 n)))
+  (cases
+    (case (equal n 0)
+      (assume zero (equal n 0))
+      (show (< 0 (+ n 16)) :by (calc (< 0 (+ n 16)) = zero (< 0 (+ 0 16)) = (:eval) t)))
+    (case (not (equal n 0))
+      (have pos (< 0 n) :by (:prop count))
+      (have grow (< n (+ n 16)) :by ke-more)
+      (show (< 0 (+ n 16)) :by (:prop pos grow (:instance ka-transitive (x 0) (y n) (z (+ n 16))))))))
+
+(lemma ke-guest
+  (implies (ke-bound n d x) (not (equal x :symbol)))
+  (assume old (ke-bound n d x))
+  (cases
+    (case (consp d)
+      (have low (ke-level n x) :by (ke-bound old))
+      (show (not (equal x :symbol)) :by (ke-level low)))
+    (case (not (consp d))
+      (have low (ke-level n x) :by (ke-bound old))
+      (show (not (equal x :symbol)) :by (ke-level low)))))
+
+(lemma ke-marker
+  (not (equal (cons x y) :symbol))
+  (cases
+    (case (equal (cons x y) :symbol)
+      (assume same (equal (cons x y) :symbol))
+      (have pos (consp (cons x y)) :by "consp-cons")
+      (have neg (not (consp (cons x y)))
+        :by (calc (not (consp (cons x y))) = same (not (consp :symbol)) = (:eval) t))
+      (show (not (equal (cons x y) :symbol)) :by (:prop pos neg)))
+    (case (not (equal (cons x y) :symbol))
+      (assume diff (not (equal (cons x y) :symbol)))
+      (show (not (equal (cons x y) :symbol)) :by diff))))
+
+(lemma ke-level-born
+  (ke-level i (cons i v))
+  (show (ke-level i (cons i v))
+    :by (calc (ke-level i (cons i v))
+              = (ke-level ke-marker car-cons) (not (< i i))
+              = (not ka-irreflexive) t)))
+
+(lemma ke-bound-pair
+  (implies (and (ke-bound n d x) (ke-bound n e y))
+           (ke-bound (+ n 16) (cons d e) (ke-cons n x y)))
+  (assume a (ke-bound n d x) b (ke-bound n e y))
+  (abbrev ?i (+ n 16) ?z (ke-cons n x y))
+  (have up (< n ?i) :by ke-more)
+  (have cell (ke-level ?i (cons ?i (cons x y))) :by ke-level-born)
+  (have low (ke-level ?i ?z) :by (ke-cons cell))
+  (have l (ke-bound ?i d x) :by (ke-bound-next a up))
+  (have r (ke-bound ?i e y) :by (ke-bound-next b up))
+  (have fst (equal (cadr ?z) x) :by (ke-cons car-cons cdr-cons))
+  (have snd (equal (cddr ?z) y) :by (ke-cons cdr-cons))
+  (have same (equal (ke-bound ?i (cons d e) ?z) (ke-bound ?i e y))
+    :by (ke-bound low "consp-cons" car-cons cdr-cons fst snd l))
+  (show (ke-bound ?i (cons d e) ?z) :by (same r)))
+
+(proof ke-build
+  (assume first (ke-fits n d x m) second (ke-fits n e y m)
+          count (if (equal n 0) t (< 0 n)))
+  (abbrev ?i (+ n 16) ?z (ke-cons n x y) ?q (ke-add ?i d e x y m))
+  (have up (< n ?i) :by ke-more)
+  (have pos (< 0 ?i) :by (ke-room count))
+  (have a (ke-bound n d x) :by (ke-fits first))
+  (have b (ke-bound n e y) :by (ke-fits second))
+  (have vx (ke-valid d x m) :by (ke-fits first))
+  (have vy (ke-valid e y m) :by (ke-fits second))
+  (have guest (not (equal x :symbol)) :by (ke-guest a))
+  (have fx (ke-fresh ?i d x) :by (ke-fresh-next a up))
+  (have fy (ke-fresh ?i e y) :by (ke-fresh-next b up))
+  (have bounded (ke-bound ?i (cons d e) ?z) :by (ke-bound-pair a b))
+  (have valid (ke-valid (cons d e) ?z ?q) :by (ke-allocate vx vy guest pos fx fy))
+  (have same (equal (ke-fits ?i (cons d e) ?z ?q) (ke-bound ?i (cons d e) ?z))
+    :by (ke-fits valid))
+  (have ok (if (ke-fits ?i (cons d e) ?z ?q) t nil)
+    :by (calc (if (ke-fits ?i (cons d e) ?z ?q) t nil)
+              = same (if (ke-bound ?i (cons d e) ?z) t nil) = bounded t))
+  (show (ke-fits ?i (cons d e) ?z ?q) :by (:prop ok)))
+
+(lemma ke-zero-key
+  (implies (ke-count n) (not (< n nil)))
+  (assume count (ke-count n))
+  (have eq (equal (< n nil) (< n 0))
+    :by (calc (< n nil) = <-on-others (< (+ n (- nil)) 0)
+              = (:eval) (< (+ n (unary-- 0)) 0) = <-on-others (< n 0)))
+  (cases
+    (case (equal n 0)
+      (assume z (equal n 0))
+      (show (not (< n nil)) :by (calc (not (< n nil))
+                                      = z (not (< 0 nil)) = (:eval) t)))
+    (case (not (equal n 0))
+      (have pos (< 0 n) :by (ke-count count))
+      (have low (not (< n 0))
+        :by (:prop pos (:instance ka-transitive (x 0) (y n) (z 0))
+                   (:instance ka-irreflexive (x 0))))
+      (show (not (< n nil)) :by (eq low)))))
+
+(lemma ke-unboxed
+  (implies (not (consp x)) (ke-ok x))
+  (assume bare (not (consp x)))
+  (abbrev ?g (ke-ok x))
+  (have no (equal (cadr x) nil) :by (completion-of-car completion-of-cdr bare))
+  (have raw (equal (kd-raw x) x) :by (ke-unwrapped bare))
+  (cases
+    (case (not x)
+      (have sym (kd-symbolp x) :by (calc (kd-symbolp x) = kd-symbolp (not x) = not t))
+      (show ?g :by (calc ?g = (ke-ok sym raw) (ke-tag x) = (ke-tag bare) t)))
+    (case x
+      (cases
+        (case (equal x t)
+          (assume one (equal x t))
+          (show ?g :by (calc ?g = one (ke-ok t) = (:eval) t)))
+        (case (not (equal x t))
+          (have non (not (kd-symbolp x))
+            :by (calc (not (kd-symbolp x)) = (kd-symbolp not eq no) (not (equal nil :symbol))
+                      = (:eval) t))
+          (show ?g :by (calc ?g = (ke-ok non raw) (not (ke-tag x))
+                             = (ke-tag bare) (not (equal x t)) = not t)))))))
+
+(lemma ke-together
+  (implies (and (ke-valid d x m) (ke-bound n d x)) (ke-fits n d x m))
+  (assume valid (ke-valid d x m) bound (ke-bound n d x))
+  (have both (if (ke-fits n d x m) t nil)
+    :by (calc (if (ke-fits n d x m) t nil)
+              = (ke-fits valid) (if (ke-bound n d x) t nil) = bound t))
+  (show (ke-fits n d x m) :by (:prop both)))
+
+(proof ke-bare
+  (assume count (ke-count n) bare (not (consp x)) guest (not (equal x :symbol)))
+  (have no (not (kd-pairp x))
+    :by (calc (not (kd-pairp x)) = (kd-pairp completion-of-cdr bare) (not nil) = (:eval) t))
+  (have known (ke-known nil x m) :by (calc (ke-known nil x m) = (ke-known bare) t))
+  (have ok (ke-ok x) :by (ke-unboxed bare))
+  (have v (if (ke-valid nil x m) t nil)
+    :by (calc (if (ke-valid nil x m) t nil)
+              = (ke-valid known no) (if (ke-ok x) t nil) = ok t))
+  (have valid (ke-valid nil x m) :by (:prop v))
+  (have low (not (< n nil)) :by (ke-zero-key count))
+  (have bound (ke-bound n nil x)
+    :by (calc (ke-bound n nil x) = ke-bound (ke-level n x)
+              = (ke-level guest bare completion-of-car) (not (< n nil)) = (not low) t))
+  (show (ke-fits n nil x m) :by (ke-together valid bound)))
+
+(lemma ke-nil
+  (implies (ke-count n) (ke-fits n nil nil m))
+  (assume count (ke-count n))
+  (have bare (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (have guest (not (equal nil :symbol)) :by (calc (not (equal nil :symbol)) = (:eval) t))
+  (show (ke-fits n nil nil m) :by (ke-bare count bare guest)))
+
+(proof ke-first-fits
+  (assume count (ke-count n) good (ke-fits n d x m))
+  (abbrev ?g (ke-fits n (car d) (kd-first x) m))
+  (have valid (ke-valid d x m) :by (ke-fits good))
+  (have bound (ke-bound n d x) :by (ke-fits good))
+  (cases
+    (case (consp d)
+      (have pair (kd-pairp x) :by (ke-valid valid))
+      (have low (ke-bound n (car d) (cadr x)) :by (ke-bound bound))
+      (have b (ke-bound n (car d) (kd-first x)) :by (kd-first pair low))
+      (have v (ke-valid (car d) (kd-first x) m) :by (ke-first-valid valid))
+      (show ?g :by (ke-together v b)))
+    (case (not (consp d))
+      (have no (not (kd-pairp x)) :by (ke-valid valid))
+      (have ok (ke-fits n nil nil m) :by (ke-nil count))
+      (show ?g :by (kd-first no completion-of-car ok)))))
+
+(proof ke-rest-fits
+  (assume count (ke-count n) good (ke-fits n d x m))
+  (abbrev ?g (ke-fits n (cdr d) (kd-rest x) m))
+  (have valid (ke-valid d x m) :by (ke-fits good))
+  (have bound (ke-bound n d x) :by (ke-fits good))
+  (cases
+    (case (consp d)
+      (have pair (kd-pairp x) :by (ke-valid valid))
+      (have low (ke-bound n (cdr d) (cddr x)) :by (ke-bound bound))
+      (have b (ke-bound n (cdr d) (kd-rest x)) :by (kd-rest pair low))
+      (have v (ke-valid (cdr d) (kd-rest x) m) :by (ke-rest-valid valid))
+      (show ?g :by (ke-together v b)))
+    (case (not (consp d))
+      (have no (not (kd-pairp x)) :by (ke-valid valid))
+      (have ok (ke-fits n nil nil m) :by (ke-nil count))
+      (show ?g :by (kd-rest no completion-of-cdr ok)))))
+
+(lemma ke-cell-bound
+  (ke-bound i nil (cons i x))
+  (have yes (ke-level i (cons i x)) :by ke-level-born)
+  (have ok (if (ke-bound i nil (cons i x)) t nil)
+    :by (calc (if (ke-bound i nil (cons i x)) t nil)
+              = ke-bound (if (ke-level i (cons i x)) t nil) = yes t))
+  (show (ke-bound i nil (cons i x)) :by (:prop ok)))
+
+(proof ke-box-fits
+  (assume plain (not (ke-tag x)))
+  (have bound (ke-bound i nil (cons i x)) :by ke-cell-bound)
+  (have valid (ke-valid nil (cons i x) (ke-note i (cons i x) m)) :by (ke-box plain))
+  (show (ke-fits i nil (cons i x) (ke-note i (cons i x) m))
+    :by (ke-together valid bound)))
+
+(lemma ke-true-fits
+  (implies (ke-count n) (ke-fits n nil t m))
+  (assume count (ke-count n))
+  (have bare (not (consp t)) :by (calc (not (consp t)) = (:eval) t))
+  (have guest (not (equal t :symbol)) :by (calc (not (equal t :symbol)) = (:eval) t))
+  (show (ke-fits n nil t m) :by (ke-bare count bare guest)))
+
+(lemma ke-symbol-bound
+  (implies (ke-count i) (ke-bound i nil (kd-symbol i h n)))
+  (assume count (ke-count i))
+  (abbrev ?g (ke-bound i nil (kd-symbol i h n)))
+  (have cell (ke-bound i nil (cons i (cons :symbol (cons h n)))) :by ke-cell-bound)
+  (have f (ke-fits i nil nil nil) :by (ke-nil count))
+  (have g (ke-fits i nil t nil) :by (ke-true-fits count))
+  (have empty (ke-bound i nil nil) :by (ke-fits f))
+  (have one (ke-bound i nil t) :by (ke-fits g))
+  (cases
+    (case (not (equal h "COMMON-LISP")) (show ?g :by (kd-symbol cell)))
+    (case (equal h "COMMON-LISP")
+      (cases
+        (case (equal (kd-raw n) "NIL") (show ?g :by (kd-symbol empty)))
+        (case (not (equal (kd-raw n) "NIL"))
+          (cases
+            (case (equal (kd-raw n) "T") (show ?g :by (kd-symbol one)))
+            (case (not (equal (kd-raw n) "T")) (show ?g :by (kd-symbol cell)))))))))
+
+(proof ke-symbol-fits
+  (assume count (ke-count i))
+  (abbrev ?z (kd-symbol i h n) ?q (ke-note i ?z m))
+  (have bound (ke-bound i nil ?z) :by (ke-symbol-bound count))
+  (have valid (ke-valid nil ?z ?q) :by ke-symbol)
+  (show (ke-fits i nil ?z ?q) :by (ke-together valid bound)))

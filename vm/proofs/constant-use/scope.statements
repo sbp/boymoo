@@ -1,0 +1,53 @@
+(in-package "ACL2")
+
+; Resolve source identifiers against a list of names. The compiler
+; context selects the target of an application. No register or
+; constant assignment is needed to check the scope.
+(defun KCS-NAMES (D M X L W C)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X) (QUOTE T)
+            (KLV-BOTH
+             (KCS-NAMES (CDR D) (QUOTE NIL) (CAR X) L W C)
+             (KCS-NAMES (CDR D) (QUOTE T) (CDR X) L W (CDR (KLV-HEAD (CDR D) X W C)))))
+        (IF (ATOM X) (KCS-VISIBLE X L)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE")) (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                 (KCS-NAMES (CDR D) (QUOTE NIL) (KB-TEST X) L W C)
+                 (KLV-BOTH
+                  (KCS-NAMES (CDR D) (QUOTE NIL) (KB-YES X) L W (CDR (KLV-TEST (CDR D) X W C)))
+                  (KCS-NAMES (CDR D) (QUOTE NIL) (KB-NO X) L W (CDR (KLV-YES (CDR D) X W C)))))
+              (IF (KLN-SUGAR X)
+                  (KCS-NAMES (CDR D) (QUOTE NIL) (KLN-EXPAND X) L W C)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                     (KCP-FORMALS (KB-TEST (CAR X)))
+                     (KLV-BOTH
+                      (KCS-NAMES (CDR D) (QUOTE T) (CDR X) L W C)
+                      (KCS-NAMES (CDR D) (QUOTE NIL) (KB-YES (CAR X))
+                                 (KCS-STACK (KB-TEST (CAR X)) (CDR X) L) W
+                                 (CDR (KLV-ACTUALS (CDR D) X W C)))))
+                  (KLV-BOTH
+                   (KCS-NAMES (CDR D) (QUOTE T) (CDR X) L W C)
+                   (KLV-LEGAL X W (KLV-ACTUALS (CDR D) X W C) (QUOTE NIL)))))))))
+    (QUOTE NIL)))
+
+(defun KCS-SCOPE (D M X L W C)
+  (IF (KCS-VARS D M X) (KCS-NAMES D M X L W C) (QUOTE NIL)))
+
+(defun KCS-BODY (R)
+  (KCS-SCOPE (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-H R) (KHB-W R) (KHB-C R)))
+
+(defun KCS-DIRECTORY (A)
+  (IF (CONSP A)
+      (IF (KCS-BODY (CDR (CAR A))) (KCS-DIRECTORY (CDR A)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCS-VARIABLES
+  (IMPLIES (KCS-SCOPE D M X L W C) (KCS-VARS D M X))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-INPUT
+  (IMPLIES (KCS-VARS D M X) (KCP-INPUT D M X))
+  KEYWORD::RULE-CLASSES NIL)

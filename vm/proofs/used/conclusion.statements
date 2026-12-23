@@ -1,0 +1,107 @@
+(in-package "ACL2")
+
+; A text without a fault meets the condition KUT-GIVEN with these limits and
+; names. The first book's theorem KJD-DECODED about compiling asks for it.
+(defthm KCF-GIVEN
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (KUT-GIVEN (KBT-LIMIT S) (KBT-LIMIT S) S (KUK-DOCUMENT S) (KCF-NAMES S) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The theorem about the compiler that is used, KC-COMPILE, for every text S
+; and every input X. Let the check find no fault in S, and let the meaning
+; of its source give a result for X. Then the module that KC-COMPILE
+; returns gives the same result, by the interpreter KUM-IR of its
+; instructions. Where the source has no result, KCF-SOURCE is NIL, and this
+; theorem says nothing of the module's result.
+(defthm KC-CORRECT
+  (IMPLIES (IF (KC-FAULT S) (QUOTE NIL) (CONSP (KCF-SOURCE S X)))
+           (EQUAL (KUM-IR (KC-COMPILE S) X) (KCF-SOURCE S X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The first character of a message and that of a module, named for the proofs.
+(defun KCF-MARK NIL (QUOTE #\!))
+(defun KCF-INITIAL NIL (QUOTE #\k))
+(defun KCF-PARTS (FAULT)
+  (CONS FAULT (CONS (COERCE (CONS (QUOTE #\
+) (QUOTE NIL)) (QUOTE STRING)) (QUOTE NIL))))
+(defun KCF-SPELL (ACC)
+  (CONS (CHAR (QUOTE "kestrel") (QUOTE 1)) (CONS (CHAR (QUOTE "kestrel") (QUOTE 2)) (CONS (CHAR (QUOTE "kestrel") (QUOTE 3))
+    (CONS (CHAR (QUOTE "kestrel") (QUOTE 4)) (CONS (CHAR (QUOTE "kestrel") (QUOTE 5)) (CONS (CHAR (QUOTE "kestrel") (QUOTE 6)) ACC)))))))
+(defun KCF-MORE-FIELDS (Z ACC) (IF Z (CONS (QUOTE #\ ) (KC-FIELDS Z ACC)) ACC))
+(defun KCF-LINE-BEFORE (X) (CONS (QUOTE #\
+) X))
+(defun KCF-IMAGE-NUMBERS (POOL PACKAGES N)
+  (CONS (QUOTE 1)
+    (CONS (CAR (MV-NTH (QUOTE 1) (KC-PACKAGE-ROWS PACKAGES POOL (QUOTE NIL))))
+      (CONS (LEN (MV-NTH (QUOTE 0) (KC-PACKAGE-ROWS PACKAGES POOL (QUOTE NIL))))
+        (CONS N (QUOTE NIL))))))
+(defun KCF-IMAGE-ROWS (POOL PACKAGES CODE)
+  (KC-ROWS (CAR (CDR (CDR (MV-NTH (QUOTE 1) (KC-PACKAGE-ROWS PACKAGES POOL (QUOTE NIL))))))
+    (KC-ROWS (MV-NTH (QUOTE 0) (KC-PACKAGE-ROWS PACKAGES POOL (QUOTE NIL)))
+      (KC-ROWS CODE (QUOTE NIL)))))
+(defthm KCF-REPORTS
+  (IMPLIES (KC-FAULT S) (EQUAL (CHAR (KC-COMPILE S) (QUOTE 0)) (KCF-MARK)))
+  KEYWORD::RULE-CLASSES NIL)
+(defthm KCF-ACCEPTS
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (EQUAL (CHAR (KC-COMPILE S) (QUOTE 0)) (KCF-INITIAL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; What KC-COMPILE returns says which case it is. A message begins with an
+; exclamation mark, and a module with the letter k.
+(defthm KC-REPORTS
+  (IMPLIES (KC-FAULT S) (EQUAL (CHAR (KC-COMPILE S) (QUOTE 0)) (QUOTE #\!)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KC-ACCEPTS
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (EQUAL (CHAR (KC-COMPILE S) (QUOTE 0)) (QUOTE #\k)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The code of every function in the module keeps to its frame. Its jumps go
+; forward and land in it, the registers that it reads and writes lie in its
+; frame, and it ends in a row that leaves the function.
+(defthm KC-FRAMES
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (KFW-TABLE (KFI-FUNCTIONS (KC-COMPILE S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The meaning of a source within the depth H, as a function that can be run.
+(defun KCF-EVAL (H S X)
+  ((LAMBDA (H A R PKG)
+     (KJO-STATUS (KQA-EVAL H A R PKG) (KQA-PATH H A R PKG)))
+   H (KUT-CALL (KUK-DOCUMENT S) (KCF-NAMES S) X)
+   (KRX-PROGRAM (KBT-LIMIT S) (KBT-LIMIT S) S (QUOTE T))
+   (KQA-PACKAGES (KUK-DOCUMENT S) (QUOTE T))))
+
+(defthm KCF-EVAL-FORMS
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (EQUAL (KCF-EVAL H S X)
+           (KJO-SOURCE H X (KUK-DOCUMENT S) (KCF-NAMES S) (QUOTE T))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A result within any depth is the one in KC-CORRECT.
+(defthm KCF-EVALUATES
+  (IMPLIES
+    (IF (KC-FAULT S) (QUOTE NIL) (CONSP (KCF-EVAL H S X)))
+    (EQUAL (KCF-EVAL H S X) (KCF-SOURCE S X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A run of the module TEXT that can be followed. The source gives the order
+; of the calls and where a refusal ends the run. The rows, constants and
+; packages of the module give every result.
+(defun KCF-REPLAY (H S X TEXT)
+  (KUM-TRIAL H (KUT-CALL (KUK-DOCUMENT S) (KCF-NAMES S) X)
+             (KRX-PROGRAM (KBT-LIMIT S) (KBT-LIMIT S) S (QUOTE T))
+             TEXT X (QUOTE T)))
+
+(defthm KCF-REPLAYS
+  (IMPLIES
+    (IF (KC-FAULT S) (QUOTE NIL) (CONSP (KCF-EVAL H S X)))
+    (EQUAL (KCF-REPLAY H S X (KC-COMPILE S)) (KCF-EVAL H S X)))
+  KEYWORD::RULE-CLASSES NIL)

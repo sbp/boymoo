@@ -1,0 +1,201 @@
+(in-package "ACL2")
+
+(termination kqa-graph :measure (acl2-count q) :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kqa-sub :measure (acl2-count a) :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kqa-head
+  (implies (and (kqa-graph q p) (consp q))
+           (equal (kqa-answer (car (car q)) p) (kqa-return (cdr (car q)))))
+  (assume ok (kqa-graph q p) ne (consp q))
+  (show (equal (kqa-answer (car (car q)) p) (kqa-return (cdr (car q))))
+    :by (ok kqa-graph)))
+(lemma kqa-tail
+  (implies (and (kqa-graph q p) (consp q)) (kqa-graph (cdr q) p))
+  (assume ok (kqa-graph q p) ne (consp q))
+  (show (kqa-graph (cdr q) p) :by (ok kqa-graph)))
+
+(lemma kqa-pair
+  (implies (equal x (kqa-return y)) (consp x))
+  (assume same (equal x (kqa-return y)))
+  (have expr (equal x (cons t y)) :by (same kqa-return))
+  (have pair (consp (cons t y)) :by "consp-cons")
+  (show (consp x) :by (expr pair)))
+
+(proof kqa-oracle
+  (induct (len q)
+    (case (not (consp q))
+      (assume ok (kqa-graph q p))
+      (show (kcu-oracle q) :by (ok kqa-graph kcu-oracle)))
+    (case (consp q)
+      (assume ih (implies (kqa-graph (cdr q) p) (kcu-oracle (cdr q)))
+              ok (kqa-graph q p) ne (consp q))
+      (abbrev ?k (car (car q)))
+      (have value (equal (kqa-answer ?k p) (kqa-return (cdr (car q)))) :by (kqa-head ok ne))
+      (have some (consp (kqa-answer ?k p)) :by ((:instance kqa-pair (y (cdr (car q)))) value))
+      (have legal (kqa-allowed ?k) :by (kqa-legal some))
+      (have op (klg-op (car ?k)) :by (legal kqa-allowed))
+      (have key (not (acl2-numberp (car ?k))) :by (legal kqa-allowed))
+      (have rest (kqa-graph (cdr q) p) :by (kqa-tail ok ne))
+      (have oracle (kcu-oracle (cdr q)) :by (ih rest))
+      (show (kcu-oracle q) :by (oracle kcu-oracle op key)))))
+
+(proof kqa-hit
+  (induct (len q)
+    (case (not (consp q))
+      (show (not (kto-hit k q)) :by (calc (not (kto-hit k q)) = (kto-hit not) t)))
+    (case (consp q)
+      (assume ih (implies (and (kqa-graph (cdr q) p) (kto-hit k (cdr q)))
+                          (equal (kqa-answer k p) (kqa-return (ks-find k (cdr q)))))
+              ok (kqa-graph q p) hit (kto-hit k q) ne (consp q))
+      (cases
+        (case (equal k (car (car q)))
+          (assume same-key (equal k (car (car q))))
+          (have head (equal (kqa-answer (car (car q)) p) (kqa-return (cdr (car q))))
+                :by (kqa-head ok ne))
+          (show (equal (kqa-answer k p) (kqa-return (ks-find k q)))
+                :by (:open ks-find :then same-key head "equal-same" :repeat)))
+        (case (not (equal k (car (car q))))
+          (have tail (kqa-graph (cdr q) p) :by (kqa-tail ok ne))
+          (have later (kto-hit k (cdr q)) :by (hit kto-hit))
+          (have same (equal (kqa-answer k p) (kqa-return (ks-find k (cdr q))))
+                :by (ih tail later))
+          (show (equal (kqa-answer k p) (kqa-return (ks-find k q))) :by (ks-find same)))))))
+
+(lemma kqa-substep
+  (implies (and (kqa-sub a q) (consp a)) (kqa-sub (cdr a) q))
+  (assume ok (kqa-sub a q) ne (consp a))
+  (show (kqa-sub (cdr a) q) :by (ok kqa-sub)))
+
+(lemma kqa-subhead
+  (implies (and (kqa-sub a q) (consp a)) (kto-hit (car (car a)) q))
+  (assume ok (kqa-sub a q) ne (consp a))
+  (show (kto-hit (car (car a)) q) :by (ok kqa-sub)))
+
+(lemma kqa-append
+  (implies (consp a) (equal (binary-append a b) (cons (car a) (binary-append (cdr a) b))))
+  (assume ne (consp a))
+  (have safe (not (endp a)) :by (calc (not (endp a)) = (:open endp atom not :then :repeat) t))
+  (show (equal (binary-append a b) (cons (car a) (binary-append (cdr a) b)))
+        :by (binary-append safe)))
+(lemma kqa-empty
+  (implies (not (consp a)) (equal (binary-append a b) b))
+  (assume end (not (consp a)))
+  (show (equal (binary-append a b) b) :by (:open endp atom not :then binary-append :repeat)))
+
+(lemma kqa-rest
+  (implies (and (kqa-sub (binary-append a b) q) (consp a))
+           (kqa-sub (binary-append (cdr a) b) q))
+  (assume ok (kqa-sub (binary-append a b) q) ne (consp a))
+  (abbrev ?rest (binary-append (cdr a) b))
+  (have split (kqa-sub (cons (car a) ?rest) q) :by (ok kqa-append))
+  (have cell (consp (cons (car a) ?rest)) :by "consp-cons")
+  (have later (kqa-sub (cdr (cons (car a) ?rest)) q) :by (kqa-substep split cell))
+  (show (kqa-sub ?rest q) :by (later cdr-cons)))
+
+(proof kqa-left
+  (induct (len a)
+    (case (not (consp a))
+      (show (kqa-sub a q) :by (calc (kqa-sub a q) = kqa-sub t)))
+    (case (consp a)
+      (assume ih (implies (kqa-sub (binary-append (cdr a) b) q) (kqa-sub (cdr a) q))
+              ok (kqa-sub (binary-append a b) q) ne (consp a))
+      (abbrev ?z (binary-append a b))
+      (have pair (consp (cons (car a) (binary-append (cdr a) b))) :by "consp-cons")
+      (have cell (consp ?z) :by (pair kqa-append))
+      (have hit (kto-hit (car (car ?z)) q) :by (kqa-subhead ok cell))
+      (have head (kto-hit (car (car a)) q) :by (hit kqa-append car-cons))
+      (have after (kqa-sub (binary-append (cdr a) b) q) :by (kqa-rest ok ne))
+      (have tail (kqa-sub (cdr a) q) :by (ih after))
+      (show (kqa-sub a q) :by (tail kqa-sub head)))))
+
+(proof kqa-right
+  (induct (len a)
+    (case (not (consp a))
+      (assume ok (kqa-sub (binary-append a b) q))
+      (show (kqa-sub b q) :by (ok kqa-empty)))
+    (case (consp a)
+      (assume ih (implies (kqa-sub (binary-append (cdr a) b) q) (kqa-sub b q))
+              ok (kqa-sub (binary-append a b) q) ne (consp a))
+      (have after (kqa-sub (binary-append (cdr a) b) q) :by (kqa-rest ok ne))
+      (show (kqa-sub b q) :by (ih after)))))
+
+(lemma kqa-monotone
+  (implies (and (kqa-sub a (cdr q)) (consp q)) (kqa-sub a q))
+  (induct (len a)
+    (case (not (consp a))
+      (show (kqa-sub a q) :by (calc (kqa-sub a q) = kqa-sub t)))
+    (case (consp a)
+      (assume ih (implies (and (kqa-sub (cdr a) (cdr q)) (consp q)) (kqa-sub (cdr a) q))
+              old (kqa-sub a (cdr q)) ne (consp a) cell (consp q))
+      (have before (kto-hit (car (car a)) (cdr q)) :by (kqa-subhead old ne))
+      (have later (kqa-sub (cdr a) (cdr q)) :by (kqa-substep old ne))
+      (have tail (kqa-sub (cdr a) q) :by (ih later cell))
+      (cases
+        (case (equal (car (car a)) (car (car q)))
+          (have hit (kto-hit (car (car a)) q)
+                :by (calc (kto-hit (car (car a)) q) = kto-hit t))
+          (show (kqa-sub a q) :by (tail kqa-sub hit)))
+        (case (not (equal (car (car a)) (car (car q))))
+          (have hit (kto-hit (car (car a)) q) :by (before kto-hit))
+          (show (kqa-sub a q) :by (tail kqa-sub hit)))))))
+
+(proof kqa-self
+  (induct (len q)
+    (case (not (consp q))
+      (show (kqa-sub q q) :by (calc (kqa-sub q q) = kqa-sub t)))
+    (case (consp q)
+      (assume ih (kqa-sub (cdr q) (cdr q)) ne (consp q))
+      (have tail (kqa-sub (cdr q) q) :by (kqa-monotone ih ne))
+      (have hit (kto-hit (car (car q)) q)
+            :by (calc (kto-hit (car (car q)) q) = (kto-hit "equal-same") t))
+      (show (kqa-sub q q) :by (tail kqa-sub hit)))))
+
+(proof kqa-join
+  (induct (len a)
+    (case (not (consp a))
+      (assume right (kqa-graph b p))
+      (show (kqa-graph (binary-append a b) p) :by (right kqa-empty)))
+    (case (consp a)
+      (assume ih (implies (and (kqa-graph (cdr a) p) (kqa-graph b p))
+                          (kqa-graph (binary-append (cdr a) b) p))
+              left (kqa-graph a p) right (kqa-graph b p) ne (consp a))
+      (have head (equal (kqa-answer (car (car a)) p) (kqa-return (cdr (car a))))
+            :by (kqa-head left ne))
+      (have later (kqa-graph (cdr a) p) :by (kqa-tail left ne))
+      (have rest (kqa-graph (binary-append (cdr a) b) p) :by (ih later right))
+      (have same (equal (kqa-graph (binary-append a b) p) (kqa-graph (binary-append (cdr a) b) p))
+            :by (:open kqa-graph :then kqa-append "consp-cons" car-cons cdr-cons head "equal-same"))
+      (show (kqa-graph (binary-append a b) p) :by (same rest)))))
+
+(lemma kqa-has
+  (implies (consp (kqa-answer k p)) (consp (kqa-op (car k) (cdr k) p)))
+  (assume no (not (consp (kqa-op (car k) (cdr k) p))))
+  (cases
+    (case (kqa-allowed k)
+      (show (not (consp (kqa-answer k p)))
+        :by (calc (not (consp (kqa-answer k p))) = (kqa-answer not) t)))
+    (case (not (kqa-allowed k))
+      (show (not (consp (kqa-answer k p)))
+        :by (calc (not (consp (kqa-answer k p))) = (kqa-answer not) t)))))
+
+(lemma kqa-single
+  (implies (equal (kqa-answer k p) (kqa-return v)) (kqa-graph (list (cons k v)) p))
+  (assume yes (equal (kqa-answer k p) (kqa-return v)))
+  (show (kqa-graph (list (cons k v)) p)
+        :by (calc (kqa-graph (list (cons k v)) p)
+             = (:open kqa-graph :then "consp-cons" car-cons cdr-cons yes "equal-same" :repeat) t)))
+
+(proof kqa-fact
+  (cases
+    (case (consp (kqa-answer k p))
+      (assume some (consp (kqa-answer k p)))
+      (have legal (kqa-allowed k) :by (kqa-legal some))
+      (have yes (consp (kqa-op (car k) (cdr k) p)) :by (kqa-has some))
+      (have shape (equal (kqa-answer k p) (kqa-return (cdr (kqa-answer k p))))
+            :by (:open kqa-answer kqa-return :then cdr-cons legal yes))
+      (have one (kqa-graph (list (cons k (cdr (kqa-answer k p)))) p) :by (kqa-single shape))
+      (show (kqa-graph (kqa-leaf k p) p) :by (one kqa-leaf)))
+    (case (not (consp (kqa-answer k p)))
+      (show (kqa-graph (kqa-leaf k p) p)
+            :by (calc (kqa-graph (kqa-leaf k p) p)
+                 = (:open kqa-graph kqa-leaf :then :repeat) t)))))

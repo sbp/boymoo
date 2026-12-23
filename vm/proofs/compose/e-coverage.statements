@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+; A table cannot supply a user result when that user's code
+; encounters a missing dependency under the same table.
+(defun KUF-NEXT (K M P O)
+  (KUD-SEEN (KTO-CODE (KS-FIND (CAR K) M)) (CDR K) P O))
+
+(defun KUF-SUPPLIED (K M P Q O)
+  (IF (KTO-HIT K O)
+      (IF (CONSP (KS-FIND (CAR K) M))
+          (EQUAL (KUF-NEXT K M P O) (QUOTE NIL))
+        (KTO-HIT K Q))
+    (QUOTE T)))
+
+(defthm KUF-COVERAGE
+  (IMPLIES
+   (CONSP (KTO-BUILD (QUOTE NIL) L M P Q))
+   (KUF-SUPPLIED K M P Q (KTF-TABLE L M P Q)))
+  KEYWORD::RULE-CLASSES NIL)

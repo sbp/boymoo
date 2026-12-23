@@ -1,0 +1,71 @@
+(in-package "ACL2")
+
+; A reader record holds a raw name, a prefix, a visibility bit and
+; a list of symbol tokens. Only these three fields enter the image.
+(defun KFP-LEXICAL (PS)
+  (IF (CONSP PS)
+      (IF (STRINGP (CAR (CAR PS)))
+          (IF (INTEGERP (CAR (CDR (CDR (CAR PS)))))
+              (IF (KCX-LEXICAL (CAR (CDR (CDR (CDR (CAR PS))))) (QUOTE NIL))
+                  (KFP-LEXICAL (CDR PS))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KFP-INSERT (REC P)
+  (KC-CONSTANT (CAR (CDR (CDR (CDR REC)))) P))
+
+(defun KFP-NEXT (REC P)
+  (MV-NTH (QUOTE 1) (KFP-INSERT REC P)))
+
+(defun KFP-ROW (REC P)
+  (CONS (QUOTE "pkg")
+        (CONS (KC-HEX (CAR REC))
+              (CONS (CAR (CDR (CDR REC)))
+                    (CONS (MV-NTH (QUOTE 0) (KFP-INSERT REC P)) (QUOTE NIL))))))
+
+(defun KFP-WALK (PS P A)
+  (IF (CONSP PS)
+      (KFP-WALK (CDR PS) (KFP-NEXT (CAR PS) P) (CONS (KFP-ROW (CAR PS) P) A))
+    (CONS P A)))
+
+(defun KFP-SAFE (P R D)
+  (IF (KCV-GOOD (MV-NTH (QUOTE 1) R) D)
+      (IF (KCV-AFTER (KCV-POOL P D) (KCV-POOL (MV-NTH (QUOTE 1) R) D))
+          (IF (KSI-SECTION (MV-NTH (QUOTE 0) R) (QUOTE (T T))) (QUOTE T) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KFP-STEP
+  (IMPLIES
+   (CONSP PS)
+   (EQUAL (KC-PACKAGE-ROWS PS P A)
+          (KC-PACKAGE-ROWS (CDR PS) (KFP-NEXT (CAR PS) P) (CONS (KFP-ROW (CAR PS) P) A))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFP-STABLE
+  (IMPLIES
+    (IF (KFP-LEXICAL PS)
+        (IF (KCV-GOOD P D) (KSI-SECTION A (QUOTE (T T))) (QUOTE NIL))
+      (QUOTE NIL))
+    (KFP-SAFE P (KC-PACKAGE-ROWS PS P A) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFP-FINAL
+  (IMPLIES
+    (IF (KFP-LEXICAL PS) (KCV-GOOD P D) (QUOTE NIL))
+    (KCV-GOOD (KSI-FINAL P PS) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFP-AFTER
+  (IMPLIES
+    (IF (KFP-LEXICAL PS) (KCV-GOOD P D) (QUOTE NIL))
+    (KCV-AFTER (KCV-POOL P D) (KCV-POOL (KSI-FINAL P PS) D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFP-DATA
+  (IMPLIES
+    (IF (KFP-LEXICAL PS) (KCV-GOOD P D) (QUOTE NIL))
+    (KFI-DATA P PS))
+  KEYWORD::RULE-CLASSES NIL)

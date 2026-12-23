@@ -1,0 +1,18 @@
+(in-package "ACL2")
+
+; KY-FITS constrains destinations and KY-CHECK constrains sources.
+; Both use one fixed frame width throughout the body.
+(defun KFW-DEST (R B)
+  (IF (KY-SKIP R) (QUOTE T) (KD-LE (KY-WRITE R) B)))
+
+(defun KFW-CHECK (C B) (KY-CHECK C B (QUOTE NIL)))
+
+(defthm KFW-FITS-APPEND
+  (EQUAL (KY-FITS (KZ-APPEND X Y) B)
+         (IF (KY-FITS X B) (KY-FITS Y B) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-CHECK-APPEND
+  (EQUAL (KFW-CHECK (KZ-APPEND X Y) B)
+         (IF (KFW-CHECK X B) (KFW-CHECK Y B) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

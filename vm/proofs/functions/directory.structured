@@ -1,0 +1,217 @@
+(in-package "ACL2")
+
+(termination kfd-run :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kfd-module :measure (acl2-count table)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof kfd-code
+  (show (equal (khb-code (kfd-record name c w depth map)) (kfi-body name c w depth))
+        :by (:open khb-code khb-d khb-x khb-e khb-w khb-c khb-h kfd-record
+                   kfi-body kfi-lower kfi-arity :then car-cons cdr-cons)))
+
+(lemma kfd-emit
+  (equal (khb-emit (cons (cons j rec) a))
+         (cons (cons j (khb-code rec)) (khb-emit a)))
+  :by (:open khb-emit khb-project :then "consp-cons" car-cons cdr-cons))
+
+(lemma kfd-find-new
+  (equal (ks-find j (khb-emit (cons (cons j rec) a))) (khb-code rec))
+  :by (:open ks-find :then kfd-emit "consp-cons" car-cons cdr-cons "equal-same" :repeat))
+
+(lemma kfd-find-old
+  (implies (not (equal i j))
+           (equal (ks-find i (khb-emit (cons (cons j rec) a)))
+                  (ks-find i (khb-emit a))))
+  (assume neq (not (equal i j)))
+  (show (equal (ks-find i (khb-emit (cons (cons j rec) a))) (ks-find i (khb-emit a)))
+        :by (calc (ks-find i (khb-emit (cons (cons j rec) a)))
+                  = kfd-emit (ks-find i (cons (cons j (khb-code rec)) (khb-emit a)))
+                  = (:open ks-find :then "consp-cons" car-cons cdr-cons neq)
+                    (ks-find i (khb-emit a)))))
+
+(lemma kfd-body
+  (equal (caddr (kfi-function n width code)) code)
+  :by (:open kfi-function :then car-cons cdr-cons))
+
+(lemma kfd-push
+  (implies (and (kfd-match i a h) (equal (khb-code rec) code))
+           (equal (ks-find i (khb-emit (cons (cons (len a) rec) a)))
+                  (caddr (kfi-by-index i (cons (kfi-function n width code) (kfi-table h))))))
+  (assume match (kfd-match i a h) eq (equal (khb-code rec) code))
+  (abbrev ?t (kfi-table h) ?f (kfi-function n width code)
+          ?a (cons (cons (len a) rec) a))
+  (have size (equal (len a) (len ?t)) :by (match kfd-match))
+  (have prior (equal (ks-find i (khb-emit a)) (caddr (kfi-by-index i ?t)))
+        :by (match kfd-match))
+  (cases
+    (case (equal i (len a))
+      (assume new (equal i (len a)))
+      (calc (ks-find i (khb-emit ?a))
+            = new (ks-find (len a) (khb-emit ?a))
+            = kfd-find-new (khb-code rec)
+            = eq code
+            = kfd-body (caddr ?f)
+            = kfi-index-hit (caddr (kfi-by-index (len ?t) (cons ?f ?t)))
+            = size (caddr (kfi-by-index (len a) (cons ?f ?t)))
+            = new (caddr (kfi-by-index i (cons ?f ?t)))))
+    (case (not (equal i (len a)))
+      (assume old (not (equal i (len a))))
+      (have neq (not (equal i (len ?t))) :by (old size))
+      (calc (ks-find i (khb-emit ?a))
+            = (kfd-find-old old) (ks-find i (khb-emit a))
+            = prior (caddr (kfi-by-index i ?t))
+            = (kfi-index-miss neq) (caddr (kfi-by-index i (cons ?f ?t)))))))
+
+(lemma kfd-module-cons
+  (equal (kfd-module (cons f table))
+         (cons (cons (len table) (caddr f)) (kfd-module table)))
+  :by (:open kfd-module :then "consp-cons" car-cons cdr-cons))
+
+(proof kfd-one
+  (assume match (kfd-match i a h))
+  (abbrev ?r (kfd-record name c w depth map)
+          ?a (cons (cons (len a) ?r) a)
+          ?code (kfi-body name c w depth)
+          ?f (kfi-function n width ?code)
+          ?h (kfi-record name n width ?code h))
+  (have size (equal (len a) (len (kfi-table h))) :by (match kfd-match))
+  (have eq (equal (khb-code ?r) ?code) :by kfd-code)
+  (have len (equal (len ?a) (len (kfi-table ?h)))
+        :by (calc (len ?a)
+                  = ksi-len-cons (+ 1 (len a))
+                  = size (+ 1 (len (kfi-table h)))
+                  = ksi-len-cons (len (cons ?f (kfi-table h)))
+                  = kfi-more-functions (len (kfi-table ?h))))
+  (have lookup (equal (ks-find i (khb-emit ?a)) (caddr (kfi-by-index i (kfi-table ?h))))
+        :by (calc (ks-find i (khb-emit ?a))
+                  = (kfd-push match eq) (caddr (kfi-by-index i (cons ?f (kfi-table h))))
+                  = kfi-more-functions (caddr (kfi-by-index i (kfi-table ?h)))))
+  (have prior (equal (khb-emit a) (kfd-module (kfi-table h))) :by (match kfd-match))
+  (have same (equal (khb-emit ?a) (kfd-module (kfi-table ?h)))
+        :by (calc (khb-emit ?a)
+                  = kfd-emit (cons (cons (len a) (khb-code ?r)) (khb-emit a))
+                  = (size eq prior) (cons (cons (len (kfi-table h)) ?code) (kfd-module (kfi-table h)))
+                  = kfd-body (cons (cons (len (kfi-table h)) (caddr ?f)) (kfd-module (kfi-table h)))
+                  = kfd-module-cons (kfd-module (cons ?f (kfi-table h)))
+                  = kfi-more-functions (kfd-module (kfi-table ?h))))
+  (have mapped (equal (ks-find i (kfd-module (kfi-table ?h))) (caddr (kfi-by-index i (kfi-table ?h))))
+        :by (calc (ks-find i (kfd-module (kfi-table ?h)))
+                  = same (ks-find i (khb-emit ?a))
+                  = lookup (caddr (kfi-by-index i (kfi-table ?h)))))
+  (show (equal (kfd-match i ?a ?h) t) :by (:open kfd-match :then len same mapped)))
+
+(termination kfd-scan :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kfd-same
+  (implies (kfd-match i a h) (equal (kfd-match i a h) t))
+  (assume ok (kfd-match i a h))
+  (have len (equal (len a) (len (kfi-table h))) :by (ok kfd-match))
+  (have lookup (equal (ks-find i (khb-emit a)) (caddr (kfi-by-index i (kfi-table h))))
+        :by (ok kfd-match))
+  (have same (equal (khb-emit a) (kfd-module (kfi-table h))) :by (ok kfd-match))
+  (have mapped (equal (ks-find i (kfd-module (kfi-table h))) (caddr (kfi-by-index i (kfi-table h))))
+        :by (calc (ks-find i (kfd-module (kfi-table h)))
+                  = same (ks-find i (khb-emit a))
+                  = lookup (caddr (kfi-by-index i (kfi-table h)))))
+  (show (equal (kfd-match i a h) t) :by (:open kfd-match :then len same mapped)))
+
+(lemma kfd-pair
+  (implies (kfd-match i a h)
+           (equal (kfd-match i (kfd-add xs c w depth map a) (kfi-add xs c w used depth h)) t))
+  (assume ok (kfd-match i a h))
+  (abbrev ?g (equal (kfd-match i (kfd-add xs c w depth map a) (kfi-add xs c w used depth h)) t))
+  (cases
+    (case (consp xs)
+      (show ?g :by (:open kfd-add kfi-add :then kfd-one ok)))
+    (case (not (consp xs))
+      (show ?g :by (:open kfd-add kfi-add :then kfd-same ok)))))
+
+(lemma kfd-step
+  (implies (kfd-match i a h)
+           (kfd-match i (kfd-next s depth map a) (kfi-next s depth h)))
+  (assume ok (kfd-match i a h))
+  (abbrev ?g (kfd-match i (kfd-next s depth map a) (kfi-next s depth h)))
+  (cases
+    (case (consp (car s))
+      (show ?g :by (calc ?g = (:open kfd-next kfi-next :then kfd-pair ok) t)))
+    (case (not (consp (car s)))
+      (show ?g :by (kfd-next kfi-next ok)))))
+
+(proof kfd-aligned
+  (induct (kfd-scan n s depth a h)
+    (case (not (consp n))
+      (assume ok (kfd-match i a h))
+      (show (kfd-match i (kfd-run n s depth a) (kfi-history n s depth h))
+            :by (kfd-run kfi-history ok)))
+    (case (consp n)
+      (assume ih
+        (implies (kfd-match i (kfd-next s depth (car n) a) (kfi-next s depth h))
+                 (kfd-match
+                  i (kfd-run (cdr n) (ksg-advance s depth) depth (kfd-next s depth (car n) a))
+                  (kfi-history (cdr n) (ksg-advance s depth) depth (kfi-next s depth h))))
+        ok (kfd-match i a h))
+      (abbrev ?a (kfd-next s depth (car n) a) ?h (kfi-next s depth h) ?s (ksg-advance s depth))
+      (have step (kfd-match i ?a ?h) :by (kfd-step ok))
+      (have rest (kfd-match i (kfd-run (cdr n) ?s depth ?a) (kfi-history (cdr n) ?s depth ?h))
+            :by (ih step))
+      (show (kfd-match i (kfd-run n s depth a) (kfi-history n s depth h))
+            :by (kfd-run kfi-history rest)))))
+
+(lemma kfd-empty
+  (kfd-match i nil nil)
+  (show (kfd-match i nil nil)
+        :by (calc (kfd-match i nil nil)
+                  = (:open kfd-match khb-emit khb-project ks-find kfi-by-index kfi-table kfd-module :repeat) t)))
+
+(proof kfd-table
+  (abbrev ?s (ksg-start j w ps) ?a (kfd-run n ?s depth nil) ?h (kfi-history n ?s depth nil))
+  (have base (kfd-match i nil nil) :by kfd-empty)
+  (have ok (kfd-match i ?a ?h) :by (kfd-aligned base))
+  (have same (equal (ks-find i (khb-emit ?a)) (caddr (kfi-by-index i (kfi-table ?h))))
+        :by (ok kfd-match))
+  (show (equal (ks-find i (khb-emit (kfd-directory n j w ps depth)))
+               (caddr (kfi-by-index i (kfi-table (kfi-log n j w ps depth)))))
+        :by (kfd-directory kfi-log same)))
+
+(lemma kfd-module-table
+  (equal (khb-emit (kfd-directory n j w ps depth)) (kfd-module (kfi-table (kfi-log n j w ps depth))))
+  (abbrev ?s (ksg-start j w ps) ?a (kfd-run n ?s depth nil) ?h (kfi-history n ?s depth nil))
+  (have base (kfd-match j nil nil) :by kfd-empty)
+  (have ok (kfd-match j ?a ?h) :by (kfd-aligned base))
+  (have same (equal (khb-emit ?a) (kfd-module (kfi-table ?h))) :by (ok kfd-match))
+  (show (equal (khb-emit (kfd-directory n j w ps depth))
+               (kfd-module (kfi-table (kfi-log n j w ps depth))))
+        :by (kfd-directory kfi-log same)))
+
+(proof kfd-module-equal
+  (assume exit (equal (ksg-run n (ksg-start j w ps) depth)
+                      (ksg-image pool packages count acc u p))
+          valid (kfi-steps n (ksg-start j w ps) depth) data (kfi-data pool packages))
+  (abbrev ?h (kfi-log n j w ps depth) ?text (kc-image pool packages count acc))
+  (have both (and (equal count (len p)) (equal (kx-find j u) (kq-slot j p)))
+        :by ((:instance ksg-count (n n) (j j) (w w) (ps ps) (depth depth)
+                                  (pool pool) (packages packages) (acc acc)) exit))
+  (have size (equal count (len p)) :by both)
+  (have sync (kfi-sync p acc ?h)
+        :by ((:instance kfi-image (pool pool) (packages packages) (count count) (u u)) exit valid))
+  (calc (khb-emit (kfd-directory n j w ps depth))
+        = kfd-module-table (kfd-module (kfi-table ?h))
+        = ((:instance kfi-decode (p p)) sync size data) (kfd-module (kfi-functions ?text))))
+
+(proof kfd-lookup
+  (assume exit (equal (ksg-run n (ksg-start j w ps) depth)
+                      (ksg-image pool packages count acc u p))
+          valid (kfi-steps n (ksg-start j w ps) depth) data (kfi-data pool packages))
+  (abbrev ?h (kfi-log n j w ps depth) ?text (kc-image pool packages count acc))
+  (have both (and (equal count (len p)) (equal (kx-find j u) (kq-slot j p)))
+        :by ((:instance ksg-count (n n) (j j) (w w) (ps ps) (depth depth)
+                                  (pool pool) (packages packages) (acc acc)) exit))
+  (have size (equal count (len p)) :by both)
+  (have sync (kfi-sync p acc ?h)
+        :by ((:instance kfi-image (pool pool) (packages packages) (count count) (u u)) exit valid))
+  (calc (ks-find i (khb-emit (kfd-directory n j w ps depth)))
+        = kfd-table (caddr (kfi-by-index i (kfi-table ?h)))
+        = ((:instance kfi-decode (p p)) sync size data) (caddr (kfi-by-index i (kfi-functions ?text)))))

@@ -1,0 +1,39 @@
+(in-package "ACL2")
+
+; Check the same source properties on a directory entry, then
+; transfer them to the scheduler at the point where it emits it.
+(defun KCU-BODY (R)
+  (IF (KCP-FORMALS (KHB-H R))
+      (IF (KCS-VARS (KHB-D R) (QUOTE NIL) (KHB-X R))
+          (KCU-NAMES (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-H R) (KHB-W R))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCU-DIRECTORY (A)
+  (IF (CONSP A)
+      (IF (KCU-BODY (CDR (CAR A))) (KCU-DIRECTORY (CDR A)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KCU-PAIRS (A P)
+  (IF (CONSP P) (KCU-PAIRS (CDR A) (CDR P)) A))
+
+(defthm KCU-PROGRAM
+  (IMPLIES
+    (IF (KFN-MATCH A P W DEPTH) (KCU-DEFS P W DEPTH) (QUOTE NIL))
+    (KCU-DIRECTORY A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCU-RUN
+  (IMPLIES
+    (IF (KSG-OK S K) (KCU-DIRECTORY (KFD-RUN N S DEPTH A)) (QUOTE NIL))
+    (KCS-CHECKS N S DEPTH))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCU-CHECKS
+  (IMPLIES
+    (IF (EQUAL (KSG-RUN N (KSG-START J W PS) DEPTH)
+               (KSG-IMAGE POOL PACKAGES COUNT ACC U P))
+        (KCU-DEFS P W DEPTH)
+      (QUOTE NIL))
+    (KCS-CHECKS N (KSG-START J W PS) DEPTH))
+  KEYWORD::RULE-CLASSES NIL)

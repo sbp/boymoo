@@ -1,0 +1,121 @@
+(in-package "ACL2")
+
+(lemma kr-positive
+  (< 0 (+ 8 (k-payload x free)))
+  (induct (k-payload x free)
+    (case (not (consp x))
+      (show (< 0 (+ 8 (k-payload x free)))
+            :by (calc (< 0 (+ 8 (k-payload x free))) = k-payload t)))
+    (case (consp x)
+      (assume ih (< 0 (+ 8 (k-payload (cdr x) (if (equal free 0) 7 (+ -1 free))))))
+      (cases
+        (case (equal free 0)
+          (have eight (< 0 8) :by (calc (< 0 8) = (:eval) t))
+          (have rest (< 0 (+ 8 (k-payload (cdr x) 7))) :by ih)
+          (have more (< 0 (+ 8 (+ 8 (k-payload (cdr x) 7)))) :by (ka-positive eight rest))
+          (show (< 0 (+ 8 (k-payload x free))) :by (k-payload more)))
+        (case (not (equal free 0))
+          (abbrev ?p (k-payload (cdr x) (+ -1 free)))
+          (have same (equal (+ 8 (k-payload x free)) (+ 8 ?p))
+            :by (calc (+ 8 (k-payload x free))
+                      = k-payload (+ 8 (+ 0 ?p))
+                      = associativity-of-+ (+ (+ 8 0) ?p)
+                      = (:eval) (+ 8 ?p)))
+          (show (< 0 (+ 8 (k-payload x free))) :by (ih same)))))))
+
+(proof k-input-positive
+  (have pos (< 0 (+ 8 (k-payload (k-chars s) 0))) :by kr-positive)
+  (show (< 0 (k-storage s)) :by (pos k-storage)))
+
+(lemma kr-num
+  (acl2-numberp (k-storage s))
+  (have sum (acl2-numberp (+ 8 (k-payload (k-chars s) 0))) :by closure)
+  (show (acl2-numberp (k-storage s)) :by (k-storage sum)))
+
+(proof kx-string-exact
+  (abbrev ?b (k-storage s))
+  (have pos (< 0 ?b) :by k-input-positive)
+  (have num (acl2-numberp ?b) :by kr-num)
+  (show (equal (kx-program ?b)
+               (cons 3 (if (< (+ ?b ?b) 8388608) (+ (kx-double ?b) ?b) (kx-double ?b))))
+        :by ((:instance kx-exact (b ?b)) num pos)))
+
+(lemma kr-total-number
+  (acl2-numberp (kx-total h))
+  (cases
+    (case (consp h)
+      (have sum (acl2-numberp (+ (kx-str h) (kx-total (cdr h)))) :by closure)
+      (show (acl2-numberp (kx-total h)) :by (sum kx-total)))
+    (case (not (consp h))
+      (show (acl2-numberp (kx-total h))
+            :by (calc (acl2-numberp (kx-total h)) = kx-total t)))))
+
+(proof kr-chain-bytes
+  (induct (kr-chain tag x h)
+    (case (not (consp x))
+      (have num (acl2-numberp (kx-total h)) :by kr-total-number)
+      (show (equal (kx-total (kr-chain tag x h)) (+ (* 16 (k-size x)) (kx-total h)))
+            :by (kr-chain k-size ka-zero-left num)))
+    (case (consp x)
+      (assume ih (equal (kx-total (kr-chain tag (cdr x) h))
+                        (+ (* 16 (k-size (cdr x))) (kx-total h))))
+      (abbrev ?rest (kr-chain tag (cdr x) h) ?n (k-size (cdr x)))
+      (calc (kx-total (kr-chain tag x h))
+            = kr-chain (kx-total (cons (kr-cell tag x) ?rest))
+            = (kx-total "consp-cons" cdr-cons)
+            (+ (kx-str (cons (kr-cell tag x) ?rest)) (kx-total ?rest))
+            = (kx-str kr-cell car-cons cdr-cons ih) (+ 16 (+ (* 16 ?n) (kx-total h)))
+            = associativity-of-+ (+ (+ 16 (* 16 ?n)) (kx-total h))
+            = distributivity (+ (* 16 (+ 1 ?n)) (kx-total h))
+            = k-size (+ (* 16 (k-size x)) (kx-total h))))))
+
+(lemma kr-list-size
+  (equal (k-size (k-finish x nil)) (k-size x))
+  (calc (k-size (k-finish x nil))
+        = k-output-length (+ (k-size x) (k-size nil))
+        = (k-size k-zero-right) (fix (k-size x))
+        = k-size-fixed (k-size x)))
+
+(lemma kr-parts
+  (equal (+ 88 (+ b (+ c (+ c b)))) (+ (+ 88 (+ b b)) (+ c c)))
+  (calc (+ 88 (+ b (+ c (+ c b))))
+        = associativity-of-+ (+ 88 (+ b (+ (+ c c) b)))
+        = commutativity-of-+ (+ 88 (+ b (+ b (+ c c))))
+        = associativity-of-+ (+ 88 (+ (+ b b) (+ c c)))
+        = associativity-of-+ (+ (+ 88 (+ b b)) (+ c c))))
+
+(lemma kr-twice
+  (equal (+ (* 16 n) (* 16 n)) (* 32 n))
+  (calc (+ (* 16 n) (* 16 n))
+        = commutativity-of-* (+ (* n 16) (* n 16))
+        = distributivity (* n (+ 16 16))
+        = (:eval) (* n 32)
+        = commutativity-of-* (* 32 n)))
+
+(proof kr-peak-at-output
+  (abbrev ?b (k-storage s) ?x (k-chars s) ?a (k-finish ?x nil)
+          ?n (k-size ?x) ?c (* 16 ?n) ?h (cons (kx-object 0 ?b) nil))
+  (have num (acl2-numberp ?b) :by kr-num)
+  (have input (equal (kx-total ?h) ?b)
+        :by (:open kx-total kx-str kx-object
+                   :then "consp-cons" car-cons cdr-cons kx-add-zero num :repeat))
+  (have heap (equal (kx-total (kr-last-heap s)) (+ ?b (+ ?c (+ ?c ?b))))
+    :by (calc (kx-total (kr-last-heap s))
+              = kr-last-heap
+              (kx-total (cons (kx-object 1 ?b) (kr-heap ?x ?a ?b)))
+              = (kx-total "consp-cons" cdr-cons)
+              (+ (kx-str (cons (kx-object 1 ?b) (kr-heap ?x ?a ?b)))
+                 (kx-total (kr-heap ?x ?a ?b)))
+              = (kx-str kx-object car-cons cdr-cons)
+              (+ ?b (kx-total (kr-heap ?x ?a ?b)))
+              = kr-heap (+ ?b (kx-total (kr-chain 1 ?a (kr-chain 0 ?x ?h))))
+              = kr-chain-bytes
+              (+ ?b (+ (* 16 (k-size ?a)) (kx-total (kr-chain 0 ?x ?h))))
+              = (kr-list-size kr-chain-bytes input)
+              (+ ?b (+ ?c (+ ?c ?b)))))
+  (calc (cdr (k-program s))
+        = (k-program-exact cdr-cons) (+ (+ 88 (+ ?b ?b)) (* 32 ?n))
+        = kr-twice (+ (+ 88 (+ ?b ?b)) (+ ?c ?c))
+        = kr-parts (+ 88 (+ ?b (+ ?c (+ ?c ?b))))
+        = (heap k-frame)
+        (+ (+ (k-frame 3) (k-frame 4)) (kx-total (kr-last-heap s)))))

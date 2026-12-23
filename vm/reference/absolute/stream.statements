@@ -1,0 +1,177 @@
+(in-package "ACL2")
+
+; PC is the numeric position of an instruction. Displacements count
+; rows after the current instruction. A target always points forward.
+(defun KDN-TARGET (PC N)
+  (BINARY-+ (LEN N) (BINARY-+ (QUOTE 1) PC)))
+
+(defun KDN-AFTER (PC N)
+  (IF (CONSP N) (KDN-TARGET PC (CDR N)) PC))
+
+; Translate a resolved row. Read instructions now use the singletons
+; and natural numbers used by the executable reference machine.
+(defun KDN-LINE (I PC P)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (CONS (QUOTE OP)
+            (CONS (LEN (CAR (CDR I))) (CONS (CAR (CDR (CDR I)))
+                  (KD-SOURCES (CDR (CDR (CDR I))) P))))
+    (IF (EQUAL (CAR I) (QUOTE MOV))
+        (CONS (QUOTE MOV) (CONS (LEN (CAR (CDR I))) (KD-OPERAND (CDR (CDR I)) P)))
+      (IF (EQUAL (CAR I) (QUOTE BRNIL))
+          (CONS (QUOTE BRNIL)
+                (CONS (KD-OPERAND (CAR (CDR I)) P) (KDN-TARGET PC (CDR (CDR I)))))
+        (IF (EQUAL (CAR I) (QUOTE JMP))
+            (CONS (QUOTE JMP) (KDN-TARGET PC (CDR I)))
+          I)))))
+
+(defun KDN-CODE (C PC P)
+  (IF (CONSP C)
+      (CONS (KDN-LINE (CAR C) PC P) (KDN-CODE (CDR C) (BINARY-+ (QUOTE 1) PC) P))
+    (QUOTE NIL)))
+
+(defun KDN-NEXT (I PC B)
+  (IF (EQUAL (CAR I) (QUOTE JMP))
+      (CDR I)
+    (IF (EQUAL (CAR I) (QUOTE BRNIL))
+        (IF (KD-READ (CAR (CDR I)) B) (BINARY-+ (QUOTE 1) PC) (CDR (CDR I)))
+      (BINARY-+ (QUOTE 1) PC))))
+
+(defun KDN-ALTER (I B O)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (KD-WRITE (CAR (CDR I))
+                (KS-FIND (CONS (CAR (CDR (CDR I))) (KD-ARGS (CDR (CDR (CDR I))) B)) O)
+                B)
+    (IF (EQUAL (CAR I) (QUOTE MOV))
+        (KD-WRITE (CAR (CDR I)) (KD-READ (CDR (CDR I)) B) B)
+      B)))
+
+; The transfer uses the reference decoder and jump operation. The
+; function argument FN is arbitrary because the jumps are forward.
+(defun KDN-TRANSFER (TARGET PC REST FN)
+  (KD-JUMP (KD-TARGET TARGET PC REST) FN))
+
+; F must list precisely the visited program counters. Failure returns
+; NIL. Success returns T paired with the complete final register file.
+(defun KDN-RUN (F C PC B O FN)
+  (IF (CONSP C)
+      (IF (CONSP F)
+          (IF (EQUAL (CAR F) PC)
+              (KDN-RUN (CDR F)
+                       (KDN-TRANSFER (KDN-NEXT (CAR C) PC B) PC (CDR C) FN)
+                       (KDN-NEXT (CAR C) PC B)
+                       (KDN-ALTER (CAR C) B O) O FN)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF F (QUOTE NIL) (CONS (QUOTE T) B))))
+
+; The plan scans the symbolic displacements. Only an executed
+; instruction contributes a position to the trace.
+(defun KDN-PLAN (C SKIP PC B P O)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (KDN-PLAN (CDR C) (CDR SKIP) (BINARY-+ (QUOTE 1) PC) B P O)
+        (CONS PC (KDN-PLAN (CDR C) (KN-SKIP (CAR C) B P)
+                           (BINARY-+ (QUOTE 1) PC) (KN-ALTER (CAR C) B P O) P O)))
+    (QUOTE NIL)))
+
+; Count the same prefix in the original and the numbered stream.
+(defun KDN-PATH (C N PC)
+  (IF (CONSP C)
+      (IF (CONSP N) (KDN-PATH (CDR C) (CDR N) (BINARY-+ (QUOTE 1) PC)) PC)
+    PC))
+
+(defthm KDN-FORWARD
+  (EQUAL (KDN-TRANSFER (KDN-TARGET PC N) PC
+                       (KDN-CODE C (BINARY-+ (QUOTE 1) PC) P) FN)
+         (KDN-CODE (KB-ADVANCE C N) (KDN-TARGET PC N) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KDN-EXECUTE
+  (EQUAL (KDN-RUN (KDN-PLAN C (QUOTE NIL) PC B P O)
+                  (KDN-CODE C PC P) PC B O FN)
+         (CONS (QUOTE T) (KN-SCAN C (QUOTE NIL) B P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Align two putative traces at exactly the same state and position.
+(defun KDN-PAIR (F G C PC B O FN)
+  (IF (CONSP C)
+      (IF (CONSP F)
+          (IF (CONSP G)
+              (KDN-PAIR (CDR F) (CDR G)
+                        (KDN-TRANSFER (KDN-NEXT (CAR C) PC B) PC (CDR C) FN)
+                        (KDN-NEXT (CAR C) PC B) (KDN-ALTER (CAR C) B O) O FN)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KDN-UNIQUE
+  (IMPLIES
+   (IF (KDN-RUN F C PC B O FN) (KDN-RUN G C PC B O FN) (QUOTE NIL))
+   (EQUAL F G))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KDN-TRACE
+  (EQUAL (KDN-RUN F (KDN-CODE C PC P) PC B O FN)
+         (IF (EQUAL F (KDN-PLAN C (QUOTE NIL) PC B P O))
+             (CONS (QUOTE T) (KN-SCAN C (QUOTE NIL) B P O))
+           (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Instantiate the numeric executor with the compiler's resolved
+; instruction lists. A fragment starts at PC. The following fragment
+; starts after every row, including a branch arm that may be skipped.
+(defun KDN-ROWS (D M X H N)
+  (KN-LOWER (KS-JOIN (KB-GEN D M X H) (QUOTE NIL)) N))
+
+(defun KDN-FOLLOW (PC D X H N)
+  (BINARY-+ PC (LEN (KDN-ROWS D (QUOTE ARGS) X H N))))
+
+(defun KDN-CHECKED (C PC B P O)
+  (KDN-RUN (KDN-PLAN C (QUOTE NIL) PC B P O) (KDN-CODE C PC P) PC B O (QUOTE NIL)))
+
+(defun KDN-FRAGMENT (D M X H B N P O PC)
+  (CDR (KDN-CHECKED (KDN-ROWS D M X H N) PC B P O)))
+
+(defthm KDN-ACCEPT
+  (EQUAL (KDN-CHECKED (KDN-ROWS D M X H N) PC B P O)
+         (CONS (QUOTE T) (KN-FRAGMENT D M X H B N P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The result operand retains its tag for the enclosing scope's
+; placement test. All reads and writes themselves use numeric operands.
+(defun KDN-LEAVE (R H P)
+  (IF (IF (KT-ALLOWED (CAR R) H) (QUOTE T) (EQUAL (CDR (CAR R)) H))
+      (CONS (CAR R) (CDR R))
+    (CONS (CONS (QUOTE NIL) H)
+          (KD-WRITE (LEN H) (KD-READ (KD-OPERAND (CAR R) P) (CDR R)) (CDR R)))))
+
+(defun KDN-BODY (D Y J H A N P O PC)
+  (KDN-LEAVE (CONS (KT-RESOLVE (KS-LOC Y J) N)
+                   (KDN-FRAGMENT D (QUOTE NIL) Y J A N P O PC))
+             H P))
+
+(defun KDN-EXEC (L D V X Y H B N P O PC)
+  (IF (CONSP L)
+      (KDN-LEAVE
+       (KDN-EXEC (CDR L) D V X Y (KS-TOP (CDR (CAR L)) H)
+                 (KDN-FRAGMENT D (QUOTE ARGS) (CDR (CAR L)) H B N P O PC)
+                 (KL-NAMES (CAR (CAR L)) (CDR (CAR L)) H N) P O
+                 (KDN-FOLLOW PC D (CDR (CAR L)) H N))
+       H P)
+    (KDN-BODY D Y (KS-TOP X H) H (KDN-FRAGMENT D (QUOTE ARGS) X H B N P O PC)
+              (KL-NAMES V X H N) P O (KDN-FOLLOW PC D X H N))))
+
+(defthm KDN-RESOLVED
+  (EQUAL (KDN-EXEC L D V X Y H B N P O PC) (KN-EXEC L D V X Y H B N P O))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KDN-OBS (R H P)
+  (CONS (KD-READ (KD-OPERAND (CAR R) P) (CDR R))
+        (KS-VIEW H (CDR R))))
+
+(defthm KDN-CORRECT
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KDN-OBS (KDN-EXEC L D V X Y H B N P O PC) H P)
+          (CONS (KN-DIRECT L D V X Y (KT-ENV N B P) O) (KS-VIEW H B))))
+  KEYWORD::RULE-CLASSES NIL)

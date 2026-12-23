@@ -1,0 +1,53 @@
+(in-package "ACL2")
+
+; Relate a source record X, with a value-bearing term and formals,
+; to a linked record Y, with an indexed term and entry locations.
+(defun KRX-LAW (X Y B P S)
+  (IF (CONSP Y)
+      (IF (CONSP X)
+          (IF (KCP-FORMALS (CDR X))
+              (IF (KRX-FRESH (QUOTE NIL) (KTO-X Y))
+                  (IF (EQUAL (CAR X) (KRX-LIFT (QUOTE NIL) (KTO-X Y) S))
+                      (EQUAL (KT-ENV (KTO-N Y) B P)
+                             (KS-JOIN (KCS-BIND (CDR X) B) (KCV-MAP S)))
+                    (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (NOT (CONSP X))))
+
+(defun KRX-LINK (K R M P S)
+  (KRX-LAW (KS-FIND (CAR K) R) (KS-FIND (CAR K) M) (CDR K) P S))
+
+(defchoose KRX-BAD (K) (R M P S) (NOT (KRX-LINK K R M P S)))
+
+(defun KRX-WORLD (R M P S)
+  (KRX-LINK (KRX-BAD R M P S) R M P S))
+
+(defun KRX-DOWN (Z R M)
+  (KUE-TERM (KTO-X (KS-FIND (KUE-X Z) M))
+            (KCS-BIND (CDR (KS-FIND (KUE-X Z) R)) (KUE-E Z))))
+
+(defthm KRX-APPLICATION
+  (IMPLIES
+   (KRX-WORLD R M P S)
+   (KRX-LAW (KS-FIND F R) (KS-FIND F M) B P S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-VIEW-ENTER
+  (IMPLIES
+   (IF (KRX-WORLD R M P S) (KUE-USER Z M) (QUOTE NIL))
+   (EQUAL (KRX-ENTER (KRX-VIEW Z S) R) (KRX-VIEW (KRX-DOWN Z R M) S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-LOAD-ENTER
+  (IMPLIES
+   (IF (KRX-WORLD R M P S) (KUE-USER Z M) (QUOTE NIL))
+   (EQUAL (KUE-ENTER (KRX-LOAD Z S) M P) (KRX-LOAD (KRX-DOWN Z R M) S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-WELL-ENTER
+  (IMPLIES
+   (IF (KRX-WORLD R M P S) (KUE-USER Z M) (QUOTE NIL))
+   (KRX-WELL (KRX-DOWN Z R M)))
+  KEYWORD::RULE-CLASSES NIL)

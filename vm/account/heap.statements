@@ -1,0 +1,67 @@
+(in-package "ACL2")
+
+; Objects are listed from newest to oldest. A record is an allocation
+; identity, its byte charge and a list of referenced identities.
+(defun KH-ID (OBJ) (CAR OBJ))
+(defun KH-EDGES (OBJ) (CDR (CDR OBJ)))
+
+(defun KH-IN (KEY XS)
+  (IF (CONSP XS)
+      (IF (EQUAL KEY (CAR XS)) (QUOTE T) (KH-IN KEY (CDR XS)))
+    (QUOTE NIL)))
+
+(defun KH-JOIN (XS YS)
+  (IF (CONSP XS)
+      (CONS (CAR XS) (KH-JOIN (CDR XS) YS))
+    YS))
+
+(defun KH-FRESH (KEY H)
+  (IF (CONSP H)
+      (IF (EQUAL KEY (KH-ID (CAR H)))
+          (QUOTE NIL)
+        (IF (KH-IN KEY (KH-EDGES (CAR H)))
+            (QUOTE NIL)
+          (KH-FRESH KEY (CDR H))))
+    (QUOTE T)))
+
+(defun KH-ORDERED (H)
+  (IF (CONSP H)
+      (IF (KH-IN (KH-ID (CAR H)) (KH-EDGES (CAR H)))
+          (QUOTE NIL)
+        (IF (KH-FRESH (KH-ID (CAR H)) (CDR H))
+            (KH-ORDERED (CDR H))
+          (QUOTE NIL)))
+    (QUOTE T)))
+
+; Extend the reachable set by the fields of a reachable object.
+(defun KH-STEP (OBJ R)
+  (IF (KH-IN (KH-ID OBJ) R) (KH-JOIN (KH-EDGES OBJ) R) R))
+
+(defun KH-MARK (H R)
+  (IF (CONSP H)
+      (KH-MARK (CDR H) (KH-STEP (CAR H) R))
+    R))
+
+(defun KH-PAY (OBJ LIVE N)
+  (IF LIVE (BINARY-+ (CAR (CDR OBJ)) N) N))
+
+; Charge the heap using a fixed set of live identities.
+(defun KH-CHARGE (H LIVE)
+  (IF (CONSP H)
+      (KH-PAY (CAR H)
+              (KH-IN (KH-ID (CAR H)) LIVE)
+              (KH-CHARGE (CDR H) LIVE))
+    (QUOTE 0)))
+
+; Charge each object as soon as the scan reaches it.
+(defun KH-SCAN (H R)
+  (IF (CONSP H)
+      (KH-PAY (CAR H)
+              (KH-IN (KH-ID (CAR H)) R)
+              (KH-SCAN (CDR H) (KH-STEP (CAR H) R)))
+    (QUOTE 0)))
+
+(defthm KH-SCAN-EXACT
+  (IMPLIES (KH-ORDERED H)
+           (EQUAL (KH-SCAN H R) (KH-CHARGE H (KH-MARK H R))))
+  KEYWORD::RULE-CLASSES NIL)

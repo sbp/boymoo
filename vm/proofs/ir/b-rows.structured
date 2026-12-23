@@ -1,0 +1,158 @@
+(in-package "ACL2")
+
+(termination kli-scan :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kli-plus-end
+  (acl2-numberp (kli-end pc c))
+  (have plus (acl2-numberp (+ pc (len c))) :by closure)
+  (show (acl2-numberp (kli-end pc c)) :by (plus kli-end)))
+
+(lemma kli-zero
+  (implies (acl2-numberp pc) (equal (kli-end pc nil) pc))
+  (assume num (acl2-numberp pc))
+  (calc (kli-end pc nil)
+        = (kli-end len) (+ pc 0)
+        = commutativity-of-+ (+ 0 pc)
+        = (ka-zero-left num) pc))
+
+(lemma kli-pc-inc
+  (equal (+ pc (+ 1 n)) (+ (+ 1 pc) n))
+  (calc (+ pc (+ 1 n))
+        = associativity-of-+ (+ (+ pc 1) n)
+        = commutativity-of-+ (+ (+ 1 pc) n)))
+
+(lemma kli-advance
+  (implies (consp c)
+           (equal (kli-end pc c) (kli-end (+ 1 pc) (cdr c))))
+  (assume pair (consp c))
+  (show (equal (kli-end pc c) (kli-end (+ 1 pc) (cdr c)))
+    :by (kli-end len pair kli-pc-inc)))
+
+(lemma kli-cons-end
+  (equal (kli-end pc (cons i c)) (kli-end (+ 1 pc) c))
+  :by (kli-advance "consp-cons" cdr-cons))
+
+(lemma kli-one-end
+  (equal (kli-end pc (list i)) (+ 1 pc))
+  (have num (acl2-numberp (+ 1 pc)) :by closure)
+  (show (equal (kli-end pc (list i)) (+ 1 pc)) :by (kli-cons-end kli-zero num)))
+
+(lemma kli-empty
+  (equal (kli-scan nil pc s o) s) :by kli-scan)
+
+(lemma kli-cons
+  (equal (kli-scan (cons i c) pc s o)
+         (kli-scan c (+ 1 pc) (kli-visit i pc s o) o))
+  :by (kli-scan "consp-cons" car-cons cdr-cons))
+
+(lemma kli-append-empty
+  (implies (not (consp c)) (equal (kz-append c k) k))
+  (assume done (not (consp c)))
+  (have end (endp c) :by (calc (endp c) = (endp atom not done) t))
+  (show (equal (kz-append c k) k) :by (kz-append end)))
+
+(lemma kli-append-more
+  (implies (consp c)
+           (equal (kz-append c k) (cons (car c) (kz-append (cdr c) k))))
+  (assume pair (consp c))
+  (have active (not (endp c)) :by (calc (not (endp c)) = (endp atom not pair) t))
+  (show (equal (kz-append c k) (cons (car c) (kz-append (cdr c) k)))
+    :by (kz-append active)))
+
+(termination kli-walk :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kli-end-join
+  (implies (acl2-numberp pc)
+           (equal (kli-end pc (kz-append c k)) (kli-end (kli-end pc c) k)))
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume num (acl2-numberp pc))
+      (have zero (equal (kli-end pc c) pc)
+        :by (calc (kli-end pc c) = (kli-end len) (kli-end pc nil) = (kli-zero num) pc))
+      (show (equal (kli-end pc (kz-append c k)) (kli-end (kli-end pc c) k))
+        :by (kli-append-empty zero)))
+    (case (consp c)
+      (assume ih (implies (acl2-numberp (+ 1 pc))
+                          (equal (kli-end (+ 1 pc) (kz-append (cdr c) k))
+                                 (kli-end (kli-end (+ 1 pc) (cdr c)) k)))
+              num (acl2-numberp pc))
+      (have next (acl2-numberp (+ 1 pc)) :by closure)
+      (show (equal (kli-end pc (kz-append c k)) (kli-end (kli-end pc c) k))
+        :by (kli-append-more kli-cons-end ih next kli-advance)))))
+
+(proof kli-join
+  (induct (kli-scan c pc s o)
+    (case (not (consp c))
+      (assume num (acl2-numberp pc))
+      (have zero (equal (kli-end pc c) pc)
+        :by (calc (kli-end pc c) = (kli-end len) (kli-end pc nil) = (kli-zero num) pc))
+      (show (equal (kli-scan (kz-append c k) pc s o)
+                   (kli-scan k (kli-end pc c) (kli-scan c pc s o) o))
+        :by (kli-append-empty kli-scan zero)))
+    (case (consp c)
+      (assume ih (implies (acl2-numberp (+ 1 pc))
+                          (equal (kli-scan (kz-append (cdr c) k) (+ 1 pc)
+                                           (kli-visit (car c) pc s o) o)
+                                 (kli-scan k (kli-end (+ 1 pc) (cdr c))
+                                           (kli-scan (cdr c) (+ 1 pc) (kli-visit (car c) pc s o) o) o)))
+              num (acl2-numberp pc))
+      (have next (acl2-numberp (+ 1 pc)) :by closure)
+      (show (equal (kli-scan (kz-append c k) pc s o)
+                   (kli-scan k (kli-end pc c) (kli-scan c pc s o) o))
+        :by (kli-append-more kli-cons ih next kli-advance kli-scan)))))
+
+
+(lemma kli-halted
+  (equal (kli-visit i pc (kli-halt a) o) (kli-halt a))
+  :by (kli-visit kli-halt car-cons))
+
+(proof kli-inactive
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (show (equal (kli-scan c pc (kli-halt a) o) (kli-halt a)) :by kli-scan))
+    (case (consp c)
+      (assume ih (equal (kli-scan (cdr c) (+ 1 pc) (kli-halt a) o) (kli-halt a)))
+      (show (equal (kli-scan c pc (kli-halt a) o) (kli-halt a))
+        :by (kli-scan kli-halted ih)))))
+
+(lemma kli-monotone
+  (implies (acl2-numberp pc) (kd-le pc (kli-end pc c)))
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume num (acl2-numberp pc))
+      (have zero (equal (kli-end pc c) pc)
+        :by (calc (kli-end pc c) = (kli-end len) (kli-end pc nil) = (kli-zero num) pc))
+      (have self (kd-le pc pc) :by klr-refl-le)
+      (show (kd-le pc (kli-end pc c)) :by (zero self)))
+    (case (consp c)
+      (assume ih (implies (acl2-numberp (+ 1 pc)) (kd-le (+ 1 pc) (kli-end (+ 1 pc) (cdr c))))
+              num (acl2-numberp pc))
+      (have next (acl2-numberp (+ 1 pc)) :by closure)
+      (have a (kd-le (+ 1 pc) (kli-end (+ 1 pc) (cdr c))) :by (ih next))
+      (have adv (kd-le (+ 1 pc) (kli-end pc c)) :by (kli-advance a))
+      (have low (< pc (+ 1 pc)) :by klr-inc)
+      (have lt (< pc (kli-end pc c)) :by ((:instance klr-wider (h (+ 1 pc))) low adv))
+      (show (kd-le pc (kli-end pc c)) :by (kd-le-strict lt)))))
+
+(proof kli-skip
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume ok (kd-le (kli-end pc c) target))
+      (show (equal (kli-scan c pc (kli-go target b) o) (kli-go target b)) :by kli-scan))
+    (case (consp c)
+      (assume ih (implies (kd-le (kli-end (+ 1 pc) (cdr c)) target)
+                          (equal (kli-scan (cdr c) (+ 1 pc) (kli-go target b) o) (kli-go target b)))
+              ok (kd-le (kli-end pc c) target))
+      (abbrev ?i (+ 1 pc) ?s (kli-go target b) ?z (kli-end ?i (cdr c)))
+      (have next (acl2-numberp ?i) :by closure)
+      (have rest (kd-le ?z target) :by (kli-advance ok))
+      (have nonneg (kd-le ?i ?z) :by (kli-monotone next))
+      (have wide (kd-le ?i target) :by ((:instance kd-transitive (y ?z)) nonneg rest))
+      (have low (< pc ?i) :by klr-inc)
+      (have before (< pc target) :by ((:instance klr-wider (h ?i)) low wide))
+      (have diff (not (equal pc target)) :by (klr-not-equal before))
+      (have pass (equal (kli-visit (car c) pc ?s o) ?s)
+        :by (kli-visit kli-pc kli-go car-cons cdr-cons diff))
+      (show (equal (kli-scan c pc ?s o) ?s) :by (kli-scan pass ih rest)))))

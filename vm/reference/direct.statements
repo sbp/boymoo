@@ -1,0 +1,66 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; A table maps identities to the sizes and fields of allocated objects.
+(defun KD-RECORD (I TABLE)
+  (IF (CONSP TABLE)
+      (IF (EQUAL I (KH-ID (CAR TABLE))) (CAR TABLE) (KD-RECORD I (CDR TABLE)))
+    (QUOTE NIL)))
+
+(defun KD-ALIGNED (H TABLE)
+  (IF (CONSP H)
+      (IF (EQUAL (KD-RECORD (KH-ID (CAR H)) TABLE) (CAR H))
+          (KD-ALIGNED (CDR H) TABLE)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KD-HEAP-TABLE
+  (IMPLIES (KH-ORDERED H) (KD-ALIGNED H H))
+  KEYWORD::RULE-CLASSES NIL)
+
+; One unit of fuel per allocation suffices. Draining duplicates of
+; the same identity does not use another unit.
+(defun KD-UNITS (H D)
+  (IF (CONSP H) (CONS (QUOTE NIL) (KD-UNITS (CDR H) D)) D))
+
+; Each step selects the object at the head. No other allocation
+; participates in deciding which object to visit.
+(defun KD-AFTER (OBJ Q)
+  (KD-DRAIN (CAR (CAR Q)) (KD-INSERT-ALL (KH-EDGES OBJ) (KD-POP Q))))
+
+(defun KD-TRAVEL (F TABLE Q B)
+  (IF (CONSP F)
+      (IF (KD-NODE Q)
+          (KD-TRAVEL
+           (CDR F) TABLE
+           (KD-AFTER (KD-RECORD (CAR (CAR Q)) TABLE) Q)
+           (BINARY-+ B (CAR (CDR (KD-RECORD (CAR (CAR Q)) TABLE)))))
+        (CONS B Q))
+    (CONS B Q)))
+
+; An unreachable record consumes no fuel. Move its unit to D.
+(defun KD-COUPLE (H D Q B)
+  (IF (CONSP H)
+      (IF (KD-HIT (KH-ID (CAR H)) Q)
+          (KD-COUPLE (CDR H) D (KD-SETTLE (CAR H) Q) (BINARY-+ B (CAR (CDR (CAR H)))))
+        (KD-COUPLE (CDR H) (CONS (QUOTE NIL) D) Q B))
+    (CONS B Q)))
+
+(defthm KD-TRAVEL-GRAPH
+  (IMPLIES (IF (KD-ALIGNED H TABLE)
+               (IF (ACL2-NUMBERP B)
+                   (EQUAL (CDR (KD-GRAPH H Q)) (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KD-TRAVEL (KD-UNITS H D) TABLE Q B)
+                  (CONS (BINARY-+ B (CAR (KD-GRAPH H Q))) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-TRAVEL-EXACT
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KD-LINKS H) (IF (KD-IDS R) (KD-REFERENCES H R) (QUOTE NIL)) (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KD-TRAVEL (KD-UNITS H (QUOTE NIL)) H
+                             (KD-INSERT-ALL R (QUOTE NIL)) (QUOTE 0))
+                  (CONS (KH-CHARGE H (KH-MARK H R)) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

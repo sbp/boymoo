@@ -1,0 +1,76 @@
+(in-package "ACL2")
+
+; Label each row by its numeric PC and derive the fields used for
+; marking from the numbered instruction. The operation table TAGS
+; supplies the opcode for the unit-cost operations of the stream.
+(defun KAZ-ENTRY (I TAGS)
+  (IF (EQUAL (CAR I) (QUOTE BRNIL))
+      (CONS (QUOTE 40) (CONS (CDR (CDR I)) (QUOTE NIL)))
+    (IF (EQUAL (CAR I) (QUOTE JMP))
+        (CONS (QUOTE 41) (CONS (CDR I) (QUOTE NIL)))
+      (IF (EQUAL (CAR I) (QUOTE OP))
+          (CONS (KS-FIND (CAR (CDR (CDR I))) TAGS) (QUOTE NIL))
+        (CONS (QUOTE 39) (QUOTE NIL))))))
+
+(defun KAZ-ROW (I PC P TAGS)
+  (CONS PC (KAZ-ENTRY (KDN-LINE I PC P) TAGS)))
+
+(defun KAZ-CODE (C PC P TAGS)
+  (IF (CONSP C)
+      (CONS (KAZ-ROW (CAR C) PC P TAGS)
+            (KAZ-CODE (CDR C) (BINARY-+ (QUOTE 1) PC) P TAGS))
+    (QUOTE NIL)))
+
+(defun KAZ-MARKS (C PC P TAGS PRE)
+  (KAM-MARKS PRE (KAZ-CODE C PC P TAGS)))
+
+(defun KAZ-EXTEND (C PC P TAGS PRE)
+  (CONS (KAZ-ROW (CAR C) PC P TAGS) PRE))
+
+; Keep every row when forming the label map, including a bypassed
+; arm. Record the marks at a position only if the PC plan executes it.
+(defun KAZ-PLAN (C SKIP PC B P O TAGS PRE)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (KAZ-PLAN (CDR C) (CDR SKIP) (BINARY-+ (QUOTE 1) PC) B P O TAGS
+                    (KAZ-EXTEND C PC P TAGS PRE))
+        (CONS (KAZ-MARKS C PC P TAGS PRE)
+              (KAZ-PLAN (CDR C) (KN-SKIP (CAR C) B P)
+                        (BINARY-+ (QUOTE 1) PC) (KN-ALTER (CAR C) B P O) P O TAGS
+                        (KAZ-EXTEND C PC P TAGS PRE))))
+    (QUOTE NIL)))
+
+(defthm KAZ-VALID
+  (KAB-VALID (KAZ-PLAN C SKIP PC B P O TAGS PRE))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAZ-EXACT
+  (EQUAL (KAB-TICKS (KAZ-PLAN C (QUOTE NIL) PC B P O TAGS (QUOTE NIL)))
+         (LEN (KDN-PLAN C (QUOTE NIL) PC B P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAZ-EXECUTED
+  (IMPLIES (KDN-RUN F (KDN-CODE C PC P) PC B O FN)
+           (EQUAL (KAB-TICKS (KAZ-PLAN C (QUOTE NIL) PC B P O TAGS (QUOTE NIL)))
+                  (LEN F)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Compute both the protected observation and the entry charges
+; for a single numeric instruction stream.
+(defun KAZ-RUN (R PC B P O TAGS H)
+  (CONS (KDN-OBS (KDL-RESULT R PC B P O) H P)
+        (KAB-TICKS (KAZ-PLAN (CDR R) (QUOTE NIL) PC B P O TAGS (QUOTE NIL)))))
+
+(defthm KAZ-COVER
+  (EQUAL (BINARY-+ (CDR (KAZ-RUN R PC B P O TAGS H))
+                   (LEN (KDL-BYPASS (CDR R) (QUOTE NIL) PC B P O)))
+         (LEN (KDN-CODE (CDR R) PC P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAZ-WHOLE
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KAZ-RUN (KDL-STATIC L D V X Y H N) PC B P O TAGS H)
+          (CONS (CONS (KN-DIRECT L D V X Y (KT-ENV N B P) O) (KS-VIEW H B))
+                (LEN (KDL-TRACE (KDL-STATIC L D V X Y H N) PC B P O)))))
+  KEYWORD::RULE-CLASSES NIL)

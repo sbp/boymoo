@@ -1,0 +1,209 @@
+(in-package "BOYMOO-ISA")
+
+; Fetch and execution are separate so step rules can be composed
+; without unfolding the decoder again at every program position.
+(lemma krv-mv0
+  (equal (mv-nth 0 (list x y)) x)
+  :by (:open mv-nth atom zp not :then car-cons cdr-cons "consp-cons" :repeat))
+(lemma krv-mv1
+  (equal (mv-nth 1 (list x y)) y)
+  :by (:open mv-nth atom zp not :then car-cons cdr-cons "consp-cons" :repeat))
+(lemma krv-progress
+  (implies (and (not (zp k))
+                (equal (rv64-step s) (list nil a)))
+           (equal (rv64-run k s) (rv64-run (+ -1 k) a)))
+  (assume positive (not (zp k)))
+  (assume once (equal (rv64-step s) (list nil a)))
+  (show (equal (rv64-run k s) (rv64-run (+ -1 k) a))
+        :by (:open rv64-run
+              :then krv-mv0 krv-mv1 once)))
+
+(lemma krv-end
+  (equal (rv64-run 0 s) (list :steps s))
+  :by (:open rv64-run zp not :then :repeat))
+(lemma krv-fetch
+  (implies (and (rv64-aligned-p pc 2)
+                (mem-allowed-p pc 4 4 m)
+                (equal (rv64-decode-word (mem-read pc 4 m)) op)
+                (not (equal (car op) :ecall)))
+           (equal (rv64-step (rv64-fields pc r m e))
+                  (rv64-execute op (rv64-fields pc r m e))))
+  (assume al (rv64-aligned-p pc 2))
+  (assume ok (mem-allowed-p pc 4 4 m))
+  (assume code (equal (rv64-decode-word (mem-read pc 4 m)) op))
+  (assume user (not (equal (car op) :ecall)))
+  (show (equal (rv64-step (rv64-fields pc r m e))
+               (rv64-execute op (rv64-fields pc r m e)))
+        :by (:open rv64-step rv64-pc rv64-mem rv64-instruction-word
+                   rv64-fields eq not
+             :then car-cons cdr-cons code :repeat)))
+
+(lemma krv-retire
+  (implies (and (not (zp k))
+                (rv64-aligned-p pc 2)
+                (mem-allowed-p pc 4 4 m)
+                (equal (rv64-decode-word (mem-read pc 4 m)) op)
+                (not (equal (car op) :ecall))
+                (equal (rv64-execute op (rv64-fields pc r m e)) (list nil a)))
+           (equal (rv64-run k (rv64-fields pc r m e))
+                  (rv64-run (+ -1 k) a)))
+  (assume positive (not (zp k)))
+  (assume al (rv64-aligned-p pc 2))
+  (assume ok (mem-allowed-p pc 4 4 m))
+  (assume code (equal (rv64-decode-word (mem-read pc 4 m)) op))
+  (assume user (not (equal (car op) :ecall)))
+  (assume effect (equal (rv64-execute op (rv64-fields pc r m e)) (list nil a)))
+  (have once (equal (rv64-step (rv64-fields pc r m e)) (list nil a))
+        :by (calc (rv64-step (rv64-fields pc r m e))
+                  = krv-fetch (rv64-execute op (rv64-fields pc r m e))
+                  = effect (list nil a)))
+  (show (equal (rv64-run k (rv64-fields pc r m e))
+               (rv64-run (+ -1 k) a))
+        :by (krv-progress once)))
+(lemma krv-fields-pc
+  (equal (rv64-pc (rv64-fields pc r m e)) pc)
+  :by (:open rv64-pc rv64-fields :then car-cons cdr-cons))
+(lemma krv-fields-regs
+  (equal (rv64-regs (rv64-fields pc r m e)) r)
+  :by (:open rv64-regs rv64-fields :then car-cons cdr-cons))
+(lemma krv-fields-env
+  (equal (rv64-env (rv64-fields pc r m e)) e)
+  :by (:open rv64-env rv64-fields :then car-cons cdr-cons))
+(lemma krv-fields-mem
+  (equal (rv64-mem (rv64-fields pc r m e)) m)
+  :by (:open rv64-mem rv64-fields :then car-cons cdr-cons))
+(lemma krv-width (equal (ash 1 3) 8) :by (:eval))
+
+(lemma krv-load
+  (implies (and (equal (bits-u 64 (+ (rv64-reg base (rv64-fields pc r m e)) n)) a)
+                (rv64-aligned-p a 3) (mem-allowed-p a 8 1 m)
+                (equal (bits-u 64 (mem-read a 8 m)) v)
+                (equal (bits-u 64 (+ pc 4)) p))
+           (equal (rv64-execute (list :ld 10 base n) (rv64-fields pc r m e))
+                  (list nil (rv64-fields p (update-nth 9 v r) m e))))
+  (abbrev ?st (rv64-fields pc r m e))
+  (assume address (equal (bits-u 64 (+ (rv64-reg base ?st) n)) a))
+  (assume al (rv64-aligned-p a 3))
+  (assume ok (mem-allowed-p a 8 1 m))
+  (assume read (equal (bits-u 64 (mem-read a 8 m)) v))
+  (assume next (equal (bits-u 64 (+ pc 4)) p))
+  (show (equal (rv64-execute (list :ld 10 base n) ?st)
+               (list nil (rv64-fields p (update-nth 9 v r) m e)))
+        :by (:open rv64-execute eq eql not return-last member-equal endp atom
+                   rv64-writable-register-p posp rv64-set-reg
+                   rv64-advance rv64-finish-reg rv64-set-pc
+                   rv64-transfer-shift rv64-effective-address rv64-exec-load
+
+             :then car-cons cdr-cons krv-fields-pc krv-fields-regs krv-fields-mem krv-fields-env
+                   address read next krv-width :repeat)))
+(lemma krv-store
+  (implies (and (equal (bits-u 64 (+ (rv64-reg 18 (rv64-fields pc r m e)) 16)) a)
+                (rv64-aligned-p a 3) (mem-allowed-p a 8 2 m)
+                (equal (rv64-reg 10 (rv64-fields pc r m e)) v)
+                (equal (bits-u 64 (+ pc 4)) p))
+           (equal (rv64-execute '(:sd 18 10 16) (rv64-fields pc r m e))
+                  (list nil (rv64-fields p r (mem-write a 8 v m) e))))
+  (abbrev ?st (rv64-fields pc r m e))
+  (assume address (equal (bits-u 64 (+ (rv64-reg 18 ?st) 16)) a))
+  (assume al (rv64-aligned-p a 3))
+  (assume ok (mem-allowed-p a 8 2 m))
+  (assume value (equal (rv64-reg 10 ?st) v))
+  (assume next (equal (bits-u 64 (+ pc 4)) p))
+  (show (equal (rv64-execute '(:sd 18 10 16) ?st)
+               (list nil (rv64-fields p r (mem-write a 8 v m) e)))
+        :by (:open rv64-execute eq eql not return-last member-equal endp atom
+                   rv64-writable-register-p posp rv64-set-reg
+                   rv64-advance rv64-finish-reg rv64-set-pc
+                   rv64-transfer-shift rv64-effective-address rv64-exec-store
+                   rv64-set-mem
+             :then car-cons cdr-cons krv-fields-pc krv-fields-regs krv-fields-mem krv-fields-env
+                   address value next krv-width :repeat)))
+
+(lemma krv-get-10
+  (equal (rv64-reg 10 (rv64-fields pc (update-nth 9 v r) m e)) v)
+  :by (:open rv64-reg rv64-writable-register-p posp krv-index update-nth zp not
+       :then car-cons cdr-cons "consp-cons" krv-fields-regs krv-index-of-list :repeat))
+(lemma krv-get-18
+  (equal (rv64-reg 18 (rv64-fields pc (update-nth 9 v r) m e)) (nth 17 r))
+  :by (:open rv64-reg rv64-writable-register-p posp krv-index update-nth zp not
+       :then car-cons cdr-cons "consp-cons" krv-fields-regs krv-index-of-list :repeat))
+(lemma krv-bne
+  (implies (and (not (equal (nth 9 r) 0))
+                (rv64-aligned-p (+ pc 12) 2)
+                (equal (bits-u 64 (+ pc 12)) p))
+           (equal (rv64-execute '(:bne 10 0 12) (rv64-fields pc r m e))
+                  (list nil (rv64-fields p r m e))))
+  (assume nz (not (equal (nth 9 r) 0)))
+  (assume aligned (rv64-aligned-p (+ pc 12) 2))
+  (assume next (equal (bits-u 64 (+ pc 12)) p))
+  (show (equal (rv64-execute '(:bne 10 0 12) (rv64-fields pc r m e))
+               (list nil (rv64-fields p r m e)))
+        :by (:open rv64-execute eql not return-last member-equal endp atom
+                   rv64-writable-register-p posp rv64-reg rv64-set-pc
+                   rv64-exec-branch rv64-branch-taken-p
+             :then car-cons cdr-cons krv-fields-pc krv-fields-regs krv-fields-mem krv-fields-env
+                   next :repeat)))
+
+(lemma krv-beq-fallthrough
+  (implies (and (equal (nth 9 r) 0)
+                (equal (bits-u 64 (+ pc 4)) p))
+           (equal (rv64-execute '(:bne 10 0 12) (rv64-fields pc r m e))
+                  (list nil (rv64-fields p r m e))))
+  (assume zero (equal (nth 9 r) 0))
+  (assume next (equal (bits-u 64 (+ pc 4)) p))
+  (show (equal (rv64-execute '(:bne 10 0 12) (rv64-fields pc r m e))
+               (list nil (rv64-fields p r m e)))
+        :by (:open rv64-execute eql not return-last member-equal endp atom
+                   rv64-writable-register-p posp rv64-reg rv64-set-pc
+                   rv64-exec-branch rv64-branch-taken-p rv64-advance
+             :then car-cons cdr-cons krv-fields-pc krv-fields-regs krv-fields-mem krv-fields-env
+                   zero next :repeat)))
+
+(lemma krv-lui
+  (implies (and (equal (bits-u 64 n) n)
+                (equal (bits-u 64 (+ pc 4)) p))
+           (equal (rv64-execute (list :lui 31 n) (rv64-fields pc r m e))
+                  (list nil (rv64-fields p (update-nth 30 n r) m e))))
+  (assume high (equal (bits-u 64 n) n))
+  (assume next (equal (bits-u 64 (+ pc 4)) p))
+  (show (equal (rv64-execute (list :lui 31 n) (rv64-fields pc r m e))
+               (list nil (rv64-fields p (update-nth 30 n r) m e)))
+        :by (:open rv64-execute eql rv64-writable-register-p posp rv64-set-reg
+                   rv64-advance rv64-finish-reg rv64-set-pc
+             :then car-cons cdr-cons krv-fields-pc krv-fields-regs krv-fields-mem krv-fields-env
+                   high next :repeat)))
+
+(lemma krv-jalr
+  (implies (and (equal (nth 30 r) n)
+                (equal (bits-u 64 (+ n d)) p)
+                (equal (ash (ash p -1) 1) p)
+                (rv64-aligned-p p 2)
+                (equal (bits-u 64 p) p))
+           (equal (rv64-execute (list :jalr 0 31 d) (rv64-fields pc r m e))
+                  (list nil (rv64-fields p r m e))))
+  (assume high (equal (nth 30 r) n))
+  (assume addr (equal (bits-u 64 (+ n d)) p))
+  (assume even (equal (ash (ash p -1) 1) p))
+  (assume al (rv64-aligned-p p 2))
+  (assume low (equal (bits-u 64 p) p))
+  (show (equal (rv64-execute (list :jalr 0 31 d) (rv64-fields pc r m e))
+               (list nil (rv64-fields p r m e)))
+        :by (:open rv64-execute eql rv64-jump rv64-effective-address
+                   rv64-writable-register-p posp rv64-set-reg rv64-reg rv64-set-pc
+             :then car-cons cdr-cons krv-fields-pc krv-fields-regs krv-fields-mem krv-fields-env
+                   high addr even low :repeat)))
+
+(lemma krv-put-index
+  (equal (krv-index n (update-nth n v r)) v)
+  (induct (krv-index n r)
+    (case (zp n)
+      (show (equal (krv-index n (update-nth n v r)) v)
+            :by (:open krv-index update-nth :then car-cons)))
+    (case (not (zp n))
+      (assume ih (equal (krv-index (+ -1 n) (update-nth (+ -1 n) v (cdr r))) v))
+      (show (equal (krv-index n (update-nth n v r)) v)
+            :by (:open krv-index update-nth :then cdr-cons ih)))))
+
+(lemma krv-read-after-write
+  (equal (nth n (update-nth n v r)) v)
+  :by (krv-index-of-list krv-put-index))

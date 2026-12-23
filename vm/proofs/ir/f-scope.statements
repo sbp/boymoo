@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+; Outside a lexical scope the incoming frontier is available again.
+; Preserve the result of the body even if it occupies a temporary.
+(defthm KLM-LEAVE
+  (IMPLIES
+   (IF (KLR-LEVEL H)
+       (IF (ACL2-NUMBERP PC)
+           (IF (KD-LE H J)
+               (KLC-GOOD (QUOTE NIL) TAIL R J PC B O A)
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KLC-GOOD (QUOTE NIL) TAIL (KLG-LEAVE R H TAIL) H PC B O A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLM-ARM
+  (IMPLIES
+   (IF (KLR-LEVEL H)
+       (IF (ACL2-NUMBERP PC) (KLC-GOOD (QUOTE NIL) TAIL R H PC B O A) (QUOTE NIL))
+     (QUOTE NIL))
+   (KLC-GOOD (QUOTE NIL) TAIL (KLG-ARM R H TAIL) H PC B O A))
+  KEYWORD::RULE-CLASSES NIL)

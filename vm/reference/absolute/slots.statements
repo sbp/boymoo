@@ -1,0 +1,56 @@
+(in-package "ACL2")
+
+; A serialized operand is a register number or a negative pool
+; reference. The implicit NIL operand selects pool position zero.
+(defun KDG-NUMBER (S)
+  (IF (CONSP S)
+      (IF (CAR S) (UNARY-- (BINARY-+ (QUOTE 1) (LEN (CDR S)))) (LEN (CDR S)))
+    (QUOTE -1)))
+
+(defun KDG-NEXT (R H)
+  (IF (EQUAL R H) (BINARY-+ (QUOTE 1) H) H))
+
+(defthm KDG-ALLOWED
+  (EQUAL (KT-ALLOWED S H)
+         (IF (< (KDG-NUMBER S) (LEN H)) (QUOTE T) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The numeric frontier advances exactly when the result operand
+; is numerically equal to the current frontier.
+(defthm KDG-STEP
+  (IMPLIES
+   (KT-ALLOWED S (CONS (QUOTE NIL) H))
+   (EQUAL (LEN (KDF-NEXT S H)) (KDG-NEXT (KDG-NUMBER S) (LEN H))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KDG-ARGUMENT
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (LEN (KDF-NEXT (CAR (KDF-GEN (QUOTE NIL) X H N)) H))
+          (KDG-NEXT (KDG-NUMBER (CAR (KDF-GEN (QUOTE NIL) X H N))) (LEN H))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The compiler receives the argument results in order and tests
+; each against the first free register at that step.
+(defun KDG-OPERANDS (SS)
+  (IF (CONSP SS)
+      (CONS (KDG-NUMBER (CAR SS)) (KDG-OPERANDS (CDR SS)))
+    (QUOTE NIL)))
+
+(defun KDG-FRONTIER (RS I)
+  (IF (CONSP RS)
+      (KDG-FRONTIER (CDR RS) (KDG-NEXT (CAR RS) I))
+    I))
+
+(defun KDG-WALK (XS H N)
+  (IF (CONSP XS)
+      (KDG-WALK (CDR XS)
+                (KDF-NEXT (CAR (KDF-GEN (QUOTE NIL) (CAR XS) H N)) H) N)
+    H))
+
+(defthm KDG-ARGUMENTS
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (LEN (KDF-TOP (CAR (KDF-GEN (QUOTE T) XS H N)) H))
+          (KDG-FRONTIER (KDG-OPERANDS (CAR (KDF-GEN (QUOTE T) XS H N))) (LEN H))))
+  KEYWORD::RULE-CLASSES NIL)

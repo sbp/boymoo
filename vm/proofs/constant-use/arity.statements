@@ -1,0 +1,43 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; A lambda binds one name per actual argument. These two induction
+; schemes follow the contexts of the planner and the code generator.
+(defun KCS-ARGS (D X W C V)
+  (IF (CONSP D)
+      (IF (ENDP X) (QUOTE NIL)
+        (KCS-ARGS (CDR D) (CDR X) W (CDR (KLV-HEAD (CDR D) X W C)) (CDR V)))
+    (QUOTE NIL)))
+
+(defun KCS-SLOTS (X N H PC V)
+  (IF (CONSP X)
+      (KCS-SLOTS (CDR X) N
+                 (KLG-NEXT (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC) H)
+                 (KLC-END (KLG-GEN (QUOTE NIL) (CAR X) N H (QUOTE NIL) PC) PC)
+                 (CDR V))
+    (QUOTE NIL)))
+
+(defthm KCS-ARG-NAMES
+  (IMPLIES
+    (KCP-INPUT D (QUOTE T) X)
+    (EQUAL (KCS-STACK V (CAR (KLN-PLAN D (QUOTE T) X W C)) L)
+           (KCS-STACK V X L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-SLOT-NAMES
+  (EQUAL (KCS-STACK V (KLC-S (KLG-GEN (QUOTE T) X N H (QUOTE NIL) PC)) L)
+         (KCS-STACK V X L))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-EXTEND
+  (IMPLIES
+    (IF (KCS-ALIGNED L E N)
+        (IF (KCP-INPUT D (QUOTE T) X)
+            (IF (KLR-SAFE N H) (KLR-LEVEL H) (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCS-ALIGNED
+      (KCS-STACK V X L)
+      (KC-BIND V (KLC-S (KLN-ARGS (KLN-PLAN D (QUOTE T) X W C) N H PC)) E)
+      (KC-BIND V (KLC-S (KLN-ARGS (KLN-PLAN D (QUOTE T) X W C) N H PC)) N)))
+  KEYWORD::RULE-CLASSES NIL)

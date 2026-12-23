@@ -1,0 +1,131 @@
+(in-package "ACL2")
+
+; A permutation is a finite list of pairs. Each pair exchanges two
+; names. The last exchange in the list acts first.
+(defun KV-SWAP (PAIR X)
+  (IF (EQUAL X (CAR PAIR)) (CDR PAIR)
+    (IF (EQUAL X (CDR PAIR)) (CAR PAIR) X)))
+
+(defun KV-ID (P X)
+  (IF (CONSP P)
+      (KV-SWAP (CAR P) (KV-ID (CDR P) X))
+    X))
+
+(defthm KV-INJECTIVE
+  (IMPLIES (EQUAL (KV-ID P X) (KV-ID P Y)) (EQUAL X Y))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KV-LIST (P XS)
+  (IF (CONSP XS)
+      (CONS (KV-ID P (CAR XS)) (KV-LIST P (CDR XS)))
+    (QUOTE NIL)))
+
+(defun KV-OBJECT (P OBJ)
+  (CONS (KV-ID P (KH-ID OBJ))
+        (CONS (CAR (CDR OBJ)) (KV-LIST P (KH-EDGES OBJ)))))
+
+(defun KV-HEAP (P H)
+  (IF (CONSP H)
+      (CONS (KV-OBJECT P (CAR H)) (KV-HEAP P (CDR H)))
+    (QUOTE NIL)))
+
+(defun KV-STATE (P S)
+  (CONS (KV-HEAP P (CAR S)) (CDR S)))
+
+(defthm KV-MEMBER
+  (EQUAL (KH-IN (KV-ID P KEY) (KV-LIST P XS)) (KH-IN KEY XS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-STEP
+  (EQUAL (KH-STEP (KV-OBJECT P OBJ) (KV-LIST P R))
+         (KV-LIST P (KH-STEP OBJ R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-MARK
+  (EQUAL (KH-MARK (KV-HEAP P H) (KV-LIST P R))
+         (KV-LIST P (KH-MARK H R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-SCAN
+  (EQUAL (KH-SCAN (KV-HEAP P H) (KV-LIST P R))
+         (KH-SCAN H R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-RETAIN
+  (EQUAL (KX-RETAIN (KV-HEAP P H) (KV-LIST P MARKS))
+         (KV-HEAP P (KX-RETAIN H MARKS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-TOTAL
+  (EQUAL (KX-TOTAL (KV-HEAP P H)) (KX-TOTAL H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-COLLECT
+  (EQUAL (KX-COLLECT (KV-HEAP P H) (KV-LIST P R))
+         (KV-STATE P (KX-COLLECT H R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A row contains the stack charge, fresh objects newest first and
+; all register roots. A state pairs the heap with the threshold.
+(defun KV-ROW (P ROW)
+  (CONS (CAR ROW)
+        (CONS (KV-HEAP P (CAR (CDR ROW))) (KV-LIST P (CDR (CDR ROW))))))
+
+(defun KV-HISTORY (P ROWS)
+  (IF (CONSP ROWS)
+      (CONS (KV-ROW P (CAR ROWS)) (KV-HISTORY P (CDR ROWS)))
+    (QUOTE NIL)))
+
+(defun KV-BEFORE (ROW S)
+  (KH-JOIN (CAR (CDR ROW)) (CAR S)))
+
+(defun KV-DUE (ROW S)
+  (NOT (< (KX-TOTAL (KV-BEFORE ROW S)) (CDR S))))
+
+(defun KV-NEXT (ROW S)
+  (IF (KV-DUE ROW S)
+      (KX-COLLECT (KV-BEFORE ROW S) (CDR (CDR ROW)))
+    (CONS (KV-BEFORE ROW S) (CDR S))))
+
+; The sample records pre-collection occupancy, whether collection
+; occurred, the resulting heap charge and the new threshold.
+(defun KV-SAMPLE (ROW S)
+  (CONS (BINARY-+ (CAR ROW) (KX-TOTAL (KV-BEFORE ROW S)))
+        (CONS (KV-DUE ROW S)
+              (CONS (KX-TOTAL (CAR (KV-NEXT ROW S)))
+                    (CDR (KV-NEXT ROW S))))))
+
+(defthm KV-TRANSITION
+  (EQUAL (KV-NEXT (KV-ROW P ROW) (KV-STATE P S))
+         (KV-STATE P (KV-NEXT ROW S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-OBSERVATION
+  (EQUAL (KV-SAMPLE (KV-ROW P ROW) (KV-STATE P S))
+         (KV-SAMPLE ROW S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each running state supplies exactly one instruction. The terminal
+; state has neither a sample nor a next instruction.
+(defun KV-ADD (SAMPLE REST)
+  (CONS (BINARY-+ (QUOTE 1) (CAR REST))
+        (CONS (KA-HIGH (CAR SAMPLE) (CAR (CDR REST)))
+              (CONS SAMPLE (CDR (CDR REST))))))
+
+(defun KV-ACCOUNT (ROWS S)
+  (IF (CONSP ROWS)
+      (KV-ADD (KV-SAMPLE (CAR ROWS) S)
+              (KV-ACCOUNT (CDR ROWS) (KV-NEXT (CAR ROWS) S)))
+    (QUOTE (0 0))))
+
+(defun KV-RUN (ROWS)
+  (KV-ACCOUNT ROWS (QUOTE (NIL . 8388608))))
+
+(defthm KV-EQUIVARIANT
+  (EQUAL (KV-ACCOUNT (KV-HISTORY P ROWS) (KV-STATE P S))
+         (KV-ACCOUNT ROWS S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KV-ADDRESS-INDEPENDENT
+  (EQUAL (KV-RUN (KV-HISTORY P ROWS)) (KV-RUN ROWS))
+  KEYWORD::RULE-CLASSES NIL)

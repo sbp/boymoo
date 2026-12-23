@@ -1,0 +1,124 @@
+(in-package "ACL2")
+
+(lemma kft-end
+  (implies (integerp pc) (integerp (klc-end r pc)))
+  (assume hi (integerp pc))
+  (have len (integerp (len (klc-c r))) :by ksi-length-int)
+  (have add (integerp (+ pc (len (klc-c r)))) :by ("integerp-binary-+" hi len))
+  (show (integerp (klc-end r pc)) :by (klc-end kli-end add)))
+
+(lemma kft-start
+  (implies (integerp pc) (integerp (klg-start r pc)))
+  (assume hi (integerp pc))
+  (have end (integerp (klc-end r pc)) :by kft-end)
+  (have inc (integerp (+ 1 (klc-end r pc))) :by (kse-succ-int end))
+  (show (integerp (klg-start r pc)) :by (klg-start inc)))
+
+(lemma kft-other
+  (implies (integerp i) (integerp (klg-other i y tail)))
+  (assume hi (integerp i))
+  (have end (integerp (klc-end y i)) :by kft-end)
+  (cases
+    (case tail
+      (show (integerp (klg-other i y tail)) :by (klg-other end)))
+    (case (not tail)
+      (have inc (integerp (+ 1 (klc-end y i))) :by (kse-succ-int end))
+      (show (integerp (klg-other i y tail)) :by (klg-other inc)))))
+
+(lemma kft-next
+  (implies (integerp h) (integerp (klg-next r h)))
+  (assume hi (integerp h))
+  (have inc (integerp (+ 1 h)) :by (kse-succ-int hi))
+  (cases
+    (case (equal (klc-s r) h)
+      (show (integerp (klg-next r h)) :by (klg-next klr-next inc)))
+    (case (not (equal (klc-s r) h))
+      (show (integerp (klg-next r h)) :by (klg-next klr-next hi)))))
+
+(proof kft-pair
+  (assume first (kft-result nil r) rest (kft-result t s))
+  (have src (integerp (klc-s r)) :by kft-scalar)
+  (have args (ksi-typed (klc-s s) nil) :by kft-vector)
+  (have u (integerp (klc-u s)) :by kft-integer)
+  (have one (kfi-code (klc-c r)) :by ((:instance kft-code (m nil)) first))
+  (have more (kfi-code (klc-c s)) :by ((:instance kft-code (m t)) rest))
+  (abbrev ?ss (cons (klc-s r) (klc-s s)) ?code (kz-append (klc-c r) (klc-c s)))
+  (have cat (kfi-code ?code) :by (kft-append one more))
+  (have ss (ksi-typed ?ss nil) :by (ksi-integer-cons src args))
+  (have result (kft-result t (klc-result ?ss ?code (klc-u s))) :by (kft-list cat u ss))
+  (show (kft-result t (klg-pair r s)) :by (klg-pair result)))
+
+(lemma kft-move
+  (implies (and (kft-result nil r) (integerp h)) (kft-result nil (klg-move r h)))
+  (assume body (kft-result nil r) hi (integerp h))
+  (have src (integerp (klc-s r)) :by kft-scalar)
+  (have one (kfi-code (klc-c r)) :by ((:instance kft-code (m nil)) body))
+  (abbrev ?c (kc-move h (klc-s r)) ?end (klc-result h ?c nil))
+  (have code (kfi-code ?c) :by (kft-mov hi src))
+  (have result (kft-result nil ?end) :by (kft-value code hi))
+  (have all (kft-result nil (klc-prepend r ?end)) :by (kft-prefix one result))
+  (show (kft-result nil (klg-move r h)) :by (klg-move all)))
+
+(proof kft-leave
+  (assume body (kft-result nil r) hi (integerp h))
+  (have move (kft-result nil (klg-move r h)) :by kft-move)
+  (abbrev ?g (kft-result nil (klg-leave r h tail)))
+  (cases
+    (case tail (show ?g :by (klg-leave body)))
+    (case (not tail)
+      (cases
+        (case (< h (klc-s r)) (show ?g :by (klg-leave move)))
+        (case (not (< h (klc-s r))) (show ?g :by (klg-leave body)))))))
+
+(lemma kft-arm
+  (implies (and (kft-result nil r) (integerp h)) (kft-result nil (klg-arm r h tail)))
+  (assume body (kft-result nil r) hi (integerp h))
+  (have move (kft-result nil (klg-move r h)) :by kft-move)
+  (cases
+    (case tail (show (kft-result nil (klg-arm r h tail)) :by (klg-arm body)))
+    (case (not tail) (show (kft-result nil (klg-arm r h tail)) :by (klg-arm move)))))
+
+(lemma kft-jump
+  (implies (integerp j) (kfi-code (klg-jump j z tail)))
+  (assume hi (integerp j))
+  (cases
+    (case tail (show (kfi-code (klg-jump j z tail)) :by (klg-jump kft-nil)))
+    (case (not tail)
+      (have end (integerp (klc-end z j)) :by kft-end)
+      (have row (kfi-instruction (list "jmp" (klc-end z j))) :by (kft-op-jmp end kft-empty-args))
+      (have code (kfi-code (list (list "jmp" (klc-end z j)))) :by (kft-cons row kft-nil))
+      (show (kfi-code (klg-jump j z tail)) :by (klg-jump code)))))
+
+(lemma kft-choice
+  (implies (and (integerp s) (integerp h) (integerp i) (kft-result nil y) (kft-result nil z))
+           (kft-result nil (klg-choice s h tail i y z)))
+  (assume src (integerp s) hi (integerp h) start (integerp i)
+          yes (kft-result nil y) no (kft-result nil z))
+  (abbrev ?j (klg-other i y tail) ?jump (klg-jump ?j z tail)
+          ?right (kz-append ?jump (klc-c z))
+          ?code (kz-append (klc-c y) ?right) ?br (list "brnil" s ?j))
+  (have cy (kfi-code (klc-c y)) :by ((:instance kft-code (m nil)) yes))
+  (have cz (kfi-code (klc-c z)) :by ((:instance kft-code (m nil)) no))
+  (have j (integerp ?j) :by kft-other)
+  (have jump (kfi-code ?jump) :by (kft-jump j))
+  (have right (kfi-code ?right) :by (kft-append jump cz))
+  (have code (kfi-code ?code) :by (kft-append cy right))
+  (have rest (ksi-typed (list ?j) nil) :by (ksi-integer-cons j kft-empty-args))
+  (have br (kfi-instruction ?br) :by (kft-op-brnil src rest))
+  (have all (kfi-code (cons ?br ?code)) :by (kft-cons br code))
+  (have res (kft-result nil (klc-result h (cons ?br ?code) nil)) :by (kft-value all hi))
+  (show (kft-result nil (klg-choice s h tail i y z)) :by (klg-choice res)))
+
+(proof kft-if
+  (assume test (kft-result nil r) hi (integerp h) addr (integerp pc)
+          yes (kft-result nil y) no (kft-result nil z))
+  (abbrev ?i (klg-start r pc) ?y (klg-arm y h tail) ?z (klg-arm z h tail)
+          ?c (klg-choice (klc-s r) h tail ?i ?y ?z))
+  (have src (integerp (klc-s r)) :by kft-scalar)
+  (have code (kfi-code (klc-c r)) :by ((:instance kft-code (m nil)) test))
+  (have start (integerp ?i) :by kft-start)
+  (have left (kft-result nil ?y) :by (kft-arm yes hi))
+  (have right (kft-result nil ?z) :by (kft-arm no hi))
+  (have choice (kft-result nil ?c) :by (kft-choice src hi start left right))
+  (have res (kft-result nil (klc-prepend r ?c)) :by (kft-prefix code choice))
+  (show (kft-result nil (klg-if r h tail pc y z)) :by (klg-if res)))

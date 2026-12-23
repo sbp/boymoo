@@ -1,0 +1,83 @@
+(in-package "ACL2")
+
+(termination krw-space :measure (acl2-count w)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination krw-path :measure (acl2-count w)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krw-eq
+  (equal (kc-space fuel s i) (krw-rule fuel s i))
+  :by (:open kc-space :then krw-rule krw-comment krw-blank krw-lf))
+
+(lemma krw-exclude
+  (implies (krw-comment c) (not (krw-text c)))
+  (assume mark (krw-comment c))
+  (show (not (krw-text c)) :by (calc (not (krw-text c)) = (:open not krw-text :then mark) t)))
+
+(lemma krw-end
+  (implies (krw-text (char s i)) (equal (kc-space fuel s i) i))
+  (assume ok (krw-text (char s i)))
+  (have bare (not (krw-comment (char s i))) :by (:prop ok (:instance krw-exclude (c (char s i)))))
+  (have live (not (krw-blank (char s i))) :by (krw-text ok bare))
+  (calc (kc-space fuel s i)
+    = krw-eq (krw-rule fuel s i)
+    = (:open krw-rule :then bare live) i))
+
+(lemma krw-next
+  (implies (and (not (zp fuel)) (krg-here s i) (krw-piece s i j xs))
+           (equal (kc-space fuel s i) (kc-space (+ -1 fuel) s j)))
+  (assume more (not (zp fuel)) here (krg-here s i) ok (krw-piece s i j xs))
+  (cases
+    (case (krw-comment (char s i))
+      (have start (krb-ahead 0 (+ 1 i)) :by (krw-piece ok))
+      (have text (krn-field xs s (+ 1 i) (krw-lf) j) :by (krw-piece ok start))
+      (have ii (integerp i) :by (krg-here here))
+      (have next (integerp (+ 1 i)) :by (krb-succ ii))
+      (have plain (not (krq-escapes (krw-lf))) :by (calc (not (krq-escapes (krw-lf))) = (:eval) t))
+      (have end (equal (kc-through s (+ 1 i) (krw-lf)) j)
+        :by (:prop text plain next start (:instance krn-through (i (+ 1 i)) (d (krw-lf)) (end j))))
+      (calc (kc-space fuel s i)
+        = krw-eq (krw-rule fuel s i)
+        = (:open krw-rule :then more end) (kc-space (+ -1 fuel) s j)))
+    (case (not (krw-comment (char s i)))
+      (have blank (krw-blank (char s i)) :by (krw-piece ok))
+      (have end (equal j (+ 1 i)) :by (krw-piece ok blank))
+      (calc (kc-space fuel s i)
+        = krw-eq (krw-rule fuel s i)
+        = (:open krw-rule :then more end blank) (kc-space (+ -1 fuel) s j)))))
+
+(proof krw-scan
+  (induct (krw-path w i fuel)
+    :measure (acl2-count w) :by ("built-in-clause-3")
+    (case (not (consp w))
+      (assume ok (krw-space w s i end) room (krb-room fuel i (length s)))
+      (have text (krw-text (char s i)) :by (krw-space ok))
+      (have final (equal i end) :by (krw-space ok text))
+      (calc (kc-space fuel s i)
+        = (krw-end text) i
+        = final end))
+    (case (consp w)
+      (assume ih
+        (implies
+          (and (krw-space (cdr w) s (caar w) end)
+               (krb-room (+ -1 fuel) (caar w) (length s)))
+          (equal (kc-space (+ -1 fuel) s (caar w)) end)))
+      (assume ok (krw-space w s i end) room (krb-room fuel i (length s)))
+      (have here (krg-here s i) :by (krw-space ok))
+      (have grow (krg-grow i (caar w)) :by (krw-space ok here))
+      (have head (krw-piece s i (caar w) (cdar w)) :by (krw-space ok here grow))
+      (have tail (krw-space (cdr w) s (caar w) end) :by (krw-space ok here grow head))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (have left (krb-room (+ -1 fuel) (caar w) (length s))
+        :by (here room grow (:instance krg-advance (pos i) (j (caar w)))))
+      (calc (kc-space fuel s i)
+        = (more here head (:instance krw-next (j (caar w)) (xs (cdar w))))
+          (kc-space (+ -1 fuel) s (caar w))
+        = (ih tail left) end))))
+
+(proof krw-skip
+  (assume ok (krw-space w s i end) int (integerp i) start (krb-ahead 0 i))
+  (have room (krb-room (kc-budget s) i (length s)) :by (krg-budget start int))
+  (have body (equal (kc-space (kc-budget s) s i) end)
+    :by (:prop ok room (:instance krw-scan (fuel (kc-budget s)))))
+  (show (equal (kc-skip s i) end) :by (kc-skip body)))

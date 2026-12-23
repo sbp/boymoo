@@ -1,0 +1,112 @@
+# WebAssembly bytes accumulate in the compiler's code area.
+global pc
+global firstblock
+global count
+const arena = 65536
+
+proc octet n
+    if pc >= work
+        stop 3
+    end
+    poke pc, n
+    pc = pc + 1
+end
+
+proc span a, n
+    if (n < 0) | (n > work - pc)
+        stop 3
+    end
+    e = copybytes(pc, a, n)
+    pc = pc + n
+end
+
+# A string names the fixed bytes of an instruction sequence in hex.
+proc seq s
+    p = s
+    while p < s + word(s - 8)
+        if byte(p) == 32
+            p = p + 1
+        else
+            e = octet(digit(byte(p)) * 16 + digit(byte(p + 1)))
+            p = p + 2
+        end
+    end
+end
+
+proc unsigned x
+    while x > 127
+        e = octet(x | 128)
+        x = x >> 7
+    end
+    return octet(x)
+end
+
+proc signed x
+    while (x < -64) | (x > 63)
+        e = octet(x | 128)
+        x = (x >> 7) | ((0 - (x < 0)) << 57)
+    end
+    return octet(x & 127)
+end
+
+# A body or section starts with a u32 size. A five-byte encoding
+# reserves exactly enough space even when the size is unknown.
+proc reserve unused
+    if pc + 5 > work
+        stop 3
+    end
+    pc = pc + 5
+    return pc - 5
+end
+
+proc seal p
+    n = pc - p - 5
+    i = 0
+    while i < 4
+        poke p + i, n | 128
+        n = n >> 7
+        i = i + 1
+    end
+    poke p + 4, n
+end
+
+proc small n
+    e = octet(65)
+    if n > 0x7fffffff
+        n = n - 0x100000000
+    end
+    return signed(n)
+end
+
+proc wide n
+    e = octet(66)
+    return signed(n)
+end
+
+# Memory instructions wrap an arena index to i32 first. The first
+# page is reserved, so add its size to the static displacement.
+proc readword offset
+    e = seq("2903")
+    return unsigned(arena + offset)
+end
+
+proc writeword offset
+    e = seq("3703")
+    return unsigned(arena + offset)
+end
+
+proc field offset
+    e = small(0)
+    return readword(offset)
+end
+
+proc invoke index
+    e = octet(16)
+    e = unsigned(index)
+    return octet(26)
+end
+
+# The WASI proc_exit import is function 1.
+proc requirezero unused
+    return seq("0440 4103 1001 00 0b")
+end

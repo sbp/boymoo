@@ -1,0 +1,50 @@
+(in-package "ACL2")
+
+; The additions and appends below have the argument order and
+; parenthesization of the Light compiler.
+(defun KLW-START (PC R)
+  (BINARY-+ PC (BINARY-+ (LEN (MV-NTH (QUOTE 1) R)) (QUOTE 1))))
+
+(defun KLW-ARM (Y H TAIL)
+  (IF TAIL
+      (MV-NTH (QUOTE 1) Y)
+    (KZ-APPEND (MV-NTH (QUOTE 1) Y) (KC-MOVE H (MV-NTH (QUOTE 0) Y)))))
+
+(defun KLW-OTHER (I Y H TAIL)
+  (BINARY-+ I
+            (BINARY-+ (LEN (KLW-ARM Y H TAIL))
+                      (IF TAIL (QUOTE 0) (QUOTE 1)))))
+
+(defun KLW-JUMP (J Z H TAIL)
+  (IF (NOT TAIL)
+      (CONS (CONS (QUOTE "jmp")
+                  (CONS (BINARY-+ J (LEN (KLW-ARM Z H TAIL))) (QUOTE NIL)))
+            (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KLW-BRANCH (R H TAIL J Y Z)
+  (CONS H
+        (CONS
+         (KZ-APPEND
+          (MV-NTH (QUOTE 1) R)
+          (KZ-APPEND
+           (CONS (CONS (QUOTE "brnil") (CONS (MV-NTH (QUOTE 0) R) (CONS J (QUOTE NIL))))
+                 (QUOTE NIL))
+           (KZ-APPEND (KLW-ARM Y H TAIL)
+                      (KZ-APPEND (KLW-JUMP J Z H TAIL) (KLW-ARM Z H TAIL)))))
+         (CONS (MV-NTH (QUOTE 2) Z) (QUOTE NIL)))))
+
+(defthm KLW-ADDRESS
+  (EQUAL (KLW-OTHER (KLW-START PC (KLW-PACK (QUOTE NIL) R C))
+                    (KLW-PACK (QUOTE NIL) Y D) H TAIL)
+         (KLG-OTHER (KLG-START R PC) (KLG-ARM Y H TAIL) TAIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLW-CHOICE
+  (EQUAL
+   (KLW-BRANCH
+    (KLW-PACK (QUOTE NIL) R C) H TAIL
+    (KLG-OTHER (KLG-START R PC) (KLG-ARM Y H TAIL) TAIL)
+    (KLW-PACK (QUOTE NIL) Y D) (KLW-PACK (QUOTE NIL) Z E))
+   (KLW-PACK (QUOTE NIL) (KLG-IF R H TAIL PC Y Z) E))
+  KEYWORD::RULE-CLASSES NIL)

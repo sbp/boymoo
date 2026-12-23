@@ -1,0 +1,106 @@
+(in-package "ACL2")
+
+; A meld contains exactly the data of its two arguments. This form
+; avoids arithmetic on the representation of the empty queue.
+(defthm KD-MASS
+  (IMPLIES (IF (KD-PRIORITY A) (KD-PRIORITY B) (QUOTE NIL))
+           (EQUAL (ACL2-COUNT (CONS A B))
+                  (ACL2-COUNT (CONS (QUOTE NIL) (KD-MELD A B)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Discard every consecutive copy of the preceding identity.
+(defun KD-DRAIN (I Q)
+  (IF (KD-PRIORITY Q)
+      (IF (KD-HIT I Q) (KD-DRAIN I (KD-POP Q)) Q)
+    Q))
+
+(defthm KD-DRAIN-CLEAR
+  (IMPLIES (KD-PRIORITY Q) (NOT (KD-HIT I (KD-DRAIN I Q))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A key must occur in the unprocessed heap. Every earlier allocation
+; in that list has a greater key.
+(defun KD-FITS (H K)
+  (IF (CONSP H)
+      (IF (KD-LE K (KH-ID (CAR H)))
+          (IF (EQUAL (KH-ID (CAR H)) K) (QUOTE T) (KD-FITS (CDR H) K))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KD-REFERENCES (H XS)
+  (IF (CONSP XS)
+      (IF (KD-FITS H (CAR XS)) (KD-REFERENCES H (CDR XS)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KD-PLACED (H Q)
+  (IF (KD-NODE Q)
+      (KD-SORTED (KD-FITS H (CAR (CAR Q)))
+                 (KD-PLACED H (CAR (CDR Q))) (KD-PLACED H (CDR (CDR Q))))
+    (QUOTE T)))
+
+; Draining the current identity leaves only keys in the remaining heap.
+(defthm KD-PLACED-TAIL
+  (IMPLIES (IF (CONSP H)
+               (IF (KD-PRIORITY Q) (KD-PLACED H Q) (QUOTE NIL))
+             (QUOTE NIL))
+           (KD-PLACED (CDR H) (KD-DRAIN (KH-ID (CAR H)) Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each field identifies an object in the suffix containing its owner.
+; KH-ORDERED rules out the owner's own identity.
+(defun KD-LINKS (H)
+  (IF (CONSP H)
+      (IF (KD-IDS (KH-EDGES (CAR H)))
+          (IF (KD-REFERENCES H (KH-EDGES (CAR H))) (KD-LINKS (CDR H)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Pop just the first occurrence, add its children, then remove the
+; remaining consecutive copies.
+(defun KD-SETTLE (OBJ Q)
+  (KD-DRAIN (KH-ID OBJ)
+            (KD-PROCEED (CONS (QUOTE NIL) (QUOTE NIL)) OBJ Q)))
+
+(defthm KD-SETTLE-HIT
+  (IMPLIES (KD-HIT (KH-ID OBJ) Q)
+           (EQUAL (KD-SETTLE OBJ Q)
+                  (KD-DRAIN (KH-ID OBJ) (KD-INSERT-ALL (KH-EDGES OBJ) (KD-POP Q)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-SETTLE-MISS
+  (IMPLIES (NOT (KD-HIT (KH-ID OBJ) Q)) (EQUAL (KD-SETTLE OBJ Q) Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The result pairs live bytes with any pending queue left over.
+(defun KD-BILL (OBJ HIT OUTPUT)
+  (CONS (KH-PAY OBJ HIT (CAR OUTPUT)) (CDR OUTPUT)))
+
+(defun KD-GRAPH (H Q)
+  (IF (CONSP H)
+      (KD-BILL (CAR H) (KD-HIT (KH-ID (CAR H)) Q)
+               (KD-GRAPH (CDR H) (KD-SETTLE (CAR H) Q)))
+    (CONS (QUOTE 0) Q)))
+
+(defun KD-TRACK (H Q R)
+  (IF (CONSP H)
+      (KD-TRACK (CDR H) (KD-SETTLE (CAR H) Q) (KH-STEP (CAR H) R))
+    (CONS Q R)))
+
+(defthm KD-GRAPH-SCAN
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KD-LINKS H)
+                   (IF (KD-PRIORITY Q)
+                       (IF (KD-PLACED H Q) (KD-MATCH H Q R) (QUOTE NIL))
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KD-GRAPH H Q) (CONS (KH-SCAN H R) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-GRAPH-EXACT
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KD-LINKS H) (IF (KD-IDS R) (KD-REFERENCES H R) (QUOTE NIL)) (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KD-GRAPH H (KD-INSERT-ALL R (QUOTE NIL)))
+                  (CONS (KH-CHARGE H (KH-MARK H R)) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

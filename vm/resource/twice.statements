@@ -1,0 +1,56 @@
+(in-package "ACL2")
+
+; The reference identities are the cumulative charges after each
+; allocation. The module has a two-register frame and calls no function.
+(defun KRT-NAMES NIL
+  (QUOTE ((1 . 8388592) (2 . 8388608) (3 . 16777200) (4 . 16777216))))
+
+(defun KRT-A NIL (QUOTE (32 ((8388592 8388592)) 8388592)))
+(defun KRT-B NIL (QUOTE (32 ((8388608 16 8388592 8388592)) 8388592 8388608)))
+(defun KRT-C NIL (QUOTE (32 ((16777200 8388592)) 16777200 8388608)))
+(defun KRT-D NIL (QUOTE (32 ((16777216 16 16777200)) 16777200 16777216)))
+
+(defun KRT-ROWS NIL (CONS (KRT-A) (CONS (KRT-B) (CONS (KRT-C) (CONS (KRT-D) (QUOTE NIL))))))
+
+(defthm KRT-RENAME
+  (EQUAL (KRT-ROWS) (KV-HISTORY (KRT-NAMES) (KAT-ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The first collection visits the first cons and its shared input.
+; Both survive. The next collection sees the copy and the second cons.
+(defun KRT-FIRST NIL
+  (QUOTE (((8388608 16 8388592 8388592) (8388592 8388592))
+          ((8388592) (8388608)))))
+
+(defun KRT-SECOND NIL
+  (QUOTE (((16777216 16 16777200) (16777200 8388592)
+           (8388608 16 8388592 8388592) (8388592 8388592))
+          ((16777200) (16777216)))))
+
+(defun KRT-FILES NIL
+  (CONS (QUOTE NIL) (CONS (KRT-FIRST) (CONS (QUOTE NIL) (CONS (KRT-SECOND) (QUOTE NIL))))))
+
+(defun KRT-ONE NIL (QUOTE (((8388592 8388592)) . 8388608)))
+(defun KRT-TWO NIL (CONS (CAR (KRT-FIRST)) (QUOTE 16777216)))
+(defun KRT-THREE NIL (CONS (CDR (CAR (KRT-SECOND))) (QUOTE 16777216)))
+
+(defthm KRT-VALID
+  (KRV-VALID (KRT-FILES) (KRT-ROWS) (KRV-START))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The counter calculation gives the complete report in the
+; two-collection example, including all the threshold decisions.
+(defthm KRT-REFERENCE
+  (EQUAL (KRV-ACCOUNT (KRT-FILES) (KRT-ROWS) (KRV-ZERO))
+         (KAT-REPORT))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRT-COPY
+  (EQUAL (KRV-COPY LAYOUTS P (KRT-ROWS) OPTIONS (KRV-START))
+         (KAT-REPORT))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRT-SPARSE
+  (EQUAL (KRV-SPARSE LAYOUTS P (KRT-ROWS) OPTIONS EXTRAS)
+         (QUOTE 16777248))
+  KEYWORD::RULE-CLASSES NIL)

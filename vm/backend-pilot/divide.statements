@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+(defun KRV-DOWN (Q)
+  (IF (ZP Q) (QUOTE 0)
+      (KRV-DOWN (BINARY-+ Q (QUOTE -1)))))
+
+(defthm KRV-DIVIDE
+  (IMPLIES
+    (IF (INTEGERP D)
+        (IF (< (QUOTE 0) D)
+            (IF (INTEGERP R)
+                (IF (< (QUOTE 0) R)
+                    (IF (< R D)
+                        (IF (INTEGERP Q)
+                            (NOT (< Q (QUOTE 0)))
+                            (QUOTE NIL))
+                        (QUOTE NIL))
+                    (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (NONNEGATIVE-INTEGER-QUOTIENT (BINARY-+ R (BINARY-* D Q)) D) Q))
+  KEYWORD::RULE-CLASSES NIL)

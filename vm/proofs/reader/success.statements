@@ -1,0 +1,35 @@
+(in-package "ACL2")
+
+; Extract all arguments to the writer, plus the final name index and
+; history, from the unique state determined by the text and the bounds.
+(defun KRD-U (Z) (CAR (CDR Z)))
+(defun KRD-P (Z) (CAR (CDR (CDR Z))))
+(defun KRD-COUNT-OF (Z) (CAR (CDR (CDR (CDR Z)))))
+(defun KRD-POOL (Z) (CAR (CDR (CDR (CDR (CDR Z))))))
+(defun KRD-PACKAGES (Z) (CAR (CDR (CDR (CDR (CDR (CDR Z)))))))
+(defun KRD-ACC (Z) (CDR (CDR (CDR (CDR (CDR (CDR Z)))))))
+
+(defun KRD-FINAL (Z)
+  (KSG-IMAGE (KRD-POOL Z) (KRD-PACKAGES Z) (KRD-COUNT-OF Z)
+             (KRD-ACC Z) (KRD-U Z) (KRD-P Z)))
+
+(defun KRD-GOOD (Z)
+  (IF (CONSP (CAR Z)) (QUOTE T)
+      (IF (CONSP Z) (EQUAL Z (KRD-FINAL Z)) (QUOTE T))))
+
+(defthm KRD-REACHED
+  (IMPLIES (KRD-GOOD Z) (KRD-GOOD (KSG-RUN N Z D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KRD-STATE (N D S)
+  (KSG-RUN N (KRC-MAIN S) D))
+
+(defthm KRD-TRACE
+  (IMPLIES (KRD-SOURCE S PATH W)
+           (EQUAL (KSG-RUN N (KRD-START S PATH W) D) (KRD-STATE N D S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRD-SUCCESS
+  (IMPLIES (KRD-MAIN N D S)
+           (EQUAL (KRD-STATE N D S) (KRD-FINAL (KRD-STATE N D S))))
+  KEYWORD::RULE-CLASSES NIL)

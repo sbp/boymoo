@@ -1,0 +1,113 @@
+(in-package "ACL2")
+
+; The source meaning KCF-SOURCE numbers calls with the list KCF-NAMES, which
+; comes from the compiler. A call of a function that the text defines and that
+; has no instruction would refuse, if the function were not in the list. The
+; theorems below say that for a text without a fault this cannot happen: the
+; list has the function that the entry leads to, and every such function that
+; the body of a listed one calls.
+
+; The function F is in NAMES, unless the compiler has an instruction for it
+; or the events W do not define it.
+(defun KCF-LISTED (F NAMES W)
+  (IF (KC-OP F)
+      (QUOTE T)
+    (IF (KRC-BODY F W) (MEMBER-EQUAL F NAMES) (QUOTE T))))
+
+; Every function that the expression X calls is listed in this sense, or
+; every one that the arguments X call when M is true. The attachments of W
+; say what a name leads to. This is false when D does not last for X.
+(defun KCF-CALLS (D M X NAMES W)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH (KCF-CALLS (CDR D) (QUOTE NIL) (CAR X) NAMES W)
+                      (KCF-CALLS (CDR D) (QUOTE T) (CDR X) NAMES W)))
+        (IF (ATOM X)
+            (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH (KCF-CALLS (CDR D) (QUOTE NIL) (KB-TEST X) NAMES W)
+                          (KLV-BOTH (KCF-CALLS (CDR D) (QUOTE NIL) (KB-YES X) NAMES W)
+                                    (KCF-CALLS (CDR D) (QUOTE NIL) (KB-NO X) NAMES W)))
+              (IF (KLN-SUGAR X)
+                  (KCF-CALLS (CDR D) (QUOTE NIL) (KLN-EXPAND X) NAMES W)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH (KCF-CALLS (CDR D) (QUOTE T) (CDR X) NAMES W)
+                              (KCF-CALLS (CDR D) (QUOTE NIL) (KB-YES (CAR X)) NAMES W))
+                  (KLV-BOTH (KCF-CALLS (CDR D) (QUOTE T) (CDR X) NAMES W)
+                            (KCF-LISTED (KUT-TARGET (CAR X) W) NAMES W))))))))
+    (QUOTE NIL)))
+
+; The body of every function in XS calls only listed functions.
+(defun KCF-CLOSED (XS NAMES W D)
+  (IF (CONSP XS)
+      (IF (KCF-CALLS D (QUOTE NIL) (CDR (KUT-DEF (CAR XS) W)) NAMES W)
+          (KCF-CLOSED (CDR XS) NAMES W D)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; The same of a world Y, the table U giving each listed name a number.
+(defun KCR-SITE (F Y U)
+  (IF (KC-OP F)
+      (QUOTE T)
+    (IF (KC-GET F (CAR Y)) (ACL2-NUMBERP (KX-FIND F U)) (QUOTE T))))
+(defun KCR-SITED (D M X Y U)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH (KCR-SITED (CDR D) (QUOTE NIL) (CAR X) Y U)
+                      (KCR-SITED (CDR D) (QUOTE T) (CDR X) Y U)))
+        (IF (ATOM X)
+            (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH (KCR-SITED (CDR D) (QUOTE NIL) (KB-TEST X) Y U)
+                          (KLV-BOTH (KCR-SITED (CDR D) (QUOTE NIL) (KB-YES X) Y U)
+                                    (KCR-SITED (CDR D) (QUOTE NIL) (KB-NO X) Y U)))
+              (IF (KLN-SUGAR X)
+                  (KCR-SITED (CDR D) (QUOTE NIL) (KLN-EXPAND X) Y U)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH (KCR-SITED (CDR D) (QUOTE T) (CDR X) Y U)
+                              (KCR-SITED (CDR D) (QUOTE NIL) (KB-YES (CAR X)) Y U))
+                  (KLV-BOTH (KCR-SITED (CDR D) (QUOTE T) (CDR X) Y U)
+                            (KCR-SITE (KC-TARGET (CAR X) (CDR Y)) Y U))))))))
+    (QUOTE NIL)))
+(defun KCR-ALL-SITED (XS Y U D)
+  (IF (CONSP XS)
+      (IF (KCR-SITED D (QUOTE NIL) (CDR (KFI-DEF (CAR XS) Y)) Y U)
+          (KCR-ALL-SITED (CDR XS) Y U D)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Each name in the list has a natural number. The source meaning gives this
+; number to a call of a function that the text defines and that has no
+; instruction.
+(defthm KCF-NUMBERED
+  (IMPLIES (MEMBER-EQUAL F NAMES) (NATP (KQ-SLOT F NAMES)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; For a text without a fault, every pair of limits that are no shorter than
+; KBT-LIMIT gives the same list.
+(defthm KCF-NAMES-ANY
+  (IMPLIES
+    (IF (NOT (KC-FAULT S))
+        (IF (KRU-COVERS (KBT-LIMIT S) D) (KRU-COVERS (KBT-LIMIT S) N) (QUOTE NIL))
+      (QUOTE NIL))
+    (EQUAL (KRD-P (KRD-STATE N D S)) (KCF-NAMES S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; For a text without a fault, the list holds what the entry leads to. It also
+; holds every function that a function in the list calls, if the text defines
+; the called function and the compiler has no instruction for it.
+(defthm KCF-COMPLETE
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (IF (MEMBER-EQUAL (KUT-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (KUK-DOCUMENT S)) (KCF-NAMES S))
+        (KCF-CLOSED (KCF-NAMES S) (KCF-NAMES S) (KUK-DOCUMENT S) (KBT-LIMIT S))
+      (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

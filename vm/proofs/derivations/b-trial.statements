@@ -1,0 +1,38 @@
+(in-package "ACL2")
+
+; A fixed finite execution uses the same keys L and the same bound
+; N on failed frames for every extension of the primitive table.
+(defun KJD-TRIAL (L N Q TEXT X V)
+  (KJO-STATUS (KHM-RUN L (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q)
+              (KHF-EXPLAIN L N (QUOTE 0) (CONS X (QUOTE NIL)) TEXT V Q)))
+
+(defun KJD-TEST (Y L N Q A TEXT X V PKG)
+  (IF (KQA-GRAPH Y PKG)
+      (IF (KQA-SUB Q Y)
+          (EQUAL (KJD-TRIAL L N Y TEXT X V) A)
+        (QUOTE T))
+    (QUOTE T)))
+
+(defchoose KJD-BAD (Y) (L N Q A TEXT X V PKG)
+  (NOT (KJD-TEST Y L N Q A TEXT X V PKG)))
+
+(defun KJD-PROOF (L N Q A TEXT X V PKG)
+  (IF (CONSP A)
+      (IF (KQA-GRAPH Q PKG)
+          (KJD-TEST (KJD-BAD L N Q A TEXT X V PKG) L N Q A TEXT X V PKG)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KJD-TRIAL-RESULT
+  (IMPLIES
+   (CONSP (KJD-TRIAL L N Q TEXT X V))
+   (EQUAL (KJO-BEHAVIOR TEXT X V Q) (KJD-TRIAL L N Q TEXT X V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJD-VALID
+  (IMPLIES
+   (IF (KJD-PROOF L N Q A TEXT X V PKG)
+       (IF (KQA-GRAPH Y PKG) (KQA-SUB Q Y) (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KJO-BEHAVIOR TEXT X V Y) A))
+  KEYWORD::RULE-CLASSES NIL)

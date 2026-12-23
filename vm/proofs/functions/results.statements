@@ -1,0 +1,33 @@
+(in-package "ACL2")
+
+; A tail fragment does not return a local operand. In list mode
+; every argument is available in the frame that covers the writes.
+(defun KFW-OUT (M TAIL S B)
+  (IF M (KY-READS S B)
+    (IF TAIL (QUOTE T) (KFW-READ S B))))
+
+(defun KFW-OK (M TAIL R B)
+  (IF (KFW-CHECK (KLC-C R) B)
+      (KFW-OUT M TAIL (KLC-S R) B)
+    (QUOTE NIL)))
+
+(defun KFW-LAW (M TAIL R B)
+  (IF (KY-FITS (KLC-C R) B)
+      (KFW-OK M TAIL R B)
+    (QUOTE T)))
+
+(defthm KFW-PREFIX
+  (IMPLIES
+   (IF (KFW-LAW M TAIL R B)
+       (KFW-LAW N LAST S B)
+     (QUOTE NIL))
+   (KFW-LAW N LAST (KLC-PREPEND R S) B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-PAIR
+  (IMPLIES
+   (IF (KFW-LAW (QUOTE NIL) (QUOTE NIL) R B)
+       (KFW-LAW (QUOTE T) (QUOTE NIL) S B)
+     (QUOTE NIL))
+   (KFW-LAW (QUOTE T) TAIL (KLG-PAIR R S) B))
+  KEYWORD::RULE-CLASSES NIL)

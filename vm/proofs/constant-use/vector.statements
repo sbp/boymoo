@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+; Load constants in increasing order. S has the newest record first,
+; so the final element is built from the preceding prefix.
+(defun KCP-VALUES (S)
+  (IF (CONSP S)
+      (BINARY-APPEND (KCP-VALUES (CDR S))
+                     (CONS (KP-VALUE (CAR S) (CDR S)) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KCP-SIZE
+  (EQUAL (LEN (KCP-VALUES S)) (LEN S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-GET
+  (EQUAL (KS-GET I (KCP-VALUES S)) (KP-GET (LEN I) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-VECTOR
+  (IMPLIES
+    (KCV-GOOD P V)
+    (KHA-POOL (KCP-VALUES (KCV-POOL P V)) (KCV-STORE P V)))
+  KEYWORD::RULE-CLASSES NIL)

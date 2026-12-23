@@ -1,0 +1,178 @@
+(in-package "ACL2")
+
+(termination kfn-match :measure (acl2-count p)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kfn-more
+  (implies (and (kfn-match a p w depth) (consp p)) (consp a))
+  (assume ok (kfn-match a p w depth) ne (consp p))
+  (show (consp a) :by (ok kfn-match ne)))
+
+(lemma kfn-tail
+  (implies (and (kfn-match a p w depth) (consp p)) (kfn-match (cdr a) (cdr p) w depth))
+  (assume ok (kfn-match a p w depth) ne (consp p))
+  (show (kfn-match (cdr a) (cdr p) w depth) :by (ok kfn-match ne)))
+
+(lemma kfn-end
+  (implies (and (kfn-match a p w depth) (not (consp p))) (equal a nil))
+  (assume ok (kfn-match a p w depth) empty (not (consp p)))
+  (show (equal a nil) :by (ok kfn-match empty)))
+
+(proof kfn-length
+  (induct (kfn-match a p w depth)
+    (case (and (consp p) (consp a)
+               (not (equal (car a) (cons (len (cdr p))
+                         (kfd-record (car p) (khb-c (cdar a)) w depth (khb-n (cdar a)))))))
+      (show (not (kfn-match a p w depth)) :by (calc (not (kfn-match a p w depth))
+        = (:open not kfn-match) t)))
+    (case (and (consp p) (not (consp a)))
+      (show (not (kfn-match a p w depth)) :by (calc (not (kfn-match a p w depth))
+        = (:open not kfn-match) t)))
+    (case (not (consp p))
+      (assume ok (kfn-match a p w depth) empty (not (consp p)))
+      (have base (equal a nil) :by (ok kfn-match empty))
+      (show (equal (len a) (len p)) :by (len base)))
+    (case (and (consp p) (consp a)
+               (equal (car a) (cons (len (cdr p))
+                         (kfd-record (car p) (khb-c (cdar a)) w depth (khb-n (cdar a))))))
+      (assume ih (implies (kfn-match (cdr a) (cdr p) w depth) (equal (len (cdr a)) (len (cdr p))))
+              ok (kfn-match a p w depth) ne (consp p))
+      (have tl (kfn-match (cdr a) (cdr p) w depth) :by (kfn-tail ok ne))
+      (have eq (equal (len (cdr a)) (len (cdr p))) :by (ih tl))
+      (show (equal (len a) (len p)) :by (len eq)))))
+
+(lemma kfn-context
+  (equal (khb-c (kfd-record name c w depth map)) c)
+  :by (:open khb-c kfd-record :then car-cons cdr-cons))
+
+(lemma kfn-map
+  (equal (khb-n (kfd-record name c w depth map)) map)
+  :by (:open khb-n kfd-record :then cdr-cons))
+
+(proof kfn-push
+  (assume ok (kfn-match a p w depth))
+  (abbrev ?r (kfd-record name c w depth map) ?a (cons (cons (len a) ?r) a) ?p (cons name p))
+  (have size (equal (len a) (len p)) :by ((:instance kfn-length (w w) (depth depth)) ok))
+  (have eq (equal (kfn-match ?a ?p w depth) (kfn-match a p w depth))
+        :by (calc (kfn-match ?a ?p w depth)
+                  = (:rewrite kfn-match)
+                    (if (consp ?p)
+                        (if (consp ?a)
+                            (if (equal (car ?a) (cons (len (cdr ?p))
+                                     (kfd-record (car ?p) (khb-c (cdar ?a)) w depth (khb-n (cdar ?a)))))
+                                (kfn-match (cdr ?a) (cdr ?p) w depth) nil)
+                          nil)
+                      (if (equal ?a nil) (equal ?p nil) nil))
+                  = ("consp-cons" car-cons cdr-cons size kfn-context kfn-map "equal-same")
+                    (kfn-match a p w depth)))
+  (show (kfn-match ?a ?p w depth) :by ((:instance ksd-equal-true
+    (x (kfn-match ?a ?p w depth)) (y (kfn-match a p w depth))) eq ok)))
+
+(lemma kfn-at-call
+  (equal (kfn-live (ksg-call xs c w ps needed acc p) a w depth)
+         (kfn-match a p w depth))
+  :by (:open kfn-live ksg-call :then "consp-cons" car-cons cdr-cons "equal-same" :repeat))
+
+(lemma kfn-at-image
+  (equal (kfn-live (ksg-image pool packages count acc u p) a w depth)
+         (kfn-match a p w depth))
+  :by (:open kfn-live ksg-image :then "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kfn-guard
+  (implies (kfn-live next a w depth)
+           (kfn-live (if refusal nil next) a w depth))
+  (assume ok (kfn-live next a w depth))
+  (cases
+    (case refusal
+      (show (kfn-live (if refusal nil next) a w depth)
+            :by (calc (kfn-live (if refusal nil next) a w depth) = (:open kfn-live) t)))
+    (case (not refusal)
+      (show (kfn-live (if refusal nil next) a w depth) :by ok))))
+
+(proof kfn-step
+  (assume ok (kfn-match a p w depth))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p) ?b (kfd-add xs c w depth map a)
+          ?g (kfn-live ?s ?b w depth))
+  (cases
+    (case (consp xs)
+      (assume ne (consp xs))
+      (abbrev ?name (car xs) ?n (kfi-arity ?name w) ?low (kfi-lower ?name c w depth)
+              ?code (kfi-body ?name c w depth) ?shape (kfi-shape ?name c w needed depth)
+              ?row (list "fn" ?n (mv-nth 0 ?shape) (len ?code))
+              ?next (ksg-call (cdr xs) (mv-nth 2 ?low) w ps (mv-nth 1 ?shape)
+                              (kxs-rev ?code (cons ?row acc)) (cons ?name p))
+              ?out (cons (cons (len a) (kfd-record ?name c w depth map)) a)
+              ?guard (if (and (not acc) (ksg-ne ?n 1)) nil ?next))
+      (have more (kfn-match ?out (cons ?name p) w depth) :by (kfn-push ok))
+      (have agree (equal (kfn-live ?next ?out w depth) (kfn-match ?out (cons ?name p) w depth))
+            :by kfn-at-call)
+      (have live (kfn-live ?next ?out w depth)
+            :by ((:instance ksd-equal-true
+                   (x (kfn-live ?next ?out w depth))
+                   (y (kfn-match ?out (cons ?name p) w depth))) agree more))
+      (have branch (kfn-live ?guard ?out w depth) :by (kfn-guard live))
+      (have eq (equal ?s ?guard) :by (kfi-invocation ne))
+      (show ?g :by (eq kfd-add branch)))
+    (case (not (consp xs))
+      (cases
+        (case (caddr (cdr c))
+          (have eq (equal ?g (kfn-match a p w depth)) :by (:open ksg-step kfd-add :then kfn-at-call))
+          (show ?g :by ((:instance ksd-equal-true (x ?g) (y (kfn-match a p w depth))) eq ok)))
+        (case (not (caddr (cdr c)))
+          (have eq (equal ?g (kfn-match a p w depth)) :by (:open ksg-step kfd-add :then kfn-at-image))
+          (show ?g :by ((:instance ksd-equal-true (x ?g) (y (kfn-match a p w depth))) eq ok)))))))
+
+(proof kfn-advance
+  (assume ok (kfn-live s a w depth))
+  (abbrev ?g (kfn-live (ksg-advance s depth) (kfd-next s depth map a) w depth))
+  (cases
+    (case (not (consp (car s)))
+      (show ?g :by (ksg-advance kfd-next ok)))
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (have world (equal (caddr s) w) :by (ok kfn-live active))
+      (have base (kfn-match a (cadr s) w depth) :by (ok kfn-live active))
+      (have live (kfn-live (ksg-step (caar s) (cdar s) w (cadddr s)
+                                     (car (cddddr s)) (cdr (cddddr s)) depth (cadr s))
+                           (kfd-add (caar s) (cdar s) w depth map a) w depth)
+            :by (kfn-step base))
+      (show ?g :by (ksg-advance kfd-next world live)))))
+
+(proof kfn-scan
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (assume ok (kfn-live s a w depth))
+      (show (kfn-live (ksg-run n s depth) (kfd-run n s depth a) w depth)
+            :by (ksg-run kfd-run ok)))
+    (case (consp n)
+      (assume ih
+        (implies (kfn-live (ksg-advance s depth) (kfd-next s depth (car n) a) w depth)
+                 (kfn-live (ksg-run (cdr n) (ksg-advance s depth) depth)
+                           (kfd-run (cdr n) (ksg-advance s depth) depth (kfd-next s depth (car n) a))
+                           w depth))
+        ok (kfn-live s a w depth))
+      (abbrev ?s (ksg-advance s depth) ?a (kfd-next s depth (car n) a))
+      (have step (kfn-live ?s ?a w depth) :by (kfn-advance ok))
+      (have rest (kfn-live (ksg-run (cdr n) ?s depth) (kfd-run (cdr n) ?s depth ?a) w depth)
+            :by (ih step))
+      (show (kfn-live (ksg-run n s depth) (kfd-run n s depth a) w depth)
+            :by (ksg-run kfd-run rest)))))
+
+(proof kfn-complete
+  (assume exit (equal (ksg-run n (ksg-start j w ps) depth)
+                      (ksg-image pool packages count acc u p)))
+  (abbrev ?s (ksg-start j w ps) ?a (kfd-run n ?s depth nil)
+          ?image (ksg-image pool packages count acc u p))
+  (have base (kfn-match nil nil w depth)
+        :by (calc (kfn-match nil nil w depth) = (:open kfn-match) t))
+  (have eq (equal (kfn-live ?s nil w depth) (kfn-match nil nil w depth))
+        :by (ksg-start kfn-at-call))
+  (have start (kfn-live ?s nil w depth) :by ((:instance ksd-equal-true
+    (x (kfn-live ?s nil w depth)) (y (kfn-match nil nil w depth))) eq base))
+  (have live (kfn-live (ksg-run n ?s depth) ?a w depth) :by (kfn-scan start))
+  (have record (kfn-live ?image ?a w depth) :by (live exit))
+  (have final (equal (kfn-live ?image ?a w depth) (kfn-match ?a p w depth)) :by kfn-at-image)
+  (have back (equal (kfn-match ?a p w depth) (kfn-live ?image ?a w depth)) :by final)
+  (have done (kfn-match ?a p w depth) :by ((:instance ksd-equal-true
+    (x (kfn-match ?a p w depth)) (y (kfn-live ?image ?a w depth))) back record))
+  (show (kfn-match (kfd-directory n j w ps depth) p w depth) :by (done kfd-directory)))

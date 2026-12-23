@@ -1,0 +1,143 @@
+(in-package "BOYMOO-ISA")
+
+(termination a64-mask-repeat :measure (acl2-count doublings)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(termination a64-bit-length-loop :measure (acl2-count distances)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination a64-divide-loop :measure (acl2-count count)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma kap-b-take
+  (equal (member-equal :b '(:b :bl)) '(:b :bl))
+  :by (:eval))
+
+(lemma kap-b-link
+  (equal (member-equal :b '(:bl :blr)) nil)
+  :by (:eval))
+
+(proof kap-jump
+  (show (equal (a64-exec-branch :b (cons d nil) m)
+               (a64-set-pc (binary-+ (a64-pc m) d) m))
+        :by (a64-exec-branch return-last kap-b-take kap-b-link car-cons)))
+
+(lemma kap-cb-b
+  (equal (member-equal :cbnz '(:b :bl)) nil)
+  :by (:eval))
+
+(lemma kap-cb-reg
+  (equal (member-equal :cbnz '(:br :blr :ret)) nil)
+  :by (:eval))
+
+(lemma kap-cb-take
+  (equal (member-equal :cbnz '(:cbz :cbnz)) '(:cbnz))
+  :by (:eval))
+
+(lemma kap-cb-link
+  (equal (member-equal :cbnz '(:bl :blr)) nil)
+  :by (:eval))
+
+(proof kap-nil
+  (assume value (equal (a64-read-reg 0 64 nil m) 0))
+  (show (equal (a64-exec-branch :cbnz '(64 0 8) m)
+               (a64-set-pc (binary-+ (a64-pc m) 4) m))
+        :by (a64-exec-branch return-last kap-cb-b kap-cb-reg
+                             kap-cb-take kap-cb-link value)))
+
+(proof kap-nonnil
+  (assume nonzero (not (equal (a64-read-reg 0 64 nil m) 0)))
+  (have value (equal (equal (a64-read-reg 0 64 nil m) 0) nil)
+    :by (:prop nonzero (:instance "equal-different" (acl2::x (a64-read-reg 0 64 nil m)) (acl2::y 0))))
+  (show (equal (a64-exec-branch :cbnz '(64 0 8) m)
+               (a64-set-pc (binary-+ (a64-pc m) 8) m))
+        :by (a64-exec-branch return-last kap-cb-b kap-cb-reg
+                             kap-cb-take kap-cb-link value)))
+
+(lemma kap-br-b
+  (equal (member-equal :br '(:b :bl)) nil)
+  :by (:eval))
+
+(lemma kap-br-reg
+  (equal (member-equal :br '(:br :blr :ret)) '(:br :blr :ret))
+  :by (:eval))
+
+(lemma kap-br-link
+  (equal (member-equal :br '(:bl :blr)) nil)
+  :by (:eval))
+
+(proof kap-return
+  (show (equal (a64-exec-branch :br '(16) m)
+               (a64-set-pc (a64-read-reg 16 64 nil m) m))
+        :by (a64-exec-branch return-last kap-br-b kap-br-reg kap-br-link)))
+
+(proof kap-fetch
+  (assume at (kap-at word m))
+  (have ready
+    (and (equal (bits-u 2 (a64-pc m)) 0)
+         (a64-user-span-p (a64-pc m) 4)
+         (mem-allowed-p (a64-pc m) 4 4 (a64-memory m))
+         (equal (mem-read (a64-pc m) 4 (a64-memory m)) word))
+    :by (kap-at at))
+  (have aligned (equal (bits-u 2 (a64-pc m)) 0) :by (:prop ready))
+  (have span (a64-user-span-p (a64-pc m) 4) :by (:prop ready))
+  (have allowed (mem-allowed-p (a64-pc m) 4 4 (a64-memory m)) :by (:prop ready))
+  (have code (equal (mem-read (a64-pc m) 4 (a64-memory m)) word) :by (:prop ready))
+  (show (equal (a64-fetch m) (a64-decode word))
+        :by (:open a64-fetch not :then aligned span allowed code :repeat)))
+
+(lemma kap-zero
+  (equal (nth 0 (update-nth 0 v r)) v)
+  :by (:open update-nth nth endp atom not zp :then "consp-cons" car-cons :repeat))
+
+(lemma kap-other
+  (implies (not (zp n)) (equal (car (update-nth n v r)) (car r)))
+  (assume positive (not (zp n)))
+  (show (equal (car (update-nth n v r)) (car r))
+    :by (:open update-nth :then car-cons)))
+
+(lemma kap-zero-two
+  (equal (nth 0 (update-nth 2 v r)) (nth 0 r))
+  (have z (zp 0) :by (calc (zp 0) = (:eval) t))
+  (have p (not (zp 2)) :by (calc (not (zp 2)) = (:eval) t))
+  (calc (nth 0 (update-nth 2 v r))
+    = (krv-index-zero z) (car (update-nth 2 v r))
+    = (kap-other p) (car r)
+    = (krv-index-zero z) (nth 0 r)))
+
+(proof kap-value
+  (assume frame (kap-frame v m))
+  (have valid (and (a64-user-span-p (kap-base m) 8)
+                   (mem-allowed-p (kap-base m) 8 1 (a64-memory m))
+                   (equal (mem-read (kap-base m) 8 (a64-memory m)) v)
+                   (equal (bits-u 64 v) v))
+    :by (kap-frame frame))
+  (have bounded (equal (bits-u 64 v) v) :by (:prop valid))
+  (show (equal (a64-read-reg 0 64 nil (kap-loaded v m)) v)
+        :by (:open kap-loaded a64-advance-pc a64-set-pc a64-read-reg a64-write-reg
+                   a64-registers a64-general-reg-p natp not
+             :then kap-zero-two kap-zero bounded :repeat)))
+
+(lemma kap-offset
+  (equal (member-equal :offset '(:pre :post)) nil)
+  :by (:eval))
+
+(proof kap-get
+  (assume frame (kap-frame v m))
+  (have valid (and (a64-user-span-p (kap-base m) 8)
+                   (mem-allowed-p (kap-base m) 8 1 (a64-memory m))
+                   (equal (mem-read (kap-base m) 8 (a64-memory m)) v)
+                   (equal (bits-u 64 v) v))
+    :by (kap-frame frame))
+  (have span (a64-user-span-p (kap-base m) 8) :by (:prop valid))
+  (have allowed (mem-allowed-p (kap-base m) 8 1 (a64-memory m))
+    :by (:prop valid))
+  (have mem (equal (mem-read (kap-base m) 8 (a64-memory m)) v)
+    :by (:prop valid))
+  (have address (equal (bits-u 64 (+ (a64-read-reg 26 64 t m) 0)) (kap-base m))
+    :by kap-base)
+  (show (equal (a64-exec-transfer t 8 0 nil 26 :offset 0 m)
+               (list nil (kap-loaded v m)))
+        :by (:open a64-exec-transfer a64-transfer-stop a64-transfer-address
+                   a64-load-registers return-last eq not kap-loaded
+             :then address span allowed mem kap-offset :repeat)))

@@ -1,0 +1,47 @@
+(in-package "ACL2")
+
+; Calls to user definitions take the same number in the local
+; compilation context C and in the completed directory U.
+(defun KFR-CALL (F W C U)
+  (IF (KC-OP F) (QUOTE T)
+    (IF (KC-GET F (CAR W))
+        (EQUAL (KLN-NUMBER F C) (KX-FIND F U))
+      (QUOTE T))))
+
+(defun KFR-PLAN (D M X W C U)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X) (QUOTE T)
+            (KLV-BOTH
+             (KFR-PLAN (CDR D) (QUOTE NIL) (CAR X) W C U)
+             (KFR-PLAN (CDR D) (QUOTE T) (CDR X) W (CDR (KLV-HEAD (CDR D) X W C)) U)))
+        (IF (ATOM X) (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE")) (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                 (KFR-PLAN (CDR D) (QUOTE NIL) (KB-TEST X) W C U)
+                 (KLV-BOTH
+                  (KFR-PLAN (CDR D) (QUOTE NIL) (KB-YES X) W (CDR (KLV-TEST (CDR D) X W C)) U)
+                  (KFR-PLAN (CDR D) (QUOTE NIL) (KB-NO X) W (CDR (KLV-YES (CDR D) X W C)) U)))
+              (IF (KLN-SUGAR X)
+                  (KFR-PLAN (CDR D) (QUOTE NIL) (KLN-EXPAND X) W C U)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                     (KFR-PLAN (CDR D) (QUOTE T) (CDR X) W C U)
+                     (KFR-PLAN (CDR D) (QUOTE NIL) (KB-YES (CAR X)) W
+                               (CDR (KLV-ACTUALS (CDR D) X W C)) U))
+                  (KLV-BOTH
+                   (KFR-PLAN (CDR D) (QUOTE T) (CDR X) W C U)
+                   (KFR-CALL (KC-TARGET (CAR X) (CDR W)) W
+                             (CDR (KLV-ACTUALS (CDR D) X W C)) U))))))))
+    (QUOTE T)))
+
+(defun KFR-BODY (R U)
+  (KFR-PLAN (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-W R) (KHB-C R) U))
+
+(defun KFR-DIRECTORY (A U)
+  (IF (CONSP A)
+      (IF (KFR-BODY (CDR (CAR A)) U)
+          (KFR-DIRECTORY (CDR A) U)
+        (QUOTE NIL))
+    (QUOTE T)))

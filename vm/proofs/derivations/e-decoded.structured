@@ -1,0 +1,13 @@
+(in-package "ACL2")
+
+(proof kjd-decoded
+  (abbrev ?pkg (kfp-packages (kc-main s) v) ?y (kjo-source h x w p v)
+          ?a (kjo-result h x w p v ?pkg) ?b (kjd-ir (kc-main s) x v ?pkg))
+  (assume ok (kut-given n d s w p nil) term (consp ?y))
+  (have eq (equal ?a ?y)
+    :by (:prop ok (:instance kqb-result (n n) (d d) (s s) (w w) (p p) (h h) (x x) (v v))))
+  (have pair (consp ?a) :by (eq term))
+  (have ir (equal ?b ?a)
+    :by (:prop ok pair (:instance kjd-general (n n) (d d) (s s) (w w) (p p)
+                                              (h h) (x x) (v v) (pkg ?pkg))))
+  (calc ?b = ir ?a = eq ?y))

@@ -1,0 +1,99 @@
+(in-package "ACL2")
+
+; KA-HIGH is the startup definition of MAX.
+(defun KC-SHAPE (CODE WIDTH USED)
+  (IF (ENDP CODE)
+      (CONS WIDTH (CONS USED (QUOTE NIL)))
+    ((LAMBDA (OP USED WIDTH CODE)
+       (KC-SHAPE
+        (CDR CODE)
+        (IF (MEMBER-EQUAL OP (QUOTE ("ret" "trap" "brnil" "jmp" "tail")))
+            WIDTH
+          (KA-HIGH WIDTH (BINARY-+ (QUOTE 1) (CAR (CDR (CAR CODE))))))
+        (IF USED USED
+          (MEMBER-EQUAL OP (QUOTE ("intern" "imports" "witness" "symbolpackage"))))))
+     (CAR (CAR CODE)) USED WIDTH CODE)))
+
+; A row with a destination requires one more slot than its index.
+(defun KY-SKIP (ROW)
+  (MEMBER-EQUAL (CAR ROW) (QUOTE ("ret" "trap" "brnil" "jmp" "tail"))))
+
+(defun KY-WRITE (ROW)
+  (BINARY-+ (QUOTE 1) (CAR (CDR ROW))))
+
+(defun KY-FITS (C B)
+  (IF (ENDP C) (QUOTE T)
+    (IF (IF (KY-SKIP (CAR C)) (QUOTE T) (KD-LE (KY-WRITE (CAR C)) B))
+        (KY-FITS (CDR C) B)
+      (QUOTE NIL))))
+
+; Keep the first evidence that the program needs the package table.
+(defun KY-NEED (ROW)
+  (MEMBER-EQUAL (CAR ROW) (QUOTE ("intern" "imports" "witness" "symbolpackage"))))
+
+(defun KY-FIRST (C)
+  (IF (ENDP C) (QUOTE NIL)
+    (IF (KY-NEED (CAR C)) (KY-NEED (CAR C)) (KY-FIRST (CDR C)))))
+
+(defun KY-ROOM (ROW W)
+  (IF (KY-SKIP ROW) W (KA-HIGH W (KY-WRITE ROW))))
+
+(defun KY-FLAG (ROW U)
+  (IF U U (KY-NEED ROW)))
+
+; The induction advances the two accumulators as one pair.
+(defun KY-SCAN (C W U)
+  (IF (ENDP C) (CONS W U)
+    (KY-SCAN (CDR C) (KY-ROOM (CAR C) W) (KY-FLAG (CAR C) U))))
+
+(defthm KY-WIDTH
+  (IMPLIES
+   (ACL2-NUMBERP W)
+   (EQUAL (KD-LE (CAR (KC-SHAPE C W U)) B)
+          (IF (KD-LE W B) (KY-FITS C B) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KY-PACKAGES
+  (EQUAL (CAR (CDR (KC-SHAPE C W U)))
+         (IF U U (KY-FIRST C)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The returned width itself satisfies both bounds.
+(defthm KY-COVERS
+  (IMPLIES
+   (ACL2-NUMBERP W)
+   (IF (KD-LE W (CAR (KC-SHAPE C W U)))
+       (KY-FITS C (CAR (KC-SHAPE C W U))) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A branch tests one operand and a return delivers one. CALL has a
+; destination and a target before its sources. TAIL has just a target.
+(defun KY-INPUTS (ROW)
+  (IF (MEMBER-EQUAL (CAR ROW) (QUOTE ("brnil" "ret")))
+      (CONS (CAR (CDR ROW)) (QUOTE NIL))
+    (IF (EQUAL (CAR ROW) (QUOTE "call"))
+        (CDR (CDR (CDR ROW)))
+      (CDR (CDR ROW)))))
+
+; A negative operand selects the pool. Other operands require slots.
+(defun KY-READS (XS B)
+  (IF (CONSP XS)
+      (IF (IF (< (CAR XS) (QUOTE 0)) (QUOTE T)
+            (KD-LE (BINARY-+ (QUOTE 1) (CAR XS)) B))
+          (KY-READS (CDR XS) B)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; With GROW set, allow the width to grow after each checked row.
+; With GROW clear, check every row at the original width.
+(defun KY-CHECK (C W GROW)
+  (IF (ENDP C) (QUOTE T)
+    (IF (KY-READS (KY-INPUTS (CAR C)) W)
+        (KY-CHECK (CDR C) (IF GROW (KY-ROOM (CAR C) W) W) GROW)
+      (QUOTE NIL))))
+
+(defthm KY-SOURCES
+  (IMPLIES
+   (IF (ACL2-NUMBERP W) (KY-CHECK C W (QUOTE T)) (QUOTE NIL))
+   (KY-CHECK C (CAR (KC-SHAPE C W U)) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

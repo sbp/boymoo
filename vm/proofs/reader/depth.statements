@@ -1,0 +1,71 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; The budget G can pay for every step allowed by D. Only length
+; matters, so the two lists need not share any elements.
+(defun KRU-COVERS (D G)
+  (IF (CONSP D)
+      (IF (CONSP G) (KRU-COVERS (CDR D) (CDR G)) (QUOTE NIL))
+      (QUOTE T)))
+
+; Induct on the calls actually made at the smaller bound. Every later
+; child receives the same register level, context and program counter
+; once agreement on its predecessors is established.
+(defun KRU-WALK (D G M X E H TAIL W C PC)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH
+              (KRU-WALK (CDR D) (CDR G) (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC)
+              (KRU-WALK (CDR D) (CDR G) (QUOTE T) (CDR X) E
+                        (KLW-FIRST (KSC-RUN (CDR D) (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC) H)
+                        (QUOTE NIL) W (MV-NTH (QUOTE 2) (KSC-RUN (CDR D) (QUOTE NIL) (CAR X) E H (QUOTE
+                             NIL) W C PC))
+                        (KLW-END PC (KSC-RUN (CDR D) (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC)))))
+        (IF (ATOM X) (QUOTE T)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE")) (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                  (KRU-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W C PC)
+                  (KLV-BOTH
+                    (KRU-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-YES X) E H TAIL W
+                              (MV-NTH (QUOTE 2) (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL)
+                                   W C PC))
+                              (KLW-START PC (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W C
+                                   PC)))
+                    (KRU-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-NO X) E H TAIL W
+                              (MV-NTH (QUOTE 2) (KSC-RUN (CDR D) (QUOTE NIL) (KB-YES X) E H TAIL W
+                                   (MV-NTH (QUOTE 2) (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE
+                                   NIL) W C PC)) (KLW-START PC
+                                   (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W C PC))))
+                              (KLW-OTHER (KLW-START PC (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H
+                                   (QUOTE NIL) W C PC))
+                                         (KSC-RUN (CDR D) (QUOTE NIL) (KB-YES X) E H TAIL W
+                                              (MV-NTH (QUOTE 2)
+                                              (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W
+                                              C PC)) (KLW-START PC
+                                              (KSC-RUN (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W
+                                              C PC))) H TAIL))))
+              (IF (KLN-SUGAR X)
+                  (KRU-WALK (CDR D) (CDR G) (QUOTE NIL) (KLN-EXPAND X) E H TAIL W C PC)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                      (KRU-WALK (CDR D) (CDR G) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC)
+                      (KRU-WALK (CDR D) (CDR G) (QUOTE NIL) (KB-YES (CAR X))
+                                (KC-BIND (KB-TEST (CAR X))
+                                         (MV-NTH (QUOTE 0)
+                                              (KSC-RUN (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC)) E)
+                                (MV-NTH (QUOTE 2) (KSC-RUN (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC))
+                                TAIL W (MV-NTH (QUOTE 3) (KSC-RUN (CDR D) (QUOTE T) (CDR X) E H (QUOTE
+                                     NIL) W C PC))
+                                (KLW-END PC (KSC-RUN (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC))))
+                  (KRU-WALK (CDR D) (CDR G) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC)))))))
+    (QUOTE NIL)))
+
+(defthm KRU-TERM
+  (IMPLIES
+    (IF (KCS-VARS D M X) (KRU-COVERS D G) (QUOTE NIL))
+    (EQUAL (KSC-RUN G M X E H TAIL W C PC)
+           (KSC-RUN D M X E H TAIL W C PC)))
+  KEYWORD::RULE-CLASSES NIL)

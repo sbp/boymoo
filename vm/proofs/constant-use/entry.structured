@@ -1,0 +1,177 @@
+(in-package "ACL2")
+
+(termination kcp-unary :measure (acl2-count s)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kcp-assign :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kcp-suffix :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kcp-pool-cons
+  (equal (kha-map (cons (cons k (cons t i)) n))
+         (cons (cons k (kcv-slot (len i))) (kha-map n)))
+  :by (:open :then (:instance kha-map (n (cons (cons k (cons t i)) n)))
+             kha-address kha-slot kcv-slot "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kcp-argument-cons
+  (equal (kha-map (cons (cons k (cons nil i)) n))
+         (cons (cons k (len i)) (kha-map n)))
+  :by (:open :then (:instance kha-map (n (cons (cons k (cons nil i)) n)))
+             kha-address "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kcp-unary-map
+  (induct (len s)
+    (case (not (consp s))
+      (show (equal (kha-map (kcp-unary s)) (kcp-keys s))
+            :by (kcp-unary kcp-keys kha-map)))
+    (case (consp s)
+      (assume ih (equal (kha-map (kcp-unary (cdr s))) (kcp-keys (cdr s))))
+      (abbrev ?i (cdr s) ?k (kcv-slot (len ?i)))
+      (calc (kha-map (kcp-unary s))
+            = kcp-unary (kha-map (cons (cons ?k (cons t ?i)) (kcp-unary ?i)))
+            = kcp-pool-cons (cons (cons ?k ?k) (kha-map (kcp-unary ?i)))
+            = (ih kcp-keys) (kcp-keys s)))))
+
+(lemma kcp-formals-empty
+  (implies (not (consp xs)) (equal (kc-formals xs j) nil))
+  (assume end (not (consp xs)))
+  (show (equal (kc-formals xs j) nil) :by (:open kc-formals :then endp atom not :repeat)))
+
+(lemma kcp-cons-formals
+  (equal (kc-formals (cons x y) i) (cons (cons x i) (kc-formals y (+ 1 i))))
+  :by (:open kc-formals :then kf-acons endp atom not "consp-cons" car-cons cdr-cons))
+
+(lemma kcp-formals-next
+  (implies (consp xs)
+           (equal (kc-formals xs j)
+                  (cons (cons (car xs) j) (kc-formals (cdr xs) (+ 1 j)))))
+  (assume pair (consp xs))
+  (show (equal (kc-formals xs j)
+               (cons (cons (car xs) j) (kc-formals (cdr xs) (+ 1 j))))
+        :by (calc (kc-formals xs j)
+                  = (car-cdr-elim pair) (kc-formals (cons (car xs) (cdr xs)) j)
+                  = kcp-cons-formals (cons (cons (car xs) j) (kc-formals (cdr xs) (+ 1 j))))))
+
+(lemma kcp-plus
+  (equal (len (cons nil i)) (+ 1 (len i)))
+  :by (:open :then (:instance len (x (cons nil i))) "consp-cons" cdr-cons :repeat))
+
+(proof kcp-assign-map
+  (induct (kcp-assign xs i s)
+    (case (not (consp xs))
+      (calc (kha-map (kcp-assign xs i s))
+            = (kcp-assign kcp-unary-map) (kcp-keys s)
+            = (kcp-names kcp-formals-empty kse-append-empty) (kcp-names (kc-formals xs (len i)) s)))
+    (case (consp xs)
+      (assume ih (equal (kha-map (kcp-assign (cdr xs) (cons nil i) s))
+                        (kcp-names (kc-formals (cdr xs) (len (cons nil i))) s)))
+      (abbrev ?r (kcp-assign (cdr xs) (cons nil i) s) ?a (cons (car xs) (len i)))
+      (calc (kha-map (kcp-assign xs i s))
+            = kcp-assign (kha-map (cons (cons (car xs) (cons nil i)) ?r))
+            = kcp-argument-cons (cons ?a (kha-map ?r))
+            = (ih kcp-plus) (cons ?a (kcp-names (kc-formals (cdr xs) (+ 1 (len i))) s))
+            = (kcp-names kse-append-cons kcp-formals-next)
+              (kcp-names (kc-formals xs (len i)) s)))))
+
+(proof kcp-entry-map
+  :by (calc (kha-map (kcp-entry xs s))
+            = kcp-entry (kha-map (kcp-assign xs nil s))
+            = kcp-assign-map (kcp-names (kc-formals xs (len nil)) s)
+            = (:eval) (kcp-names (kc-formals xs 0) s)))
+
+(lemma kcp-protect
+  (implies (and (kt-allowed (cdr a) h) (kt-protected h n))
+           (kt-protected h (cons a n)))
+  (assume one (kt-allowed (cdr a) h) tail (kt-protected h n))
+  (have eq (equal (kt-protected h (cons a n)) (kt-protected h n))
+        :by (:open :then (:instance kt-protected (h h) (n (cons a n)))
+                         "consp-cons" car-cons cdr-cons one :repeat))
+  (assume no (not (kt-protected h (cons a n))))
+  (show (not (kt-protected h n)) :by (eq no)))
+
+(lemma kcp-constants
+  (kt-protected h (kcp-unary s))
+  (induct (len s)
+    (case (not (consp s))
+      (show (kt-protected h (kcp-unary s))
+            :by (calc (kt-protected h (kcp-unary s)) = (kcp-unary kt-protected) t)))
+    (case (consp s)
+      (assume ih (kt-protected h (kcp-unary (cdr s))))
+      (abbrev ?k (kcv-slot (len (cdr s))) ?a (cons ?k (cons t (cdr s))))
+      (have one (kt-allowed (cdr ?a) h)
+            :by (calc (kt-allowed (cdr ?a) h)
+                      = (:open kt-allowed :then car-cons cdr-cons "consp-cons") t))
+      (have all (kt-protected h (cons ?a (kcp-unary (cdr s)))) :by (kcp-protect one ih))
+      (show (kt-protected h (kcp-unary s)) :by (all kcp-unary)))))
+
+(lemma kcp-advance-index
+  (equal (kcp-suffix i (cdr h)) (cdr (kcp-suffix i h)))
+  (induct (kcp-suffix i h)
+    (case (not (consp i))
+      (show (equal (kcp-suffix i (cdr h)) (cdr (kcp-suffix i h))) :by kcp-suffix))
+    (case (consp i)
+      (assume ih (equal (kcp-suffix (cdr i) (cdr (cdr h))) (cdr (kcp-suffix (cdr i) (cdr h)))))
+      (show (equal (kcp-suffix i (cdr h)) (cdr (kcp-suffix i h))) :by (ih kcp-suffix)))))
+
+(lemma kcp-suffix-next
+  (equal (kcp-suffix (cons nil i) h) (cdr (kcp-suffix i h)))
+  (calc (kcp-suffix (cons nil i) h)
+        = (:open :then (:instance kcp-suffix (i (cons nil i)) (h h)) "consp-cons" cdr-cons :repeat)
+          (kcp-suffix i (cdr h))
+        = kcp-advance-index (cdr (kcp-suffix i h))))
+
+(lemma kcp-suffix-empty
+  (equal (kcp-suffix i nil) nil)
+  (induct (len i)
+    (case (not (consp i))
+      (show (equal (kcp-suffix i nil) nil) :by kcp-suffix))
+    (case (consp i)
+      (assume ih (equal (kcp-suffix (cdr i) nil) nil))
+      (show (equal (kcp-suffix i nil) nil) :by (ih kcp-suffix)))))
+
+(lemma kcp-suffix-below
+  (implies (consp (kcp-suffix i h)) (kt-below i h))
+  (induct (kcp-suffix i h)
+    (case (not (consp i))
+      (assume valid (consp (kcp-suffix i h)))
+      (have pair (consp h) :by (valid kcp-suffix))
+      (show (kt-below i h) :by (calc (kt-below i h) = (:open kt-below :then pair) t)))
+    (case (consp i)
+      (assume ih (implies (consp (kcp-suffix (cdr i) (cdr h))) (kt-below (cdr i) (cdr h)))
+              valid (consp (kcp-suffix i h)))
+      (have sub (consp (kcp-suffix (cdr i) (cdr h))) :by (valid kcp-suffix))
+      (cases
+        (case (not (consp h))
+          (have z (equal (cdr h) nil) :by completion-of-cdr)
+          (show (not (consp (kcp-suffix i h)))
+                :by (calc (not (consp (kcp-suffix i h)))
+                          = (:open not :then kcp-suffix z kcp-suffix-empty) t)))
+        (case (consp h)
+          (have low (kt-below (cdr i) (cdr h)) :by (ih sub))
+          (show (kt-below i h) :by (low kt-below)))))))
+
+(lemma kcp-assign-safe
+  (implies (equal (kcp-suffix i h) xs) (kt-protected h (kcp-assign xs i s)))
+  (induct (kcp-assign xs i s)
+    (case (not (consp xs))
+      (have all (kt-protected h (kcp-unary s)) :by kcp-constants)
+      (show (kt-protected h (kcp-assign xs i s)) :by (kcp-assign all)))
+    (case (consp xs)
+      (assume ih (implies (equal (kcp-suffix (cons nil i) h) (cdr xs))
+                          (kt-protected h (kcp-assign (cdr xs) (cons nil i) s)))
+              eq (equal (kcp-suffix i h) xs) pair (consp xs))
+      (abbrev ?a (cons (car xs) (cons nil i)) ?r (kcp-assign (cdr xs) (cons nil i) s))
+      (have next (equal (kcp-suffix (cons nil i) h) (cdr xs)) :by (eq kcp-suffix-next))
+      (have tail (kt-protected h ?r) :by (ih next))
+      (have present (consp (kcp-suffix i h)) :by (eq pair))
+      (have low (kt-below i h) :by (kcp-suffix-below present))
+      (have one (kt-allowed (cdr ?a) h)
+            :by (calc (kt-allowed (cdr ?a) h)
+                      = (:open kt-allowed :then car-cons cdr-cons "consp-cons" low) t))
+      (have all (kt-protected h (cons ?a ?r)) :by (kcp-protect one tail))
+      (show (kt-protected h (kcp-assign xs i s)) :by (kcp-assign all)))))
+
+(proof kcp-protected
+  (have whole (equal (kcp-suffix nil xs) xs) :by kcp-suffix)
+  (have all (kt-protected xs (kcp-assign xs nil s)) :by (kcp-assign-safe whole))
+  (show (kt-protected xs (kcp-entry xs s)) :by (all kcp-entry)))

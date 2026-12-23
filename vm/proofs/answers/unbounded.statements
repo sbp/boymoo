@@ -1,0 +1,24 @@
+(in-package "ACL2")
+
+; A source answer is determined by any finite derivation. NIL means
+; there is no such derivation. A non-NIL answer gives either a string
+; under tag T or a refusal under tag NIL.
+(defchoose KQN-DEPTH (H) (X W P V)
+  (CONSP (KJO-SOURCE H X W P V)))
+
+(defun KQN-SOURCE (X W P V)
+  (KJO-SOURCE (KQN-DEPTH X W P V) X W P V))
+
+(defthm KQN-DETERMINATE
+  (IMPLIES
+    (IF (CONSP (KJO-SOURCE D X W P V))
+        (CONSP (KJO-SOURCE E X W P V))
+      (QUOTE NIL))
+    (EQUAL (KJO-SOURCE D X W P V) (KJO-SOURCE E X W P V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQN-SAME
+  (IMPLIES
+    (CONSP (KJO-SOURCE H X W P V))
+    (EQUAL (KQN-SOURCE X W P V) (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)

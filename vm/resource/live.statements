@@ -1,0 +1,66 @@
+(in-package "ACL2")
+
+; A pass succeeds when every object has a mark by the time its
+; record is visited. The empty heap has NIL as its final tail.
+(defun KR-PASS (H R)
+  (IF (CONSP H)
+      (IF (KH-IN (KH-ID (CAR H)) R)
+          (KR-PASS (CDR H) (KH-STEP (CAR H) R))
+        (QUOTE NIL))
+    (EQUAL H (QUOTE NIL))))
+
+(defthm KR-COLLECT-ALL
+  (IMPLIES (KR-PASS H R)
+           (EQUAL (KX-COLLECT H R)
+                  (CONS H (KX-LIMIT (KX-TOTAL H)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A cons identity is its list label paired with the suffix starting
+; there. A character is immediate. Only the cdr can be an edge.
+(defun KR-HEAD (TAG X R)
+  (IF (CONSP X) (KH-IN (CONS TAG X) R) (QUOTE T)))
+
+(defun KR-CELL (TAG X)
+  (CONS (CONS TAG X)
+        (CONS (QUOTE 16)
+              (IF (CONSP (CDR X))
+                  (CONS (CONS TAG (CDR X)) (QUOTE NIL))
+                (QUOTE NIL)))))
+
+(defun KR-CHAIN (TAG X H)
+  (IF (CONSP X)
+      (CONS (KR-CELL TAG X) (KR-CHAIN TAG (CDR X) H))
+    H))
+
+(defun KR-TRAVERSE (TAG X R)
+  (IF (CONSP X)
+      (KR-TRAVERSE TAG (CDR X) (KH-STEP (KR-CELL TAG X) R))
+    R))
+
+(defthm KR-PASS-CHAIN
+  (IMPLIES (KR-HEAD TAG X R)
+           (EQUAL (KR-PASS (KR-CHAIN TAG X H) R)
+                  (KR-PASS H (KR-TRAVERSE TAG X R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The labels 0 and 1 distinguish the input list from the accumulator.
+; The two strings have atomic identities, also 0 and 1.
+(defun KR-HEAP (X A B)
+  (KR-CHAIN (QUOTE 1) A
+            (KR-CHAIN (QUOTE 0) X
+                      (CONS (KX-OBJECT (QUOTE 0) B) (QUOTE NIL)))))
+
+(defun KR-ROOTS (X A R)
+  (IF (KH-IN (QUOTE 0) R)
+      (IF (KR-HEAD (QUOTE 0) X R) (KR-HEAD (QUOTE 1) A R) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KR-BOTH
+  (IMPLIES (KR-ROOTS X A R)
+           (KR-PASS (KR-HEAP X A B) R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KR-OUTPUT
+  (IMPLIES (IF (KH-IN (QUOTE 1) R) (KR-ROOTS X A R) (QUOTE NIL))
+           (KR-PASS (CONS (KX-OBJECT (QUOTE 1) B) (KR-HEAP X A B)) R))
+  KEYWORD::RULE-CLASSES NIL)

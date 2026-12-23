@@ -1,0 +1,9 @@
+(in-package "ACL2")
+
+(defun KHE-RUN (R PC B O)
+  (KHE-FIND (KLC-C R) PC (KLI-GO PC B) O))
+
+(defthm KHE-CALL
+  (EQUAL (KHE-RUN (KLG-CALL F SS H TAIL) PC B O)
+         (KHE-SELECT (KHE-KEY F SS B O)))
+  KEYWORD::RULE-CLASSES NIL)

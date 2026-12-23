@@ -1,0 +1,51 @@
+(in-package "ACL2")
+
+; Recognize the opcode before decoding its fields. A format contains
+; one cons for each initial string field, including the opcode.
+(defun KCX-FORMAT (OP)
+  (IF (EQUAL OP (QUOTE "sym")) (QUOTE (T T T))
+    (IF (EQUAL OP (QUOTE "str")) (QUOTE (T T))
+      (IF (EQUAL OP (QUOTE "int")) (QUOTE (T T)) (QUOTE (T))))))
+
+(defun KCV-JOIN-TAG (OP)
+  (IF (EQUAL OP (QUOTE "cons")) (QUOTE T)
+    (IF (EQUAL OP (QUOTE "frac")) (QUOTE FRAC) (QUOTE COMPLEX))))
+
+; A list D maps a decoded package and name to a symbol. With T,
+; read the symbol in the ACL2 world of the document. For a legal
+; Core literal A names an accessible home package.
+(defun KCX-SYMBOL (A B D)
+  (IF (EQUAL D (QUOTE T))
+      (INTERN-IN-PACKAGE-OF-SYMBOL B (PKG-WITNESS A))
+    (KS-FIND (CONS A B) D)))
+
+(defun KCX-NUMBER (X)
+  (KSD-PARSE (COERCE X (QUOTE LIST))))
+
+(defun KCX-DATA (OP A B D)
+  (IF (EQUAL OP (QUOTE "sym"))
+      (CONS (QUOTE NIL) (KCX-SYMBOL (KXH-DECODE A) (KXH-DECODE B) D))
+    (IF (EQUAL OP (QUOTE "str")) (CONS (QUOTE NIL) (KXH-DECODE A))
+      (IF (EQUAL OP (QUOTE "int")) (CONS (QUOTE NIL) (KCX-NUMBER A))
+        (IF (EQUAL OP (QUOTE "char")) (CONS (QUOTE NIL) (CODE-CHAR A))
+          (CONS (KCV-JOIN-TAG OP) (CONS A B)))))))
+
+(defun KCX-FIELDS (XS D)
+  (KCX-DATA (CAR XS) (CAR (CDR XS)) (CAR (CDR (CDR XS))) D))
+
+(defun KCX-PARSE (K)
+  (KSI-PARSE K (KCX-FORMAT (COERCE (CAR (KSI-TOKENS K)) (QUOTE STRING)))))
+
+(defun KCX-OPEN (K D)
+  (KCX-FIELDS (KCX-PARSE K) D))
+
+(defun KCX-READY (XS)
+  (IF (CONSP XS)
+      (IF (CONSP (CDR XS))
+          (KSI-TYPED XS (KCX-FORMAT (CAR XS)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KCX-RESTORE
+  (IMPLIES (KCX-READY XS) (EQUAL (KCX-PARSE (KSI-KEY-TEXT XS)) XS))
+  KEYWORD::RULE-CLASSES NIL)

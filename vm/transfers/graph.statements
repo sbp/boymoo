@@ -1,0 +1,147 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; Distinguish an entry for NIL from a missing entry. At a call the
+; key is the target paired with the simultaneous argument values.
+(defun KTO-HIT (K O)
+  (IF (CONSP O)
+      (IF (EQUAL K (CAR (CAR O))) (QUOTE T) (KTO-HIT K (CDR O)))
+    (QUOTE NIL)))
+
+(defun KTO-READY (I B P O)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (KTO-HIT (CONS (CAR (CDR (CDR I))) (KT-ARGS (CDR (CDR (CDR I))) B P)) O)
+    (QUOTE T)))
+
+; Inspect executed rows only, in the same order as KN-SCAN.
+(defun KTO-COVER (C SKIP B P O)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (KTO-COVER (CDR C) (CDR SKIP) B P O)
+        (IF (KTO-READY (CAR C) B P O)
+            (KTO-COVER (CDR C) (KN-SKIP (CAR C) B P)
+                       (KN-ALTER (CAR C) B P O) P O)
+          (QUOTE NIL)))
+    (QUOTE T)))
+
+(defthm KTO-SCAN
+  (IMPLIES
+   (KTO-COVER C SKIP B P O)
+   (EQUAL (KN-SCAN C SKIP B P (KS-JOIN O U)) (KN-SCAN C SKIP B P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Execute a compiled body to a halt and project only the value.
+; R pairs the result operand with the code. B holds the arguments.
+(defun KTO-EXEC (R B H P O)
+  (CDR (CDR
+        (KTS-EXEC (KDL-TRACE R (QUOTE 0) B P O)
+                  R (KTS-STACK B (QUOTE 0) (QUOTE NIL)) P O (QUOTE NIL) H))))
+
+(defthm KTO-VALUE
+  (EQUAL (KTO-EXEC R B H P O)
+         (KT-READ (CAR R) (KN-SCAN (CDR R) (QUOTE NIL) B P O) P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KTO-SOURCE
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KTO-EXEC (KDF-GEN (QUOTE NIL) X H N) B H P O)
+          (KDF-DIRECT (QUOTE NIL) X (KT-ENV N B P) O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each definition pairs an expression X with (H . N), the
+; register boundary and operand map. Its body runs on the arguments
+; B with implicit NIL spares. P holds the constant pool.
+(defun KTO-X (F) (CAR F))
+(defun KTO-H (F) (CAR (CDR F)))
+(defun KTO-N (F) (CDR (CDR F)))
+
+(defun KTO-CODE (F)
+  (KDF-GEN (QUOTE NIL) (KTO-X F) (KTO-H F) (KTO-N F)))
+
+(defun KTO-ANSWER (VM F B P O)
+  (IF VM
+      (KTO-EXEC (KTO-CODE F) B (KTO-H F) P O)
+    (KDF-DIRECT (QUOTE NIL) (KTO-X F) (KT-ENV (KTO-N F) B P) O)))
+
+(defun KTO-ADMIT (K F P O)
+  (IF (CONSP F)
+      (IF (KT-PROTECTED (KTO-H F) (KTO-N F))
+          (IF (NOT (KTO-HIT K O))
+            (KTO-COVER (CDR (KTO-CODE F)) (QUOTE NIL) (CDR K) P O)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KTO-OPEN
+  (IMPLIES
+   (KTO-ADMIT K F P O)
+   (EQUAL (KTO-ANSWER VM F (CDR K) P (KS-JOIN O U))
+          (KTO-ANSWER (QUOTE NIL) F (CDR K) P O)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Primitive facts can be supplied only for names without user bodies.
+(defun KTO-PRIMS (Q M)
+  (IF (CONSP Q)
+      (IF (CONSP (KS-FIND (CAR (CAR (CAR Q))) M)) (QUOTE NIL)
+        (KTO-PRIMS (CDR Q) M))
+    (QUOTE T)))
+
+; Put new facts after the facts already used. A successful construction
+; returns T paired with its table. Failure returns NIL.
+(defun KTO-PUT (VM K F P O)
+  (KS-JOIN O (CONS (CONS K (KTO-ANSWER VM F (CDR K) P O)) (QUOTE NIL))))
+
+(defun KTO-ADD (VM K F P R)
+  (IF (CONSP R)
+      (IF (KTO-ADMIT K F P (CDR R))
+          (CONS (QUOTE T) (KTO-PUT VM K F P (CDR R)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; KEYS contains only calls, without answers. Dependencies go to the
+; right so that the last key is checked first.
+(defun KTO-BUILD (VM KEYS M P Q)
+  (IF (CONSP KEYS)
+      (KTO-ADD VM (CAR KEYS) (KS-FIND (CAR (CAR KEYS)) M) P
+               (KTO-BUILD VM (CDR KEYS) M P Q))
+    (IF (KTO-PRIMS Q M) (CONS (QUOTE T) Q) (QUOTE NIL))))
+
+(defthm KTO-AGREE
+  (EQUAL (KTO-BUILD (QUOTE T) KEYS M P Q)
+         (KTO-BUILD (QUOTE NIL) KEYS M P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Every requested key must have an entry whose value is the result
+; of its body using the finished table. VM selects the evaluator.
+(defun KTO-ROW (VM K F P O)
+  (IF (KTO-HIT K O)
+      (EQUAL (KS-FIND K O) (KTO-ANSWER VM F (CDR K) P O))
+    (QUOTE NIL)))
+
+(defun KTO-ROWS (VM KEYS M P O)
+  (IF (CONSP KEYS)
+      (IF (KTO-ROW VM (CAR KEYS) (KS-FIND (CAR (CAR KEYS)) M) P O)
+          (KTO-ROWS VM (CDR KEYS) M P O)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; U gives an arbitrary continuation of the table. The induction
+; moves the first key's newly computed fact in front of U.
+(defun KTO-FACT (K F P O)
+  (CONS K (KTO-ANSWER (QUOTE NIL) F (CDR K) P O)))
+
+(defun KTO-WALK (KEYS M P Q U)
+  (IF (CONSP KEYS)
+      (KTO-WALK (CDR KEYS) M P Q
+                (CONS (KTO-FACT (CAR KEYS) (KS-FIND (CAR (CAR KEYS)) M)
+                                P (CDR (KTO-BUILD (QUOTE NIL) (CDR KEYS) M P Q)))
+                      U))
+    (QUOTE NIL)))
+
+(defthm KTO-GRAPH
+  (IMPLIES
+   (CONSP (KTO-BUILD (QUOTE NIL) KEYS M P Q))
+   (KTO-ROWS VM KEYS M P
+             (KS-JOIN (CDR (KTO-BUILD (QUOTE NIL) KEYS M P Q)) U)))
+  KEYWORD::RULE-CLASSES NIL)

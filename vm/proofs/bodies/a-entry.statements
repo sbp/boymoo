@@ -1,0 +1,56 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; P is an ascending vector of constants. S is its physical store.
+; A store for a fresh call has no values in the register range.
+(defun KHA-SLOT (I) (BINARY-+ (QUOTE -1) (UNARY-- (LEN I))))
+(defun KHA-AT (I P S)
+  (EQUAL (KLR-READ (KHA-SLOT I) S) (KS-GET I P)))
+(defun KHA-CLEAR (J S)
+  (IF (KLR-LEVEL J) (EQUAL (KLR-READ J S) (QUOTE NIL)) (QUOTE T)))
+
+(defchoose KHA-MISS (I) (P S) (NOT (KHA-AT I P S)))
+(defchoose KHA-USED (J) (S) (NOT (KHA-CLEAR J S)))
+
+(defun KHA-POOL (P S)
+  (IF (KHA-AT (KHA-MISS P S) P S)
+      (KHA-CLEAR (KHA-USED S) S)
+    (QUOTE NIL)))
+
+(defun KHA-LOAD (B J S)
+  (IF (CONSP B)
+      (KLR-WRITE J (CAR B) (KHA-LOAD (CDR B) (BINARY-+ (QUOTE 1) J) S))
+    S))
+
+(defun KHA-FOLLOW (I B J)
+  (IF (CONSP I)
+      (KHA-FOLLOW (CDR I) (CDR B) (BINARY-+ (QUOTE 1) J))
+    (QUOTE NIL)))
+
+(defun KHA-ADDRESS (V)
+  (IF (CONSP V)
+      (IF (CAR V) (KHA-SLOT (CDR V)) (LEN (CDR V)))
+    (QUOTE -1)))
+
+(defun KHA-MAP (N)
+  (IF (CONSP N)
+      (CONS (CONS (CAR (CAR N)) (KHA-ADDRESS (CDR (CAR N)))) (KHA-MAP (CDR N)))
+    (QUOTE NIL)))
+
+(defthm KHA-READ
+  (IMPLIES
+   (KHA-POOL P S)
+   (EQUAL (KLR-READ (KHA-ADDRESS V) (KHA-LOAD B (QUOTE 0) S))
+          (KT-READ V B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHA-ENV
+  (IMPLIES
+   (KHA-POOL P S)
+   (EQUAL (KLR-ENV (KHA-MAP N) (KHA-LOAD B (QUOTE 0) S))
+          (KT-ENV N B P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHA-SAFE
+  (IMPLIES (KT-PROTECTED H N) (KLR-SAFE (KHA-MAP N) (LEN H)))
+  KEYWORD::RULE-CLASSES NIL)

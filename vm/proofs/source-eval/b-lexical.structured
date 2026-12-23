@@ -1,0 +1,194 @@
+(in-package "ACL2")
+
+(termination krx-lift :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"
+       kdf-count-test kdf-count-yes kdf-count-no kdf-count-body))
+(termination krx-fresh :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"
+       kdf-count-test kdf-count-yes kdf-count-no kdf-count-body))
+(termination krx-clean :measure (acl2-count e)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krx-first-half
+  (implies (krx-and a b) a)
+  (assume ok (krx-and a b))
+  (show a :by (krx-and ok)))
+
+(lemma krx-second-half
+  (implies (krx-and a b) b)
+  (assume ok (krx-and a b))
+  (have yes a :by (krx-and ok))
+  (show b :by (krx-and ok yes)))
+
+(lemma krx-both
+  (implies (and a b) (krx-and a b))
+  (assume x a y b)
+  (have eq (equal (krx-and a b) b) :by (krx-and x))
+  (show (krx-and a b) :by ((:instance kdf-equal (x (krx-and a b)) (y b)) eq y)))
+
+(lemma krx-name
+  (implies (kcp-formals v) (not (acl2-numberp (car v))))
+  (assume good (kcp-formals v))
+  (cases
+    (case (consp v)
+      (cases
+        (case (acl2-numberp (car v))
+          (have bad (not (kcp-formals v)) :by (calc (not (kcp-formals v)) = (kcp-formals not) t))
+          (show (not (acl2-numberp (car v))) :by (:prop bad good)))
+        (case (not (acl2-numberp (car v))) (show (not (acl2-numberp (car v))) :by (:prop)))))
+    (case (not (consp v))
+      (show (not (acl2-numberp (car v)))
+        :by (calc (not (acl2-numberp (car v))) = completion-of-car (not (acl2-numberp nil)) = (:eval) t)))))
+
+(lemma krx-tail
+  (implies (kcp-formals v) (kcp-formals (cdr v)))
+  (assume good (kcp-formals v))
+  (cases
+    (case (consp v)
+      (have name (not (acl2-numberp (car v))) :by (krx-name good))
+      (show (kcp-formals (cdr v)) :by (good kcp-formals name)))
+    (case (not (consp v))
+      (show (kcp-formals (cdr v)) :by (calc (kcp-formals (cdr v)) = (completion-of-cdr kcp-formals) t)))))
+
+(lemma krx-clean-cons
+  (implies (and (not (acl2-numberp x)) (krx-clean e))
+           (krx-clean (cons (cons x v) e)))
+  (assume name (not (acl2-numberp x)) clean (krx-clean e))
+  (have eq (equal (krx-clean (cons (cons x v) e)) (krx-clean e))
+    :by (krx-clean "consp-cons" car-cons cdr-cons name))
+  (show (krx-clean (cons (cons x v) e))
+    :by ((:instance kdf-equal (x (krx-clean (cons (cons x v) e))) (y (krx-clean e))) eq clean)))
+
+(proof krx-extend
+  (induct (kl-bind v xs e) :measure (acl2-count xs)
+    :by ("built-in-clause-1" "built-in-clause-3")
+    (case (not (consp xs))
+      (assume clean (krx-clean e))
+      (show (krx-clean (kl-bind v xs e)) :by (kl-bind clean)))
+    (case (consp xs)
+      (assume ih (implies (and (kcp-formals (cdr v)) (krx-clean e))
+                          (krx-clean (kl-bind (cdr v) (cdr xs) e)))
+              vars (kcp-formals v) clean (krx-clean e))
+      (have name (not (acl2-numberp (car v))) :by (krx-name vars))
+      (have tail (kcp-formals (cdr v)) :by (krx-tail vars))
+      (have rest (krx-clean (kl-bind (cdr v) (cdr xs) e)) :by (ih tail clean))
+      (have more (krx-clean (cons (cons (car v) (car xs)) (kl-bind (cdr v) (cdr xs) e)))
+        :by (krx-clean-cons name rest))
+      (show (krx-clean (kl-bind v xs e)) :by (kl-bind more)))))
+
+(proof krx-formals
+  (induct (kcs-bind v b)
+    (case (not (consp v))
+      (show (krx-clean (kcs-bind v b)) :by (calc (krx-clean (kcs-bind v b)) = (kcs-bind krx-clean) t)))
+    (case (consp v)
+      (assume ih (implies (kcp-formals (cdr v)) (krx-clean (kcs-bind (cdr v) (cdr b))))
+              vars (kcp-formals v))
+      (have name (not (acl2-numberp (car v))) :by (krx-name vars))
+      (have tail (kcp-formals (cdr v)) :by (krx-tail vars))
+      (have rest (krx-clean (kcs-bind (cdr v) (cdr b))) :by (ih tail))
+      (have more (krx-clean (cons (cons (car v) (car b)) (kcs-bind (cdr v) (cdr b))))
+        :by (krx-clean-cons name rest))
+      (show (krx-clean (kcs-bind v b)) :by (kcs-bind more)))))
+
+(lemma krx-join-cons
+  (equal (ks-join (cons i e) c) (cons i (ks-join e c)))
+  :by (ks-join "consp-cons" car-cons cdr-cons))
+
+(proof krx-bind
+  (induct (kl-bind v xs e) :measure (acl2-count xs)
+    :by ("built-in-clause-1" "built-in-clause-3")
+    (case (not (consp xs))
+      (show (equal (ks-join (kl-bind v xs e) c) (kl-bind v xs (ks-join e c))) :by kl-bind))
+    (case (consp xs)
+      (assume ih (equal (ks-join (kl-bind (cdr v) (cdr xs) e) c)
+                        (kl-bind (cdr v) (cdr xs) (ks-join e c))))
+      (show (equal (ks-join (kl-bind v xs e) c) (kl-bind v xs (ks-join e c)))
+        :by (kl-bind krx-join-cons ih)))))
+
+(lemma krx-distinct
+  (implies (and (acl2-numberp x) (not (acl2-numberp y))) (not (equal x y)))
+  (assume yes (acl2-numberp x) no (not (acl2-numberp y)))
+  (cases
+    (case (equal x y)
+      (assume eq (equal x y))
+      (have bad (acl2-numberp y) :by (yes eq))
+      (show (not (equal x y)) :by (:prop bad no)))
+    (case (not (equal x y)) (show (not (equal x y)) :by (:prop)))))
+
+(lemma krx-find-cons
+  (equal (ks-find x (cons i e)) (if (equal x (car i)) (cdr i) (ks-find x e)))
+  :by (:open :then (:instance ks-find (table (cons i e))) "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma krx-clean-name
+  (implies (and (consp e) (krx-clean e)) (not (acl2-numberp (caar e))))
+  (assume pair (consp e) clean (krx-clean e))
+  (cases
+    (case (acl2-numberp (caar e))
+      (have bad (not (krx-clean e)) :by (calc (not (krx-clean e)) = (krx-clean pair not) t))
+      (show (not (acl2-numberp (caar e))) :by (:prop bad clean)))
+    (case (not (acl2-numberp (caar e))) (show (not (acl2-numberp (caar e))) :by (:prop)))))
+
+(proof krx-number
+  (induct (ks-join e c)
+    (case (not (consp e))
+      (show (equal (ks-find x (ks-join e c)) (ks-find x c)) :by ks-join))
+    (case (consp e)
+      (assume ih (implies (and (krx-clean (cdr e)) (acl2-numberp x))
+                          (equal (ks-find x (ks-join (cdr e) c)) (ks-find x c)))
+              clean (krx-clean e) num (acl2-numberp x))
+      (have name (not (acl2-numberp (caar e))) :by (krx-clean-name clean))
+      (have diff (not (equal x (caar e))) :by (krx-distinct num name))
+      (have rest (krx-clean (cdr e)) :by (krx-clean clean name))
+      (show (equal (ks-find x (ks-join e c)) (ks-find x c))
+        :by (ks-join krx-find-cons diff ih rest num)))))
+
+(lemma krx-slot
+  (acl2-numberp (kcv-slot i))
+  (have plus (acl2-numberp (+ -1 (- i))) :by closure)
+  (show (acl2-numberp (kcv-slot i)) :by (kcv-slot plus)))
+
+(lemma krx-unequal
+  (implies (and (not (acl2-numberp x)) (acl2-numberp y)) (not (equal x y)))
+  (assume no (not (acl2-numberp x)) yes (acl2-numberp y))
+  (cases
+    (case (equal x y)
+      (assume eq (equal x y))
+      (have bad (acl2-numberp x) :by (yes eq))
+      (show (not (equal x y)) :by (:prop bad no)))
+    (case (not (equal x y)) (show (not (equal x y)) :by (:prop)))))
+
+(lemma krx-absent
+  (implies (not (acl2-numberp x)) (equal (ks-find x (kcv-map s)) nil))
+  (induct (kcv-map s)
+    (case (not (consp s))
+      (show (equal (ks-find x (kcv-map s)) nil) :by (kcv-map ks-find)))
+    (case (consp s)
+      (assume ih (implies (not (acl2-numberp x)) (equal (ks-find x (kcv-map (cdr s))) nil))
+              name (not (acl2-numberp x)))
+      (have num (acl2-numberp (kcv-slot (len (cdr s)))) :by krx-slot)
+      (have neq (not (equal x (kcv-slot (len (cdr s))))) :by (krx-unequal num name))
+      (have more (equal (ks-find x (kcv-map (cdr s))) nil) :by (ih name))
+      (abbrev ?i (cons (kcv-slot (len (cdr s))) (kp-value (car s) (cdr s))))
+      (calc (ks-find x (kcv-map s))
+            = kcv-map (ks-find x (cons ?i (kcv-map (cdr s))))
+            = (krx-find-cons car-cons neq) (ks-find x (kcv-map (cdr s)))
+            = more nil))))
+
+(proof krx-symbol
+  (induct (ks-join e nil)
+    (case (not (consp e))
+      (assume name (not (acl2-numberp x)))
+      (show (equal (ks-find x (ks-join e (kcv-map s))) (ks-find x e))
+        :by (ks-join krx-absent name ks-find)))
+    (case (consp e)
+      (assume ih (implies (not (acl2-numberp x))
+                          (equal (ks-find x (ks-join (cdr e) (kcv-map s))) (ks-find x (cdr e))))
+              name (not (acl2-numberp x)))
+      (have eq (equal (cons (car e) (cdr e)) e) :by car-cdr-elim)
+      (calc (ks-find x (ks-join e (kcv-map s)))
+            = ks-join (ks-find x (cons (car e) (ks-join (cdr e) (kcv-map s))))
+            = krx-find-cons (if (equal x (caar e)) (cdar e)
+                              (ks-find x (ks-join (cdr e) (kcv-map s))))
+            = (ih name) (if (equal x (caar e)) (cdar e) (ks-find x (cdr e)))
+            = krx-find-cons (ks-find x (cons (car e) (cdr e)))
+            = eq (ks-find x e)))))

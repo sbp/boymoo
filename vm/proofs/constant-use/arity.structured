@@ -1,0 +1,94 @@
+(in-package "ACL2")
+
+(termination kcs-args :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kcs-slots :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kcs-stack-cons
+  (equal (kcs-stack v (cons a b) l) (cons (car v) (kcs-stack (cdr v) b l)))
+  :by (:open kcs-stack :then "consp-cons" cdr-cons))
+
+(lemma kcs-stack-each
+  (equal (kcs-stack v (car (kln-each p q)) l)
+         (cons (car v) (kcs-stack (cdr v) (car q) l)))
+  :by (:open kln-each :then car-cons kcs-stack-cons))
+
+(proof kcs-arg-names
+  (induct (kcs-args d x w c v)
+    (case (and (consp d) (endp x))
+      (assume end (endp x))
+      (have no (not (consp x)) :by (end endp atom))
+      (show (equal (kcs-stack v (car (kln-plan d t x w c)) l) (kcs-stack v x l))
+            :by (:open kln-plan :then car-cons kcs-stack no :repeat)))
+    (case (not (consp d))
+      (show (not (kcp-input d t x)) :by (calc (not (kcp-input d t x)) = (kcp-input not) t)))
+    (case (and (consp d) (not (endp x)))
+      (assume ih
+        (implies
+         (kcp-input (cdr d) t (cdr x))
+         (equal (kcs-stack (cdr v)
+                           (car (kln-plan (cdr d) t (cdr x) w (cdr (klv-head (cdr d) x w c)))) l)
+                (kcs-stack (cdr v) (cdr x) l)))
+        ok (kcp-input d t x) more (not (endp x)))
+      (abbrev ?d (cdr d) ?a (klv-head ?d x w c) ?b (kln-plan ?d t (cdr x) w (cdr ?a))
+              ?i (kcp-input ?d nil (car x)) ?j (kcp-input ?d t (cdr x)))
+      (have pair (consp x) :by (kp-not-endp more))
+      (have inputs (klv-both ?i ?j) :by (ok kcp-input))
+      (have tail ?j :by ((:instance klv-second (a ?i)) inputs))
+      (have next (equal (kcs-stack (cdr v) (car ?b) l) (kcs-stack (cdr v) (cdr x) l))
+            :by (ih tail))
+      (calc (kcs-stack v (car (kln-plan d t x w c)) l)
+            = (kln-plan klv-head) (kcs-stack v (car (kln-each ?a ?b)) l)
+            = kcs-stack-each (cons (car v) (kcs-stack (cdr v) (car ?b) l))
+            = next (cons (car v) (kcs-stack (cdr v) (cdr x) l))
+            = (kcs-stack pair) (kcs-stack v x l)))))
+
+(lemma kcs-stack-pair
+  (equal (kcs-stack v (klc-s (klg-pair a b)) l)
+         (cons (car v) (kcs-stack (cdr v) (klc-s b) l)))
+  :by (:open klg-pair :then klc-s-result kcs-stack-cons))
+
+(proof kcs-slot-names
+  (induct (kcs-slots x n h pc v)
+    (case (not (consp x))
+      (show (equal (kcs-stack v (klc-s (klg-gen t x n h nil pc)) l)
+                   (kcs-stack v x l))
+            :by (klg-gen klc-s-result kcs-stack)))
+    (case (consp x)
+      (assume ih
+        (equal (kcs-stack (cdr v)
+                 (klc-s (klg-gen t (cdr x) n (klg-next (klg-gen nil (car x) n h nil pc) h)
+                                 nil (klc-end (klg-gen nil (car x) n h nil pc) pc))) l)
+               (kcs-stack (cdr v) (cdr x) l)))
+      (abbrev ?a (klg-gen nil (car x) n h nil pc)
+              ?b (klg-gen t (cdr x) n (klg-next ?a h) nil (klc-end ?a pc)))
+      (calc (kcs-stack v (klc-s (klg-gen t x n h nil pc)) l)
+            = klg-gen (kcs-stack v (klc-s (klg-pair ?a ?b)) l)
+            = kcs-stack-pair (cons (car v) (kcs-stack (cdr v) (klc-s ?b) l))
+            = ih (cons (car v) (kcs-stack (cdr v) (cdr x) l))
+            = kcs-stack (kcs-stack v x l)))))
+
+(lemma kcs-arg-bound
+  (implies (and (klr-safe n h) (klr-level h))
+           (klg-bound t nil h (kln-args p n h pc)))
+  (assume safe (klr-safe n h) level (klr-level h))
+  (have ok (klg-bound (if t t nil) nil h (klg-gen t (car p) n h nil pc))
+        :by (klg-slots safe level))
+  (show (klg-bound t nil h (kln-args p n h pc)) :by (ok kln-args)))
+
+(proof kcs-extend
+  (assume align (kcs-aligned l e n) input (kcp-input d t x)
+          safe (klr-safe n h) level (klr-level h))
+  (abbrev ?p (kln-plan d t x w c) ?a (kln-args ?p n h pc)
+          ?s (klc-s ?a) ?e (kc-bind v ?s e) ?n (kc-bind v ?s n))
+  (have bound (klg-bound t nil h ?a) :by (kcs-arg-bound safe level))
+  (have slots (klr-slots ?s (klc-u ?a)) :by ((:instance klg-held (h h)) bound))
+  (have new (kcs-aligned (kcs-stack v ?s l) ?e ?n)
+        :by ((:instance kcs-align-bind (h (klc-u ?a))) align slots))
+  (have eq (equal (kcs-stack v ?s l) (kcs-stack v x l))
+        :by (calc (kcs-stack v ?s l)
+                  = kln-args (kcs-stack v (klc-s (klg-gen t (car ?p) n h nil pc)) l)
+                  = kcs-slot-names (kcs-stack v (car ?p) l)
+                  = (kcs-arg-names input) (kcs-stack v x l)))
+  (show (kcs-aligned (kcs-stack v x l) ?e ?n) :by (new eq)))

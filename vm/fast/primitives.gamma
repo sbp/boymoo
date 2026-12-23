@@ -1,0 +1,358 @@
+# Both byte arrays start at word boundaries. Ignore any padding
+# above the final n bytes of the last word.
+proc samebytes p, q, n
+    while n >= 8
+        if word(p) != word(q)
+            return 0
+        end
+        p = p + 8
+        q = q + 8
+        n = n - 8
+    end
+    if n
+        return ((word(p) ^ word(q)) << (64 - (8 * n))) == 0
+    end
+    return 1
+end
+
+# Traverse pairs without recursion on the host stack.
+# When the cars are identical, the cdr comparison replaces the
+# current comparison. Otherwise save the two cdrs and visit the
+# cars first. The same rule handles boxes containing two fields.
+proc same x, y
+    sp = work
+    while 1
+        done = x == y
+        if done == 0
+            if ((x | y) & 5) | (x <= 8) | (y <= 8) | ((x ^ y) & 2)
+                return 0
+            end
+            p = x & -8
+            q = y & -8
+            if (x & 2) == 0
+                if word(p) != word(q)
+                    return 0
+                end
+                p = p + 8
+                q = q + 8
+                if byte(x) < 30
+                    n = size(x)
+                    if byte(x) != 6
+                        n = n * 8
+                    end
+                    if samebytes(p, q, n) == 0
+                        return 0
+                    end
+                    done = 1
+                end
+            end
+            if done == 0
+                if word(p) == word(q)
+                    x = word(p + 8)
+                    y = word(q + 8)
+                else
+                    if sp >= heap
+                        stop 3
+                    end
+                    store sp, word(p + 8)
+                    store sp + 8, word(q + 8)
+                    sp = sp + 16
+                    x = word(p)
+                    y = word(q)
+                end
+            end
+        end
+        if done
+            if sp == work
+                return 1
+            end
+            sp = sp - 16
+            x = word(sp)
+            y = word(sp + 8)
+        end
+    end
+end
+
+proc symbol x
+    if x == 0
+        return staticnil
+    end
+    if x == 8
+        return statict
+    end
+    return x
+end
+
+proc lookup name, hidden
+    p = packages
+    while p < packages + np * 24
+        if same(name, word(p))
+            if hidden | (word(p + 8) == 0)
+                return p
+            end
+            return report(1)
+        end
+        p = p + 24
+    end
+    return report(1)
+end
+
+proc symbols op, x, y
+    if op == imports
+        if kind(x) == 6
+            return word(lookup(x, 0) + 16)
+        end
+        return 0
+    end
+    if op == witness
+        if kind(x) != 6
+            x = acl
+        end
+        return box(46, witnessname, word(lookup(x, 0)))
+    end
+    if op == intern
+        if (kind(x) != 6) | (kind(y) != 46)
+            return 0
+        end
+        pkg = lookup(word(symbol(y) + 16), 1)
+        s = word(pkg + 16)
+        while s
+            entry = symbol(head(s))
+            if same(x, word(entry + 8))
+                return newsymbol(x, word(entry + 16))
+            end
+            s = tail(s)
+        end
+        return newsymbol(x, word(pkg))
+    end
+    if kind(x) != 46
+        return empty
+    end
+    if op == symname
+        return word(symbol(x) + 8)
+    end
+    name = word(symbol(x) + 16)
+    p = lookup(name, 0)
+    return name
+end
+
+# An index beyond every possible sequence length acts like the
+# largest host integer. The length of a SUBSEQ is obtained
+# separately from the exact difference of its two bounds.
+proc count x
+    if x & 1
+        if x > 0
+            return x >> 1
+        end
+        return 0
+    end
+    if kind(x) == 14
+        return 0x7fffffffffffffff
+    end
+    return 0
+end
+
+proc len x
+    if kind(x) == 6
+        return size(x)
+    end
+    n = 0
+    while (x & 7) == 2
+        n = n + 1
+        x = word(x + 6)
+    end
+    return n
+end
+
+proc skip n, x
+    while (n > 0) & ((x & 7) == 2)
+        x = word(x + 6)
+        n = n - 1
+    end
+    return x
+end
+
+proc charnumber x
+    if (x & 7) == 4
+        return x >> 3
+    end
+    return 0
+end
+
+# Construct the whole list in allocation order. Each nonempty
+# suffix points to the preceding pair, or to NIL at the base.
+proc spine x, n, bytes
+    if n > 0x10000000
+        stop 3
+    end
+    p = alloc(n * 16)
+    q = p + n * 16
+    if q == p
+        return 0
+    end
+    r = q - 14
+    while q > p
+        q = q - 16
+        if bytes
+            store q, byte(x) * 8 + 4
+            x = x + 1
+        else
+            store q, head(x)
+            x = tail(x)
+        end
+        store q + 8, q - 14
+    end
+    store p + 8, 0
+    return r
+end
+
+proc characters x, y
+    if kind(y) == 46
+        s = symbol(y)
+        if matches(word(s + 8), "LIST") & matches(word(s + 16), clpkg)
+            if kind(x) == 6
+                return spine(x + 8, size(x), 1)
+            end
+            return 0
+        end
+    end
+    if (x & 7) != 2
+        return string(0)
+    end
+    r = string(len(x))
+    i = r + 8
+    while (x & 7) == 2
+        poke i, charnumber(word(x - 2))
+        x = word(x + 6)
+        i = i + 1
+    end
+    return r
+end
+
+proc subsequence x, y, z
+    if z == 0
+        z = len(x) * 2 + 1
+    end
+    start = count(y)
+    if z & y & 1
+        n = 0
+        if z > y
+            n = (z - y) >> 1
+        end
+    else
+        n = arithmetic(9, z, y)
+    end
+    if kind(x) == 6
+        r = string(n)
+        k = size(x) - start
+        if k < 0
+            k = 0
+        end
+        if k > n
+            k = n
+        end
+        done = copybytes(r + 8, x + 8 + start, k)
+        while k < n
+            poke r + 8 + k, 0
+            k = k + 1
+        end
+        return r
+    end
+    return spine(skip(start, x), n, 0)
+end
+
+proc primitive op, x, y, z
+    if op <= less
+        return arithmetic(op, x, y)
+    end
+    if op == equal
+        return boolean(same(x, y))
+    end
+    k = kind(x)
+    integer = (x & 1) | (k == 14) | (k == 22)
+    rational = integer | (k == 30)
+    # The translator handles immediate arguments to ZP directly.
+    if op == zero
+        return boolean(k != 14)
+    end
+    if op == isnum
+        return boolean(rational | (k == 38))
+    end
+    if op == israt
+        return boolean(rational)
+    end
+    if op == iscomplex
+        return boolean(k == 38)
+    end
+    if op == numer
+        if k == 30
+            return word(x + 8)
+        end
+        if integer
+            return x
+        end
+        return 1
+    end
+    if op == denom
+        if k == 30
+            return word(x + 16)
+        end
+        return 3
+    end
+    if op == real
+        if k == 38
+            return word(x + 8)
+        end
+        if rational
+            return x
+        end
+        return 1
+    end
+    if op == imag
+        if k == 38
+            return word(x + 16)
+        end
+        return 1
+    end
+    # Direct code handles the guarded cases of these operations.
+    if op == code
+        return 1
+    end
+    if op == char
+        return 4
+    end
+    if op == isstring
+        return 0
+    end
+    if op == issymbol
+        return boolean(k == 46)
+    end
+    if op == badatom
+        return 0
+    end
+    if op <= intern
+        return symbols(op, x, y)
+    end
+    if op == length
+        return len(x) * 2 + 1
+    end
+    if op == atchar
+        n = count(y)
+        if k == 6
+            if n < size(x)
+                return byte(x + n + 8) * 8 + 4
+            end
+        end
+        return 0
+    end
+    if op == nth
+        return head(skip(count(x), y))
+    end
+    if op == slice
+        return subsequence(x, y, z)
+    end
+    if op == coerce
+        return characters(x, y)
+    end
+    stop 2
+end

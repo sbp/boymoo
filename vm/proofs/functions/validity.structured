@@ -1,0 +1,86 @@
+(in-package "ACL2")
+
+(proof kfx-record
+  (assume ok (kxs-all (cdr c) p))
+  (abbrev ?x (cdr (kfi-def name w)) ?plan (kln-plan depth nil ?x w c))
+  (have gen (kfx-result (if nil t nil) ?plan p) :by (kfx-plan ok))
+  (have done (kfx-result nil ?plan p) :by gen)
+  (have tree (kft-tree nil (car ?plan)) :by ((:instance kfx-tree (p p)) done))
+  (have eq (equal (kft-body (kfd-record name c w depth map)) (kft-tree nil (car ?plan)))
+        :by (:open kft-body khb-d khb-x khb-w khb-c kfd-record :then car-cons cdr-cons))
+  (show (kft-body (kfd-record name c w depth map))
+        :by ((:instance ksd-equal-true
+               (x (kft-body (kfd-record name c w depth map))) (y (kft-tree nil (car ?plan)))) eq tree)))
+
+(lemma kfx-push
+  (implies (and (kft-body r) (kft-program a))
+           (kft-program (cons (cons i r) a)))
+  (assume hd (kft-body r) tl (kft-program a))
+  (abbrev ?a (cons (cons i r) a))
+  (have eq (equal (kft-program ?a) (kft-program a))
+        :by (calc (kft-program ?a)
+                  = kft-program-cons (if (kft-body r) (kft-program a) nil)
+                  = hd (kft-program a)))
+  (show (kft-program ?a) :by ((:instance ksd-equal-true
+    (x (kft-program ?a)) (y (kft-program a))) eq tl)))
+
+(lemma kfx-batch
+  (implies (and (kxs-plan xs (cdr c) p) (kft-program a))
+           (kft-program (kfd-add xs c w depth map a)))
+  (assume ok (kxs-plan xs (cdr c) p) ready (kft-program a))
+  (abbrev ?g (kft-program (kfd-add xs c w depth map a)))
+  (cases
+    (case (consp xs)
+      (abbrev ?r (kfd-record (car xs) c w depth map) ?p (kxs-rev xs p))
+      (have base (kxs-all (cdr c) ?p) :by (ok kxs-plan))
+      (have body (kft-body ?r) :by ((:instance kfx-record (p ?p)) base))
+      (have term (kft-program (cons (cons (len a) ?r) a)) :by (kfx-push body ready))
+      (show ?g :by (kfd-add term)))
+    (case (not (consp xs))
+      (show ?g :by (kfd-add ready)))))
+
+(proof kfx-next
+  (assume ok (ksg-ok s k) ready (kft-program a))
+  (abbrev ?g (kft-program (kfd-next s depth map a)))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (have base (kxs-plan (caar s) (cddar s) (cadr s)) :by (ksg-ok ok active))
+      (have step (kft-program (kfd-add (caar s) (cdar s) (caddr s) depth map a))
+            :by ((:instance kfx-batch (p (cadr s))) base ready))
+      (show ?g :by (kfd-next step)))
+    (case (not (consp (car s)))
+      (show ?g :by (kfd-next ready)))))
+
+(proof kfx-run
+  (induct (kfd-run n s depth a)
+    (case (not (consp n))
+      (assume ok (ksg-ok s k) base (kft-program a))
+      (show (kft-program (kfd-run n s depth a)) :by (kfd-run base)))
+    (case (consp n)
+      (assume ih
+        (implies (and (ksg-ok (ksg-advance s depth) k)
+                      (kft-program (kfd-next s depth (car n) a)))
+                 (kft-program (kfd-run (cdr n) (ksg-advance s depth) depth
+                                       (kfd-next s depth (car n) a))))
+        ok (ksg-ok s k) base (kft-program a))
+      (abbrev ?s (ksg-advance s depth) ?a (kfd-next s depth (car n) a))
+      (have more (ksg-ok ?s k) :by (ksg-advance-ok ok))
+      (have step (kft-program ?a) :by ((:instance kfx-next (k k)) ok base))
+      (have rest (kft-program (kfd-run (cdr n) ?s depth ?a)) :by (ih more step))
+      (show (kft-program (kfd-run n s depth a)) :by (kfd-run rest)))))
+
+(proof kfx-program
+  (abbrev ?s (ksg-start j w ps))
+  (have init (ksg-ok (ksg-run nil ?s depth) j) :by ksg-entry)
+  (have start (ksg-ok ?s j) :by (init ksg-run))
+  (have eq (equal (kft-program nil) t) :by (:eval))
+  (have base (kft-program nil) :by (krv-assert eq))
+  (have all (kft-program (kfd-run n ?s depth nil))
+        :by ((:instance kfx-run (k j)) start base))
+  (show (kft-program (kfd-directory n j w ps depth)) :by (kfd-directory all)))
+
+(proof kfx-steps
+  (assume ok (khb-all (kfd-directory n j w ps depth)))
+  (have syntax (kft-program (kfd-directory n j w ps depth)) :by kfx-program)
+  (show (kfi-steps n (ksg-start j w ps) depth) :by (kft-steps ok syntax)))

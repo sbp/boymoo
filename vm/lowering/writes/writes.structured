@@ -1,0 +1,557 @@
+(in-package "ACL2")
+
+(termination kwr-code :measure (acl2-count code)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma kwr-pos
+  (implies (and (< 0 x) (< 0 y)) (< 0 (+ x y)))
+  :by positive)
+
+(lemma kwr-grow
+  (implies (kwr-below i h) (kwr-below i (+ 1 h)))
+  (assume ok (kwr-below i h))
+  (have small (< i h) :by (ok kwr-below))
+  (have pos (< 0 (+ h (- i))) :by (small ka-order))
+  (have one (< 0 1) :by (calc (< 0 1) = (:eval) t))
+  (have next (< 0 (+ 1 (+ h (- i)))) :by (kwr-pos pos one))
+  (have assoc (equal (+ (+ 1 h) (- i)) (+ 1 (+ h (- i)))) :by associativity-of-+)
+  (have fin (< 0 (+ (+ 1 h) (- i))) :by (assoc next))
+  (have large (< i (+ 1 h)) :by (fin ka-order))
+  (show (kwr-below i (+ 1 h)) :by (calc (kwr-below i (+ 1 h)) = (kwr-below large) t)))
+
+(lemma kwr-nil
+  (equal (kwr-code i nil) t)
+  (have empty (endp nil) :by (calc (endp nil) = (:eval) t))
+  (show (equal (kwr-code i nil) t) :by (kwr-code empty)))
+
+(lemma kwr-cons
+  (equal (kwr-code i (cons a b))
+         (if (kwr-row i a) (kwr-code i b) nil))
+  (abbrev ?g (equal (kwr-code i (cons a b))
+                    (if (kwr-row i a) (kwr-code i b) nil)))
+  (cases
+    (case (kwr-row i a)
+      (show ?g :by (:open kwr-code :then endp atom not "consp-cons" car-cons cdr-cons)))
+    (case (not (kwr-row i a))
+      (show ?g :by (:open kwr-code :then endp atom not "consp-cons" car-cons cdr-cons)))))
+
+(lemma kwr-append
+  (equal (kwr-code i (kz-append x y))
+         (if (kwr-code i x) (kwr-code i y) nil))
+  (induct (kz-append x y) :measure (acl2-count x) :by ("built-in-clause-7")
+    (case (endp x)
+      (show (equal (kwr-code i (kz-append x y))
+                   (if (kwr-code i x) (kwr-code i y) nil))
+        :by (kz-append kwr-code)))
+    (case (not (endp x))
+      (assume ih (equal (kwr-code i (kz-append (cdr x) y))
+                        (if (kwr-code i (cdr x)) (kwr-code i y) nil)))
+      (abbrev ?g (equal (kwr-code i (kz-append x y))
+                        (if (kwr-code i x) (kwr-code i y) nil)))
+      (cases
+        (case (kwr-row i (car x)) (show ?g :by (kz-append kwr-code kwr-cons ih)))
+        (case (not (kwr-row i (car x))) (show ?g :by (kz-append kwr-code kwr-cons)))))))
+
+(lemma kwr-write
+  (implies (kwr-below i h)
+           (equal (kwr-row i (cons op (cons h xs))) t))
+  (assume ok (kwr-below i h))
+  (show (equal (kwr-row i (cons op (cons h xs))) t)
+    :by (kwr-row car-cons cdr-cons ok)))
+
+(lemma kwr-skip
+  (implies (member-equal op (quote ("ret" "trap" "brnil" "jmp" "tail")))
+           (equal (kwr-code i (list (cons op xs))) t))
+  (assume yes (member-equal op (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (abbrev ?g (equal (kwr-code i (list (cons op xs))) t))
+  (cases
+    (case (kwr-below i (car xs))
+      (show ?g :by (:open kwr-row kwr-code
+                      :then endp atom not "consp-cons" car-cons cdr-cons kwr-nil :repeat)))
+    (case (not (kwr-below i (car xs)))
+      (show ?g :by (:open kwr-row kwr-code
+                      :then endp atom not "consp-cons" car-cons cdr-cons kwr-nil yes :repeat)))))
+
+(lemma kwr-move
+  (implies (kwr-below i h) (equal (kwr-code i (kc-move h r)) t))
+  (assume ok (kwr-below i h))
+  (abbrev ?g (equal (kwr-code i (kc-move h r)) t))
+  (cases
+    (case (equal h r) (show ?g :by (kc-move not kwr-nil)))
+    (case (not (equal h r)) (show ?g :by (kc-move not kwr-cons kwr-write ok kwr-nil)))))
+
+(lemma kwr-primitive
+  (implies (kwr-below i h) (equal (kwr-code i (kc-primitive op h xs)) t))
+  (assume ok (kwr-below i h))
+  (abbrev ?g (equal (kwr-code i (kc-primitive op h xs)) t))
+  (cases
+    (case (equal op "atom")
+      (show ?g :by (:open kc-primitive kwr-code
+                      :then endp atom not "consp-cons" car-cons cdr-cons kwr-nil kwr-write ok :repeat)))
+    (case (not (equal op "atom"))
+      (cases
+        (case (equal op "not")
+          (show ?g :by (:open kc-primitive kwr-code
+                          :then endp atom not "consp-cons" car-cons cdr-cons kwr-nil kwr-write ok :repeat)))
+        (case (not (equal op "not"))
+          (show ?g :by (:open kc-primitive kwr-code
+                          :then endp atom not "consp-cons" car-cons cdr-cons kwr-nil kwr-write ok :repeat)))))))
+
+(lemma kwr-ret
+  (equal (kwr-code i (list (cons "ret" xs))) t)
+  (abbrev ?m (member-equal "ret" (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (have ok (if ?m t nil) :by (calc (if ?m t nil) = (:eval) t))
+  (have yes ?m :by (:prop ok))
+  (show (equal (kwr-code i (list (cons "ret" xs))) t) :by (kwr-skip yes)))
+
+(lemma kwr-brnil
+  (equal (kwr-code i (list (cons "brnil" xs))) t)
+  (abbrev ?m (member-equal "brnil" (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (have ok (if ?m t nil) :by (calc (if ?m t nil) = (:eval) t))
+  (have yes ?m :by (:prop ok))
+  (show (equal (kwr-code i (list (cons "brnil" xs))) t) :by (kwr-skip yes)))
+
+(lemma kwr-jmp
+  (equal (kwr-code i (list (cons "jmp" xs))) t)
+  (abbrev ?m (member-equal "jmp" (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (have ok (if ?m t nil) :by (calc (if ?m t nil) = (:eval) t))
+  (have yes ?m :by (:prop ok))
+  (show (equal (kwr-code i (list (cons "jmp" xs))) t) :by (kwr-skip yes)))
+
+(lemma kwr-tail
+  (equal (kwr-code i (list (cons "tail" xs))) t)
+  (abbrev ?m (member-equal "tail" (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (have ok (if ?m t nil) :by (calc (if ?m t nil) = (:eval) t))
+  (have yes ?m :by (:prop ok))
+  (show (equal (kwr-code i (list (cons "tail" xs))) t) :by (kwr-skip yes)))
+
+(lemma kwr-trap
+  (equal (kwr-code i (list (cons "trap" xs))) t)
+  (abbrev ?m (member-equal "trap" (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (have ok (if ?m t nil) :by (calc (if ?m t nil) = (:eval) t))
+  (have yes ?m :by (:prop ok))
+  (show (equal (kwr-code i (list (cons "trap" xs))) t) :by (kwr-skip yes)))
+
+(lemma kwr-restore
+  (equal (kwr-code i (kc-return r tail)) t)
+  (abbrev ?g (equal (kwr-code i (kc-return r tail)) t))
+  (cases
+    (case tail (show ?g :by (kc-return kwr-ret)))
+    (case (not tail) (show ?g :by (kc-return kwr-nil)))))
+
+(lemma kwr-row-call
+  (implies (kwr-below i h) (equal (kwr-code i (list (kz-row j h tail xs))) t))
+  (assume ok (kwr-below i h))
+  (abbrev ?g (equal (kwr-code i (list (kz-row j h tail xs))) t))
+  (cases
+    (case tail (show ?g :by (kz-row kwr-tail)))
+    (case (not tail) (show ?g :by (kz-row kwr-cons kwr-write ok kwr-nil)))))
+
+(lemma kwr-call-one
+  (implies (kwr-below i h)
+           (equal (kwr-code i (list (if tail (cons "tail" (cons j xs))
+                                     (cons "call" (cons h (cons j xs)))))) t))
+  (assume ok (kwr-below i h))
+  (show (equal (kwr-code i (list (if tail (cons "tail" (cons j xs))
+                                    (cons "call" (cons h (cons j xs)))))) t)
+    :by (calc (kwr-code i (list (if tail (cons "tail" (cons j xs))
+                                   (cons "call" (cons h (cons j xs))))))
+              = kz-row (kwr-code i (list (kz-row j h tail xs)))
+              = (kwr-row-call ok) t)))
+
+(lemma kwr-second
+  (equal (mv-nth 1 (list a b c)) b)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kwr-trap-literal
+  (equal (kwr-code i (quote (("trap")))) t)
+  (calc (kwr-code i (quote (("trap"))))
+        = (:eval) (kwr-code i (list (cons "trap" nil)))
+        = kwr-trap t))
+
+(proof kwr-call
+  (abbrev ?f (kc-target name (cdr w))
+          ?g (equal (kwr-code i (mv-nth 1 (kc-call name xs h tail w c))) t))
+  (assume ok (kwr-below i h))
+  (cases
+    (case (kc-op ?f)
+      (show ?g :by (:open kc-call :then kwr-second kwr-append kwr-primitive ok kwr-restore)))
+    (case (not (kc-op ?f))
+      (cases
+        (case (not (kc-get ?f (car w)))
+          (show ?g :by (:open kc-call :then kwr-second kwr-trap-literal)))
+        (case (kc-get ?f (car w))
+          (show ?g :by (:open kc-call :then kwr-second kwr-call-one ok not)))))))
+
+(lemma kwr-safe-term
+  (implies (kwr-terms fuel i) (not (kwr-term-fail i h (ksc-run fuel nil x e h tail w c pc))))
+  (abbrev ?w (kwr-bad-term fuel i))
+  (assume ok (kwr-terms fuel i))
+  (have good (not (kwr-term-fail i (mv-nth 2 ?w)
+              (ksc-run fuel nil (mv-nth 0 ?w) (mv-nth 1 ?w) (mv-nth 2 ?w)
+                             (mv-nth 3 ?w) (mv-nth 4 ?w) (mv-nth 5 ?w) (mv-nth 6 ?w))))
+    :by (ok kwr-terms))
+  (show (not (kwr-term-fail i h (ksc-run fuel nil x e h tail w c pc)))
+    :by (:prop good kwr-bad-term)))
+
+(proof kwr-term-use
+  (abbrev ?v (ksc-run fuel nil x e h tail w c pc))
+  (assume ok (kwr-terms fuel i) high (kwr-below i h))
+  (have valid (not (kwr-term-fail i h ?v)) :by (ok kwr-safe-term))
+  (have check (not (not (equal (kwr-code i (mv-nth 1 ?v)) t)))
+     :by (valid kwr-term-fail high))
+  (show (equal (kwr-code i (mv-nth 1 ?v)) t) :by (:prop check)))
+
+(lemma kwr-safe-args
+  (implies (kwr-arguments fuel i) (not (kwr-list-fail i h (ksc-run fuel t xs e h nil w c pc))))
+  (abbrev ?w (kwr-bad-args fuel i))
+  (assume ok (kwr-arguments fuel i))
+  (have good (not (kwr-list-fail i (mv-nth 2 ?w)
+              (ksc-run fuel t (mv-nth 0 ?w) (mv-nth 1 ?w) (mv-nth 2 ?w) nil
+                             (mv-nth 3 ?w) (mv-nth 4 ?w) (mv-nth 5 ?w))))
+    :by (ok kwr-arguments))
+  (show (not (kwr-list-fail i h (ksc-run fuel t xs e h nil w c pc)))
+    :by (:prop good kwr-bad-args)))
+
+(proof kwr-args-use
+  (abbrev ?v (ksc-run fuel t xs e h nil w c pc))
+  (assume ok (kwr-arguments fuel i) high (kwr-below i h))
+  (have valid (not (kwr-list-fail i h ?v)) :by (ok kwr-safe-args))
+  (have check (not (not (kwr-both i ?v)))
+     :by (valid kwr-list-fail high))
+  (have both (kwr-both i ?v) :by (:prop check))
+  (show (equal (kwr-code i (mv-nth 1 ?v)) t) :by (both kwr-both)))
+
+(proof kwr-room
+  (abbrev ?v (ksc-run fuel t xs e h nil w c pc))
+  (assume ok (kwr-arguments fuel i) high (kwr-below i h))
+  (have valid (not (kwr-list-fail i h ?v)) :by (ok kwr-safe-args))
+  (have check (not (not (kwr-both i ?v))) :by (valid kwr-list-fail high))
+  (have both (kwr-both i ?v) :by (:prop check))
+  (show (kwr-below i (mv-nth 2 ?v)) :by (both kwr-both)))
+
+(lemma kwr-list-second
+  (equal (mv-nth 1 (list a b c d)) b)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kwr-list-third
+  (equal (mv-nth 2 (list a b c d)) c)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kwr-advance
+  (implies (kwr-below i h) (kwr-below i (if (equal r h) (+ 1 h) h)))
+  (assume ok (kwr-below i h))
+  (have next (kwr-below i (+ 1 h)) :by (kwr-grow ok))
+  (abbrev ?g (kwr-below i (if (equal r h) (+ 1 h) h)))
+  (cases
+    (case (equal r h) (show ?g :by next))
+    (case (not (equal r h)) (show ?g :by ok))))
+
+(lemma kwr-true
+  (implies (kwr-below i h) (equal (kwr-below i h) t))
+  (assume ok (kwr-below i h))
+  (have pos (< i h) :by (kwr-below ok))
+  (show (equal (kwr-below i h) t) :by (kwr-below pos)))
+
+(lemma kwr-ready
+  (implies (and (equal (kwr-code i (mv-nth 1 y)) t) (kwr-below i (mv-nth 2 y)))
+           (kwr-both i y))
+  (assume code (equal (kwr-code i (mv-nth 1 y)) t) large (kwr-below i (mv-nth 2 y)))
+  (have yes (equal (kwr-both i y) (kwr-below i (mv-nth 2 y)))
+    :by (kwr-both code "equal-same"))
+  (show (kwr-both i y) :by (calc (kwr-both i y) = yes (kwr-below i (mv-nth 2 y))
+                                = (kwr-true large) t)))
+
+(proof kwr-list
+  (assume more (consp fuel)
+          one (kwr-terms (cdr fuel) i) two (kwr-arguments (cdr fuel) i)
+          live (kwr-below i h))
+  (abbrev ?r (ksc-run fuel t xs e h nil w c pc))
+  (cases
+    (case (endp xs)
+      (have code (equal (kwr-code i (mv-nth 1 ?r)) t)
+        :by (:open ksc-run :then kwr-list-second kwr-nil))
+      (have room (kwr-below i (mv-nth 2 ?r)) :by (ksc-run kwr-list-third live))
+      (show (kwr-both i ?r) :by (kwr-ready code room)))
+    (case (not (endp xs))
+      (abbrev ?f (ksc-run (cdr fuel) nil (car xs) e h nil w c pc)
+              ?n (if (equal (mv-nth 0 ?f) h) (+ 1 h) h)
+              ?s (ksc-run (cdr fuel) t (cdr xs) e ?n nil w
+                           (mv-nth 2 ?f) (+ pc (len (mv-nth 1 ?f)))))
+      (have next (kwr-below i ?n) :by (kwr-advance live))
+      (have first (equal (kwr-code i (mv-nth 1 ?f)) t) :by (kwr-term-use one live))
+      (have last (equal (kwr-code i (mv-nth 1 ?s)) t) :by (kwr-args-use two next))
+      (have code (equal (kwr-code i (mv-nth 1 ?r)) t)
+        :by (:open ksc-run :then kwr-list-second kwr-append first last))
+      (have high (kwr-below i (mv-nth 2 ?s)) :by (kwr-room two next))
+      (have room (kwr-below i (mv-nth 2 ?r))
+        :by (calc (kwr-below i (mv-nth 2 ?r))
+                  = (:open ksc-run :then kwr-list-third kwr-true high) t))
+      (show (kwr-both i ?r) :by (kwr-ready code room)))))
+
+(lemma kwr-arm
+  (implies (and (kwr-below i h) (equal (kwr-code i yes) t))
+           (equal (kwr-code i (if tail yes (kz-append yes (kc-move h a)))) t))
+  (assume ok (kwr-below i h) code (equal (kwr-code i yes) t))
+  (abbrev ?g (equal (kwr-code i (if tail yes (kz-append yes (kc-move h a)))) t))
+  (cases
+    (case tail (show ?g :by code))
+    (case (not tail) (show ?g :by (kwr-append code kwr-move ok)))))
+
+(lemma kwr-jump
+  (equal (kwr-code i (if b (list (list "jmp" j)) nil)) t)
+  (abbrev ?g (equal (kwr-code i (if b (list (list "jmp" j)) nil)) t))
+  (cases
+    (case b (show ?g :by kwr-jmp))
+    (case (not b) (show ?g :by kwr-nil))))
+
+(lemma kwr-lambda
+  (implies (and (kwr-below i h)
+                (equal (kwr-code i prefix) t)
+                (equal (kwr-code i body) t))
+           (equal (kwr-code i
+                    (mv-nth 1 (if b
+                                  (list h (kz-append prefix (kz-append body (kc-move h r))) c)
+                                (list r (kz-append prefix body) c))))
+                  t))
+  (assume ok (kwr-below i h) pre (equal (kwr-code i prefix) t)
+          mid (equal (kwr-code i body) t))
+  (abbrev ?g (equal (kwr-code i
+                      (mv-nth 1 (if b
+                                    (list h (kz-append prefix (kz-append body (kc-move h r))) c)
+                                  (list r (kz-append prefix body) c))))
+                    t))
+  (cases
+    (case b
+      (have side (equal (kwr-code i (kz-append body (kc-move h r))) t)
+        :by (kwr-append mid kwr-move ok))
+      (show ?g :by (kwr-second kwr-append side pre)))
+    (case (not b) (show ?g :by (kwr-second kwr-append pre mid)))))
+
+(lemma kwr-branch
+  (implies (and (kwr-below i h) (equal (kwr-code i test) t)
+                (equal (kwr-code i yes) t) (equal (kwr-code i no) t))
+           (equal (kwr-code i
+                    (kz-append test
+                      (kz-append (list (list "brnil" s other))
+                        (kz-append (if tail yes (kz-append yes (kc-move h a)))
+                          (kz-append (if jump (list (list "jmp" j)) nil)
+                                     (if tail no (kz-append no (kc-move h b))))))))
+                  t))
+  (assume ok (kwr-below i h) pre (equal (kwr-code i test) t)
+          hi (equal (kwr-code i yes) t) lo (equal (kwr-code i no) t))
+  (abbrev ?x (if tail yes (kz-append yes (kc-move h a)))
+          ?y (if tail no (kz-append no (kc-move h b)))
+          ?z (if jump (list (list "jmp" j)) nil)
+          ?branch (list (list "brnil" s other)))
+  (have x (equal (kwr-code i ?x) t) :by (kwr-arm hi ok))
+  (have y (equal (kwr-code i ?y) t) :by (kwr-arm lo ok))
+  (have right (equal (kwr-code i (kz-append ?z ?y)) t)
+    :by (kwr-append kwr-jump y))
+  (have arms (equal (kwr-code i (kz-append ?x (kz-append ?z ?y))) t)
+    :by (kwr-append x right))
+  (have join (equal (kwr-code i (kz-append ?branch (kz-append ?x (kz-append ?z ?y)))) t)
+    :by (kwr-append kwr-brnil arms))
+  (show (equal (kwr-code i
+                 (kz-append test (kz-append ?branch (kz-append ?x (kz-append ?z ?y))))) t)
+    :by (kwr-append pre join)))
+
+(proof kwr-expression
+  (abbrev ?f (car x)
+          ?g (equal (kwr-code i (mv-nth 1 (ksc-run fuel nil x e h tail w c pc))) t)
+          ?mbe (if (equal ?f "ACL2::RETURN-LAST")
+                   (equal (cadr x) (quote ("COMMON-LISP::QUOTE" "ACL2::MBE1-RAW")))
+                 nil)
+          ?binding (member-equal ?f (quote ("ACL2::MV-LET" "COMMON-LISP::LET"))))
+  (assume depth (consp fuel)
+          one (kwr-terms (cdr fuel) i) two (kwr-arguments (cdr fuel) i)
+          ok (kwr-below i h))
+  (cases
+    (case (atom x) (show ?g :by (:open ksc-run :then kwr-second kwr-restore)))
+    (case (not (atom x))
+      (cases
+        (case (equal ?f "COMMON-LISP::QUOTE")
+          (show ?g :by (:open ksc-run :then kwr-second kwr-restore)))
+        (case (not (equal ?f "COMMON-LISP::QUOTE"))
+          (cases
+            (case (equal ?f "COMMON-LISP::IF")
+              (show ?g :by (:open ksc-run :then kwr-second kwr-branch kwr-term-use one ok)))
+            (case (not (equal ?f "COMMON-LISP::IF"))
+              (cases
+                (case ?mbe
+                  (show ?g :by (:open ksc-run :then kwr-term-use one ok)))
+                (case (not ?mbe)
+                  (cases
+                    (case (equal ?f "ACL2::MV")
+                      (show ?g :by (:open ksc-run :then kwr-term-use one ok)))
+                    (case (not (equal ?f "ACL2::MV"))
+                      (cases
+                        (case ?binding
+                          (show ?g :by (:open ksc-run :then kwr-term-use one ok)))
+                        (case (not ?binding)
+                          (cases
+                            (case (consp ?f)
+                              (abbrev ?a (ksc-run (cdr fuel) t (cdr x) e h nil w c pc))
+                              (have room (kwr-below i (mv-nth 2 ?a)) :by (kwr-room two ok))
+                              (abbrev ?b (ksc-run (cdr fuel) nil (caddr ?f)
+                                                  (kc-bind (cadr ?f) (mv-nth 0 ?a) e)
+                                                  (mv-nth 2 ?a) tail w (mv-nth 3 ?a)
+                                                  (+ pc (len (mv-nth 1 ?a)))))
+                              (have pre (equal (kwr-code i (mv-nth 1 ?a)) t)
+                                :by (kwr-args-use two ok))
+                              (have mid (equal (kwr-code i (mv-nth 1 ?b)) t)
+                                :by (kwr-term-use one room))
+                              (show ?g :by (:open ksc-run :then kwr-lambda kwr-second kwr-append
+                                               pre mid ok)))
+                            (case (not (consp ?f))
+                              (show ?g :by (:open ksc-run :then kwr-second kwr-append kwr-call
+                                               kwr-args-use two ok)))))))))))))))))
+
+(define kwr-prior (fuel i)
+  (if (kwr-terms fuel i) (kwr-arguments fuel i) nil))
+
+(lemma kwr-close-term
+  (implies (if (consp fuel) (kwr-prior (cdr fuel) i) t)
+           (not (kwr-term-fail i h (ksc-run fuel nil x e h tail w c pc))))
+  (abbrev ?r (ksc-run fuel nil x e h tail w c pc)
+          ?g (not (kwr-term-fail i h ?r)))
+  (assume ok (if (consp fuel) (kwr-prior (cdr fuel) i) t))
+  (cases
+    (case (kwr-below i h)
+      (assume base (kwr-below i h))
+      (cases
+        (case (consp fuel)
+          (assume more (consp fuel))
+          (have before (kwr-prior (cdr fuel) i) :by (:prop ok more))
+          (have one (kwr-terms (cdr fuel) i) :by (before kwr-prior))
+          (have two (kwr-arguments (cdr fuel) i) :by (before kwr-prior))
+          (have yes (equal (kwr-code i (mv-nth 1 ?r)) t) :by (kwr-expression more one two base))
+          (show ?g :by (calc ?g = (kwr-term-fail base yes not "equal-same") t)))
+        (case (not (consp fuel))
+          (have none (equal (kwr-code i (mv-nth 1 ?r)) t)
+            :by (:open ksc-run :then kwr-second kwr-nil))
+          (show ?g :by (calc ?g = (kwr-term-fail none base not "equal-same") t)))))
+    (case (not (kwr-below i h))
+      (show ?g :by (calc ?g = (kwr-term-fail not) t)))))
+
+(lemma kwr-lift-term
+  (implies (if (consp fuel) (kwr-prior (cdr fuel) i) t)
+           (kwr-terms fuel i))
+  (assume ok (if (consp fuel) (kwr-prior (cdr fuel) i) t))
+  (abbrev ?w (kwr-bad-term fuel i) ?h (mv-nth 2 ?w)
+          ?r
+                      (ksc-run fuel nil (mv-nth 0 ?w) (mv-nth 1 ?w) ?h
+                                     (mv-nth 3 ?w) (mv-nth 4 ?w) (mv-nth 5 ?w) (mv-nth 6 ?w)))
+  (have yes (not (kwr-term-fail i ?h ?r)) :by (kwr-close-term ok))
+  (have no (equal (kwr-term-fail i ?h ?r) nil) :by (yes kp-not))
+  (show (kwr-terms fuel i)
+    :by (calc (kwr-terms fuel i) = (kwr-terms no not) t)))
+
+(lemma kwr-close-args
+  (implies (if (consp fuel) (kwr-prior (cdr fuel) i) t)
+           (not (kwr-list-fail i h (ksc-run fuel t xs e h nil w c pc))))
+  (abbrev ?r (ksc-run fuel t xs e h nil w c pc)
+          ?g (not (kwr-list-fail i h ?r)))
+  (assume ok (if (consp fuel) (kwr-prior (cdr fuel) i) t))
+  (cases
+    (case (kwr-below i h)
+      (assume base (kwr-below i h))
+      (cases
+        (case (consp fuel)
+          (assume more (consp fuel))
+          (have before (kwr-prior (cdr fuel) i) :by (:prop ok more))
+          (have one (kwr-terms (cdr fuel) i) :by (before kwr-prior))
+          (have two (kwr-arguments (cdr fuel) i) :by (before kwr-prior))
+          (have yes (kwr-both i ?r) :by (kwr-list more one two base))
+          (show ?g :by (calc ?g = (kwr-list-fail base yes not "equal-same") t)))
+        (case (not (consp fuel))
+          (have none (equal (kwr-code i (mv-nth 1 ?r)) t)
+            :by (:open ksc-run :then kwr-list-second kwr-nil))
+          (have live (kwr-below i (mv-nth 2 ?r)) :by (ksc-run base kwr-list-third))
+          (have valid (kwr-both i ?r) :by (kwr-ready none live))
+          (show ?g :by (calc ?g = (kwr-list-fail none base valid not "equal-same") t)))))
+    (case (not (kwr-below i h))
+      (show ?g :by (calc ?g = (kwr-list-fail not) t)))))
+
+(lemma kwr-lift-args
+  (implies (if (consp fuel) (kwr-prior (cdr fuel) i) t)
+           (kwr-arguments fuel i))
+  (assume ok (if (consp fuel) (kwr-prior (cdr fuel) i) t))
+  (abbrev ?w (kwr-bad-args fuel i) ?h (mv-nth 2 ?w)
+          ?r
+                      (ksc-run fuel t (mv-nth 0 ?w) (mv-nth 1 ?w) ?h nil
+                                     (mv-nth 3 ?w) (mv-nth 4 ?w) (mv-nth 5 ?w)))
+  (have yes (not (kwr-list-fail i ?h ?r)) :by (kwr-close-args ok))
+  (have no (equal (kwr-list-fail i ?h ?r) nil) :by (yes kp-not))
+  (show (kwr-arguments fuel i)
+    :by (calc (kwr-arguments fuel i) = (kwr-arguments no not) t)))
+
+(proof kwr-preserve
+  (induct (len fuel) :measure (acl2-count fuel) :by ("built-in-clause-3")
+    (case (not (consp fuel))
+      (have ok (if (consp fuel) (kwr-prior (cdr fuel) i) t) :by (:prop))
+      (have one (kwr-terms fuel i) :by (ok kwr-lift-term))
+      (have two (kwr-arguments fuel i) :by (ok kwr-lift-args))
+      (show (if (kwr-terms fuel i) (kwr-arguments fuel i) nil) :by (:prop one two)))
+    (case (consp fuel)
+      (assume ih (if (kwr-terms (cdr fuel) i) (kwr-arguments (cdr fuel) i) nil))
+      (have before (kwr-prior (cdr fuel) i) :by (ih kwr-prior))
+      (have ok (if (consp fuel) (kwr-prior (cdr fuel) i) t) :by (:prop before))
+      (have one (kwr-terms fuel i) :by (ok kwr-lift-term))
+      (have two (kwr-arguments fuel i) :by (ok kwr-lift-args))
+      (show (if (kwr-terms fuel i) (kwr-arguments fuel i) nil) :by (:prop one two)))))
+
+(proof kwr-protected
+  (assume small (< i h))
+  (have high (kwr-below i h) :by (calc (kwr-below i h) = (kwr-below small) t))
+  (have all (kwr-terms fuel i) :by kwr-preserve)
+  (show (equal (kwr-code i (mv-nth 1 (ksc-run fuel nil x e h tail w c pc))) t)
+    :by (kwr-term-use all high)))
+
+(lemma kwr-each
+  (implies (and (equal (kwr-code i code) t) (member-equal row code))
+           (kwr-row i row))
+  (induct (len code) :measure (acl2-count code) :by ("built-in-clause-3")
+    (case (not (consp code))
+      (assume ok (equal (kwr-code i code) t) found (member-equal row code)
+              no (not (consp code)))
+      (have z (endp code) :by (calc (endp code) = (endp atom not no) t))
+      (have none (not (member-equal row code))
+        :by (calc (not (member-equal row code)) = (member-equal z not) t))
+      (show (kwr-row i row) :by (:prop found none)))
+    (case (consp code)
+      (assume ih (implies (and (equal (kwr-code i (cdr code)) t)
+                               (member-equal row (cdr code)))
+                          (kwr-row i row)))
+      (assume ok (equal (kwr-code i code) t) found (member-equal row code)
+              pair (consp code))
+      (have more (not (endp code)) :by (calc (not (endp code)) = (endp atom pair not) t))
+      (cases
+        (case (not (kwr-row i (car code)))
+          (have no (not (equal (kwr-code i code) t))
+            :by (calc (not (equal (kwr-code i code) t)) = (kwr-code more not) t))
+          (show (kwr-row i row) :by (:prop ok no)))
+        (case (kwr-row i (car code))
+          (assume good (kwr-row i (car code)))
+          (cases
+            (case (equal row (car code))
+              (assume same (equal row (car code)))
+              (show (kwr-row i row) :by (good same)))
+            (case (not (equal row (car code)))
+              (have rest (equal (kwr-code i (cdr code)) t) :by (ok kwr-code more good))
+              (have tail (member-equal row (cdr code)) :by (found member-equal more))
+              (show (kwr-row i row) :by (rest tail ih)))))))))
+
+(proof kwr-write-bound
+  (abbrev ?code (mv-nth 1 (ksc-run fuel nil x e h tail w c pc))
+          ?test (member-equal (car row) (quote ("ret" "trap" "brnil" "jmp" "tail"))))
+  (assume small (< i h) in (member-equal row ?code) writes (not ?test))
+  (have good (equal (kwr-code i ?code) t) :by (kwr-protected small))
+  (have yes (kwr-row i row) :by (:prop good in (:instance kwr-each (code ?code))))
+  (cases
+    (case (kwr-below i (cadr row))
+      (assume high (kwr-below i (cadr row)))
+      (show (< i (cadr row)) :by (high kwr-below)))
+    (case (not (kwr-below i (cadr row)))
+      (have skip ?test :by (yes kwr-row))
+      (show (< i (cadr row)) :by (:prop writes skip)))))

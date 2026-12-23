@@ -1,0 +1,240 @@
+(in-package "ACL2")
+
+(proof kts-actuals
+  :by (kts-regs kts-push kt-call kt-enter kt-regs kts-record
+        car-cons cdr-cons kt-actuals kd-args-exact))
+
+(lemma kts-value
+  (equal (kt-meaning (cdddr i) (car (kts-push i s p a)) o)
+         (ks-find (cons (caddr i) (kt-args (cdddr i) (kts-regs s) p)) o))
+  :by (kt-meaning kts-push kt-call kt-enter kt-regs kts-record
+        car-cons cdr-cons kt-actuals kts-regs))
+
+(lemma kts-restored
+  (equal (kts-call i s p o a)
+         (cons (kt-store (cadr i) (ks-find (cons (caddr i) (kt-args (cdddr i) (kts-regs s) p)) o)
+                         (kt-advance (car s)))
+               (cdr s)))
+  (abbrev ?v (ks-find (cons (caddr i) (kt-args (cdddr i) (kts-regs s) p)) o))
+  (calc (kts-call i s p o a)
+        = (kts-call kts-value kt-body-return kt-route-return)
+        (kt-return ?v (kts-push i s p a))
+        = (kts-push kt-call-return)
+        (cons (kt-store (cadr i) ?v (kt-advance (car s))) (cdr s))))
+
+(proof kts-one
+  (abbrev ?g (equal (kts-step i (kts-stack b pc w) p o a)
+                    (kts-stack (kdn-alter (kdn-line i pc p) b o)
+                               (kdn-next (kdn-line i pc p) pc b) w)))
+  (cases
+    (case (equal (car i) 'op)
+      (assume op (equal (car i) 'op))
+      (show ?g
+        :by (:open kts-step kts-stack kt-store kt-advance kts-regs kt-regs
+                   kdn-line kdn-next kdn-alter
+                   :then op kts-restored car-cons cdr-cons kd-args-exact kd-write-exact :repeat)))
+    (case (not (equal (car i) 'op))
+      (show ?g :by (kts-step kt-body kts-stack kts-pc kts-regs kt-regs car-cons cdr-cons)))))
+
+(termination kts-run :measure (acl2-count f)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kts-sync :measure (acl2-count f)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(define kts-left (f c pc b p o a q w)
+  (kts-run f c (kts-stack b pc w) p o a q))
+
+(define kts-right (f c pc b p o q w fn)
+  (kts-finish (kdn-run f (kdn-code c pc p) pc b o fn) w p q))
+
+(lemma kts-early
+  (implies (not (consp c))
+           (equal (kts-left f c pc b p o a q w)
+                  (kts-right f c pc b p o q w fn)))
+  (assume end (not (consp c)))
+  (abbrev ?g (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn)))
+  (cases
+    (case f
+      (show ?g :by (kts-left kts-right kts-run kdn-code kdn-run kts-finish)))
+    (case (not f)
+      (show ?g :by (:open kts-left kts-right kts-run kdn-code kdn-run kts-finish :then "consp-cons"
+                              kts-regs kt-regs kts-stack kts-resume kt-return car-cons cdr-cons :repeat)))))
+
+(lemma kts-left-step
+  (implies (and (consp c) (consp f) (equal (car f) pc))
+           (equal (kts-left f c pc b p o a q w)
+                  (kts-left (cdr f) (kb-advance (cdr c) (kn-skip (car c) b p))
+                            (kdn-target pc (kn-skip (car c) b p))
+                            (kn-alter (car c) b p o) p o (cdr a) q w)))
+  (assume more (consp c) fuel (consp f) at (equal (car f) pc))
+  (abbrev ?s (kts-stack b pc w) ?i (car c) ?skip (kn-skip ?i b p)
+          ?c (kb-advance (cdr c) ?skip) ?pc (kdn-target pc ?skip)
+          ?b (kn-alter ?i b p o))
+  (have pos (equal (kts-pc ?s) pc) :by (kts-pc kts-stack car-cons cdr-cons))
+  (have regs (equal (kts-regs ?s) b) :by (kts-regs kt-regs kts-stack car-cons cdr-cons))
+  (calc (kts-left f c pc b p o a q w)
+        = (kts-left kts-run at pos regs)
+        (kts-run (cdr f) ?c (kts-step ?i ?s p o (car a)) p o (cdr a) q)
+        = (kts-one kdn-effects kdn-jump)
+        (kts-run (cdr f) ?c (kts-stack ?b ?pc w) p o (cdr a) q)
+        = kts-left (kts-left (cdr f) ?c ?pc ?b p o (cdr a) q w)))
+
+(lemma kts-right-step
+  (implies (and (consp c) (consp f) (equal (car f) pc))
+           (equal (kts-right f c pc b p o q w fn)
+                  (kts-right (cdr f) (kb-advance (cdr c) (kn-skip (car c) b p))
+                             (kdn-target pc (kn-skip (car c) b p))
+                             (kn-alter (car c) b p o) p o q w fn)))
+  (assume more (consp c) fuel (consp f) at (equal (car f) pc))
+  (abbrev ?skip (kn-skip (car c) b p) ?c (kb-advance (cdr c) ?skip)
+          ?pc (kdn-target pc ?skip) ?b (kn-alter (car c) b p o))
+  (have fc (equal f (cons pc (cdr f)))
+    :by (calc f = car-cdr-elim (cons (car f) (cdr f)) = at (cons pc (cdr f))))
+  (calc (kts-right f c pc b p o q w fn)
+        = kts-right (kts-finish (kdn-run f (kdn-code c pc p) pc b o fn) w p q)
+        = fc (kts-finish (kdn-run (cons pc (cdr f)) (kdn-code c pc p) pc b o fn) w p q)
+        = car-cdr-elim
+        (kts-finish (kdn-run (cons pc (cdr f)) (kdn-code (cons (car c) (cdr c)) pc p)
+                             pc b o fn) w p q)
+        = kdn-line-step
+        (kts-finish (kdn-run (cdr f) (kdn-code ?c ?pc p) ?pc ?b o fn) w p q)
+        = kts-right (kts-right (cdr f) ?c ?pc ?b p o q w fn)))
+
+(lemma kts-join
+  (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn))
+  (induct (kts-sync f c pc b p o a)
+    (case (not (consp f))
+      (cases
+        (case (not (consp c)) (show (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn)) :by kts-early))
+        (case (consp c)
+          (show (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn)) :by (kts-left kts-right kts-run kdn-code kdn-run kts-finish "consp-cons")))))
+    (case (consp f)
+      (assume ih
+        (equal (kts-left (cdr f) (kb-advance (cdr c) (kn-skip (car c) b p))
+                         (kdn-target pc (kn-skip (car c) b p)) (kn-alter (car c) b p o) p o (cdr a) q w)
+               (kts-right (cdr f) (kb-advance (cdr c) (kn-skip (car c) b p))
+                          (kdn-target pc (kn-skip (car c) b p)) (kn-alter (car c) b p o) p o q w fn)))
+      (cases
+        (case (not (consp c)) (show (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn)) :by kts-early))
+        (case (consp c)
+          (cases
+            (case (equal (car f) pc)
+              (show (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn)) :by (kts-left-step kts-right-step ih)))
+            (case (not (equal (car f) pc))
+              (show (equal (kts-left f c pc b p o a q w) (kts-right f c pc b p o q w fn)) :by (:open kts-left kts-right kts-run kdn-code kdn-run kts-finish :then "consp-cons"
+                                      kts-pc kts-stack car-cons cdr-cons)))))))))
+
+(proof kts-numeric
+  (calc (kts-run f c (kts-stack b pc w) p o a q)
+        = kts-left (kts-left f c pc b p o a q w)
+        = kts-join (kts-right f c pc b p o q w fn)
+        = kts-right (kts-finish (kdn-run f (kdn-code c pc p) pc b o fn) w p q)))
+
+(proof kts-trace
+  (abbrev ?r (kts-run f c (kts-stack b pc w) p o a q)
+          ?plan (kdn-plan c nil pc b p o)
+          ?g (equal ?r (if (equal f ?plan)
+                           (kts-finish (cons t (kn-scan c nil b p o)) w p q) nil)))
+  (cases
+    (case (equal f ?plan)
+      (show ?g :by ((:instance kts-numeric (fn nil)) kdn-trace)))
+    (case (not (equal f ?plan))
+      (show ?g :by ((:instance kts-numeric (fn nil)) kdn-trace kts-finish)))))
+
+(define kts-observed (r w)
+  (cons (cdr r) (kts-resume w (car r))))
+
+(lemma kts-seen
+  (equal (kts-obs h (kts-finish (cons t b) w p q))
+         (kts-observed (kdn-obs (cons q b) h p) w))
+  :by (kts-obs kts-finish kts-observed kdn-obs kd-operand-exact "consp-cons" car-cons cdr-cons))
+
+(lemma kts-complete
+  (equal (kts-exec f r (kts-stack b pc w) p o a h)
+         (kts-obs h (kts-finish (kdl-run f r pc b p o) w p (car r))))
+  :by (kts-exec (:instance kts-numeric (fn nil)) kdl-run))
+
+(lemma kts-result
+  (equal (kdl-run f r pc b p o)
+         (if (equal f (kdl-trace r pc b p o))
+             (cons t (kn-scan (cdr r) nil b p o)) nil))
+  :by (kdl-run kdn-trace kdl-trace))
+
+(proof kts-whole
+  (assume safe (kt-protected h n))
+  (abbrev ?r (kdf-gen nil x h n)
+          ?plan (kdl-trace ?r pc b p o)
+          ?result (kdl-result ?r pc b p o)
+          ?after (kn-scan (cdr ?r) nil b p o)
+          ?direct (kdf-direct nil x (kt-env n b p) o)
+          ?before (kts-exec f ?r (kts-stack b pc w) p o a h)
+          ?after-call (cons (ks-view h b) (kts-resume w ?direct)))
+  (cases
+    (case (equal f ?plan)
+      (assume trace (equal f ?plan))
+      (have value (equal (kdn-obs ?result h p) (cons ?direct (ks-view h b)))
+        :by (kdf-numeric safe))
+      (have code (equal ?result (cons (car ?r) ?after))
+        :by (kdl-result kts-result "equal-same" cdr-cons))
+      (calc ?before
+            = kts-complete (kts-obs h (kts-finish (kdl-run f ?r pc b p o) w p (car ?r)))
+            = (kts-result trace) (kts-obs h (kts-finish (cons t ?after) w p (car ?r)))
+            = kts-seen (kts-observed (kdn-obs (cons (car ?r) ?after) h p) w)
+            = code (kts-observed (kdn-obs ?result h p) w)
+            = value (kts-observed (cons ?direct (ks-view h b)) w)
+            = (kts-observed car-cons cdr-cons) ?after-call
+            = trace (if (equal f ?plan) ?after-call nil)))
+    (case (not (equal f ?plan))
+      (show (equal ?before (if (equal f ?plan) ?after-call nil))
+        :by (:open kts-finish kts-obs :then kts-complete kts-result :repeat)))))
+
+(proof kts-start
+  (abbrev ?g (equal (kts-enter u i s p) (kts-stack (kts-load i s p) 0 (kts-context u i s))))
+  (cases
+    (case (consp u)
+      (show ?g :by (kts-enter kt-call kt-enter kts-stack kts-load kts-regs kts-context car-cons cdr-cons)))
+    (case (not (consp u))
+      (show ?g :by (kts-enter kt-tail kt-enter kts-stack kts-load kts-regs kts-context car-cons cdr-cons)))))
+
+(proof kts-exit
+  (abbrev ?g (equal (kts-resume (kts-context u i s) z) (kts-back u s z)))
+  (cases
+    (case (consp u)
+      (show ?g :by (kts-resume kts-stack kt-return kts-context kts-back car-cons cdr-cons "consp-cons")))
+    (case (not (consp u))
+      (show ?g :by (kts-resume kts-stack kt-return kts-context kts-back car-cons cdr-cons)))))
+
+(proof kts-apply
+  (assume safe (kt-protected h n))
+  (abbrev ?run (kts-invoke f u i s x h n p o a)
+          ?plan (kts-plan i s x h n p o)
+          ?b (kts-load i s p) ?w (kts-context u i s)
+          ?val (kts-source i s x h n p o)
+          ?r (kdf-gen nil x h n)
+          ?g (equal ?run (if (equal f ?plan)
+                            (cons (ks-view h ?b) (kts-back u s ?val)) nil)))
+  (have by-frame
+    (equal ?run (if (equal f ?plan) (cons (ks-view h ?b) (kts-resume ?w ?val)) nil))
+    :by (calc ?run
+              = (kts-invoke kts-start) (kts-exec f ?r (kts-stack ?b 0 ?w) p o a h)
+              = (kts-whole safe kts-plan kts-source)
+              (if (equal f ?plan) (cons (ks-view h ?b) (kts-resume ?w ?val)) nil)))
+  (show ?g :by (by-frame kts-exit)))
+
+(lemma kts-back-value
+  (equal (kt-forward j (kts-back (cons j nil) s v))
+         (kts-back nil s v))
+  :by (:open kts-back kt-forward :then "consp-cons" car-cons cdr-cons
+             kt-return-destination kt-store kt-advance kt-return kt-regs ks-get-set :repeat))
+
+(proof kts-tail
+  (assume safe (kt-protected h n))
+  (abbrev ?plan (kts-plan i s x h n p o)
+          ?g (equal (kts-forward j (kts-invoke f (cons j nil) i s x h n p o a))
+                    (kts-invoke f nil i s x h n p o z)))
+  (cases
+    (case (equal f ?plan)
+      (show ?g :by (:open kts-forward :then kts-apply safe "consp-cons" car-cons cdr-cons kts-back-value :repeat)))
+    (case (not (equal f ?plan))
+      (show ?g :by (:open kts-forward :then kts-apply safe :repeat)))))

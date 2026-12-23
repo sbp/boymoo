@@ -1,0 +1,6 @@
+(in-package "ACL2")
+
+(termination kqb-simple :measure (acl2-count sites)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kqb-free :measure (acl2-count sigs)
+  :by ("built-in-clause-1" "built-in-clause-3"))

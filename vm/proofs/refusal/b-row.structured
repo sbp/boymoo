@@ -1,0 +1,132 @@
+(in-package "ACL2")
+
+(lemma khe-tail
+  (equal (kud-or x nil) x)
+  (cases
+    (case x (show (equal (kud-or x nil) x) :by kud-or))
+    (case (not x)
+      (assume no (not x))
+      (have z (equal x nil) :by (ktf-off no))
+      (show (equal (kud-or x nil) x) :by (kud-or z)))))
+
+(lemma khe-one
+  (equal (khe-find (list i) pc s o) (khe-visit i pc s o))
+  :by (khe-cons khe-empty khe-tail))
+
+(lemma khe-live
+  (equal (khe-visit (cons f xs) pc (kli-go pc b) o)
+         (khe-step f xs b o))
+  :by (:open khe-visit kli-go kli-pc kli-bank
+       :then car-cons cdr-cons "equal-same" :repeat))
+
+(lemma khe-single
+  (equal (khe-run (klc-result a (list (cons f xs)) u) pc b o)
+         (khe-step f xs b o))
+  :by (khe-run klc-c-result khe-one khe-live))
+
+(lemma khe-ignore
+  (implies (and (not (equal f "call")) (not (equal f "tail")))
+           (equal (khe-visit (cons f xs) pc s o) nil))
+  (assume a (not (equal f "call")) b (not (equal f "tail")))
+  (show (equal (khe-visit (cons f xs) pc s o) nil)
+    :by (khe-visit khe-step car-cons a b)))
+
+(lemma khe-return
+  (equal (khe-find (kc-return i tail) pc s o) nil)
+  (cases
+    (case tail
+      (have nc (not (equal "ret" "call")) :by (calc (not (equal "ret" "call")) = (:eval) t))
+      (have nt (not (equal "ret" "tail")) :by (calc (not (equal "ret" "tail")) = (:eval) t))
+      (have skip (equal (khe-visit (cons "ret" (list i)) pc s o) nil)
+        :by (khe-ignore nc nt))
+      (show (equal (khe-find (kc-return i tail) pc s o) nil)
+        :by (kc-return khe-one skip)))
+    (case (not tail)
+      (show (equal (khe-find (kc-return i tail) pc s o) nil)
+        :by (kc-return khe-empty)))))
+
+(lemma khe-mov
+  (equal (khe-find (kc-move h v) pc s o) nil)
+  (cases
+    (case (not (equal h v))
+      (have nc (not (equal "mov" "call")) :by (calc (not (equal "mov" "call")) = (:eval) t))
+      (have nt (not (equal "mov" "tail")) :by (calc (not (equal "mov" "tail")) = (:eval) t))
+      (have skip (equal (khe-visit (cons "mov" (list h v)) pc s o) nil)
+        :by (khe-ignore nc nt))
+      (show (equal (khe-find (kc-move h v) pc s o) nil)
+        :by (kc-move khe-one skip)))
+    (case (equal h v)
+      (show (equal (khe-find (kc-move h v) pc s o) nil)
+        :by (kc-move khe-empty)))))
+
+(lemma khe-leaf
+  (equal (khe-run (klg-leaf x n tail) pc b o) nil)
+  :by (khe-run klg-leaf klc-c-result khe-return))
+
+(lemma khe-user
+  (implies (acl2-numberp f) (equal (khe-select (khe-key f ss b o)) (khe-key f ss b o)))
+  (assume number (acl2-numberp f))
+  (abbrev ?g (equal (khe-select (khe-key f ss b o)) (khe-key f ss b o)))
+  (cases
+    (case (kto-hit (cons f (klr-args ss b)) o) (show ?g :by (khe-key kud-missing khe-select)))
+    (case (not (kto-hit (cons f (klr-args ss b)) o))
+      (show ?g :by (khe-key kud-missing khe-select car-cons number)))))
+
+(lemma khe-other
+  (implies (not (acl2-numberp f)) (equal (khe-select (khe-key f ss b o)) nil))
+  (assume symbol (not (acl2-numberp f)))
+  (abbrev ?g (equal (khe-select (khe-key f ss b o)) nil))
+  (cases
+    (case (kto-hit (cons f (klr-args ss b)) o) (show ?g :by (khe-key kud-missing khe-select)))
+    (case (not (kto-hit (cons f (klr-args ss b)) o))
+      (show ?g :by (khe-key kud-missing khe-select car-cons symbol)))))
+
+(lemma khe-primitive
+  (implies (kli-primitive f) (equal (khe-step f xs b o) nil))
+  (assume ok (kli-primitive f))
+  (abbrev ?g (equal (khe-step f xs b o) nil))
+  (cases
+    (case (equal f "call")
+      (have bad (not (kli-primitive f))
+        :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+      (show ?g :by (:prop bad ok)))
+    (case (not (equal f "call"))
+      (cases
+        (case (equal f "tail")
+          (have bad (not (kli-primitive f))
+            :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+          (show ?g :by (:prop bad ok)))
+        (case (not (equal f "tail")) (show ?g :by khe-step))))))
+
+(proof khe-call
+  (abbrev ?r (klg-call f ss h tail) ?k (khe-key f ss b o)
+          ?g (equal (khe-run ?r pc b o) (khe-select ?k)))
+  (cases
+    (case (acl2-numberp f)
+      (have same (equal (khe-select ?k) ?k) :by khe-user)
+      (cases
+        (case tail
+          (calc (khe-run ?r pc b o)
+                = (klg-call kz-row) (khe-run (klc-result h (list (cons "tail" (cons f ss))) nil) pc b o)
+                = khe-single (khe-step "tail" (cons f ss) b o)
+                = (khe-step car-cons cdr-cons) ?k
+                = same (khe-select ?k)))
+        (case (not tail)
+          (calc (khe-run ?r pc b o)
+                = (klg-call kz-row) (khe-run (klc-result h (list (cons "call" (cons h (cons f ss)))) nil) pc b o)
+                = khe-single (khe-step "call" (cons h (cons f ss)) b o)
+                = (khe-step car-cons cdr-cons) ?k
+                = same (khe-select ?k)))))
+    (case (not (acl2-numberp f))
+      (cases
+        (case (klg-op f)
+          (have prim (kli-primitive f) :by klo-prim-op)
+          (show ?g :by (klg-call khe-run klc-c-result khe-cons khe-live khe-primitive prim
+                                khe-nil khe-return khe-other)))
+        (case (not (klg-op f))
+          (calc (khe-run ?r pc b o)
+                = klg-call (khe-run (klc-result -1 '(("trap")) nil) pc b o)
+                = (:eval) (khe-run (klc-result -1 (list (list "trap")) nil) pc b o)
+                = khe-single (khe-step "trap" nil b o)
+                = khe-step nil
+                = khe-other (khe-select ?k)))))))

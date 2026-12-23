@@ -1,0 +1,79 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; P limits the walk. A contains available keys in their original
+; order. Only keys encountered in the first P steps are required.
+(defun KRA-SUPPLY (P F LINKS A)
+  (IF (CONSP P)
+      (IF (ASSOC-EQUAL F LINKS)
+          (IF (ASSOC-EQUAL F A)
+              (KRA-SUPPLY (CDR P) (CDR (ASSOC-EQUAL F LINKS)) LINKS A)
+              (QUOTE NIL))
+          (QUOTE T))
+      (QUOTE T)))
+
+(defun KRA-DROP (G A)
+  (IF (CONSP A)
+      (IF (EQUAL G (CAR (CAR A)))
+          (CDR A)
+          (CONS (CAR A) (KRA-DROP G (CDR A))))
+      (QUOTE NIL)))
+
+; Induction over a walk with an arbitrary budget.
+(defun KRA-STEP (P F LINKS)
+  (IF (CONSP P)
+      (KRA-STEP (CDR P) (CDR (ASSOC-EQUAL F LINKS)) LINKS)
+      (QUOTE NIL)))
+
+; If the walk still completes with one less step, discard surplus
+; budget. Otherwise advance and retire the current key.
+(defun KRA-DEBIT (P F LINKS A)
+  (IF (CONSP P)
+      (IF (KZ-WALK (CDR P) F LINKS)
+          (KRA-DEBIT (CDR P) F LINKS A)
+          (KRA-DEBIT (CDR P) (CDR (ASSOC-EQUAL F LINKS)) LINKS (KRA-DROP F A)))
+      A))
+
+(defthm KRA-KEEP
+  (IMPLIES (NOT (EQUAL F G))
+           (EQUAL (ASSOC-EQUAL F (KRA-DROP G A)) (ASSOC-EQUAL F A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRA-ALL
+  (EQUAL (KRA-SUPPLY P F LINKS LINKS) (QUOTE T))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRA-LONGER
+  (IMPLIES (KZ-WALK (CDR P) F LINKS) (KZ-WALK P F LINKS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRA-CUT
+  (IMPLIES (KRA-SUPPLY P F LINKS A) (KRA-SUPPLY (CDR P) F LINKS A))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A has one more entry than KRA-DROP G A when G is present.
+(defthm KRA-BACK
+  (IMPLIES
+    (IF (ASSOC-EQUAL G A) (KZ-WALK (KRA-DROP G A) F LINKS) (QUOTE NIL))
+    (KZ-WALK (CDR A) F LINKS))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Every reachable key on a successful walk can itself finish in the
+; same budget. An unsuccessful key can be removed from the supply.
+(defthm KRA-FREE
+  (IMPLIES
+    (IF (KZ-WALK P F LINKS)
+        (IF (NOT (KZ-WALK P G LINKS)) (KRA-SUPPLY P F LINKS A) (QUOTE NIL))
+        (QUOTE NIL))
+    (KRA-SUPPLY P F LINKS (KRA-DROP G A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRA-BOUND
+  (IMPLIES
+    (IF (KZ-WALK P F LINKS) (KRA-SUPPLY P F LINKS A) (QUOTE NIL))
+    (KZ-WALK A F LINKS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRA-PATH
+  (IMPLIES (KZ-WALK P F LINKS) (KZ-WALK LINKS F LINKS))
+  KEYWORD::RULE-CLASSES NIL)

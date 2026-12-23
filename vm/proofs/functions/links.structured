@@ -1,0 +1,6 @@
+(in-package "ACL2")
+
+(termination kfr-plan :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfr-directory :measure (acl2-count a)
+  :by ("built-in-clause-1" "built-in-clause-3"))

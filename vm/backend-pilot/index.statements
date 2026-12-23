@@ -1,0 +1,7 @@
+(in-package "BOYMOO-ISA")
+(defun KRV-INDEX (N XS)
+  (IF (ZP N) (CAR XS)
+      (KRV-INDEX (BINARY-+ (QUOTE -1) N) (CDR XS))))
+(defthm KRV-INDEX-OF-LIST
+  (EQUAL (NTH N XS) (KRV-INDEX N XS))
+  KEYWORD::RULE-CLASSES NIL)

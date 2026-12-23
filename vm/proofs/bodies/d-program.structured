@@ -1,0 +1,68 @@
+(in-package "ACL2")
+
+(lemma khd-all
+  (implies (khd-ready a p s q) (khb-all a))
+  (assume ok (khd-ready a p s q))
+  (show (khb-all a) :by (ok khd-ready)))
+
+(lemma khd-pool
+  (implies (khd-ready a p s q) (kha-pool p s))
+  (assume ok (khd-ready a p s q))
+  (have all (khb-all a) :by (khd-all ok))
+  (show (kha-pool p s) :by (ok khd-ready all)))
+
+(lemma khd-table
+  (implies (khd-ready a p s q) (klg-table q))
+  (assume ok (khd-ready a p s q))
+  (have all (khb-all a) :by (khd-all ok))
+  (have pool (kha-pool p s) :by (khd-pool ok))
+  (show (klg-table q) :by (ok khd-ready all pool)))
+
+(lemma khd-start
+  (implies (khd-ready a p s q) (kue-valid nil (khb-source a) p q))
+  (assume ok (khd-ready a p s q))
+  (have all (khb-all a) :by (khd-all ok))
+  (have pool (kha-pool p s) :by (khd-pool ok))
+  (have table (klg-table q) :by (khd-table ok))
+  (have clean (kto-prims q (khb-source a)) :by (ok khd-ready all pool table))
+  (have proper (equal (ks-join q nil) q) :by (ok khd-ready all pool table clean))
+  (show (kue-valid nil (khb-source a) p q) :by (kue-start clean proper)))
+
+(lemma khd-agree
+  (implies (and (khd-ready a p s q) (kue-valid l (khb-source a) p q))
+           (equal (khc-build l (khb-emit a) s q)
+                  (kto-build nil l (khb-source a) p q)))
+  (assume ready (khd-ready a p s q) valid (kue-valid l (khb-source a) p q))
+  (have all (khb-all a) :by (khd-all ready))
+  (have pool (kha-pool p s) :by (khd-pool ready))
+  (have table (klg-table q) :by (khd-table ready))
+  (have ok (consp (kto-build nil l (khb-source a) p q)) :by (kue-valid valid))
+  (show (equal (khc-build l (khb-emit a) s q) (kto-build nil l (khb-source a) p q))
+    :by (khc-agree all pool table ok)))
+
+(lemma khd-lookup
+  (equal (kli-look f b o) (kue-answer (kue-call f b) o))
+  :by (kli-look kue-call-value))
+
+(proof khd-execute
+  (assume ready (khd-ready a p s q)
+          done (consp (kue-eval d (kue-call f b) (khb-source a) p q)))
+  (abbrev ?m (khb-source a) ?y (khb-emit a) ?s (kue-call f b)
+          ?l (kue-keys d ?s ?m p q nil) ?r (khc-build ?l ?y s q)
+          ?v (kue-eval d ?s ?m p q) ?t (kto-build nil ?l ?m p q))
+  (have all (khb-all a) :by (khd-all ready))
+  (have world (kue-world ?m) :by (khb-world all))
+  (have start (kue-valid nil ?m p q) :by ((:instance khd-start (s s)) ready))
+  (have valid (kue-valid ?l ?m p q) :by (kue-complete world start done))
+  (have built (consp ?t) :by (kue-valid valid))
+  (have same (equal ?r ?t) :by (khd-agree ready valid))
+  (have ok (consp ?r) :by (same built))
+  (have value (equal (kue-answer ?s (cdr (kue-run d ?s ?m p q))) ?v)
+    :by (kue-root world start done))
+  (have table (equal ?t (kue-run d ?s ?m p q)) :by (kue-run kto-agree))
+  (calc (khd-obtain (khd-calls d f b a p q) f b ?y s q)
+        = khd-calls (khd-obtain ?l f b ?y s q)
+        = (khd-obtain ok) (kli-look f b (cdr ?r))
+        = (same khd-lookup) (kue-answer ?s (cdr ?t))
+        = table (kue-answer ?s (cdr (kue-run d ?s ?m p q)))
+        = value ?v))

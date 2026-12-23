@@ -1,0 +1,66 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; A signature records the number of parameters of a function and the calls
+; in its body. KCF-SIGNATURES shows that the calls match the signatures and
+; the entry takes one argument when the text passes the check.
+
+; KCT-TAKES compares N with the operand count of the instruction for F or
+; the parameter count of its definition in W. If F has neither, KC-CALL
+; emits a trap and KCT-TAKES allows any count.
+(defun KCT-TAKES (F N W)
+  (IF (KC-OP F)
+      (EQUAL (KCT-OPCOUNT (KC-OP F)) N)
+    (IF (KRC-BODY F W) (EQUAL (LEN (CAR (KRC-BODY F W))) N) (QUOTE T))))
+
+; When the text passes the check and F differs from IF, any argument count
+; allowed by KC-ARITY satisfies KCT-TAKES for the resolved name.
+(defthm KCT-COUNTS
+  (IMPLIES
+    (IF (NOT (KC-FAULT S))
+        (IF (NOT (EQUAL F (QUOTE "COMMON-LISP::IF")))
+            (IF (KC-ARITY (KC-TARGET F (CDR (KRC-WORLD S))) (CAR (KRC-WORLD S)))
+                (EQUAL (KC-ARITY (KC-TARGET F (CDR (KRC-WORLD S))) (CAR (KRC-WORLD S))) N)
+              (QUOTE T))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KCT-TAKES (KUT-TARGET F (KUK-DOCUMENT S)) N (KUK-DOCUMENT S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KCT-SIGS collects the signatures of the functions in the program for S.
+; KCT-FITS checks the calls in the resolved expression against them.
+(defun KCT-SIGS (S V) (KFA-INPUT (KUT-PROGRAM (KUK-DOCUMENT S) (KCF-NAMES S) V)))
+
+(defun KCT-FITS (D M X S V)
+  (KFA-USES (KFA-TERMS M (KUT-PLAN D M X (KUK-DOCUMENT S) (KCF-NAMES S) V)) (KCT-SIGS S V)))
+
+(defthm KCT-SIGNED
+  (IMPLIES
+    (IF (NOT (KC-FAULT S)) (KQ-SLOT F (KCF-NAMES S)) (QUOTE NIL))
+    (EQUAL (CAR (KFI-BY-INDEX (KQ-SLOT F (KCF-NAMES S)) (KCT-SIGS S V)))
+           (LEN (CAR (KUT-DEF F (KUK-DOCUMENT S))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-CALL
+  (IMPLIES
+    (IF (NOT (KC-FAULT S))
+        (IF (KFA-USES (KFA-TERMS (QUOTE T) A) (KCT-SIGS S V))
+            (KCT-TAKES F (LEN A) (KUK-DOCUMENT S))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KFA-USES (KFA-TERMS (QUOTE NIL) (KUT-RESOLVE F A (KUK-DOCUMENT S) (KCF-NAMES S))) (KCT-SIGS S V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-FITS-ANY
+  (IMPLIES
+    (IF (NOT (KC-FAULT S))
+        (IF (KBT-DEEP D M X) (KCT-SOUND M X U (KRC-WORLD S)) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCT-FITS D M X S V))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-SIGNATURES
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (KFA-VALID (KFA-INPUT (KUT-PROGRAM (KUK-DOCUMENT S) (KCF-NAMES S) V))))
+  KEYWORD::RULE-CLASSES NIL)

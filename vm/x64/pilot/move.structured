@@ -1,0 +1,110 @@
+(in-package "BOYMOO-ISA")
+
+(lemma k64-width
+  (equal (ash 64 -3) 8)
+  :by (:eval))
+
+(lemma k64-readable
+  (implies (and (x64-canonical-p a) (x64-canonical-p (+ a 7))
+                (mem-allowed-p a 8 1 m) (equal (bits-and 3 a 7) 0))
+           (equal (x64-data-fault a 8 :read (list r p f m e nil q)) nil))
+  (assume lo (x64-canonical-p a) hi (x64-canonical-p (+ a 7))
+          ok (mem-allowed-p a 8 1 m) al (equal (bits-and 3 a 7) 0))
+  (abbrev ?s (list r p f m e nil q))
+  (have check (equal (if (equal (x64-flag 18 ?s) 1) (not (equal (bits-and 3 a 7) 0)) nil) nil)
+        :by (:open not :then al acl2::sp-if-same :repeat))
+  (show (equal (x64-data-fault a 8 :read ?s) nil)
+        :by (:open x64-data-fault x64-mem eq eql krv-index zp not
+             :then krv-index-of-list car-cons cdr-cons check al acl2::sp-if-same :repeat)))
+
+(lemma k64-load
+  (implies (and (equal (x64-word (+ (nfix (nth 2 r)) 0 i)) a)
+                (equal (x64-data-fault a 8 :read (list (cons old r) p f m e nil q)) nil)
+                (equal (mem-read a 8 m) v) (equal (bits-u 64 v) v)
+                (equal (x64-word (+ (nfix p) 4)) h) (equal (x64-word h) h))
+           (equal (x64-execute (list :mov 64 0 (list :m 3 nil 1 i)) 4 (list (cons old r) p f m e nil q))
+                  (list (cons v r) h f m e nil q)))
+  (abbrev ?s (list (cons old r) p f m e nil q) ?op (list :m 3 nil 1 i))
+  (assume address (equal (x64-word (+ (nfix (nth 2 r)) 0 i)) a)
+          ok (equal (x64-data-fault a 8 :read ?s) nil)
+          read (equal (mem-read a 8 m) v)
+          word (equal (bits-u 64 v) v)
+          pc (equal (x64-word (+ (nfix p) 4)) h) fixed (equal (x64-word h) h))
+  (have reg (equal (x64-reg 3 ?s) (nfix (nth 2 r)))
+        :by (:open x64-reg x64-reg-number-p natp not krv-index zp
+             :then krv-index-of-list car-cons cdr-cons :repeat))
+  (have at (equal (x64-effective-address ?op h ?s) a)
+        :by (:open x64-effective-address eq x64-reg-number-p natp not
+             :then reg car-cons cdr-cons (:instance x64-reg (n nil)) address :repeat))
+  (have val (equal (x64-word v) v) :by (x64-word word))
+  (have next (equal (x64-next-rip 4 ?s) h)
+        :by (:open x64-next-rip x64-rip nfix not krv-index zp
+             :then krv-index-of-list car-cons cdr-cons pc :repeat))
+  (show (equal (x64-execute (list :mov 64 0 ?op) 4 ?s)
+               (list (cons v r) h f m e nil q))
+        :by (:open x64-execute x64-execute-sequential x64-execute-copy x64-advance-sequential
+                   x64-operand-fault x64-operand-value x64-set-operand x64-write-register
+                   x64-set-reg x64-mem x64-set-rip x64-reg-number-p
+                   eql eq not return-last member-equal endp atom natp update-nth krv-index zp
+             :then car-cons cdr-cons "consp-cons" k64-stop k64-width krv-index-of-list
+                   next at ok read word val fixed :repeat)))
+
+(lemma k64-writable
+  (implies (and (x64-canonical-p a) (x64-canonical-p (+ a 7))
+                (mem-allowed-p a 8 2 m) (equal (bits-and 3 a 7) 0))
+           (equal (x64-data-fault a 8 :write (list r p f m e nil q)) nil))
+  (assume lo (x64-canonical-p a) hi (x64-canonical-p (+ a 7))
+          ok (mem-allowed-p a 8 2 m) al (equal (bits-and 3 a 7) 0))
+  (abbrev ?s (list r p f m e nil q))
+  (have check (equal (if (equal (x64-flag 18 ?s) 1) (not (equal (bits-and 3 a 7) 0)) nil) nil)
+        :by (:open not :then al acl2::sp-if-same :repeat))
+  (show (equal (x64-data-fault a 8 :write ?s) nil)
+        :by (:open x64-data-fault x64-mem eq eql krv-index zp not
+             :then krv-index-of-list car-cons cdr-cons check al acl2::sp-if-same :repeat)))
+
+(lemma k64-store
+  (implies (and (equal (x64-word (+ (nfix (nth 2 r)) 16)) a)
+                (equal (x64-data-fault a 8 :write (list (cons v r) p f m e nil q)) nil)
+                (equal (nfix v) v) (equal (bits-u 64 v) v)
+                (equal (x64-word (+ (nfix p) 4)) h) (equal (x64-word h) h))
+           (equal (x64-execute '(:mov 64 (:m 3 nil 1 16) 0) 4 (list (cons v r) p f m e nil q))
+                  (list (cons v r) h f (mem-write a 8 v m) e nil q)))
+  (abbrev ?s (list (cons v r) p f m e nil q) ?op '(:m 3 nil 1 16))
+  (assume address (equal (x64-word (+ (nfix (nth 2 r)) 16)) a)
+          ok (equal (x64-data-fault a 8 :write ?s) nil)
+          nat (equal (nfix v) v) word (equal (bits-u 64 v) v)
+          pc (equal (x64-word (+ (nfix p) 4)) h) fixed (equal (x64-word h) h))
+  (have reg (equal (x64-reg 3 ?s) (nfix (nth 2 r)))
+        :by (:open x64-reg x64-reg-number-p natp not krv-index zp
+             :then krv-index-of-list car-cons cdr-cons :repeat))
+  (have ax (equal (x64-reg 0 ?s) v)
+        :by (:open x64-reg x64-reg-number-p natp not krv-index zp
+             :then krv-index-of-list car-cons cdr-cons nat :repeat))
+  (have at (equal (x64-effective-address ?op h ?s) a)
+        :by (:open x64-effective-address eq x64-reg-number-p natp not
+             :then reg car-cons cdr-cons (:instance x64-reg (n nil)) address :repeat))
+  (have next (equal (x64-next-rip 4 ?s) h)
+        :by (:open x64-next-rip x64-rip nfix not krv-index zp
+             :then krv-index-of-list car-cons cdr-cons pc :repeat))
+  (show (equal (x64-execute '(:mov 64 (:m 3 nil 1 16) 0) 4 ?s)
+               (list (cons v r) h f (mem-write a 8 v m) e nil q))
+        :by (:open x64-execute x64-execute-sequential x64-execute-copy x64-advance-sequential
+                   x64-operand-fault x64-operand-value x64-set-operand x64-read-register
+                   x64-set-mem x64-mem x64-set-rip
+                   eql eq not return-last member-equal endp atom natp update-nth krv-index zp
+             :then car-cons cdr-cons "consp-cons" k64-stop k64-width krv-index-of-list
+                   next at ok ax word fixed :repeat)))
+
+(lemma k64-jump
+  (implies (and (equal (x64-word (+ (nfix p) 5)) h)
+                (equal (x64-word (+ h off)) dest)
+                (x64-canonical-p dest) (equal (x64-word dest) dest))
+           (equal (x64-execute (list :jmp off) 5 (list r p f m e nil q))
+                  (list r dest f m e nil q)))
+  (assume pc (equal (x64-word (+ (nfix p) 5)) h) target (equal (x64-word (+ h off)) dest)
+          valid (x64-canonical-p dest) fixed (equal (x64-word dest) dest))
+  (show (equal (x64-execute (list :jmp off) 5 (list r p f m e nil q))
+               (list r dest f m e nil q))
+        :by (:open x64-execute x64-execute-branch x64-next-rip x64-rip x64-set-rip
+                   nfix eq eql not return-last member-equal endp atom update-nth krv-index zp
+             :then k64-stop car-cons cdr-cons krv-index-of-list pc target valid fixed :repeat)))

@@ -1,0 +1,63 @@
+(in-package "ACL2")
+
+; KP-SELECT denotes the startup NTH definition in the register reader.
+(defun KD-READ (S R)
+  (IF (CONSP S) (CAR S)
+    (IF (EQUAL S (QUOTE 0)) (CAR R)
+      (IF (EQUAL S (QUOTE 1)) (CAR (CDR R))
+        (IF (EQUAL S (QUOTE 2)) (CAR (CDR (CDR R)))
+          (IF (EQUAL S (QUOTE 3)) (CAR (CDR (CDR (CDR R))))
+            (KP-SELECT S R)))))))
+
+(defun KD-WRITE (D V R)
+  (IF (ZP D)
+      (CONS V (CDR R))
+    (IF (EQUAL D (QUOTE 1))
+        (CONS (CAR R) (CONS V (CDR (CDR R))))
+      (IF (EQUAL D (QUOTE 2))
+          (CONS (CAR R) (CONS (CAR (CDR R)) (CONS V (CDR (CDR (CDR R))))))
+        (CONS (CAR R) (KD-WRITE (BINARY-+ (QUOTE -1) D) V (CDR R)))))))
+
+(defun KD-ARGS (SS R)
+  (IF (ENDP SS) (QUOTE NIL)
+    (CONS (KD-READ (CAR SS) R) (KD-ARGS (CDR SS) R))))
+
+(defthm KD-WRITE-EXACT
+  (EQUAL (KD-WRITE (LEN H) V R) (KS-SET H V R))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-READ-EXACT
+  (EQUAL (KD-READ (LEN H) R) (KS-GET H R))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The reference machine stores the value of an immediate operand
+; inside a singleton list. Register operands are nonnegative integers.
+(defun KD-OPERAND (OP P)
+  (IF (CONSP OP)
+      (IF (CAR OP) (CONS (KS-GET (CDR OP) P) (QUOTE NIL)) (LEN (CDR OP)))
+    (CONS (QUOTE NIL) (QUOTE NIL))))
+
+(defun KD-SOURCES (OPS P)
+  (IF (CONSP OPS)
+      (CONS (KD-OPERAND (CAR OPS) P) (KD-SOURCES (CDR OPS) P))
+    (QUOTE NIL)))
+
+(defthm KD-OPERAND-EXACT
+  (EQUAL (KD-READ (KD-OPERAND OP P) R) (KT-READ OP R P))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-ARGS-EXACT
+  (EQUAL (KD-ARGS (KD-SOURCES OPS P) R) (KT-ARGS OPS R P))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A new frame in the transfer model adds explicit NIL slots for its
+; unused registers. The reference machine can leave them implicit.
+(defthm KD-SHORT-FRAME
+  (EQUAL (KS-GET H (KT-LOAD OPS R P PAD))
+         (KS-GET H (KT-ARGS OPS R P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KD-OBSERVE-CALL
+  (EQUAL (KD-READ (KD-OPERAND OP P) (KD-ARGS (KD-SOURCES OPS P) R))
+         (KT-READ OP (KT-LOAD OPS R P PAD) P))
+  KEYWORD::RULE-CLASSES NIL)

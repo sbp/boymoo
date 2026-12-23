@@ -1,0 +1,28 @@
+(in-package "ACL2")
+
+; Resolve the source with the completed name assignment. The
+; definitions and bodies come from the document, before lowering.
+(defun KRX-PROGRAM (N D S V)
+  (KRX-DIRECTORY (KRD-P (KRD-STATE N D S)) (KRC-WORLD S) D
+                 (KRD-U (KRD-STATE N D S)) V))
+
+(defthm KRX-COMPILER
+  (IMPLIES
+    (KRI-GIVEN N D S W Q)
+    (KRX-WORLD (KRX-PROGRAM N D S V) (KHB-SOURCE (KRH-TERMS N D S W V))
+               (KCP-VALUES (KRH-POOL N D S V)) (KRH-POOL N D S V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-CALL
+  (IMPLIES
+    (KRI-GIVEN N D S W Q)
+    (EQUAL (KRX-EVAL H (KUE-CALL F B) (KRX-PROGRAM N D S V) Q)
+           (KRD-EVAL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-FAIL
+  (IMPLIES
+    (KRI-GIVEN N D S W Q)
+    (EQUAL (KRX-PATH H (KUE-CALL F B) (KRX-PROGRAM N D S V) Q)
+           (KHF-FAIL H F B (KRH-TERMS N D S W V) (KRD-STATE N D S) V Q)))
+  KEYWORD::RULE-CLASSES NIL)

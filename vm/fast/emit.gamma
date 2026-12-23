@@ -1,0 +1,565 @@
+# The translator emits x86-64 code into writable pages, then changes
+# the whole generated region to read and execute before entering it.
+# Instruction bytes below appear in execution order. Displacements
+# and immediate fields are little endian.
+global pc
+global spill
+global finish
+global exhausted
+global locals
+
+# The first byte of every instruction is nonzero. Emit its high
+# bytes first. The recursion depth is at most eight.
+proc emit bytes
+    if bytes >> 8
+        e = emit(bytes >> 8)
+    end
+    if pc >= work
+        stop 3
+    end
+    poke pc, bytes
+    pc = pc + 1
+end
+
+proc field x
+    endpc = pc + 4
+    if endpc > work
+        stop 3
+    end
+    while pc < endpc
+        poke pc, x
+        x = x >> 8
+        pc = pc + 1
+    end
+end
+
+proc imm opcode, value
+    e = emit(opcode)
+    return field(value)
+end
+
+# Relative branches count from the instruction following the
+# displacement. A jump takes five bytes, a conditional jump six.
+proc go target
+    return imm(0xe9, target - pc - 5)
+end
+
+proc on condition, target
+    return imm(0x0f80 + condition, target - pc - 6)
+end
+
+# Each hex pair describes an instruction byte. A question mark
+# followed by a condition branches to the evaluator. An exclamation
+# mark followed by a condition branches to the host limit exit.
+# The condition digit is the last hexadecimal digit of the x86
+# conditional jump opcode. The translator uses 0 for overflow,
+# 3 for unsigned greater than or equal, 4 and 5 for equal and
+# unequal, 6 and 7 for unsigned less than or equal and greater
+# than, 8 for negative, c and d for signed less than and greater
+# than or equal, and e for signed less than or equal.
+proc seq s
+    p = s
+    limit = s + word(s - 8)
+    while p < limit
+        x = byte(p)
+        y = digit(byte(p + 1))
+        if x == 63
+            e = on(y, spill)
+        else
+            if x == 33
+                e = on(y, exhausted)
+            else
+                if pc >= work
+                    stop 3
+                end
+                poke pc, digit(x) * 16 + y
+                pc = pc + 1
+            end
+        end
+        p = p + 2
+    end
+end
+
+# R15 is the Gamma arena base. RBX is the absolute address of the
+# current register vector. R12 holds the heap cursor as an offset.
+# R13 and R14 hold steps and peak. R10 is the next threshold.
+# R11 is the absolute stack base plus the offset of the heap base.
+# R8 and R9 bound the stack and heap respectively.
+proc interface unused
+    pc = text
+    e = seq("660fefc0498b5f184c01fb4d8b67204d8b6f284d8b77304d8b57384d8b5f404d01fbb8")
+    e = field(stack)
+    e = seq("4901c341b8")
+    e = field(topmost)
+    e = seq("4d01f84d8b4f48498b47104c01f8ffe0")
+    # The host limit exit returns one without publishing a result.
+    # The guest return stores RAX and falls through with EDI zero.
+    # All other exits publish the counters and the deferred row.
+    exhausted = pc
+    e = emit(0xb801000000c3)
+    finish = pc
+    e = emit(0x4989475031ff)
+    spill = pc
+    return seq("4c29fb49895f184d8967204d896f284d89773089f8c3")
+end
+
+# RBX plus the frame width points just past the live stack.
+# Subtracting R11 from that address plus R12 gives the sum of
+# the stack and heap charges. CMOVA raises R14 only on growth.
+proc high unused
+    e = imm(0x4a8dbc23, 8 * locals)
+    return seq("4c29df4c39f74c0f47f7")
+end
+
+proc require slots
+    e = imm(0x488d83, 8 * slots)
+    return seq("4c39c0!7")
+end
+
+# The register operand is addressed from RBX. Use the short form
+# for a one-byte displacement. The mode contains the register field.
+proc access opcode, mode, slot
+    e = emit(opcode)
+    if slot < 16
+        return emit(((mode + 67) << 8) | (slot * 8))
+    end
+    return imm(mode + 131, slot * 8)
+end
+
+proc dest d
+    if (d < 0) | (d >= locals)
+        stop 2
+    end
+    return access(0x4889, 0, d)
+end
+
+# A write to a 32-bit register clears its upper half. Use that
+# form for unsigned constants that fit and MOVABS for the rest.
+proc fetch reg, x
+    if x >= 0
+        if x >= locals
+            stop 2
+        end
+        return access(0x488b, reg * 8, x)
+    end
+    v = value(-x - 1)
+    if v >> 32
+        e = imm(0x48b8 + reg, v)
+        return field(v >> 32)
+    end
+    return imm(0xb8 + reg, v)
+end
+
+proc initialize arity
+    if locals == arity
+        return 0
+    end
+    e = emit(0x31c0)
+    if locals - arity > 64
+        e = access(0x488d, 56, arity)
+        e = imm(0xb9, locals - arity)
+        return emit(0xf348ab)
+    end
+    # XMM0 contains two copies of NIL.
+    while arity + 1 < locals
+        e = access(0x0f11, 0, arity)
+        arity = arity + 2
+    end
+    if arity < locals
+        return dest(arity)
+    end
+end
+
+proc transfer row, op
+    f = word(row + 24)
+    args = word(f + 8)
+    regs = word(f + 16)
+    xs = word(row + 32)
+    if args != word(row + 40)
+        stop 2
+    end
+    if op == call
+        offset = locals + 2
+    else
+        offset = 0
+    end
+    if regs + offset > locals
+        e = require(regs + offset)
+    end
+    if regs + offset < locals
+        e = high(0)
+    end
+    # Tail transfer can permute or duplicate arbitrary registers.
+    i = 0
+    while i < args
+        x = word(xs + 8 * i)
+        if offset
+            e = fetch(0, x)
+            e = access(0x4889, 0, i + offset)
+        else
+            if i != x
+                e = fetch(0, x)
+                e = emit(0x50)
+            end
+        end
+        i = i + 1
+    end
+    if offset == 0
+        while i
+            i = i - 1
+            if i != word(xs + 8 * i)
+                e = emit(0x58)
+                e = access(0x4889, 0, i)
+            end
+        end
+        return go(word(f))
+    end
+    # Both control words are initialized. The continuation knows the
+    # caller's width and destination, even across a chain of tail calls.
+    e = emit(0x31c0)
+    e = access(0x4889, 0, locals + 1)
+    e = imm(0x48c783, 8 * locals)
+    # The continuation starts after this four-byte field, the
+    # seven-byte frame adjustment and the five-byte jump.
+    e = field(pc + 16)
+    e = imm(0x4881c3, 8 * offset)
+    e = go(word(f))
+    e = imm(0x4881eb, 8 * offset)
+    return dest(word(row + 16))
+end
+
+proc target f, index
+    # The block scan checked each branch index before translation.
+    return word(word(f + 24) + 64 * index)
+end
+
+# SETcc writes AL. Zero-extend it and scale by eight to obtain
+# the reserved word for NIL or T.
+proc truth cc
+    e = emit(0x0f90c0 + cc * 256)
+    return emit(0x0fb6c0c1e003)
+end
+
+proc tagged x, reg
+    if x < 0
+        if value(-x - 1) & 1
+            return 0
+        end
+        return go(spill)
+    end
+    if reg
+        e = emit(0xf6c101)
+    else
+        e = emit(0xa801)
+    end
+    return on(4, spill)
+end
+
+# A right shift of the tagged word needs only its low bit restored.
+# A left shift is exact if shifting back recovers the original high bits.
+proc shiftcode y
+    if y < 0
+        v = value(-y - 1)
+        if (v & 1) == 0
+            return go(spill)
+        end
+        k = fix(v)
+        if k < 0
+            if k < -63
+                k = -63
+            end
+            e = emit(0x48c1f8)
+            e = emit(-k)
+            return emit(0x0c01)
+        end
+        if k > 62
+            return go(spill)
+        end
+        e = imm(0xb9, k)
+    else
+        e = fetch(1, y)
+        e = tagged(y, 1)
+        # After untagging, CL can drive a shift only in the range
+        # from -63 through 62. A negative count selects SAR and jumps
+        # over the left shift and its overflow check.
+        e = seq("48d1f94883f93f?d4883f9c1?c4885c97909f7d948d3f80c01eb1b")
+    end
+    return seq("48ffc84889c248d3e04889c648d3fe4839d6?548ffc0")
+end
+
+proc arithmeticcode op, x, y
+    e = fetch(0, x)
+    if op == isint
+        # Odd values are integers. Of the aligned pointers above T,
+        # only headers 14 and 22 denote integers.
+        return seq("a8017518a807751083f808760b410fb604072c0e24f7740431c0eb05b808000000")
+    end
+    e = tagged(x, 0)
+    if (op == less) & (y < 0)
+        # An immediate integer lies strictly between every negative
+        # boxed integer and every positive boxed integer.
+        k = kind(value(-y - 1))
+        if (k == 14) | (k == 22)
+            return emit(0xb800000000 | ((k == 14) << 27))
+        end
+    end
+    if op == shift
+        return shiftcode(y)
+    end
+    if op == zero
+        e = emit(0x4883f801)
+        return truth(14)
+    end
+    if op == negate
+        return seq("48ffc848f7d8?048ffc0")
+    end
+    e = fetch(1, y)
+    e = tagged(y, 1)
+    if op == less
+        e = emit(0x4839c8)
+        return truth(12)
+    end
+    if op == bitxor
+        return emit(0x4831c84883c801)
+    end
+    # RAX now becomes twice the left integer. Adding the tagged
+    # right integer preserves the tag. Multiplication first removes
+    # the right tag, then restores one tag after the overflow check.
+    e = emit(0x48ffc8)
+    if op == plus
+        return seq("4801c8?0")
+    end
+    if op == times
+        return seq("48d1f9480fafc1?048ffc0")
+    end
+    return go(spill)
+end
+
+proc simple x
+    if x >= 0
+        return 0
+    end
+    v = value(-x - 1)
+    return (v <= 8) | (v & 5)
+end
+
+proc comparison x, y
+    e = fetch(0, x)
+    e = fetch(1, y)
+    e = emit(0x4839c8)
+    if simple(x) | simple(y)
+        return truth(4)
+    end
+    # Equal words need no traversal. A distinct integer or character
+    # cannot equal another word. Structural cases go to the evaluator.
+    return seq("741b83f808761283f908760d89c209caf6c205?431c0eb05b808000000")
+end
+
+proc project op
+    if op == ispair
+        e = emit(0x83e00783f802)
+        return truth(4)
+    end
+    # The pair tag is two. Subtract two to reach the car, or add
+    # six to reach the cdr. An atom projects to NIL.
+    e = seq("89c283e20783fa027507")
+    if op == gethead
+        e = emit(0x498b4407fe)
+    else
+        e = emit(0x498b440706)
+    end
+    return emit(0xeb0231c0)
+end
+
+# EDI identifies a deferred operation. An odd row offset signals a
+# finished cons instruction whose result already occupies its slot.
+proc construct row, d, x, y
+    e = fetch(0, x)
+    e = fetch(1, y)
+    # Bound the new cursor before either write. Store both fields
+    # at the old cursor, form its tagged reference and advance R12.
+    # Only after installing the result is the threshold tested.
+    e = seq("498d5424104c39ca!74b8904274b894c2708498d4424024989d4")
+    e = dest(d)
+    e = imm(0xbf, row + 1)
+    return seq("4d39d4?3")
+end
+
+# Direct string operations require a string header. The evaluator
+# supplies the ACL2 completions when a guard fails.
+proc directstring op, x, y
+    e = fetch(0, x)
+    # Only aligned offsets above T can denote a string. RDX
+    # receives the header, with the length above its low byte.
+    e = seq("a807?583f808?6498b140780fa06")
+    if op == isstring
+        return truth(4)
+    end
+    e = on(5, spill)
+    if op == length
+        return seq("4889d048c1e8070c01")
+    end
+    e = fetch(1, y)
+    e = tagged(y, 1)
+    return seq("48d1f9?848c1ea084839d1?34801c8410fb64407088d04c504000000")
+end
+
+proc characterop op, x
+    e = fetch(0, x)
+    if op == ischar
+        e = emit(0x83e00783f804)
+        return truth(4)
+    end
+    if op == char
+        e = tagged(x, 0)
+        return seq("483d00020000?3c1e002")
+    end
+    return seq("89c283e20783fa04?5c1e802")
+end
+
+proc listitem x, y
+    e = fetch(0, y)
+    e = fetch(1, x)
+    e = tagged(x, 1)
+    # While the tagged index exceeds one and the list is a pair,
+    # take the cdr and subtract two from the tagged index.
+    e = seq("4883f9017e1589c283e20783fa02750b498b4407064883e902ebe5")
+    return project(gethead)
+end
+
+proc instruction row
+    store row, pc
+    op = word(row + 8)
+    d = word(row + 16)
+    x = word(row + 24)
+    y = word(row + 32)
+    f = word(row + 56)
+    cost = word(row + 48)
+    if cost
+        if cost < 128
+            e = emit(0x4983c500 + cost)
+        else
+            e = imm(0x4981c5, cost)
+        end
+        e = on(0, exhausted)
+    end
+    if op >= call
+        return transfer(row, op)
+    end
+    if op == ret
+        e = high(0)
+        e = fetch(0, d)
+        return seq("488b53f04c01faffe2")
+    end
+    if op == jump
+        return go(target(f, d))
+    end
+    if op == branch
+        e = fetch(0, d)
+        e = emit(0x4885c0)
+        return on(4, target(f, x))
+    end
+    if op == move
+        e = fetch(0, x)
+        return dest(d)
+    end
+    if op == makepair
+        return construct(row, d, x, y)
+    end
+    if (op >= gethead) & (op <= ispair)
+        e = fetch(0, x)
+        e = project(op)
+        return dest(d)
+    end
+    if (op == nth) & (x < 0)
+        v = value(-x - 1)
+        if (v & 1) & (v > 0) & (v < 10)
+            e = fetch(0, y)
+            while v > 1
+                e = project(gettail)
+                v = v - 2
+            end
+            e = project(gethead)
+            return dest(d)
+        end
+    end
+    e = imm(0xbf, row)
+    if (op == length) | (op == atchar) | (op == isstring)
+        e = directstring(op, x, y)
+        return dest(d)
+    end
+    if (op >= ischar) & (op <= char)
+        e = characterop(op, x)
+        return dest(d)
+    end
+    if op == nth
+        e = listitem(x, y)
+        return dest(d)
+    end
+    if op == equal
+        e = comparison(x, y)
+        return dest(d)
+    end
+    if (op <= times) | ((op >= shift) & (op <= less)) | (op == zero) | (op == isint)
+        e = arithmeticcode(op, x, y)
+        return dest(d)
+    end
+    return go(spill)
+end
+
+# Mark block starts at branch targets and after transfers or potential
+# refusals. Count each span from the end back to its marked first row.
+proc blocks f
+    start = word(f + 24)
+    p = start
+    n = word(f + 32)
+    store start + 48, 1
+    while n
+        op = word(p + 8)
+        if (op >= branch) | ((op >= sympkg) & (op <= intern))
+            if n > 1
+                store p + 112, 1
+            end
+        end
+        if (op == branch) | (op == jump)
+            i = word(p + 16 + 8 * (op == branch))
+            if (i < 0) | (i >= word(f + 32))
+                stop 2
+            end
+            store start + 64 * i + 48, 1
+        end
+        p = p + 64
+        n = n - 1
+    end
+    while p > start
+        p = p - 64
+        n = n + 1
+        if word(p + 48)
+            store p + 48, n
+            n = 0
+        end
+    end
+end
+
+proc translate unused
+    e = interface(0)
+    i = 0
+    while i < nf
+        f = function(i)
+        if word(f) == 0
+            e = blocks(f)
+        end
+        store f, pc
+        locals = word(f + 16)
+        e = initialize(word(f + 8))
+        row = word(f + 24)
+        n = word(f + 32)
+        while n
+            e = instruction(row)
+            row = row + 64
+            n = n - 1
+        end
+        i = i + 1
+    end
+    return pc
+end

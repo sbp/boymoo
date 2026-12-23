@@ -1,0 +1,60 @@
+(in-package "ACL2")
+
+; NIL means that every requested operation has an answer. Otherwise
+; the first unanswered key identifies the obstruction, including an
+; operation whose arguments have been evaluated only for their effect.
+(defun KUD-OR (X Y) (IF X X Y))
+
+(defun KUD-MISSING (K O)
+  (IF (KTO-HIT K O) (QUOTE NIL) K))
+
+(defun KUD-SELECT (V A B) (IF V A B))
+
+(defun KUD-SOURCE (M X E O)
+  (IF (CONSP X)
+      (IF M
+          (KUD-OR (KUD-SOURCE (QUOTE NIL) (CAR X) E O)
+                  (KUD-SOURCE (QUOTE T) (CDR X) E O))
+        (IF (KDF-TESTP X)
+            (KUD-OR (KUD-SOURCE (QUOTE NIL) (KB-TEST X) E O)
+                    (KUD-SELECT (KDF-DIRECT (QUOTE NIL) (KB-TEST X) E O)
+                        (KUD-SOURCE (QUOTE NIL) (KB-YES X) E O)
+                      (KUD-SOURCE (QUOTE NIL) (KB-NO X) E O)))
+          (IF (KDF-LAMBDAP X)
+              (KUD-OR (KUD-SOURCE (QUOTE T) (CDR X) E O)
+                      (KUD-SOURCE
+                       (QUOTE NIL) (KB-YES (CAR X))
+                       (KL-BIND (KB-TEST (CAR X)) (KDF-DIRECT (QUOTE T) (CDR X) E O) E)
+                       O))
+            (KUD-OR (KUD-SOURCE (QUOTE T) (CDR X) E O)
+                    (KUD-MISSING (CONS (CAR X) (KDF-DIRECT (QUOTE T) (CDR X) E O)) O)))))
+    (QUOTE NIL)))
+
+(defun KUD-REQUEST (I B P O)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (KUD-MISSING (CONS (CAR (CDR (CDR I))) (KT-ARGS (CDR (CDR (CDR I))) B P)) O)
+    (QUOTE NIL)))
+
+(defun KUD-RUN (C SKIP B P O)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (KUD-RUN (CDR C) (CDR SKIP) B P O)
+        (KUD-OR (KUD-REQUEST (CAR C) B P O)
+                (KUD-RUN (CDR C) (KN-SKIP (CAR C) B P)
+                         (KN-ALTER (CAR C) B P O) P O)))
+    (QUOTE NIL)))
+
+(defthm KUD-COVER
+  (EQUAL (KTO-COVER C SKIP B P O)
+         (IF (KUD-RUN C SKIP B P O) (QUOTE NIL) (QUOTE T)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KUD-SEEN (R B P O)
+  (KUD-RUN (CDR R) (QUOTE NIL) B P O))
+
+(defthm KUD-FIRST
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KUD-SEEN (KDF-GEN M X H N) B P O)
+          (KUD-SOURCE M X (KT-ENV N B P) O)))
+  KEYWORD::RULE-CLASSES NIL)

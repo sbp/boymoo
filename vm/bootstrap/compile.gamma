@@ -1,0 +1,1504 @@
+# The first Kestrel compiler of a bootstrap. It compiles vm/compiler, the
+# compiler in ACL2 Light, to the module that vm/compiler makes of itself.
+#
+# The input is ACL2 Core text, ACL2's initial world and a program. A zero
+# byte in it switches to ACL2 Light. The lowering is that of vm/compiler,
+# but for defstobj, which neither text contains. Of Light the compiler
+# knows the events and macros that vm/compiler uses, which EVENT and EXPAND
+# list. It refuses others with status 2. It expects well-formed text.
+
+# An atom is a record of ten words, the only one for its text: the next in
+# its bucket, the text and its length, and then these. INDEX counts among
+# the constants and NUMBER among the functions, both from one.
+const definition = 24
+const index = 32
+const alias = 40
+const primitive = 48
+const macro = 56
+const meaning = 64
+const number = 72
+
+global atoms
+global records
+global light
+global current
+global packs
+global packcount
+global envtop
+global rows
+global rowcount
+global pools
+global poolcount
+global queue
+global queued
+global queries
+global out
+global entry
+global hold
+
+# Frequent symbols.
+global quote
+global ifname
+global lambda
+global cons
+global car
+global cdr
+global nilname
+global tname
+global mvnth
+
+proc list2 x, y
+    return pair(x, pair(y, 0))
+end
+
+proc arg1 x
+    return head(tail(x))
+end
+
+proc arg2 x
+    return head(tail(tail(x)))
+end
+
+# The hash bucket of N bytes at P in a table of 4096.
+proc bucket tab, p, n
+    h = n
+    i = 0
+    while i < n
+        h = (h * 131 + byte(p + i)) & 0xffffffff
+        i = i + 1
+    end
+    return tab + 8 * ((h ^ (h >> 12)) & 4095)
+end
+
+proc samespan p, q, n
+    i = 0
+    while i < n
+        if byte(p + i) != byte(q + i)
+            return 0
+        end
+        i = i + 1
+    end
+    return 1
+end
+
+# The atom with the N bytes at P, which must stay in place.
+proc intern p, n
+    b = bucket(atoms, p, n)
+    a = word(b)
+    while a
+        if word(a + 16) == n
+            if samespan(word(a + 8), p, n)
+                return a
+            end
+        end
+        a = word(a)
+    end
+    a = alloc(80)
+    store a, word(b)
+    store a + 8, p
+    store a + 16, n
+    store b, a
+    return a
+end
+
+proc symbol s
+    return intern(s, word(s - 8))
+end
+
+# Text is assembled at OUT, in free space.
+proc putc c
+    if out >= ceiling
+        stop 3
+    end
+    poke out, c
+    out = out + 1
+end
+
+proc putspan p, n
+    i = 0
+    while i < n
+        e = putc(byte(p + i))
+        i = i + 1
+    end
+end
+
+proc puttext s
+    return putspan(s, word(s - 8))
+end
+
+proc places n, power
+    if power * 10 <= n
+        n = places(n, power * 10)
+    end
+    d = 48
+    while n >= power
+        n = n - power
+        d = d + 1
+    end
+    e = putc(d)
+    return n
+end
+
+proc putnumber n
+    if n < 0
+        e = putc(45)
+        n = -n
+    end
+    return places(n, 1)
+end
+
+proc hexdigit d
+    return putc(48 + d + 39 * (d > 9))
+end
+
+# Reserve the text assembled since FREE, and keep later words aligned.
+proc settle unused
+    p = free
+    free = (out + 7) & -8
+    if free > ceiling
+        stop 3
+    end
+    return p
+end
+
+# --- Reading.
+
+proc isspace c
+    return c <= 32
+end
+
+proc separator c
+    if light
+        if (c == 39) | (c == 34)
+            return 1
+        end
+    end
+    return (c <= 32) | (c == 40) | (c == 41) | (c == 58) | (c == 59)
+end
+
+proc space unused
+    while cursor < endinput
+        c = byte(cursor)
+        if c == 59
+            while byte(cursor) != 10
+                cursor = cursor + 1
+            end
+        else
+            if (c > 32) | (c == 0)
+                return c
+            end
+        end
+        cursor = cursor + 1
+    end
+    return -1
+end
+
+# Pass one part of a name, a string or a barred name.
+proc part unused
+    c = byte(cursor)
+    if (c == 34) | (c == 124)
+        cursor = cursor + 1
+        while byte(cursor) != c
+            cursor = cursor + 1 + (byte(cursor) == 92)
+        end
+        cursor = cursor + 1
+        return 0
+    end
+    while separator(byte(cursor)) == 0
+        c = byte(cursor)
+        if light & (c >= 97) & (c <= 122)
+            poke cursor, c - 32
+        end
+        cursor = cursor + 1
+    end
+end
+
+# The atom that the bare name of N bytes at P means in the current package.
+# Its entry is the atom whose text is byte one, the number of the package
+# and the name. No atom of the program begins with byte one.
+proc visible pack, p, n
+    out = free
+    e = putc(1)
+    e = putc(1 + pack)
+    e = putspan(p, n)
+    q = settle(0)
+    return intern(q, n + 2)
+end
+
+proc bare p, n
+    a = visible(current, p, n)
+    if word(a + meaning) == 0
+        pack = packs + 40 * current
+        out = free
+        e = putspan(word(pack + 8), word(pack + 16))
+        e = putspan(p, n)
+        n = out - free
+        store a + meaning, intern(settle(0), n)
+    end
+    return word(a + meaning)
+end
+
+proc isdigit c
+    return (c >= 48) & (c <= 57)
+end
+
+proc isnumber p, n
+    if (byte(p) == 45) & (n > 1)
+        p = p + 1
+        n = n - 1
+    end
+    if light == 0
+        return isdigit(byte(p))
+    end
+    while n
+        n = n - 1
+        if isdigit(byte(p + n)) == 0
+            return 0
+        end
+    end
+    return 1
+end
+
+# Light names some characters. In Core any byte follows the backslash.
+proc character p
+    cursor = p + 3
+    if light
+        while separator(byte(cursor)) == 0
+            cursor = cursor + 1
+        end
+        if cursor > p + 3
+            c = 32
+            if samespan(p + 2, "Newline", 7) & (cursor == p + 9)
+                c = 10
+            else
+                if (samespan(p + 2, "Space", 5) & (cursor == p + 7)) == 0
+                    stop 2
+                end
+            end
+            out = free
+            e = putc(35)
+            e = putc(92)
+            e = putc(c)
+            return intern(settle(0), 3)
+        end
+    end
+    return intern(p, 3)
+end
+
+proc atom unused
+    p = cursor
+    c = byte(p)
+    if c == 35
+        if byte(p + 1) == 92
+            return character(p)
+        end
+        while byte(cursor) != 41
+            cursor = cursor + 1
+        end
+        cursor = cursor + 1
+        return intern(p, cursor - p)
+    end
+    e = part(0)
+    if byte(cursor) == 58
+        cursor = cursor + 2
+        e = part(0)
+        return intern(p, cursor - p)
+    end
+    n = cursor - p
+    if (c == 34) | (current < 0)
+        return intern(p, n)
+    end
+    if isnumber(p, n)
+        return intern(p, n)
+    end
+    return bare(p, n)
+end
+
+proc form unused
+    c = space(0)
+    if (c == 39) & light
+        cursor = cursor + 1
+        return list2(quote, form(0))
+    end
+    if c != 40
+        return atom(0)
+    end
+    cursor = cursor + 1
+    first = 0
+    final = 0
+    while space(0) != 41
+        if (byte(cursor) == 46) & isspace(byte(cursor + 1))
+            cursor = cursor + 1
+            store final + 6, form(0)
+        else
+            x = pair(form(0), 0)
+            if first
+                store final + 6, x
+            else
+                first = x
+            end
+            final = x
+        end
+    end
+    cursor = cursor + 1
+    return first
+end
+
+# Whether the name of atom A after its package is S, in either case.
+proc named a, s
+    p = word(a + 8)
+    n = word(a + 16)
+    i = n
+    while i > 1
+        i = i - 1
+        if (byte(p + i) == 58) & (byte(p + i - 1) == 58)
+            n = n - i - 1
+            p = p + i + 1
+            i = 0
+        end
+    end
+    if n != word(s - 8)
+        return 0
+    end
+    while n
+        n = n - 1
+        c = byte(p + n)
+        if (c >= 65) & (c <= 90)
+            c = c + 32
+        end
+        if c != byte(s + n)
+            return 0
+        end
+    end
+    return 1
+end
+
+# The position after the first two colons of a symbol.
+proc tailname a
+    p = word(a + 8)
+    limit = p + word(a + 16)
+    if byte(p) == 124
+        p = p + 1
+        while byte(p) != 124
+            p = p + 1 + (byte(p) == 92)
+        end
+    end
+    while byte(p) != 58
+        p = p + 1
+        if p >= limit
+            stop 2
+        end
+    end
+    return p + 2
+end
+
+# --- The program.
+
+proc isnil x
+    return (x == 0) | (x == nilname)
+end
+
+proc elements x
+    if x == nilname
+        return 0
+    end
+    return x
+end
+
+proc define x
+    f = arg1(x)
+    body = tail(tail(x))
+    params = elements(head(body))
+    while tail(body)
+        body = tail(body)
+    end
+    body = head(body)
+    if light
+        body = expand(body)
+    end
+    store f + definition, pair(params, body)
+end
+
+# A package keeps its place when it is declared again. A declaration with
+# more than two arguments hides it, and one with two opens it for good.
+proc package x
+    name = arg1(x)
+    i = 0
+    k = packcount
+    while i < packcount
+        if word(packs + 40 * i) == name
+            k = i
+        end
+        i = i + 1
+    end
+    pack = packs + 40 * k
+    hidden = tail(tail(tail(x))) != 0
+    if k == packcount
+        packcount = packcount + 1
+        if packcount > 200
+            stop 3
+        end
+    else
+        hidden = hidden & word(pack + 24)
+    end
+    store pack, name
+    p = word(name + 8) + 1
+    n = word(name + 16) - 2
+    plain = n > 0
+    i = 0
+    while i < n
+        c = byte(p + i)
+        if (c <= 32) | (c == 34) | ((c >= 39) & (c <= 41)) | (c == 44)
+            plain = 0
+        end
+        if (c == 58) | (c == 59) | (c >= 91)
+            if (c != 94) & (c != 95) & (c != 126)
+                plain = 0
+            end
+        end
+        i = i + 1
+    end
+    out = free
+    if plain == 0
+        e = putc(124)
+    end
+    e = putspan(p, n)
+    if plain == 0
+        e = putc(124)
+    end
+    e = puttext("::")
+    n = out - free
+    store pack + 8, settle(0)
+    store pack + 16, n
+    store pack + 24, hidden
+    x = elements(arg1(arg2(x)))
+    store pack + 32, x
+    while x
+        a = head(x)
+        p = tailname(a)
+        a = visible(k, p, word(a + 8) + word(a + 16) - p)
+        store a + meaning, head(x)
+        x = tail(x)
+    end
+end
+
+proc findpack name
+    i = 0
+    while i < packcount
+        if word(packs + 40 * i) == name
+            return i
+        end
+        i = i + 1
+    end
+    stop 2
+end
+
+proc event x
+    op = head(x)
+    if op == 0
+        return 0
+    end
+    if named(op, "defun") | named(op, "defund")
+        return define(x)
+    end
+    if named(op, "mutual-recursion")
+        x = tail(x)
+        while x
+            e = define(head(x))
+            x = tail(x)
+        end
+        return 0
+    end
+    if named(op, "in-package")
+        current = findpack(arg1(x))
+        return 0
+    end
+    if named(op, "defpkg")
+        return package(x)
+    end
+    if named(op, "defconst") & light
+        store arg1(x) + meaning, expand(arg2(x))
+        return 0
+    end
+    if named(op, "defattach")
+        x = tail(x)
+        if (head(x) & 7) == 2
+            x = head(x)
+        end
+        store head(x) + alias, arg1(x)
+        return 0
+    end
+    if named(op, "table")
+        if arg1(x) == symbol("ACL2::BOYMOO-PROGRAM")
+            if arg2(x) == symbol("KEYWORD::ENTRY")
+                entry = arg1(head(tail(tail(tail(x)))))
+            end
+        end
+        return 0
+    end
+    if light & (named(op, "program") == 0)
+        stop 2
+    end
+end
+
+# --- Light. The numbers name the macros. Expressions become Core terms.
+
+const mcond = 1
+const mand = 2
+const mor = 3
+const mlet = 4
+const mletstar = 5
+const mmvlet = 6
+const mlist = 7
+const mliststar = 8
+const mplus = 9
+const mminus = 10
+const mtimes = 11
+const mnotmore = 12
+const mnotless = 13
+const minc = 14
+const mdec = 15
+const mmember = 16
+const mappend = 17
+const mpath = 18
+const mmore = 19
+
+proc setmacro name, n
+    store symbol(name) + macro, n
+end
+
+proc macros unused
+    e = setmacro("COMMON-LISP::COND", mcond)
+    e = setmacro("COMMON-LISP::AND", mand)
+    e = setmacro("COMMON-LISP::OR", mor)
+    e = setmacro("COMMON-LISP::LET", mlet)
+    e = setmacro("COMMON-LISP::LET*", mletstar)
+    e = setmacro("ACL2::MV-LET", mmvlet)
+    e = setmacro("ACL2::MV", mlist)
+    e = setmacro("COMMON-LISP::LIST", mlist)
+    e = setmacro("COMMON-LISP::LIST*", mliststar)
+    e = setmacro("COMMON-LISP::+", mplus)
+    e = setmacro("COMMON-LISP::-", mminus)
+    e = setmacro("COMMON-LISP::*", mtimes)
+    e = setmacro("COMMON-LISP::>", mmore)
+    e = setmacro("COMMON-LISP::<=", mnotmore)
+    e = setmacro("COMMON-LISP::>=", mnotless)
+    e = setmacro("COMMON-LISP::1+", minc)
+    e = setmacro("COMMON-LISP::1-", mdec)
+    e = setmacro("COMMON-LISP::MEMBER", mmember)
+    e = setmacro("COMMON-LISP::APPEND", mappend)
+    # The path of a compound selector, from the outside in.
+    e = setmacro("COMMON-LISP::CAAR", (0x11 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CADR", (0x12 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CDAR", (0x21 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CDDR", (0x22 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CDDAR", (0x221 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CADAR", (0x121 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CAADR", (0x112 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CDADR", (0x212 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CADDR", (0x122 << 8) | mpath)
+    e = setmacro("COMMON-LISP::CDDDR", (0x222 << 8) | mpath)
+    e = setmacro("COMMON-LISP::FIRST", (0x1 << 8) | mpath)
+    e = setmacro("COMMON-LISP::SECOND", (0x12 << 8) | mpath)
+    e = setmacro("COMMON-LISP::THIRD", (0x122 << 8) | mpath)
+    e = setmacro("COMMON-LISP::FOURTH", (0x1222 << 8) | mpath)
+    e = setmacro("COMMON-LISP::FIFTH", (0x12222 << 8) | mpath)
+end
+
+proc quoted x
+    return list2(quote, x)
+end
+
+proc integer s
+    return quoted(intern(s, word(s - 8)))
+end
+
+proc apply2 f, x, y
+    return pair(f, list2(x, y))
+end
+
+proc iff x, y, z
+    return pair(ifname, pair(x, list2(y, z)))
+end
+
+# The last form after any declarations.
+proc bodyof x
+    while tail(x)
+        x = tail(x)
+    end
+    return expand(head(x))
+end
+
+proc expandall x
+    if x == 0
+        return 0
+    end
+    y = expand(head(x))
+    return pair(y, expandall(tail(x)))
+end
+
+proc conses x, final
+    if x == 0
+        return final
+    end
+    y = expand(head(x))
+    if (tail(x) == 0) & (final == 0)
+        return y
+    end
+    return apply2(cons, y, conses(tail(x), final))
+end
+
+# Join two or more operands with a binary function, from the right.
+proc joined f, x
+    y = expand(head(x))
+    if tail(x) == 0
+        return y
+    end
+    return apply2(f, y, joined(f, tail(x)))
+end
+
+proc bind vars, body, args
+    return pair(pair(lambda, list2(vars, body)), args)
+end
+
+proc isliteral x
+    if (x & 7) == 2
+        return 0
+    end
+    p = word(x + 8)
+    n = word(x + 16)
+    return (byte(p) == 34) | (byte(p) == 35) | isnumber(p, n)
+end
+
+proc clauses x
+    if x == 0
+        return quoted(nilname)
+    end
+    c = head(x)
+    if head(c) == tname
+        return expand(arg1(c))
+    end
+    y = expand(head(c))
+    if tail(c) == 0
+        return iff(y, y, clauses(tail(x)))
+    end
+    z = expand(arg1(c))
+    return iff(y, z, clauses(tail(x)))
+end
+
+proc conjunction x
+    y = expand(head(x))
+    if tail(x) == 0
+        return y
+    end
+    return iff(y, conjunction(tail(x)), quoted(nilname))
+end
+
+proc disjunction x
+    y = expand(head(x))
+    if tail(x) == 0
+        return y
+    end
+    return iff(y, y, disjunction(tail(x)))
+end
+
+proc letstar bindings, body
+    if bindings == 0
+        return bodyof(body)
+    end
+    b = head(bindings)
+    y = expand(arg1(b))
+    return bind(pair(head(b), 0), letstar(tail(bindings), body), pair(y, 0))
+end
+
+proc letall bindings, body
+    vars = 0
+    args = 0
+    hold = 0
+    # Build both lists in order from the reversed bindings.
+    while bindings
+        hold = pair(head(bindings), hold)
+        bindings = tail(bindings)
+    end
+    x = hold
+    while x
+        vars = pair(head(head(x)), vars)
+        y = expand(arg1(head(x)))
+        args = pair(y, args)
+        x = tail(x)
+    end
+    return bind(vars, bodyof(body), args)
+end
+
+proc ignored v, declared
+    while (declared & 7) == 2
+        x = head(declared)
+        if (x & 7) == 2
+            if head(x) == symbol("COMMON-LISP::IGNORE")
+                if member(v, tail(x))
+                    return 1
+                end
+            end
+        end
+        declared = tail(declared)
+    end
+    return 0
+end
+
+proc member x, list
+    while list
+        if head(list) == x
+            return 1
+        end
+        list = tail(list)
+    end
+    return 0
+end
+
+# The projections of a list of results, which is the value of NIL here,
+# a name that no variable has.
+proc results vars, i, declared
+    if vars == 0
+        return 0
+    end
+    out = free
+    e = putnumber(i)
+    n = out - free
+    x = apply2(mvnth, quoted(intern(settle(0), n)), nilname)
+    if ignored(head(vars), declared)
+        x = pair(symbol("ACL2::HIDE"), pair(x, 0))
+    end
+    return pair(x, results(tail(vars), i + 1, declared))
+end
+
+proc multiple x
+    vars = head(x)
+    y = expand(arg1(x))
+    x = tail(tail(x))
+    declared = 0
+    if tail(x)
+        declared = head(x)
+    end
+    z = bind(vars, bodyof(x), results(vars, 0, declared))
+    return bind(pair(nilname, 0), z, pair(y, 0))
+end
+
+proc selected path, x
+    while path
+        f = cdr
+        if (path & 15) == 1
+            f = car
+        end
+        x = pair(f, pair(x, 0))
+        path = path >> 4
+    end
+    return x
+end
+
+# A literal subtrahend is negated and added from the left.
+proc difference x, y
+    if isliteral(y)
+        out = free
+        e = putc(45)
+        e = putspan(word(y + 8), word(y + 16))
+        n = out - free
+        y = quoted(intern(settle(0), n))
+        return apply2(symbol("ACL2::BINARY-+"), y, expand(x))
+    end
+    x = expand(x)
+    y = pair(symbol("ACL2::UNARY--"), pair(expand(y), 0))
+    return apply2(symbol("ACL2::BINARY-+"), x, y)
+end
+
+proc expandmacro m, x
+    if m == mcond
+        return clauses(x)
+    end
+    if m == mand
+        return conjunction(x)
+    end
+    if m == mor
+        return disjunction(x)
+    end
+    if m == mlet
+        return letall(head(x), tail(x))
+    end
+    if m == mletstar
+        return letstar(head(x), tail(x))
+    end
+    if m == mmvlet
+        return multiple(x)
+    end
+    if m == mlist
+        return conses(x, quoted(nilname))
+    end
+    if m == mliststar
+        return conses(x, 0)
+    end
+    if m == mplus
+        return joined(symbol("ACL2::BINARY-+"), x)
+    end
+    if m == mtimes
+        return joined(symbol("ACL2::BINARY-*"), x)
+    end
+    if m == mappend
+        return joined(symbol("ACL2::BINARY-APPEND"), x)
+    end
+    if m == mminus
+        return difference(head(x), arg1(x))
+    end
+    if (m == mnotmore) | (m == mnotless) | (m == mmore)
+        y = expand(head(x))
+        x = expand(arg1(x))
+        if m != mnotless
+            e = y
+            y = x
+            x = e
+        end
+        x = apply2(symbol("COMMON-LISP::<"), y, x)
+        if m == mmore
+            return x
+        end
+        return pair(symbol("COMMON-LISP::NOT"), pair(x, 0))
+    end
+    if m == minc
+        return apply2(symbol("ACL2::BINARY-+"), integer("1"), expand(head(x)))
+    end
+    if m == mdec
+        return apply2(symbol("ACL2::BINARY-+"), integer("-1"), expand(head(x)))
+    end
+    if m == mmember
+        y = expandall(x)
+        x = symbol("ACL2::X")
+        e = symbol("ACL2::L")
+        return bind(list2(x, e), apply2(symbol("ACL2::MEMBER-EQL-EXEC"), x, e), y)
+    end
+    return selected(m >> 8, expand(head(x)))
+end
+
+proc expand x
+    if (x & 7) != 2
+        if isliteral(x) | (x == nilname) | (x == tname)
+            return quoted(x)
+        end
+        if word(x + meaning)
+            return word(x + meaning)
+        end
+        return x
+    end
+    f = head(x)
+    if f == quote
+        return x
+    end
+    m = word(f + macro)
+    if m
+        return expandmacro(m, tail(x))
+    end
+    return pair(f, expandall(tail(x)))
+end
+
+# --- Constants. Equal records have one number, in order of first use.
+
+proc record unused
+    n = out - free
+    b = bucket(records, free, n)
+    r = word(b)
+    while r
+        if word(r + 16) == n
+            if samespan(word(r + 8), free, n)
+                return word(r + 24)
+            end
+        end
+        r = word(r)
+    end
+    p = settle(0)
+    r = alloc(32)
+    store r, word(b)
+    store r + 8, p
+    store r + 16, n
+    store r + 24, poolcount
+    store b, r
+    if poolcount >= 0x800000
+        stop 3
+    end
+    store pools + 8 * poolcount, r
+    poolcount = poolcount + 1
+    return poolcount - 1
+end
+
+# The bytes from P to LIMIT in hexadecimal, without delimiters and escapes.
+proc hexadecimal p, limit
+    n = 0
+    if (byte(p) == 34) | (byte(p) == 124)
+        p = p + 1
+        limit = limit - 1
+        while p < limit
+            if byte(p) == 92
+                p = p + 1
+            end
+            e = hexdigit(byte(p) >> 4)
+            e = hexdigit(byte(p) & 15)
+            p = p + 1
+            n = 1
+        end
+    else
+        while p < limit
+            e = hexdigit(byte(p) >> 4)
+            e = hexdigit(byte(p) & 15)
+            p = p + 1
+            n = 1
+        end
+    end
+    if n == 0
+        e = putc(45)
+    end
+end
+
+# An integer, or two of them around a slash.
+proc rational p, limit
+    q = p
+    while (q < limit) & (byte(q) != 47)
+        q = q + 1
+    end
+    if q == limit
+        out = free
+        e = puttext("int ")
+        e = putspan(p, limit - p)
+        return record(0)
+    end
+    x = rational(p, q)
+    y = rational(q + 1, limit)
+    out = free
+    e = puttext("frac ")
+    e = putnumber(x)
+    e = putc(32)
+    e = putnumber(y)
+    return record(0)
+end
+
+proc literalindex x
+    p = word(x + 8)
+    limit = p + word(x + 16)
+    c = byte(p)
+    if c == 34
+        out = free
+        e = puttext("str ")
+        e = hexadecimal(p, limit)
+        return record(0)
+    end
+    if c == 35
+        if byte(p + 1) == 92
+            out = free
+            e = puttext("char ")
+            e = putnumber(byte(p + 2))
+            return record(0)
+        end
+        p = p + 3
+        q = p
+        while byte(q) > 32
+            q = q + 1
+        end
+        x = rational(p, q)
+        y = rational(q + 1, limit - 1)
+        out = free
+        e = puttext("complex ")
+        e = putnumber(x)
+        e = putc(32)
+        e = putnumber(y)
+        return record(0)
+    end
+    if isdigit(c) | ((c == 45) & isdigit(byte(p + 1)))
+        return rational(p, limit)
+    end
+    q = tailname(x)
+    out = free
+    e = puttext("sym ")
+    e = hexadecimal(p, q - 2)
+    e = putc(32)
+    e = hexadecimal(q, limit)
+    return record(0)
+end
+
+# The elements of a list wait on a stack, so that the last is visited
+# first, before the pairs that hold it.
+proc constantof x
+    if isnil(x)
+        return 0
+    end
+    if x == tname
+        return 1
+    end
+    if (x & 7) != 2
+        if word(x + index) == 0
+            store x + index, literalindex(x) + 1
+        end
+        return word(x + index) - 1
+    end
+    origin = queries
+    while (x & 7) == 2
+        store queries, head(x)
+        queries = queries + 8
+        x = tail(x)
+    end
+    y = constantof(x)
+    while queries > origin
+        queries = queries - 8
+        a = constantof(word(queries))
+        out = free
+        e = puttext("cons ")
+        e = putnumber(a)
+        e = putc(32)
+        e = putnumber(y)
+        y = record(0)
+    end
+    return y
+end
+
+# --- Lowering. A row holds the name of its operation, the number of its
+# operands and their place.
+
+proc emit name, count
+    r = rows + 24 * rowcount
+    if rowcount >= 0x1000000
+        stop 3
+    end
+    store r, name
+    store r + 8, count
+    store r + 16, alloc(8 * count)
+    rowcount = rowcount + 1
+    return word(r + 16)
+end
+
+proc emit1 name, x
+    p = emit(name, 1)
+    store p, x
+end
+
+proc emit2 name, x, y
+    p = emit(name, 2)
+    store p, x
+    store p + 8, y
+end
+
+proc emit3 name, x, y, z
+    p = emit(name, 3)
+    store p, x
+    store p + 8, y
+    store p + 16, z
+end
+
+proc moved d, s
+    if d != s
+        e = emit2(symbol("mov"), d, s)
+    end
+end
+
+proc lookup x
+    p = envtop
+    while p > work
+        p = p - 16
+        if word(p) == x
+            return word(p + 8)
+        end
+    end
+    stop 2
+end
+
+proc give r, final
+    if final
+        e = emit1(symbol("ret"), r)
+    end
+    return r
+end
+
+proc targetof f
+    while word(f + alias)
+        f = word(f + alias)
+    end
+    return f
+end
+
+proc functionid f
+    if word(f + number) == 0
+        store queue + 8 * queued, f
+        queued = queued + 1
+        store f + number, queued
+    end
+    return word(f + number) - 1
+end
+
+proc lengthof x
+    n = 0
+    while x
+        n = n + 1
+        x = tail(x)
+    end
+    return n
+end
+
+# Every operation that names a primitive has a text after its symbol.
+proc callprimitive op, h, args, n
+    p = op
+    if named(op, "atom")
+        e = emit2(symbol("consp"), h, word(args))
+        return emit3(symbol("equal"), h, h, -1)
+    end
+    if named(op, "not")
+        return emit3(symbol("equal"), h, word(args), -1)
+    end
+    p = emit(op, n + 1)
+    store p, h
+    i = 0
+    while i < n
+        store p + 8 + 8 * i, word(args + 8 * i)
+        i = i + 1
+    end
+end
+
+proc callfunction f, h, args, n, final
+    k = functionid(f)
+    if final
+        p = emit(symbol("tail"), n + 1)
+        store p, k
+    else
+        p = emit(symbol("call"), n + 2)
+        store p, h
+        store p + 8, k
+        p = p + 8
+    end
+    i = 0
+    while i < n
+        store p + 8 + 8 * i, word(args + 8 * i)
+        i = i + 1
+    end
+end
+
+proc conditional x, h, final, origin
+    r = term(arg1(x), h, 0, origin)
+    p = emit(symbol("brnil"), 2)
+    store p, r
+    x = tail(tail(x))
+    r = term(head(x), h, final, origin)
+    if final
+        store p + 8, rowcount - origin
+        r = term(arg1(x), h, 1, origin)
+        return h
+    end
+    e = moved(h, r)
+    q = emit(symbol("jmp"), 1)
+    store p + 8, rowcount - origin
+    r = term(arg1(x), h, 0, origin)
+    e = moved(h, r)
+    store q, rowcount - origin
+    return h
+end
+
+# Registers below H are preserved. A value is in an operand at or below H.
+# FINAL asks for a transfer at the end. ORIGIN is the function's first row.
+proc term x, h, final, origin
+    if (x & 7) != 2
+        return give(lookup(x), final)
+    end
+    f = head(x)
+    if f == quote
+        return give(-1 - constantof(arg1(x)), final)
+    end
+    if f == ifname
+        return conditional(x, h, final, origin)
+    end
+    if f == symbol("ACL2::RETURN-LAST")
+        y = arg1(x)
+        if head(y) == quote
+            if arg1(y) == symbol("ACL2::MBE1-RAW")
+                return term(head(tail(tail(tail(x)))), h, final, origin)
+            end
+        end
+    end
+    if f == symbol("ACL2::MV")
+        return term(tuple(tail(x)), h, final, origin)
+    end
+    if f == symbol("ACL2::MV-LET")
+        y = bind(arg1(x), finalform(x), results(arg1(x), 0, 0))
+        x = bind(pair(nilname, 0), y, pair(arg2(x), 0))
+        return term(x, h, final, origin)
+    end
+    if f == symbol("COMMON-LISP::LET")
+        y = head(arg1(x))
+        y = bind(pair(head(y), 0), finalform(x), tail(y))
+        return term(y, h, final, origin)
+    end
+    n = lengthof(tail(x))
+    args = alloc(8 * n)
+    i = 0
+    next = h
+    x = tail(x)
+    while x
+        y = term(head(x), next, 0, origin)
+        store args + 8 * i, y
+        next = next + (y == next)
+        i = i + 1
+        x = tail(x)
+    end
+    return applied(f, args, n, h, (next << 1) | final, origin)
+end
+
+proc finalform x
+    while tail(x)
+        x = tail(x)
+    end
+    return head(x)
+end
+
+proc tuple x
+    if x == 0
+        return quoted(nilname)
+    end
+    return apply2(cons, head(x), tuple(tail(x)))
+end
+
+proc applied f, args, n, h, both, origin
+    final = both & 1
+    if (f & 7) == 2
+        save = envtop
+        x = elements(arg1(f))
+        i = 0
+        while x
+            store envtop, head(x)
+            store envtop + 8, word(args + 8 * i)
+            envtop = envtop + 16
+            i = i + 1
+            x = tail(x)
+        end
+        if (i != n) | (envtop > heap - 1024)
+            stop 2
+        end
+        r = term(arg2(f), both >> 1, final, origin)
+        envtop = save
+        if (final == 0) & (r > h)
+            e = moved(h, r)
+            return h
+        end
+        return r
+    end
+    f = targetof(f)
+    if word(f + primitive)
+        e = callprimitive(word(f + primitive), h, args, n)
+        return give(h, final)
+    end
+    if word(f + definition) == 0
+        # A program in Core can name a function that it does not define. In
+        # Light this is a macro that EXPAND lacks.
+        if light
+            stop 2
+        end
+        e = emit(symbol("trap"), 0)
+        return -1
+    end
+    e = callfunction(f, h, args, n, final)
+    return h
+end
+
+# --- The module.
+
+# Each line begins with an operation. The names of functions follow.
+const operations = "numberp ACL2::ACL2-NUMBERP;badatom ACL2::BAD-ATOM<=;mul ACL2::BINARY-*;add ACL2::BINARY-+;neg ACL2::UNARY--;recip ACL2::UNARY-/;complexp ACL2::COMPLEX-RATIONALP;intern ACL2::INTERN-IN-PACKAGE-OF-SYMBOL;imports ACL2::PKG-IMPORTS;witness ACL2::PKG-WITNESS;symbolpackage ACL2::SYMBOL-PACKAGE-NAME;xor ACL2::BINARY-LOGXOR;zp ACL2::ZP;nth ACL2::MV-NTH COMMON-LISP::NTH;lt COMMON-LISP::<;car COMMON-LISP::CAR;cdr COMMON-LISP::CDR;charcode COMMON-LISP::CHAR-CODE;characterp COMMON-LISP::CHARACTERP;codechar COMMON-LISP::CODE-CHAR;complex COMMON-LISP::COMPLEX;coerce COMMON-LISP::COERCE;cons COMMON-LISP::CONS;consp COMMON-LISP::CONSP;denominator COMMON-LISP::DENOMINATOR;equal COMMON-LISP::EQUAL COMMON-LISP::EQ COMMON-LISP::EQL COMMON-LISP::=;imagpart COMMON-LISP::IMAGPART;integerp COMMON-LISP::INTEGERP;numerator COMMON-LISP::NUMERATOR;rationalp COMMON-LISP::RATIONALP;realpart COMMON-LISP::REALPART;stringp COMMON-LISP::STRINGP;symbolname COMMON-LISP::SYMBOL-NAME;symbolp COMMON-LISP::SYMBOLP;ash COMMON-LISP::ASH;length COMMON-LISP::LENGTH;char COMMON-LISP::CHAR;subseq COMMON-LISP::SUBSEQ;not COMMON-LISP::NOT COMMON-LISP::NULL;atom COMMON-LISP::ATOM COMMON-LISP::ENDP;"
+
+proc primitives unused
+    p = operations
+    limit = p + word(p - 8)
+    while p < limit
+        q = p
+        while byte(q) != 32
+            q = q + 1
+        end
+        op = intern(p, q - p)
+        while byte(q) == 32
+            p = q + 1
+            q = p
+            while (byte(q) != 32) & (byte(q) != 59)
+                q = q + 1
+            end
+            store intern(p, q - p) + primitive, op
+        end
+        p = q + 1
+    end
+end
+
+proc body f, i
+    d = word(f + definition)
+    if (d == 0) | (word(f + primitive) != 0)
+        # An entry that is a primitive or undefined gets a wrapper.
+        x = symbol("input")
+        d = pair(pair(x, 0), list2(f, x))
+    end
+    start = rowcount
+    ret = symbol("ret")
+    trap = symbol("trap")
+    branch = symbol("brnil")
+    jump = symbol("jmp")
+    final = symbol("tail")
+    envtop = work
+    x = head(d)
+    n = 0
+    while x
+        store envtop, head(x)
+        store envtop + 8, n
+        envtop = envtop + 16
+        n = n + 1
+        x = tail(x)
+    end
+    if (i == 0) & (n != 1)
+        stop 2
+    end
+    p = emit(symbol("fn"), 3)
+    r = term(tail(d), n, 1, start + 1)
+    store p, n
+    store p + 16, rowcount - start - 1
+    i = start + 1
+    while i < rowcount
+        r = rows + 24 * i
+        x = word(r)
+        # Every other operation has a destination first.
+        if (x != ret) & (x != trap) & (x != branch) & (x != jump) & (x != final)
+            if word(word(r + 16)) >= n
+                n = word(word(r + 16)) + 1
+            end
+        end
+        i = i + 1
+    end
+    store p + 8, n
+end
+
+proc line r
+    e = putspan(word(word(r) + 8), word(word(r) + 16))
+    i = 0
+    while i < word(r + 8)
+        e = putc(32)
+        e = putnumber(word(word(r + 16) + 8 * i))
+        i = i + 1
+    end
+    return putc(10)
+end
+
+# Packages are part of a module that can look at them.
+proc needed unused
+    i = 0
+    while i < rowcount
+        x = word(rows + 24 * i)
+        if (x == symbol("intern")) | (x == symbol("imports"))
+            return 1
+        end
+        if (x == symbol("witness")) | (x == symbol("symbolpackage"))
+            return 1
+        end
+        i = i + 1
+    end
+    return 0
+end
+
+proc module unused
+    count = 0
+    if needed(0)
+        count = packcount
+    end
+    i = 0
+    while i < count
+        pack = packs + 40 * i
+        store pack + 32, constantof(word(pack + 32))
+        i = i + 1
+    end
+    free = second
+    ceiling = stack
+    out = free
+    e = puttext("kestrel 1 ")
+    e = putnumber(poolcount)
+    e = putc(32)
+    e = putnumber(count)
+    e = putc(32)
+    e = putnumber(queued)
+    e = putc(10)
+    e = puttext("nil")
+    e = putc(10)
+    e = puttext("t")
+    e = putc(10)
+    i = 2
+    while i < poolcount
+        r = word(pools + 8 * i)
+        e = putspan(word(r + 8), word(r + 16))
+        e = putc(10)
+        i = i + 1
+    end
+    i = 0
+    while i < count
+        pack = packs + 40 * i
+        e = puttext("pkg ")
+        p = word(word(pack) + 8)
+        e = hexadecimal(p, p + word(word(pack) + 16))
+        e = putc(32)
+        e = putnumber(word(pack + 24))
+        e = putc(32)
+        e = putnumber(word(pack + 32))
+        e = putc(10)
+        i = i + 1
+    end
+    i = 0
+    while i < rowcount
+        e = line(rows + 24 * i)
+        i = i + 1
+    end
+end
+
+proc main unused
+    e = input(0)
+    cursor = source
+    free = table
+    ceiling = text
+    atoms = alloc(32768)
+    records = alloc(32768)
+    packs = alloc(8000)
+    rows = 0x50000000
+    pools = 0x70000000
+    queue = 0x78000000
+    queries = heap
+    poolcount = 2
+    current = -1
+    quote = symbol("COMMON-LISP::QUOTE")
+    ifname = symbol("COMMON-LISP::IF")
+    lambda = symbol("COMMON-LISP::LAMBDA")
+    cons = symbol("COMMON-LISP::CONS")
+    car = symbol("COMMON-LISP::CAR")
+    cdr = symbol("COMMON-LISP::CDR")
+    nilname = symbol("COMMON-LISP::NIL")
+    tname = symbol("COMMON-LISP::T")
+    mvnth = symbol("ACL2::MV-NTH")
+    entry = symbol("ACL2::MAIN")
+    e = primitives(0)
+    c = space(0)
+    while c != -1
+        if c
+            e = event(form(0))
+        else
+            light = 1
+            cursor = cursor + 1
+            e = macros(0)
+        end
+        c = space(0)
+    end
+    i = functionid(targetof(entry))
+    while i < queued
+        e = body(word(queue + 8 * i), i)
+        i = i + 1
+    end
+    e = module(0)
+    address = second
+    extent = out - second
+    while extent
+        n = gate(1)
+        if n <= 0
+            stop 2
+        end
+        address = address + n
+        extent = extent - n
+    end
+    return 0
+end

@@ -1,0 +1,40 @@
+(in-package "ACL2")
+
+; These two function bodies are the Light compiler's translated Core.
+(defun KC-BIND (PARAMS ARGS ENV)
+  (IF (CONSP ARGS)
+      (CONS (CONS (CAR PARAMS) (CAR ARGS))
+            (KC-BIND (CDR PARAMS) (CDR ARGS) ENV))
+    ENV))
+
+(defthm KD-BIND
+  (EQUAL (KC-BIND P X E) (KL-BIND P X E))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KC-VALUES (XS)
+  (IF (CONSP XS)
+      (CONS (QUOTE "COMMON-LISP::CONS")
+            (CONS (CAR XS) (CONS (KC-VALUES (CDR XS)) (QUOTE NIL))))
+    (QUOTE ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL"))))
+
+; Interpret each generated CONS and the final quoted NIL. E and O
+; supply the ordinary meanings of leaves and calls within a result.
+(defun KD-MVS (D X E O)
+  (IF (CONSP D)
+      (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::CONS"))
+          (CONS (KS-EVAL (QUOTE NIL) (CAR (CDR X)) E O)
+                (KD-MVS (CDR D) (CAR (CDR (CDR X))) E O))
+        (QUOTE BAD))
+    (IF (EQUAL X (QUOTE ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL")))
+        (QUOTE NIL) (QUOTE BAD))))
+
+(defthm KD-MV
+  (EQUAL (KD-MVS X (KC-VALUES X) E O) (KS-EVAL (QUOTE T) X E O))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The compiler may bind the resolved operands and then read the
+; environment, or fetch the sources and bind the resulting values.
+(defthm KD-BIND-ENV
+  (EQUAL (KT-ENV (KC-BIND V (KT-RESOLVE-ALL S N) N) B P)
+         (KC-BIND V (KS-FETCH S B (KT-ENV N B P)) (KT-ENV N B P)))
+  KEYWORD::RULE-CLASSES NIL)

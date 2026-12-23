@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; A true tag denotes a unary pool location. A false tag denotes a
+; unary argument position. Index witnesses use list length alone.
+(defun KCP-UNARY (S)
+  (IF (CONSP S)
+      (CONS (CONS (KCV-SLOT (LEN (CDR S))) (CONS (QUOTE T) (CDR S)))
+            (KCP-UNARY (CDR S)))
+    (QUOTE NIL)))
+
+(defun KCP-ASSIGN (XS I S)
+  (IF (CONSP XS)
+      (CONS (CONS (CAR XS) (CONS (QUOTE NIL) I))
+            (KCP-ASSIGN (CDR XS) (CONS (QUOTE NIL) I) S))
+    (KCP-UNARY S)))
+
+(defun KCP-ENTRY (XS S)
+  (KCP-ASSIGN XS (QUOTE NIL) S))
+
+; Drop one formal for each unit in the unary position.
+(defun KCP-SUFFIX (I H)
+  (IF (CONSP I)
+      (KCP-SUFFIX (CDR I) (CDR H))
+    H))
+
+(defthm KCP-UNARY-MAP
+  (EQUAL (KHA-MAP (KCP-UNARY S)) (KCP-KEYS S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-ASSIGN-MAP
+  (EQUAL (KHA-MAP (KCP-ASSIGN XS I S))
+         (KCP-NAMES (KC-FORMALS XS (LEN I)) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-ENTRY-MAP
+  (EQUAL (KHA-MAP (KCP-ENTRY XS S))
+         (KCP-NAMES (KC-FORMALS XS (QUOTE 0)) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-PROTECTED
+  (KT-PROTECTED XS (KCP-ENTRY XS S))
+  KEYWORD::RULE-CLASSES NIL)

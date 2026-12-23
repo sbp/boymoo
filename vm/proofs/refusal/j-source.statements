@@ -1,0 +1,31 @@
+(in-package "ACL2")
+
+; Read both code and data directly from the module text.
+(defun KHF-EXPLAIN (L R F B TEXT V Q)
+  (KHF-CHECK L R F B (KFD-MODULE (KFI-FUNCTIONS TEXT)) (KHM-STORE TEXT V) Q))
+
+(defun KHF-VALUES (Z V)
+  (KHM-VALUES (KRD-POOL Z) (KRD-PACKAGES Z) V))
+
+(defun KHF-FAIL (H F B A Z V Q)
+  (KHF-PATH H F B A (KHF-VALUES Z V) Q))
+
+(defun KHF-DONE (H F B A Z V Q)
+  (KHF-CALLS H F B A (KHF-VALUES Z V) Q))
+
+(defthm KHF-SOURCE
+  (IMPLIES
+    (IF (KRD-SOURCE S PATH W)
+        (IF (KRD-MAIN N D S)
+            (IF (KRD-READY N D S PATH W V Q)
+                (CONSP (KHF-FAIL H F B (KRD-DIRECTORY N D S PATH W)
+                                 (KRD-STATE N D S) V Q))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL
+      (KHF-EXPLAIN (KHF-DONE H F B (KRD-DIRECTORY N D S PATH W) (KRD-STATE N D S) V Q)
+                   (KHF-FAIL H F B (KRD-DIRECTORY N D S PATH W) (KRD-STATE N D S) V Q)
+                   F B (KRD-MAIN N D S) V Q)
+      (KHF-LABELS (KHF-FAIL H F B (KRD-DIRECTORY N D S PATH W) (KRD-STATE N D S) V Q))))
+  KEYWORD::RULE-CLASSES NIL)

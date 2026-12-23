@@ -1,0 +1,18 @@
+(in-package "ACL2")
+
+; Bind formals in argument order, reading NIL beyond the last argument.
+(defun KCS-BIND (XS B)
+  (IF (CONSP XS)
+      (CONS (CONS (CAR XS) (CAR B)) (KCS-BIND (CDR XS) (CDR B)))
+    (QUOTE NIL)))
+
+(defthm KCS-CONSTANTS
+  (IMPLIES
+    (KCV-AFTER S Q)
+    (EQUAL (KT-ENV (KCP-UNARY S) B (KCP-VALUES Q)) (KCV-MAP S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCS-ENTRY
+  (EQUAL (KT-ENV (KCP-ENTRY XS S) B (KCP-VALUES S))
+         (KS-JOIN (KCS-BIND XS B) (KCV-MAP S)))
+  KEYWORD::RULE-CLASSES NIL)

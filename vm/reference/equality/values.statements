@@ -1,0 +1,379 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; Observers of the executable reference representation.
+(defun KD-RAW (X)
+  (IF (IF (CONSP X) (ATOM (CDR X)) (QUOTE NIL)) (CDR X) X))
+
+(defun KD-PAIRP (X)
+  (IF (CONSP (CDR X))
+      (NOT (EQ (CAR (CDR X)) (QUOTE KEYWORD::SYMBOL)))
+    (QUOTE NIL)))
+
+(defun KD-SYMBOLP (X)
+  (IF (NOT X) (NOT X)
+    (IF (EQ X (QUOTE T)) (EQ X (QUOTE T))
+      (EQ (CAR (CDR X)) (QUOTE KEYWORD::SYMBOL)))))
+
+(defun KD-NAME (X)
+  (IF (NOT X) (QUOTE "NIL")
+    (IF (EQ X (QUOTE T)) (QUOTE "T")
+      (IF (EQ (CAR (CDR X)) (QUOTE KEYWORD::SYMBOL))
+          (CDR (CDR (CDR X)))
+        (QUOTE "")))))
+
+(defun KD-HOME (X)
+  (IF (IF (NOT X) (NOT X) (EQ X (QUOTE T))) (QUOTE "COMMON-LISP")
+    (IF (EQ (CAR (CDR X)) (QUOTE KEYWORD::SYMBOL))
+        (CAR (CDR (CDR X)))
+      (QUOTE ""))))
+
+; This is KD-EQUAL with a fuel guard. A step consumes one cell of F.
+; The pending comparisons are pairs of right children on TODO.
+(defun KE-RUN (F X Y TODO)
+  (IF (CONSP F)
+      (IF (IF (CONSP X)
+              (IF (CONSP Y)
+                  (IF (< (QUOTE 0) (CAR X)) (EQUAL (CAR X) (CAR Y)) (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+          (IF TODO
+              (KE-RUN (CDR F) (CAR (CAR TODO)) (CDR (CAR TODO)) (CDR TODO))
+            (QUOTE T))
+        (IF (KD-PAIRP X)
+            (IF (KD-PAIRP Y)
+                (KE-RUN (CDR F) (CAR (CDR X)) (CAR (CDR Y))
+                        (CONS (CONS (CDR (CDR X)) (CDR (CDR Y))) TODO))
+              (QUOTE NIL))
+          (IF (KD-PAIRP Y) (QUOTE NIL)
+            (IF (IF (KD-SYMBOLP X)
+                    (IF (KD-SYMBOLP Y)
+                        (IF (EQUAL (KD-HOME X) (KD-HOME Y))
+                            (EQUAL (KD-RAW (KD-NAME X)) (KD-RAW (KD-NAME Y)))
+                          (QUOTE NIL))
+                      (QUOTE NIL))
+                  (EQUAL (KD-RAW X) (KD-RAW Y)))
+                (IF TODO
+                    (KE-RUN (CDR F) (CAR (CAR TODO)) (CDR (CAR TODO)) (CDR TODO))
+                  (QUOTE T))
+              (QUOTE NIL)))))
+    (QUOTE EXHAUSTED)))
+
+; The classifier separates symbols from numbers, characters and strings
+; even if both are wrapped in a numbered object.
+(defun KE-TAG (V)
+  (IF (CONSP V) (QUOTE T) (IF V (EQUAL V (QUOTE T)) (QUOTE T))))
+
+(defun KE-OK (X)
+  (IF (KD-SYMBOLP X) (KE-TAG (KD-RAW X)) (NOT (KE-TAG (KD-RAW X)))))
+
+; Remove object identities. The tags P, S and A distinguish pairs,
+; symbols and the other atoms. A shape D has one cons for each pair.
+(defun KE-ATOM (X)
+  (IF (KD-SYMBOLP X)
+      (CONS (QUOTE S) (CONS (KD-HOME X) (KD-RAW (KD-NAME X))))
+    (CONS (QUOTE A) (KD-RAW X))))
+
+(defun KE-VALUE (D X)
+  (IF (CONSP D)
+      (CONS (QUOTE P)
+            (CONS (KE-VALUE (CAR D) (CAR (CDR X)))
+                  (KE-VALUE (CDR D) (CDR (CDR X)))))
+    (KE-ATOM X)))
+
+(defun KE-LOOK (I M)
+  (IF (CONSP M)
+      (IF (EQUAL (CAR (CAR M)) I)
+          (CDR (CAR M))
+        (KE-LOOK I (CDR M)))
+    (QUOTE NIL)))
+
+; M records a single value for each positive allocation identity.
+(defun KE-KNOWN (D X M)
+  (IF (CONSP X)
+      (IF (< (QUOTE 0) (CAR X))
+          (EQUAL (KE-VALUE D X) (KE-LOOK (CAR X) M))
+        (QUOTE T))
+    (QUOTE T)))
+
+(defun KE-VALID (D X M)
+  (IF (CONSP D)
+      (IF (KE-KNOWN D X M)
+          (IF (KD-PAIRP X)
+              (IF (KE-VALID (CAR D) (CAR (CDR X)) M)
+                  (KE-VALID (CDR D) (CDR (CDR X)) M)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (KE-KNOWN D X M)
+        (IF (NOT (KD-PAIRP X)) (KE-OK X) (QUOTE NIL))
+      (QUOTE NIL))))
+
+; The two tests from the comparison code.
+(defun KE-HIT (X Y)
+  (IF (CONSP X)
+      (IF (CONSP Y)
+          (IF (< (QUOTE 0) (CAR X)) (EQUAL (CAR X) (CAR Y)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KE-TEST (X Y)
+  (IF (KD-SYMBOLP X)
+      (IF (KD-SYMBOLP Y)
+          (IF (EQUAL (KD-HOME X) (KD-HOME Y))
+              (EQUAL (KD-RAW (KD-NAME X)) (KD-RAW (KD-NAME Y)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (EQUAL (KD-RAW X) (KD-RAW Y))))
+
+; Resume pending comparisons after the current one succeeds.
+(defun KE-RESUME (F TODO)
+  (IF TODO (KE-RUN F (CAR (CAR TODO)) (CDR (CAR TODO)) (CDR TODO)) (QUOTE T)))
+
+(defun KE-PUSH (X Y TODO)
+  (CONS (CONS (CDR (CDR X)) (CDR (CDR Y))) TODO))
+
+(defun KE-STEP (F X Y TODO)
+  (IF (KE-HIT X Y)
+      (KE-RESUME F TODO)
+    (IF (KD-PAIRP X)
+        (IF (KD-PAIRP Y)
+            (KE-RUN F (CAR (CDR X)) (CAR (CDR Y)) (KE-PUSH X Y TODO))
+          (QUOTE NIL))
+      (IF (KD-PAIRP Y)
+          (QUOTE NIL)
+        (IF (KE-TEST X Y) (KE-RESUME F TODO) (QUOTE NIL))))))
+
+; Give one step to the current pair. A hit skips the children.
+; The suffix F supplies fuel to any preexisting pending work.
+(defun KE-PLAN (D X Y F)
+  (IF (CONSP D)
+      (IF (KE-HIT X Y)
+          (CONS (QUOTE NIL) F)
+        (CONS (QUOTE NIL)
+              (KE-PLAN (CAR D) (CAR (CDR X)) (CAR (CDR Y))
+                       (KE-PLAN (CDR D) (CDR (CDR X)) (CDR (CDR Y)) F))))
+    (CONS (QUOTE NIL) F)))
+
+(defun KE-PATH (D E X Y F TODO)
+  (IF (CONSP D)
+      (CONS (KE-PATH (CAR D) (CAR E) (CAR (CDR X)) (CAR (CDR Y))
+                     (KE-PLAN (CDR D) (CDR (CDR X)) (CDR (CDR Y)) F)
+                     (KE-PUSH X Y TODO))
+            (KE-PATH (CDR D) (CDR E) (CDR (CDR X)) (CDR (CDR Y)) F TODO))
+    (CONS F TODO)))
+
+(defthm KE-EQUAL
+  (IMPLIES
+   (IF (KE-VALID D X M) (KE-VALID E Y M) (QUOTE NIL))
+   (EQUAL (KE-RUN (KE-PLAN D X Y (QUOTE NIL)) X Y (QUOTE NIL))
+          (EQUAL (KE-VALUE D X) (KE-VALUE E Y))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The immediate case of the dispatcher compares two unwrapped atoms
+; directly. The only symbols in this representation are T and NIL.
+(defun KE-PLAIN (V)
+  (IF (EQUAL (CAR V) (QUOTE S)) (EQUAL (CDR (CDR V)) (QUOTE "T")) (CDR V)))
+
+(defun KE-COMPARE (D X Y)
+  (IF (IF (CONSP X) (CONSP X) (CONSP Y))
+      (KE-RUN (KE-PLAN D X Y (QUOTE NIL)) X Y (QUOTE NIL))
+    (EQUAL X Y)))
+
+(defthm KE-PRIMITIVE
+  (IMPLIES
+   (IF (KE-VALID D X M) (KE-VALID E Y M) (QUOTE NIL))
+   (EQUAL (KE-COMPARE D X Y) (EQUAL (KE-VALUE D X) (KE-VALUE E Y))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A fresh identity is absent throughout the represented value.
+(defun KE-FRESH (I D X)
+  (IF (CONSP D)
+      (IF (NOT (EQUAL (CAR X) I))
+          (IF (KE-FRESH I (CAR D) (CAR (CDR X)))
+              (KE-FRESH I (CDR D) (CDR (CDR X)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (NOT (EQUAL (CAR X) I))))
+
+(defthm KE-KEEP
+  (IMPLIES
+   (IF (KE-VALID D X M) (KE-FRESH I D X) (QUOTE NIL))
+   (KE-VALID D X (CONS (CONS I V) M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The constructor takes the current cumulative byte count N. Its
+; result has identity N plus the allocation charge of sixteen bytes.
+(defun KE-CONS (N X Y)
+  (CONS (BINARY-+ N (QUOTE 16)) (CONS X Y)))
+
+(defun KE-ADD (I D E X Y M)
+  (CONS (CONS I (CONS (QUOTE P) (CONS (KE-VALUE D X) (KE-VALUE E Y)))) M))
+
+(defthm KE-PAIR-VALUE
+  (EQUAL (KE-VALUE (CONS D E) (KE-CONS N X Y))
+         (CONS (QUOTE P) (CONS (KE-VALUE D X) (KE-VALUE E Y))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The keyword marker cannot occur as a bare guest value.
+(defthm KE-ALLOCATE
+  (IMPLIES
+   (IF (KE-VALID D X M)
+       (IF (KE-VALID E Y M)
+           (IF (NOT (EQUAL X (QUOTE KEYWORD::SYMBOL)))
+               (IF (< (QUOTE 0) (BINARY-+ N (QUOTE 16)))
+                   (IF (KE-FRESH (BINARY-+ N (QUOTE 16)) D X)
+                       (KE-FRESH (BINARY-+ N (QUOTE 16)) E Y)
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KE-VALID (CONS D E) (KE-CONS N X Y)
+             (KE-ADD (BINARY-+ N (QUOTE 16)) D E X Y M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KD-FIRST (X)
+  (IF (KD-PAIRP X) (CAR (CDR X)) (QUOTE NIL)))
+
+(defun KD-REST (X)
+  (IF (KD-PAIRP X) (CDR (CDR X)) (QUOTE NIL)))
+
+(defthm KE-FIRST-VALID
+  (IMPLIES (KE-VALID D X M) (KE-VALID (CAR D) (KD-FIRST X) M))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-REST-VALID
+  (IMPLIES (KE-VALID D X M) (KE-VALID (CDR D) (KD-REST X) M))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Select a field of an interpreted pair. Either selector on an atom
+; returns the interpretation of NIL.
+(defun KE-CHOOSE (V FIRST)
+  (IF (EQUAL (CAR V) (QUOTE P))
+      (IF FIRST (CAR (CDR V)) (CDR (CDR V)))
+    (KE-ATOM (QUOTE NIL))))
+
+(defthm KE-SELECT
+  (IMPLIES
+   (KE-VALID D X M)
+   (EQUAL (IF FIRST (KE-VALUE (CAR D) (KD-FIRST X))
+            (KE-VALUE (CDR D) (KD-REST X)))
+          (KE-CHOOSE (KE-VALUE D X) FIRST)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Associate a freshly allocated atom with its interpretation. Only
+; positive identities can trigger the shortcut in the comparator.
+(defun KE-NOTE (I X M)
+  (CONS (CONS I (KE-ATOM X)) M))
+
+; A string or number occupies a wrapper when dynamically allocated.
+(defthm KE-BOX-VALUE
+  (IMPLIES
+   (NOT (KE-TAG X))
+   (EQUAL (KE-VALUE (QUOTE NIL) (CONS I X)) (CONS (QUOTE A) X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-BOX
+  (IMPLIES
+   (NOT (KE-TAG X))
+   (KE-VALID (QUOTE NIL) (CONS I X) (KE-NOTE I (CONS I X) M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A symbol keeps its home and the value of its name. The constructor
+; represents COMMON-LISP::NIL and COMMON-LISP::T by their ACL2 values.
+(defun KD-SYMBOL (ID HOME NAME)
+  (IF (IF (EQUAL HOME (QUOTE "COMMON-LISP"))
+          (EQUAL (KD-RAW NAME) (QUOTE "NIL")) (QUOTE NIL))
+      (QUOTE NIL)
+    (IF (IF (EQUAL HOME (QUOTE "COMMON-LISP"))
+            (EQUAL (KD-RAW NAME) (QUOTE "T")) (QUOTE NIL))
+        (QUOTE T)
+      (CONS ID (CONS (QUOTE KEYWORD::SYMBOL) (CONS HOME NAME))))))
+
+(defthm KE-SYMBOL-VALUE
+  (EQUAL (KE-VALUE (QUOTE NIL) (KD-SYMBOL I H N))
+         (CONS (QUOTE S) (CONS H (KD-RAW N))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-SYMBOL
+  (KE-VALID (QUOTE NIL) (KD-SYMBOL I H N)
+            (KE-NOTE I (KD-SYMBOL I H N) M))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A root fits an allocation counter if every identity reached through
+; pairs is at most that counter and no guest value is the bare marker.
+(defun KE-LEVEL (N X)
+  (IF (NOT (EQUAL X (QUOTE KEYWORD::SYMBOL)))
+      (NOT (< N (CAR X))) (QUOTE NIL)))
+
+(defun KE-BOUND (N D X)
+  (IF (CONSP D)
+      (IF (KE-LEVEL N X)
+          (IF (KE-BOUND N (CAR D) (CAR (CDR X)))
+              (KE-BOUND N (CDR D) (CDR (CDR X)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (KE-LEVEL N X)))
+
+(defthm KE-INCREASE
+  (IMPLIES
+   (IF (KE-BOUND N D X) (< N I) (QUOTE NIL))
+   (IF (KE-FRESH I D X) (KE-BOUND I D X) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Both the interpretation table and the allocation counter describe X.
+(defun KE-FITS (N D X M)
+  (IF (KE-VALID D X M) (KE-BOUND N D X) (QUOTE NIL)))
+
+(defthm KE-EXTEND
+  (IMPLIES
+   (IF (KE-FITS N D X M) (< N I) (QUOTE NIL))
+   (KE-FITS I D X (CONS (CONS I V) M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-BUILD
+  (IMPLIES
+   (IF (KE-FITS N D X M)
+       (IF (KE-FITS N E Y M)
+           (IF (EQUAL N (QUOTE 0)) (QUOTE T) (< (QUOTE 0) N))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KE-FITS (BINARY-+ N (QUOTE 16)) (CONS D E) (KE-CONS N X Y)
+            (KE-ADD (BINARY-+ N (QUOTE 16)) D E X Y M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The counter is initially zero. All subsequent increments are positive.
+(defun KE-COUNT (N)
+  (IF (EQUAL N (QUOTE 0)) (QUOTE T) (< (QUOTE 0) N)))
+
+(defthm KE-BARE
+  (IMPLIES
+   (IF (KE-COUNT N)
+       (IF (NOT (CONSP X)) (NOT (EQUAL X (QUOTE KEYWORD::SYMBOL))) (QUOTE NIL))
+     (QUOTE NIL))
+   (KE-FITS N (QUOTE NIL) X M))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-FIRST-FITS
+  (IMPLIES (IF (KE-COUNT N) (KE-FITS N D X M) (QUOTE NIL))
+           (KE-FITS N (CAR D) (KD-FIRST X) M))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-REST-FITS
+  (IMPLIES (IF (KE-COUNT N) (KE-FITS N D X M) (QUOTE NIL))
+           (KE-FITS N (CDR D) (KD-REST X) M))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-BOX-FITS
+  (IMPLIES
+   (NOT (KE-TAG X))
+   (KE-FITS I (QUOTE NIL) (CONS I X) (KE-NOTE I (CONS I X) M)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-SYMBOL-FITS
+  (IMPLIES
+   (KE-COUNT I)
+   (KE-FITS I (QUOTE NIL) (KD-SYMBOL I H N)
+            (KE-NOTE I (KD-SYMBOL I H N) M)))
+  KEYWORD::RULE-CLASSES NIL)

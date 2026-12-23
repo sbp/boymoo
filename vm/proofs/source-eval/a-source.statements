@@ -1,0 +1,65 @@
+(in-package "ACL2")
+
+; A source literal stores a value, including any quoted cons tree.
+; An application head has an explicit tag, separate from a lambda,
+; a conditional and a literal.
+(defun KRX-QUOTE (V) (CONS (QUOTE QUOTE) V))
+(defun KRX-APPLY (F A) (CONS (CONS (QUOTE CALL) F) A))
+(defun KRX-QUOTED (X) (EQUAL (CAR X) (QUOTE QUOTE)))
+
+; Source tasks have only a lexical environment. The two forms of
+; application, to a primitive or user function, use the same task.
+(defun KRX-SPLIT (T0)
+  (IF (KUE-SPLIT T0)
+      (IF (CAR T0) (QUOTE T) (NOT (KRX-QUOTED (KUE-X T0))))
+    (QUOTE NIL)))
+
+(defun KRX-RIGHT (T0 V)
+  (IF (KUE-ASK (KUE-RIGHT T0 V))
+      (KUE-CALL (CDR (KUE-X (KUE-RIGHT T0 V))) V)
+    (KUE-RIGHT T0 V)))
+
+(defun KRX-ENTER (T0 R)
+  (KUE-TERM (CAR (KS-FIND (KUE-X T0) R))
+            (KCS-BIND (CDR (KS-FIND (KUE-X T0) R)) (KUE-E T0))))
+
+(defun KRX-ANSWER (T0 Q)
+  (IF (KUE-ASK T0)
+      (IF (KTO-HIT (CDR T0) Q) (CONS (QUOTE T) (KS-FIND (CDR T0) Q)) (QUOTE NIL))
+    (CONS (QUOTE T)
+          (IF (CAR T0) (QUOTE NIL)
+            (IF (KRX-QUOTED (KUE-X T0)) (CDR (KUE-X T0))
+              (KS-FIND (KUE-X T0) (KUE-E T0)))))))
+
+; R pairs each function number with its expression and formal names.
+; Neither the constant table nor the register allocator enters this
+; evaluator. Q contains primitive facts.
+(defun KRX-EVAL (D T0 R Q)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT T0)
+          (KUE-MAKE T0
+                    (KRX-EVAL (CDR D) (KUE-LEFT T0) R Q)
+                    (KRX-EVAL (CDR D)
+                              (KRX-RIGHT T0 (CDR (KRX-EVAL (CDR D) (KUE-LEFT T0) R Q)))
+                              R Q))
+        (IF (KUE-USER T0 R)
+            (KRX-EVAL (CDR D) (KRX-ENTER T0 R) R Q)
+          (KRX-ANSWER T0 Q)))
+    (QUOTE NIL)))
+
+(defun KRX-FIRST (D T0 R Q)
+  (KRX-EVAL D (KUE-LEFT T0) R Q))
+
+(defun KRX-CHILD (D T0 R Q)
+  (IF (CONSP (KRX-FIRST D T0 R Q))
+      (KRX-RIGHT T0 (CDR (KRX-FIRST D T0 R Q)))
+    (KUE-LEFT T0)))
+
+(defun KRX-PATH (D T0 R Q)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT T0)
+          (KRX-PATH (CDR D) (KRX-CHILD (CDR D) T0 R Q) R Q)
+        (IF (KUE-USER T0 R)
+            (KUF-PUSH (CDR T0) (KRX-PATH (CDR D) (KRX-ENTER T0 R) R Q))
+          (KUF-LEAF T0 Q)))
+    (QUOTE NIL)))

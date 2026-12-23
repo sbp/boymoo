@@ -1,0 +1,32 @@
+(in-package "ACL2")
+
+; Source tasks determine the schedules. Every user result on the
+; execution side comes from the decoded bytes and their operands.
+(defthm KRX-EXECUTE
+  (IMPLIES
+   (IF (KRI-GIVEN N D S W Q)
+       (CONSP (KRX-EVAL H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL)))
+                        (KRX-PROGRAM N D S V) Q))
+     (QUOTE NIL))
+   (EQUAL
+    (KHM-RUN (KRX-KEYS H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL)))
+                       (KRX-PROGRAM N D S V) Q (QUOTE NIL))
+             (QUOTE 0) (CONS X (QUOTE NIL)) (KRD-MAIN N D S) V Q)
+    (KRX-EVAL H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL))) (KRX-PROGRAM N D S V) Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-REFUSE
+  (IMPLIES
+   (IF (KRI-GIVEN N D S W Q)
+       (CONSP (KRX-PATH H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL)))
+                        (KRX-PROGRAM N D S V) Q))
+     (QUOTE NIL))
+   (EQUAL
+    (KHF-EXPLAIN (KRX-DONE H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL)))
+                           (KRX-PROGRAM N D S V) Q (QUOTE NIL))
+                 (KRX-PATH H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL)))
+                           (KRX-PROGRAM N D S V) Q)
+                 (QUOTE 0) (CONS X (QUOTE NIL)) (KRD-MAIN N D S) V Q)
+    (KHF-LABELS (KRX-PATH H (KUE-CALL (QUOTE 0) (CONS X (QUOTE NIL)))
+                          (KRX-PROGRAM N D S V) Q))))
+  KEYWORD::RULE-CLASSES NIL)

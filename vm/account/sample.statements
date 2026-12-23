@@ -1,0 +1,37 @@
+(in-package "ACL2")
+
+; X is current occupancy. Each row pairs a sampling flag for the
+; current state with the occupancy of the next state.
+(defun KA-HIGH (X Y)
+  (IF (< Y X) X Y))
+
+(defun KA-PEAK (X ROWS)
+  (IF (CONSP ROWS)
+      (KA-HIGH X (KA-PEAK (CDR (CAR ROWS)) (CDR ROWS)))
+    X))
+
+(defun KA-SAMPLED (X ROWS)
+  (IF (CONSP ROWS)
+      (IF (CAR (CAR ROWS))
+          (KA-HIGH X (KA-SAMPLED (CDR (CAR ROWS)) (CDR ROWS)))
+        (KA-SAMPLED (CDR (CAR ROWS)) (CDR ROWS)))
+    X))
+
+; Skipping a sample is permitted when the next occupancy is equal
+; to the current one or strictly larger.
+(defun KA-OK (X ROW)
+  (IF (CAR ROW)
+      (QUOTE T)
+    (IF (EQUAL X (CDR ROW)) (QUOTE T) (< X (CDR ROW)))))
+
+(defun KA-SCHEDULE (X ROWS)
+  (IF (CONSP ROWS)
+      (IF (KA-OK X (CAR ROWS))
+          (KA-SCHEDULE (CDR (CAR ROWS)) (CDR ROWS))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KA-SAMPLE-EXACT
+  (IMPLIES (KA-SCHEDULE X ROWS)
+           (EQUAL (KA-SAMPLED X ROWS) (KA-PEAK X ROWS)))
+  KEYWORD::RULE-CLASSES NIL)

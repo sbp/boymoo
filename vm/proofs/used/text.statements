@@ -1,0 +1,37 @@
+
+; One step of KC-TEXT-FAULT, with its tests named.
+(defun KCF-ON-OPEN (S I) (EQUAL (CHAR S I) (QUOTE #\()))
+(defun KCF-ON-DATUM (S I)
+  (IF (KC-ATOM-END S I)
+      (MEMBER-EQL-EXEC (CHAR S (KC-ATOM-END S I)) (QUOTE (NIL #\  #\
+ #\) #\;)))
+    (QUOTE NIL)))
+(defun KCF-TEXT-STOP (S DEPTH START)
+  (IF (ZP DEPTH) (QUOTE NIL) (KC-AT (QUOTE "an event is not finished") S START)))
+
+; The next position, depth and start, or NIL where the check of the text
+; ends. It then ends with KCF-TEXT-END.
+(defun KCF-TEXT-NEXT (S I DEPTH START)
+  (IF (NOT (CHAR S I)) (QUOTE NIL)
+    (IF (KCF-ON-BLANK S I) (CONS (BINARY-+ (QUOTE 1) I) (CONS DEPTH START))
+      (IF (KCF-ON-SEMI S I) (CONS (KC-THROUGH S I (KCF-LINE)) (CONS DEPTH START))
+        (IF (KCF-ON-OPEN S I)
+            (IF (ZP DEPTH)
+                (CONS (KC-WORD-END S (BINARY-+ (QUOTE 1) I)) (CONS (QUOTE 1) I))
+              (CONS (BINARY-+ (QUOTE 1) I) (CONS (BINARY-+ (QUOTE 1) DEPTH) START)))
+          (IF (ZP DEPTH) (QUOTE NIL)
+            (IF (KCF-ON-CLOSE S I)
+                (CONS (BINARY-+ (QUOTE 1) I) (CONS (BINARY-+ (QUOTE -1) DEPTH) START))
+              (IF (KCF-ON-DATUM S I) (CONS (KC-ATOM-END S I) (CONS DEPTH START))
+                (QUOTE NIL)))))))))
+(defun KCF-TEXT-END (S I DEPTH START)
+  (IF (NOT (CHAR S I)) (KCF-TEXT-STOP S DEPTH START)
+    (IF (ZP DEPTH) (KC-AT (QUOTE "not an event") S I)
+      (KC-AT (QUOTE "not the text of a datum") S I))))
+
+(defun KCF-TEXT-PATH (FUEL S I DEPTH START)
+  (IF (ZP FUEL) (CONS S (CONS I (CONS DEPTH START)))
+    (KCF-TEXT-PATH (BINARY-+ (QUOTE -1) FUEL) S
+                   (CAR (KCF-TEXT-NEXT S I DEPTH START))
+                   (CAR (CDR (KCF-TEXT-NEXT S I DEPTH START)))
+                   (CDR (CDR (KCF-TEXT-NEXT S I DEPTH START))))))

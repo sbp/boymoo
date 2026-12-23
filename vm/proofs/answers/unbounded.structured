@@ -1,0 +1,63 @@
+(in-package "ACL2")
+
+(lemma kqn-has-path
+  (implies (and (not (consp a)) (consp (kjo-status a p))) (consp p))
+  (assume no (not (consp a)) fail (not (consp p)))
+  (show (not (consp (kjo-status a p)))
+        :by (calc (not (consp (kjo-status a p))) = (kjo-status not no fail) t)))
+
+(lemma kqn-view
+  (implies (and (kqn-ok a b q) (kqn-ok b a p)
+                (consp (kjo-status a p)) (consp (kjo-status b q)))
+           (equal (kjo-status a p) (kjo-status b q)))
+  (assume left (kqn-ok a b q) right (kqn-ok b a p)
+          first (consp (kjo-status a p)) second (consp (kjo-status b q)))
+  (cases
+    (case (consp a)
+      (cases
+        (case (consp b)
+          (have eq (equal a b) :by (left kqn-ok))
+          (show (equal (kjo-status a p) (kjo-status b q)) :by (kjo-status eq)))
+        (case (not (consp b))
+          (have end (not (consp q)) :by (left kqn-ok))
+          (show (not (consp (kjo-status b q)))
+            :by (calc (not (consp (kjo-status b q))) = (kjo-status not end) t)))))
+    (case (not (consp a))
+      (cases
+        (case (consp b)
+          (have end (not (consp p)) :by (right kqn-ok))
+          (show (not (consp (kjo-status a p)))
+            :by (calc (not (consp (kjo-status a p))) = (kjo-status not end) t)))
+        (case (not (consp b))
+          (have pp (consp p) :by ((:instance kqn-has-path (a a)) first))
+          (have pq (consp q) :by ((:instance kqn-has-path (a b)) second))
+          (show (equal (kjo-status a p) (kjo-status b q)) :by (kjo-status pp pq)))))))
+
+(lemma kqn-source-fit
+  (kqn-ok (kqa-source d x w p v) (kqa-source e x w p v) (kqa-stop e x w p v))
+  (abbrev ?s (kut-call w p x) ?r (kut-program w p v) ?y (kqa-packages w v))
+  (have ok (kqn-fit d e ?s ?r ?y) :by kqn-compare)
+  (abbrev ?g (kqn-ok (kqa-source d x w p v) (kqa-source e x w p v) (kqa-stop e x w p v)))
+  (have eq (equal ?g (kqn-fit d e ?s ?r ?y)) :by (:open kqa-source kqa-stop kqn-fit))
+  (show ?g :by ((:instance kqn-iff (x ?g) (y (kqn-fit d e ?s ?r ?y))) eq ok)))
+
+(proof kqn-determinate
+  (assume one (consp (kjo-source d x w p v)) two (consp (kjo-source e x w p v)))
+  (abbrev ?a (kqa-source d x w p v) ?b (kqa-source e x w p v)
+          ?p (kqa-stop d x w p v) ?q (kqa-stop e x w p v))
+  (have left (kqn-ok ?a ?b ?q) :by kqn-source-fit)
+  (have right (kqn-ok ?b ?a ?p) :by kqn-source-fit)
+  (have first (consp (kjo-status ?a ?p)) :by (one kjo-source))
+  (have second (consp (kjo-status ?b ?q)) :by (two kjo-source))
+  (have eq (equal (kjo-status ?a ?p) (kjo-status ?b ?q))
+        :by (kqn-view left right first second))
+  (show (equal (kjo-source d x w p v) (kjo-source e x w p v)) :by (kjo-source eq)))
+
+(proof kqn-same
+  (assume ok (consp (kjo-source h x w p v)))
+  (abbrev ?d (kqn-depth x w p v))
+  (have term (consp (kjo-source ?d x w p v)) :by (:prop ok kqn-depth))
+  (have eq (equal (kjo-source ?d x w p v) (kjo-source h x w p v))
+        :by (kqn-determinate term ok))
+  (calc (kqn-source x w p v) = kqn-source (kjo-source ?d x w p v)
+                            = eq (kjo-source h x w p v)))

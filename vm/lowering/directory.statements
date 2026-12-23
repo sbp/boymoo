@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+; P holds records in reverse emission order. The directory Q stores
+; their numeric positions, including zero, with NIL for absence.
+(defun KQ-SLOT (K P)
+  (IF (CONSP (KP-SEARCH K P)) (LEN (CDR (KP-SEARCH K P))) (QUOTE NIL)))
+
+(defun KQ-CACHE (D J Q P)
+  (IF (KI-GET D J Q) Q (KI-PUT D J (LEN P) Q)))
+
+(defthm KQ-DIRECTORY
+  (IMPLIES (IF (EQUAL (KI-GET D J Q) (KQ-SLOT J P))
+               (EQUAL (KI-GET D K Q) (KQ-SLOT K P))
+             (QUOTE NIL))
+           (EQUAL (CONS (IF (KI-GET D J Q) (KI-GET D J Q) (LEN P))
+                        (KI-GET D K (KQ-CACHE D J Q P)))
+                  (CONS (CAR (KP-PUT J P))
+                        (KQ-SLOT K (CDR (KP-PUT J P))))))
+  KEYWORD::RULE-CLASSES NIL)

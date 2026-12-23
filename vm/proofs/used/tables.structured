@@ -1,0 +1,327 @@
+(in-package "ACL2")
+
+(termination kct-agrees :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kct-known :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+; Each row is evaluated by itself.
+
+(lemma kct-row-0
+  (kct-agree "ACL2::ACL2-NUMBERP" "numberp")
+  :by (calc (kct-agree "ACL2::ACL2-NUMBERP" "numberp") = (:eval) t))
+
+(lemma kct-row-1
+  (kct-agree "ACL2::BAD-ATOM<=" "badatom")
+  :by (calc (kct-agree "ACL2::BAD-ATOM<=" "badatom") = (:eval) t))
+
+(lemma kct-row-2
+  (kct-agree "ACL2::BINARY-*" "mul")
+  :by (calc (kct-agree "ACL2::BINARY-*" "mul") = (:eval) t))
+
+(lemma kct-row-3
+  (kct-agree "ACL2::BINARY-+" "add")
+  :by (calc (kct-agree "ACL2::BINARY-+" "add") = (:eval) t))
+
+(lemma kct-row-4
+  (kct-agree "ACL2::UNARY--" "neg")
+  :by (calc (kct-agree "ACL2::UNARY--" "neg") = (:eval) t))
+
+(lemma kct-row-5
+  (kct-agree "ACL2::UNARY-/" "recip")
+  :by (calc (kct-agree "ACL2::UNARY-/" "recip") = (:eval) t))
+
+(lemma kct-row-6
+  (kct-agree "ACL2::COMPLEX-RATIONALP" "complexp")
+  :by (calc (kct-agree "ACL2::COMPLEX-RATIONALP" "complexp") = (:eval) t))
+
+(lemma kct-row-7
+  (kct-agree "ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" "intern")
+  :by (calc (kct-agree "ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" "intern") = (:eval) t))
+
+(lemma kct-row-8
+  (kct-agree "ACL2::PKG-IMPORTS" "imports")
+  :by (calc (kct-agree "ACL2::PKG-IMPORTS" "imports") = (:eval) t))
+
+(lemma kct-row-9
+  (kct-agree "ACL2::PKG-WITNESS" "witness")
+  :by (calc (kct-agree "ACL2::PKG-WITNESS" "witness") = (:eval) t))
+
+(lemma kct-row-10
+  (kct-agree "ACL2::SYMBOL-PACKAGE-NAME" "symbolpackage")
+  :by (calc (kct-agree "ACL2::SYMBOL-PACKAGE-NAME" "symbolpackage") = (:eval) t))
+
+(lemma kct-row-11
+  (kct-agree "ACL2::BINARY-LOGXOR" "xor")
+  :by (calc (kct-agree "ACL2::BINARY-LOGXOR" "xor") = (:eval) t))
+
+(lemma kct-row-12
+  (kct-agree "ACL2::ZP" "zp")
+  :by (calc (kct-agree "ACL2::ZP" "zp") = (:eval) t))
+
+(lemma kct-row-13
+  (kct-agree "ACL2::MV-NTH" "nth")
+  :by (calc (kct-agree "ACL2::MV-NTH" "nth") = (:eval) t))
+
+(lemma kct-row-14
+  (kct-agree "COMMON-LISP::<" "lt")
+  :by (calc (kct-agree "COMMON-LISP::<" "lt") = (:eval) t))
+
+(lemma kct-row-15
+  (kct-agree "COMMON-LISP::CAR" "car")
+  :by (calc (kct-agree "COMMON-LISP::CAR" "car") = (:eval) t))
+
+(lemma kct-row-16
+  (kct-agree "COMMON-LISP::CDR" "cdr")
+  :by (calc (kct-agree "COMMON-LISP::CDR" "cdr") = (:eval) t))
+
+(lemma kct-row-17
+  (kct-agree "COMMON-LISP::CHAR-CODE" "charcode")
+  :by (calc (kct-agree "COMMON-LISP::CHAR-CODE" "charcode") = (:eval) t))
+
+(lemma kct-row-18
+  (kct-agree "COMMON-LISP::CHARACTERP" "characterp")
+  :by (calc (kct-agree "COMMON-LISP::CHARACTERP" "characterp") = (:eval) t))
+
+(lemma kct-row-19
+  (kct-agree "COMMON-LISP::CODE-CHAR" "codechar")
+  :by (calc (kct-agree "COMMON-LISP::CODE-CHAR" "codechar") = (:eval) t))
+
+(lemma kct-row-20
+  (kct-agree "COMMON-LISP::COMPLEX" "complex")
+  :by (calc (kct-agree "COMMON-LISP::COMPLEX" "complex") = (:eval) t))
+
+(lemma kct-row-21
+  (kct-agree "COMMON-LISP::COERCE" "coerce")
+  :by (calc (kct-agree "COMMON-LISP::COERCE" "coerce") = (:eval) t))
+
+(lemma kct-row-22
+  (kct-agree "COMMON-LISP::CONS" "cons")
+  :by (calc (kct-agree "COMMON-LISP::CONS" "cons") = (:eval) t))
+
+(lemma kct-row-23
+  (kct-agree "COMMON-LISP::CONSP" "consp")
+  :by (calc (kct-agree "COMMON-LISP::CONSP" "consp") = (:eval) t))
+
+(lemma kct-row-24
+  (kct-agree "COMMON-LISP::DENOMINATOR" "denominator")
+  :by (calc (kct-agree "COMMON-LISP::DENOMINATOR" "denominator") = (:eval) t))
+
+(lemma kct-row-25
+  (kct-agree "COMMON-LISP::EQUAL" "equal")
+  :by (calc (kct-agree "COMMON-LISP::EQUAL" "equal") = (:eval) t))
+
+(lemma kct-row-26
+  (kct-agree "COMMON-LISP::IMAGPART" "imagpart")
+  :by (calc (kct-agree "COMMON-LISP::IMAGPART" "imagpart") = (:eval) t))
+
+(lemma kct-row-27
+  (kct-agree "COMMON-LISP::INTEGERP" "integerp")
+  :by (calc (kct-agree "COMMON-LISP::INTEGERP" "integerp") = (:eval) t))
+
+(lemma kct-row-28
+  (kct-agree "COMMON-LISP::NUMERATOR" "numerator")
+  :by (calc (kct-agree "COMMON-LISP::NUMERATOR" "numerator") = (:eval) t))
+
+(lemma kct-row-29
+  (kct-agree "COMMON-LISP::RATIONALP" "rationalp")
+  :by (calc (kct-agree "COMMON-LISP::RATIONALP" "rationalp") = (:eval) t))
+
+(lemma kct-row-30
+  (kct-agree "COMMON-LISP::REALPART" "realpart")
+  :by (calc (kct-agree "COMMON-LISP::REALPART" "realpart") = (:eval) t))
+
+(lemma kct-row-31
+  (kct-agree "COMMON-LISP::STRINGP" "stringp")
+  :by (calc (kct-agree "COMMON-LISP::STRINGP" "stringp") = (:eval) t))
+
+(lemma kct-row-32
+  (kct-agree "COMMON-LISP::SYMBOL-NAME" "symbolname")
+  :by (calc (kct-agree "COMMON-LISP::SYMBOL-NAME" "symbolname") = (:eval) t))
+
+(lemma kct-row-33
+  (kct-agree "COMMON-LISP::SYMBOLP" "symbolp")
+  :by (calc (kct-agree "COMMON-LISP::SYMBOLP" "symbolp") = (:eval) t))
+
+(lemma kct-row-34
+  (kct-agree "COMMON-LISP::ASH" "ash")
+  :by (calc (kct-agree "COMMON-LISP::ASH" "ash") = (:eval) t))
+
+(lemma kct-row-35
+  (kct-agree "COMMON-LISP::LENGTH" "length")
+  :by (calc (kct-agree "COMMON-LISP::LENGTH" "length") = (:eval) t))
+
+(lemma kct-row-36
+  (kct-agree "COMMON-LISP::CHAR" "char")
+  :by (calc (kct-agree "COMMON-LISP::CHAR" "char") = (:eval) t))
+
+(lemma kct-row-37
+  (kct-agree "COMMON-LISP::SUBSEQ" "subseq")
+  :by (calc (kct-agree "COMMON-LISP::SUBSEQ" "subseq") = (:eval) t))
+
+(lemma kct-row-38
+  (kct-agree "COMMON-LISP::NTH" "nth")
+  :by (calc (kct-agree "COMMON-LISP::NTH" "nth") = (:eval) t))
+
+(lemma kct-row-39
+  (kct-agree "COMMON-LISP::EQ" "equal")
+  :by (calc (kct-agree "COMMON-LISP::EQ" "equal") = (:eval) t))
+
+(lemma kct-row-40
+  (kct-agree "COMMON-LISP::EQL" "equal")
+  :by (calc (kct-agree "COMMON-LISP::EQL" "equal") = (:eval) t))
+
+(lemma kct-row-41
+  (kct-agree "COMMON-LISP::=" "equal")
+  :by (calc (kct-agree "COMMON-LISP::=" "equal") = (:eval) t))
+
+(lemma kct-row-42
+  (kct-agree "COMMON-LISP::NOT" "not")
+  :by (calc (kct-agree "COMMON-LISP::NOT" "not") = (:eval) t))
+
+(lemma kct-row-43
+  (kct-agree "COMMON-LISP::NULL" "not")
+  :by (calc (kct-agree "COMMON-LISP::NULL" "not") = (:eval) t))
+
+(lemma kct-row-44
+  (kct-agree "COMMON-LISP::ATOM" "atom")
+  :by (calc (kct-agree "COMMON-LISP::ATOM" "atom") = (:eval) t))
+
+(lemma kct-row-45
+  (kct-agree "COMMON-LISP::ENDP" "atom")
+  :by (calc (kct-agree "COMMON-LISP::ENDP" "atom") = (:eval) t))
+
+(lemma kct-prim-0
+  (equal (kc-op "ACL2::ACL2-NUMBERP") "numberp")
+  :by (:eval))
+
+(lemma kct-prim-1
+  (equal (kc-op "ACL2::BAD-ATOM<=") "badatom")
+  :by (:eval))
+
+(lemma kct-prim-2
+  (equal (kc-op "ACL2::BINARY-*") "mul")
+  :by (:eval))
+
+(lemma kct-prim-3
+  (equal (kc-op "ACL2::BINARY-+") "add")
+  :by (:eval))
+
+(lemma kct-prim-4
+  (equal (kc-op "ACL2::UNARY--") "neg")
+  :by (:eval))
+
+(lemma kct-prim-5
+  (equal (kc-op "ACL2::UNARY-/") "recip")
+  :by (:eval))
+
+(lemma kct-prim-6
+  (equal (kc-op "COMMON-LISP::<") "lt")
+  :by (:eval))
+
+(lemma kct-prim-7
+  (equal (kc-op "COMMON-LISP::CAR") "car")
+  :by (:eval))
+
+(lemma kct-prim-8
+  (equal (kc-op "COMMON-LISP::CDR") "cdr")
+  :by (:eval))
+
+(lemma kct-prim-9
+  (equal (kc-op "COMMON-LISP::CHAR-CODE") "charcode")
+  :by (:eval))
+
+(lemma kct-prim-10
+  (equal (kc-op "COMMON-LISP::CHARACTERP") "characterp")
+  :by (:eval))
+
+(lemma kct-prim-11
+  (equal (kc-op "COMMON-LISP::CODE-CHAR") "codechar")
+  :by (:eval))
+
+(lemma kct-prim-12
+  (equal (kc-op "COMMON-LISP::COMPLEX") "complex")
+  :by (:eval))
+
+(lemma kct-prim-13
+  (equal (kc-op "ACL2::COMPLEX-RATIONALP") "complexp")
+  :by (:eval))
+
+(lemma kct-prim-14
+  (equal (kc-op "COMMON-LISP::COERCE") "coerce")
+  :by (:eval))
+
+(lemma kct-prim-15
+  (equal (kc-op "COMMON-LISP::CONS") "cons")
+  :by (:eval))
+
+(lemma kct-prim-16
+  (equal (kc-op "COMMON-LISP::CONSP") "consp")
+  :by (:eval))
+
+(lemma kct-prim-17
+  (equal (kc-op "COMMON-LISP::DENOMINATOR") "denominator")
+  :by (:eval))
+
+(lemma kct-prim-18
+  (equal (kc-op "COMMON-LISP::EQUAL") "equal")
+  :by (:eval))
+
+(lemma kct-prim-20
+  (equal (kc-op "COMMON-LISP::IMAGPART") "imagpart")
+  :by (:eval))
+
+(lemma kct-prim-21
+  (equal (kc-op "COMMON-LISP::INTEGERP") "integerp")
+  :by (:eval))
+
+(lemma kct-prim-22
+  (equal (kc-op "ACL2::INTERN-IN-PACKAGE-OF-SYMBOL") "intern")
+  :by (:eval))
+
+(lemma kct-prim-23
+  (equal (kc-op "COMMON-LISP::NUMERATOR") "numerator")
+  :by (:eval))
+
+(lemma kct-prim-24
+  (equal (kc-op "ACL2::PKG-IMPORTS") "imports")
+  :by (:eval))
+
+(lemma kct-prim-25
+  (equal (kc-op "ACL2::PKG-WITNESS") "witness")
+  :by (:eval))
+
+(lemma kct-prim-26
+  (equal (kc-op "COMMON-LISP::RATIONALP") "rationalp")
+  :by (:eval))
+
+(lemma kct-prim-27
+  (equal (kc-op "COMMON-LISP::REALPART") "realpart")
+  :by (:eval))
+
+(lemma kct-prim-28
+  (equal (kc-op "COMMON-LISP::STRINGP") "stringp")
+  :by (:eval))
+
+(lemma kct-prim-29
+  (equal (kc-op "COMMON-LISP::SYMBOL-NAME") "symbolname")
+  :by (:eval))
+
+(lemma kct-prim-30
+  (equal (kc-op "ACL2::SYMBOL-PACKAGE-NAME") "symbolpackage")
+  :by (:eval))
+
+(lemma kct-prim-31
+  (equal (kc-op "COMMON-LISP::SYMBOLP") "symbolp")
+  :by (:eval))
+
+(proof kct-tables
+  (have eq (equal (kct-agrees (kct-ops)) t)
+    :by (:open kct-agrees kct-ops :then kct-row-0 kct-row-1 kct-row-2 kct-row-3 kct-row-4 kct-row-5 kct-row-6 kct-row-7 kct-row-8 kct-row-9 kct-row-10 kct-row-11 kct-row-12 kct-row-13 kct-row-14 kct-row-15 kct-row-16 kct-row-17 kct-row-18 kct-row-19 kct-row-20 kct-row-21 kct-row-22 kct-row-23 kct-row-24 kct-row-25 kct-row-26 kct-row-27 kct-row-28 kct-row-29 kct-row-30 kct-row-31 kct-row-32 kct-row-33 kct-row-34 kct-row-35 kct-row-36 kct-row-37 kct-row-38 kct-row-39 kct-row-40 kct-row-41 kct-row-42 kct-row-43 kct-row-44 kct-row-45 :repeat))
+  (show (kct-agrees (kct-ops)) :by (calc (kct-agrees (kct-ops)) = eq t)))
+
+(proof kct-prims-known
+  (have eq (equal (kct-known (kct-prims)) t)
+    :by (:open kct-known kct-prims :then kct-prim-0 kct-prim-1 kct-prim-2 kct-prim-3 kct-prim-4 kct-prim-5 kct-prim-6 kct-prim-7 kct-prim-8 kct-prim-9 kct-prim-10 kct-prim-11 kct-prim-12 kct-prim-13 kct-prim-14 kct-prim-15 kct-prim-16 kct-prim-17 kct-prim-18 kct-prim-20 kct-prim-21 kct-prim-22 kct-prim-23 kct-prim-24 kct-prim-25 kct-prim-26 kct-prim-27 kct-prim-28 kct-prim-29 kct-prim-30 kct-prim-31 :repeat))
+  (show (kct-known (kct-prims)) :by (calc (kct-known (kct-prims)) = eq t)))

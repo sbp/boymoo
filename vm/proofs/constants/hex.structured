@@ -1,0 +1,249 @@
+(in-package "ACL2")
+
+(termination kxh-extract :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kxh-normal :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kxh-work :measure (acl2-count i)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma kxh-ready
+  (implies (and (character-listp xs) (kse-clean xs)) (kxh-good xs))
+  (assume ch (character-listp xs) cl (kse-clean xs))
+  (have eq (equal (kxh-good xs) (kse-clean xs)) :by (kxh-good ch))
+  (assume no (not (kxh-good xs)))
+  (have bad (not (kse-clean xs)) :by (eq no))
+  (show nil :by (:prop bad cl)))
+
+(lemma kxh-add
+  (implies (and (kxh-glyph c n) (kxh-good xs))
+           (kxh-good (cons c xs)))
+  (assume glyph (kxh-glyph c n) good (kxh-good xs))
+  (have cp (characterp c) :by (glyph kxh-glyph))
+  (have ok (kse-ok c) :by (glyph kxh-glyph))
+  (have chars (character-listp xs) :by (good kxh-good))
+  (have clean (kse-clean xs) :by (good kxh-good))
+  (have ch (character-listp (cons c xs)) :by (kse-character-cons cp chars))
+  (have cl (kse-clean (cons c xs)) :by (kse-clean-cons ok clean))
+  (show (kxh-good (cons c xs)) :by (kxh-ready ch cl)))
+
+(proof kxh-push-ok
+  (assume ok (kxh-good acc))
+  (abbrev ?a (kxh-high c) ?b (kxh-low c))
+  (have hi (kxh-glyph (kxh-digit ?a) ?a) :by (kxh-digit-ok kxh-high-range))
+  (have lo (kxh-glyph (kxh-digit ?b) ?b) :by (kxh-digit-ok kxh-low-range))
+  (have tail (kxh-good (cons (kxh-digit ?b) acc)) :by ((:instance kxh-add (c (kxh-digit ?b)) (n ?b) (xs acc)) lo ok))
+  (have all (kxh-good (cons (kxh-digit ?a) (cons (kxh-digit ?b) acc)))
+        :by ((:instance kxh-add (c (kxh-digit ?a)) (n ?a) (xs (cons (kxh-digit ?b) acc))) hi tail))
+  (show (kxh-good (kxh-push c acc)) :by (all kxh-push)))
+
+(lemma kxh-one
+  (equal (kxh-extract (cons a xs) nil) (kxh-extract xs (cons a nil)))
+  :by (:open :then (:instance kxh-extract (xs (cons a xs)) (hi nil))
+             "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma kxh-two
+  (equal (kxh-extract (cons b xs) (cons a nil))
+         (cons (kxh-pair a b) (kxh-extract xs nil)))
+  :by (:open :then (:instance kxh-extract (xs (cons b xs)) (hi (cons a nil)))
+             "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kxh-prefix
+  (abbrev ?a (kxh-digit (kxh-high c)) ?b (kxh-digit (kxh-low c)))
+  (calc (kxh-extract (kxh-push c acc) nil)
+        = (kxh-push kxh-one) (kxh-extract (cons ?b acc) (cons ?a nil))
+        = kxh-two (cons (kxh-pair ?a ?b) (kxh-extract acc nil))
+        = kxh-byte (cons (code-char (char-code c)) (kxh-extract acc nil))))
+
+(lemma kxh-string
+  (stringp (coerce xs 'string))
+  (have neq (not (equal 'string 'list)) :by (calc (not (equal 'string 'list)) = (:eval) t))
+  (show (stringp (coerce xs 'string)) :by ("stringp-coerce" neq)))
+
+(lemma kxh-cons
+  (implies (and (kse-clean xs) xs) (consp xs))
+  (assume clean (kse-clean xs) nz xs)
+  (assume no (not (consp xs)))
+  (have z (equal xs nil) :by (clean no kse-clean))
+  (show (not xs) :by (calc (not xs) = (:open not :then z) t)))
+
+(lemma kxh-nonempty
+  (implies (and (kxh-good xs) xs)
+           (ksi-atom (coerce xs 'string) '(t)))
+  (assume ok (kxh-good xs) nz xs)
+  (have chars (character-listp xs) :by (ok kxh-good))
+  (have clean (kse-clean xs) :by (ok kxh-good))
+  (have pair (consp xs) :by (kxh-cons clean nz))
+  (have back (equal (coerce (coerce xs 'string) 'list) xs) :by (coerce-inverse-1 chars))
+  (have eq (equal (ksi-atom (coerce xs 'string) '(t)) (kse-clean xs))
+        :by (:open ksi-atom :then kxh-string back pair))
+  (assume no (not (ksi-atom (coerce xs 'string) '(t))))
+  (have bad (not (kse-clean xs)) :by (eq no))
+  (show nil :by (:prop bad clean)))
+
+(lemma kxh-checked
+  (implies (and (ksi-atom k '(t))
+                (equal (kxh-extract (coerce k 'list) nil) (kxh-normal raw)))
+           (kxh-check k raw))
+  (assume ok (ksi-atom k '(t))
+          value (equal (kxh-extract (coerce k 'list) nil) (kxh-normal raw)))
+  (show (kxh-check k raw)
+        :by (calc (kxh-check k raw) = (:open kxh-check :then ok value) t)))
+
+(lemma kxh-base
+  (implies (and (kxh-good acc)
+                (equal (kxh-extract acc nil) (kxh-normal raw)))
+           (kxh-check (if acc (coerce acc 'string) "-") raw))
+  (assume ok (kxh-good acc) value (equal (kxh-extract acc nil) (kxh-normal raw)))
+  (abbrev ?k (if acc (coerce acc 'string) "-"))
+  (cases
+    (case acc
+      (have chars (character-listp acc) :by (ok kxh-good))
+      (have valid (ksi-atom (coerce acc 'string) '(t)) :by (kxh-nonempty ok))
+      (have read (equal (kxh-extract (coerce (coerce acc 'string) 'list) nil)
+                        (kxh-normal raw)) :by (coerce-inverse-1 chars value))
+      (have yes (kxh-check (coerce acc 'string) raw) :by (kxh-checked valid read))
+      (show (kxh-check ?k raw) :by yes))
+    (case (not acc)
+      (assume no (not acc))
+      (have z (equal acc nil) :by ("non-nil-true" no))
+      (have check (equal (ksi-atom "-" '(t)) t) :by (:eval))
+      (have valid (ksi-atom "-" '(t)) :by (krv-assert check))
+      (have read (equal (kxh-extract (coerce "-" 'list) nil) (kxh-normal raw))
+         :by (calc (kxh-extract (coerce "-" 'list) nil)
+                   = (:eval) (kxh-extract nil nil)
+                   = z (kxh-extract acc nil)
+                   = value (kxh-normal raw)))
+      (have yes (kxh-check "-" raw) :by (kxh-checked valid read))
+      (show (kxh-check ?k raw) :by yes))))
+
+(lemma kxh-step
+  (implies (not (zp i))
+           (equal (kc-hex-loop s i acc)
+                  (kc-hex-loop s (+ -1 i) (kxh-push (char s (+ -1 i)) acc))))
+  (assume go (not (zp i)))
+  (show (equal (kc-hex-loop s i acc)
+               (kc-hex-loop s (+ -1 i) (kxh-push (char s (+ -1 i)) acc)))
+        :by (kc-hex-loop kxh-push kxh-high kxh-low kxh-digit ksd-rem go)))
+
+(lemma kxh-next
+  (implies (equal (kxh-extract acc nil) (kxh-normal raw))
+           (equal (kxh-extract (kxh-push c acc) nil) (kxh-normal (cons c raw))))
+  (assume value (equal (kxh-extract acc nil) (kxh-normal raw)))
+  (calc (kxh-extract (kxh-push c acc) nil)
+        = (kxh-prefix value) (cons (code-char (char-code c)) (kxh-normal raw))
+        = (:open :then (:instance kxh-normal (xs (cons c raw))) "consp-cons" car-cons cdr-cons :repeat)
+          (kxh-normal (cons c raw))))
+
+(proof kxh-loop
+  (induct (kxh-work s i acc raw)
+    (case (zp i)
+      (assume ok (kxh-good acc) value (equal (kxh-extract acc nil) (kxh-normal raw)))
+      (have result (kxh-check (if acc (coerce acc 'string) "-") raw)
+            :by (kxh-base ok value))
+      (show (kxh-check (kc-hex-loop s i acc) (kc-copy s i raw))
+            :by (result kc-hex-loop kc-copy)))
+    (case (not (zp i))
+      (assume ih
+        (implies
+          (and (kxh-good (kxh-push (char s (+ -1 i)) acc))
+               (equal (kxh-extract (kxh-push (char s (+ -1 i)) acc) nil)
+                      (kxh-normal (cons (char s (+ -1 i)) raw))))
+          (kxh-check (kc-hex-loop s (+ -1 i) (kxh-push (char s (+ -1 i)) acc))
+                     (kc-copy s (+ -1 i) (cons (char s (+ -1 i)) raw))))
+              nz (not (zp i))
+              ok (kxh-good acc) value (equal (kxh-extract acc nil) (kxh-normal raw)))
+      (abbrev ?j (+ -1 i) ?c (char s ?j) ?a (kxh-push ?c acc) ?b (cons ?c raw))
+      (have clean (kxh-good ?a) :by (kxh-push-ok ok))
+      (have next (equal (kxh-extract ?a nil) (kxh-normal ?b)) :by (kxh-next value))
+      (have result (kxh-check (kc-hex-loop s ?j ?a) (kc-copy s ?j ?b)) :by (ih clean next))
+      (show (kxh-check (kc-hex-loop s i acc) (kc-copy s i raw))
+            :by (result kxh-step nz kc-copy)))))
+
+(lemma kxh-identity
+  (implies (character-listp xs) (equal (kxh-normal xs) xs))
+  (induct (len xs)
+    (case (not (consp xs))
+      (assume chr (character-listp xs))
+      (have at (equal (atom xs) t) :by (:open atom not))
+      (have z (equal xs nil) :by (character-listp at chr))
+      (show (equal (kxh-normal xs) xs) :by (z kxh-normal)))
+    (case (consp xs)
+      (assume ih (implies (character-listp (cdr xs)) (equal (kxh-normal (cdr xs)) (cdr xs)))
+              chr (character-listp xs) pair (consp xs))
+      (have at (equal (atom xs) nil) :by (:open atom not))
+      (have cp (character-listp (cdr xs)) :by (character-listp at chr))
+      (have ch (characterp (car xs)) :by (character-listp at chr))
+      (show (equal (kxh-normal xs) xs)
+            :by (kxh-normal ih cp code-char-char-code-is-identity ch car-cdr-elim pair)))))
+
+(lemma kxh-full
+  (kxh-check (kc-hex-loop s (length s) nil) (kc-copy s (length s) nil))
+  (have check (equal (kxh-good nil) t) :by (:eval))
+  (have init (kxh-good nil) :by (krv-assert check))
+  (have empty (equal (kxh-extract nil nil) (kxh-normal nil)) :by (:eval))
+  (show (kxh-check (kc-hex-loop s (length s) nil) (kc-copy s (length s) nil))
+        :by ((:instance kxh-loop (s s) (i (length s)) (acc nil) (raw nil)) init empty)))
+
+(termination kxh-quote :measure (acl2-count fuel)
+  :by ("built-in-clause-1" kcv-shrink))
+
+(proof kxh-clean
+  (abbrev ?s (kc-decode x) ?k (kc-hex-loop ?s (length ?s) nil))
+  (have check (kxh-check ?k (kc-copy ?s (length ?s) nil)) :by kxh-full)
+  (have ok (ksi-atom ?k '(t)) :by (check kxh-check))
+  (show (ksi-atom (kc-hex x) '(t)) :by (ok kc-hex)))
+
+(lemma kxh-value
+  (implies (stringp s)
+           (equal (kxh-decode (kc-hex-loop s (length s) nil)) s))
+  (assume str (stringp s))
+  (abbrev ?k (kc-hex-loop s (length s) nil) ?a (kc-copy s (length s) nil))
+  (have check (kxh-check ?k ?a) :by kxh-full)
+  (have eq (equal (kxh-extract (coerce ?k 'list) nil) (kxh-normal ?a))
+        :by (check kxh-check))
+  (have chars (character-listp (coerce s 'list)) :by character-listp-coerce)
+  (calc (kxh-decode ?k)
+        = (kxh-decode eq) (coerce (kxh-normal ?a) 'string)
+        = (kse-string kse-list-right chars str) (coerce (kxh-normal (coerce s 'list)) 'string)
+        = (kxh-identity chars coerce-inverse-2 str) s))
+
+(lemma kxh-skip
+  (implies (not (if (zp fuel) (zp fuel) (not (< i (+ -1 (length s))))))
+           (equal (kc-unquote fuel s i acc)
+                  (kc-unquote (+ -1 fuel) s (+ 1 (kxh-position s i))
+                              (cons (char s (kxh-position s i)) acc))))
+  (assume step (not (if (zp fuel) (zp fuel) (not (< i (+ -1 (length s)))))))
+  (show (equal (kc-unquote fuel s i acc)
+               (kc-unquote (+ -1 fuel) s (+ 1 (kxh-position s i))
+                           (cons (char s (kxh-position s i)) acc)))
+        :by (kc-unquote kxh-position step)))
+
+(lemma kxh-token
+  (stringp (kc-unquote fuel s i acc))
+  (induct (kxh-quote fuel s i acc) :by (kcv-shrink)
+    (case (if (zp fuel) (zp fuel) (not (< i (+ -1 (length s)))))
+      (have str (stringp (coerce (reverse acc) 'string)) :by kxh-string)
+      (show (stringp (kc-unquote fuel s i acc)) :by (kc-unquote str)))
+    (case (not (if (zp fuel) (zp fuel) (not (< i (+ -1 (length s))))))
+      (assume ih (stringp
+                   (kc-unquote (+ -1 fuel) s
+                     (+ 1 (kxh-position s i))
+                     (cons (char s (kxh-position s i)) acc))))
+      (show (stringp (kc-unquote fuel s i acc)) :by (ih kxh-skip)))))
+
+(lemma kxh-decoded
+  (implies (stringp x) (stringp (kc-decode x)))
+  (assume str (stringp x))
+  (have decoded (stringp (kc-unquote (kc-budget x) x 1 nil)) :by kxh-token)
+  (have escaped (stringp (kc-unescape x 1 nil)) :by (kc-unescape decoded))
+  (cases
+    (case (member-eql-exec (char-code (char x 0)) '(34 124))
+      (show (stringp (kc-decode x)) :by (kc-decode escaped)))
+    (case (not (member-eql-exec (char-code (char x 0)) '(34 124)))
+      (show (stringp (kc-decode x)) :by (kc-decode str)))))
+
+(proof kxh-hex
+  (assume str (stringp x))
+  (have good (stringp (kc-decode x)) :by (kxh-decoded str))
+  (show (equal (kxh-decode (kc-hex x)) (kc-decode x)) :by (kc-hex kxh-value good)))

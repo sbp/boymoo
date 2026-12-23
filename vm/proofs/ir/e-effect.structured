@@ -1,0 +1,333 @@
+(in-package "ACL2")
+
+(lemma klo-one
+  (equal (kli-scan (list (cons f xs)) pc (kli-go pc b) o)
+         (kli-step f xs pc b o))
+  :by (:open kli-visit kli-go kli-pc kli-bank
+       :then kli-cons kli-empty car-cons cdr-cons "equal-same" :repeat))
+
+(lemma klo-single
+  (equal (klc-run (klc-result s (list (cons f xs)) u) pc b o)
+         (kli-step f xs pc b o))
+  :by (klc-run klc-c-result klo-one))
+
+(lemma klo-id
+  (implies (acl2-numberp pc)
+           (klc-live m (klc-result s nil u) h pc b o (klc-read m (klc-result s nil u) b)))
+  (assume num (acl2-numberp pc))
+  (abbrev ?r (klc-result s nil u) ?v (klc-read m ?r b))
+  (have finish (equal (klc-run ?r pc b o) (kli-go (klc-end ?r pc) b))
+    :by (klc-run klc-c-result kli-empty klc-end kli-zero num))
+  (have kept (klr-keep h b b) :by klr-self)
+  (have ready (equal ?v ?v) :by "equal-same")
+  (show (klc-live m ?r h pc b o ?v)
+    :by ((:instance klc-build (a b) (b b) (r ?r) (m m) (h h) (pc pc) (o o) (v ?v))
+            finish kept ready)))
+
+(lemma klo-empty
+  (implies (acl2-numberp pc)
+           (klc-good t nil (klc-result nil nil h) h pc b o (cons t nil)))
+  (assume num (acl2-numberp pc))
+  (abbrev ?r (klc-result nil nil h) ?a (cons t nil))
+  (have ok (klc-live t ?r h pc b o (klc-read t ?r b)) :by (klo-id num))
+  (have value (equal (klc-read t ?r b) nil) :by (klc-read klc-s-result klr-args))
+  (have active (klc-live t ?r h pc b o (cdr ?a)) :by (ok value cdr-cons))
+  (have yes (consp ?a) :by "consp-cons")
+  (have more (not nil) :by sp-not-nil)
+  (show (klc-good t nil ?r h pc b o ?a) :by (klc-active yes more active)))
+
+(lemma klo-existing
+  (implies (acl2-numberp pc)
+           (klc-good nil nil (klc-result i nil u) h pc b o (cons t (klr-read i b))))
+  (assume num (acl2-numberp pc))
+  (abbrev ?r (klc-result i nil u) ?a (cons t (klr-read i b)))
+  (have ok (klc-live nil ?r h pc b o (klc-read nil ?r b)) :by (klo-id num))
+  (have value (equal (klc-read nil ?r b) (klr-read i b)) :by (klc-read klc-s-result))
+  (have active (klc-live nil ?r h pc b o (cdr ?a)) :by (ok value cdr-cons))
+  (have yes (consp ?a) :by "consp-cons")
+  (have more (not nil) :by sp-not-nil)
+  (show (klc-good nil nil ?r h pc b o ?a) :by (klc-active yes more active)))
+
+(lemma klo-return
+  (equal (kli-scan (list (list "ret" i)) pc (kli-go pc b) o)
+         (kli-halt (cons t (klr-read i b))))
+  (calc (kli-scan (list (list "ret" i)) pc (kli-go pc b) o)
+        = klo-one (kli-step "ret" (list i) pc b o)
+        = (kli-step car-cons) (kli-halt (cons t (klr-read i b)))))
+
+(lemma klo-deliver
+  (implies (acl2-numberp pc)
+           (klc-good nil tail (klc-result i (kc-return i tail) nil)
+                     h pc b o (cons t (klr-read i b))))
+  (assume num (acl2-numberp pc))
+  (abbrev ?r (klc-result i (kc-return i tail) nil) ?a (cons t (klr-read i b))
+          ?g (klc-good nil tail ?r h pc b o ?a))
+  (cases
+    (case tail
+      (have done (equal (klc-run ?r pc b o) (kli-halt ?a))
+        :by (klc-run klc-c-result kc-return klo-return))
+      (show ?g :by (calc ?g = (klc-good "consp-cons" cdr-cons done "equal-same") t)))
+    (case (not tail)
+      (assume rest (not tail))
+      (have eq (equal tail nil) :by (ktf-off rest))
+      (have ok (klc-good nil nil (klc-result i nil nil) h pc b o ?a) :by (klo-existing num))
+      (show ?g :by (eq kc-return ok)))))
+
+(proof klo-read
+  (assume safe (klr-safe n h) num (acl2-numberp pc))
+  (abbrev ?i (klr-leaf x n))
+  (have value (equal (klr-read ?i b) (ks-find x (klr-env n b)))
+    :by ((:instance klr-leaf-value (h h) (b b) (n n) (x x)) safe))
+  (have ok (klc-good nil tail (klc-result ?i (kc-return ?i tail) nil)
+                     h pc b o (cons t (klr-read ?i b))) :by (klo-deliver num))
+  (show (klc-good nil tail (klg-leaf x n tail) h pc b o (cons t (ks-find x (klr-env n b))))
+    :by (ok value klg-leaf)))
+
+(lemma klo-written
+  (implies (and (klr-level h) (equal (klc-s r) h)
+                (equal (klc-end r pc) (+ 1 pc))
+                (equal (klc-run r pc b o) (kli-go (+ 1 pc) (klr-write h v b))))
+           (klc-good nil nil r h pc b o (cons t v)))
+  (assume level (klr-level h) dst (equal (klc-s r) h)
+          end (equal (klc-end r pc) (+ 1 pc))
+          step (equal (klc-run r pc b o) (kli-go (+ 1 pc) (klr-write h v b))))
+  (abbrev ?a (klr-write h v b) ?z (cons t v))
+  (have run (equal (klc-run r pc b o) (kli-go (klc-end r pc) ?a)) :by (step end))
+  (have keep (klr-keep h b ?a) :by klr-put)
+  (have value (equal (klc-read nil r ?a) (cdr ?z))
+    :by (klc-read dst klr-fetch level cdr-cons))
+  (have live (klc-live nil r h pc b o (cdr ?z))
+    :by ((:instance klc-build (r r) (pc pc) (b b) (a ?a) (m nil) (h h) (o o) (v (cdr ?z)))
+         run keep value))
+  (have yes (consp ?z) :by "consp-cons")
+  (show (klc-good nil nil r h pc b o ?z) :by (klc-active yes sp-not-nil live)))
+
+(proof klo-move
+  (assume level (klr-level h) num (acl2-numberp pc))
+  (abbrev ?r (klc-result h (kc-move h i) nil) ?v (klr-read i b)
+          ?g (klc-good nil nil ?r h pc b o (cons t ?v)))
+  (cases
+    (case (equal h i)
+      (assume same (equal h i))
+      (have ok (klc-good nil nil (klc-result h nil nil) h pc b o (cons t (klr-read h b)))
+        :by (klo-existing num))
+      (show ?g :by (kc-move not same ok "equal-same")))
+    (case (not (equal h i))
+      (have dst (equal (klc-s ?r) h) :by klc-s-result)
+      (have end (equal (klc-end ?r pc) (+ 1 pc)) :by (klc-end klc-c-result kc-move not kli-one-end))
+      (have step (equal (klc-run ?r pc b o) (kli-go (+ 1 pc) (klr-write h ?v b)))
+        :by (calc (klc-run ?r pc b o) = (kc-move not klo-single) (kli-step "mov" (list h i) pc b o)
+                  = (kli-step car-cons cdr-cons) (kli-go (+ 1 pc) (klr-write h ?v b))))
+      (show ?g :by (klo-written level dst end step)))))
+
+(lemma klo-absurd
+  (implies (and x (not x)) y)
+  :by (:prop))
+
+(lemma klo-primitive
+  (implies (kli-primitive f)
+           (equal (kli-step f xs pc b o)
+                  (kli-store pc b (car xs) (kli-look f (klr-args (cdr xs) b) o))))
+  (assume ok (kli-primitive f))
+  (abbrev ?g (equal (kli-step f xs pc b o)
+                    (kli-store pc b (car xs) (kli-look f (klr-args (cdr xs) b) o))))
+  (cases
+    (case (equal f "mov")
+      (have bad (not (kli-primitive f))
+        :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+      (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+    (case (not (equal f "mov"))
+    (cases
+      (case (equal f "ret")
+        (have bad (not (kli-primitive f))
+          :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+        (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+      (case (not (equal f "ret"))
+      (cases
+        (case (equal f "brnil")
+          (have bad (not (kli-primitive f))
+            :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+          (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+        (case (not (equal f "brnil"))
+        (cases
+          (case (equal f "jmp")
+            (have bad (not (kli-primitive f))
+              :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+            (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+          (case (not (equal f "jmp"))
+          (cases
+            (case (equal f "call")
+              (have bad (not (kli-primitive f))
+                :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+              (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+            (case (not (equal f "call"))
+            (cases
+              (case (equal f "tail")
+                (have bad (not (kli-primitive f))
+                  :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+                (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+              (case (not (equal f "tail"))
+              (cases
+                (case (equal f "trap")
+                  (have bad (not (kli-primitive f))
+                    :by (calc (not (kli-primitive f)) = kli-primitive (not nil) = (:eval) t))
+                  (show ?g :by ((:instance klo-absurd (x (kli-primitive f)) (y ?g)) ok bad)))
+                (case (not (equal f "trap"))
+                (show ?g :by kli-step))))))))))))))))
+
+(lemma klo-prim-op
+  (implies (and (not (acl2-numberp f)) (klg-op f)) (kli-primitive f))
+  (assume prim (not (acl2-numberp f)) ok (klg-op f))
+  (cases
+    (case f (show (kli-primitive f) :by (ok klg-op prim)))
+    (case (not f)
+      (have bad (not (klg-op f)) :by (calc (not (klg-op f))
+                                        = (klg-op prim) (not nil) = (:eval) t))
+      (show (kli-primitive f) :by (:prop bad ok)))))
+
+(lemma klo-ordinary
+  (implies (klg-op f)
+           (equal (klc-run (klg-call f ss h nil) pc b o)
+                  (kli-store pc b h (kli-look f (klr-args ss b) o))))
+  (assume valid (klg-op f))
+  (abbrev ?r (klg-call f ss h nil) ?a (kli-look f (klr-args ss b) o))
+  (cases
+    (case (acl2-numberp f)
+      (calc (klc-run ?r pc b o)
+            = (klg-call kz-row klo-single) (kli-step "call" (cons h (cons f ss)) pc b o)
+            = (kli-step car-cons cdr-cons) (kli-store pc b h ?a)))
+    (case (not (acl2-numberp f))
+      (have prim (kli-primitive f) :by (klo-prim-op valid))
+      (calc (klc-run ?r pc b o)
+            = (klg-call valid kc-return klo-single) (kli-step f (cons h ss) pc b o)
+            = (klo-primitive prim car-cons cdr-cons) (kli-store pc b h ?a)))))
+
+(lemma klo-short
+  (implies (klg-op f)
+           (equal (klc-end (klg-call f ss h nil) pc) (+ 1 pc)))
+  (assume valid (klg-op f))
+  (abbrev ?g (equal (klc-end (klg-call f ss h nil) pc) (+ 1 pc)))
+  (cases
+    (case (acl2-numberp f) (show ?g :by (klc-end klg-call klc-c-result kli-one-end)))
+    (case (not (acl2-numberp f))
+      (show ?g :by (klc-end klg-call valid kc-return klc-c-result kli-one-end)))))
+
+(lemma klo-dst
+  (implies (klg-op f) (equal (klc-s (klg-call f ss h tail)) h))
+  (assume valid (klg-op f))
+  (abbrev ?g (equal (klc-s (klg-call f ss h tail)) h))
+  (cases
+    (case (acl2-numberp f) (show ?g :by (klg-call klc-s-result)))
+    (case (not (acl2-numberp f)) (show ?g :by (klg-call valid klc-s-result)))))
+
+(lemma klo-ordinary-good
+  (implies (and (klr-level h) (klg-op f))
+           (klc-good nil nil (klg-call f ss h nil) h pc b o (kli-look f (klr-args ss b) o)))
+  (assume level (klr-level h) valid (klg-op f))
+  (abbrev ?r (klg-call f ss h nil) ?v (klr-args ss b) ?k (cons f ?v) ?a (kli-look f ?v o)
+          ?z (ks-find ?k o) ?g (klc-good nil nil ?r h pc b o ?a))
+  (have run (equal (klc-run ?r pc b o) (kli-store pc b h ?a)) :by (klo-ordinary valid))
+  (have end (equal (klc-end ?r pc) (+ 1 pc)) :by (klo-short valid))
+  (have dst (equal (klc-s ?r) h) :by (klo-dst valid))
+  (cases
+    (case (kto-hit ?k o)
+      (have step (equal (klc-run ?r pc b o) (kli-go (+ 1 pc) (klr-write h ?z b)))
+        :by (calc (klc-run ?r pc b o) = run (kli-store pc b h ?a)
+                  = (kli-store kli-look "consp-cons" cdr-cons)
+                  (kli-go (+ 1 pc) (klr-write h ?z b))))
+      (have good (klc-good nil nil ?r h pc b o (cons t ?z)) :by (klo-written level dst end step))
+      (show ?g :by (kli-look good)))
+    (case (not (kto-hit ?k o))
+      (have bad (equal (klc-run ?r pc b o) (kli-halt nil))
+        :by (calc (klc-run ?r pc b o) = run (kli-store pc b h ?a) = (kli-store kli-look) (kli-halt nil)))
+      (show ?g :by (calc ?g = (klc-good kli-look bad "equal-same") t)))))
+
+(lemma klo-after-store
+  (implies (klr-level h)
+           (equal (kli-scan (list (list "ret" h)) (+ 1 pc)
+                            (kli-store pc b h (kli-look f vs o)) o)
+                  (kli-halt (kli-look f vs o))))
+  (assume level (klr-level h))
+  (abbrev ?g (equal (kli-scan (list (list "ret" h)) (+ 1 pc)
+                              (kli-store pc b h (kli-look f vs o)) o)
+                    (kli-halt (kli-look f vs o))))
+  (cases
+    (case (kto-hit (cons f vs) o)
+      (show ?g :by (kli-store kli-look "consp-cons" cdr-cons klo-return klr-fetch level)))
+    (case (not (kto-hit (cons f vs) o))
+      (show ?g :by (kli-store kli-look kli-inactive)))))
+
+(lemma klo-direct
+  (implies (and (klr-level h) (klg-op f) tail)
+           (equal (klc-run (klg-call f ss h tail) pc b o)
+                  (kli-halt (kli-look f (klr-args ss b) o))))
+  (assume level (klr-level h) valid (klg-op f) last tail)
+  (abbrev ?r (klg-call f ss h tail) ?a (kli-look f (klr-args ss b) o))
+  (cases
+    (case (acl2-numberp f)
+      (calc (klc-run ?r pc b o)
+            = (klg-call kz-row last klo-single) (kli-step "tail" (cons f ss) pc b o)
+            = (kli-step car-cons cdr-cons) (kli-halt ?a)))
+    (case (not (acl2-numberp f))
+      (have prim (kli-primitive f) :by (klo-prim-op valid))
+      (abbrev ?c (list (list "ret" h)) ?i (cons f (cons h ss)) ?s (kli-go pc b))
+      (calc (klc-run ?r pc b o)
+            = (klc-run klg-call valid kc-return last klc-c-result)
+            (kli-scan (cons ?i ?c) pc ?s o)
+            = kli-cons (kli-scan ?c (+ 1 pc) (kli-visit ?i pc ?s o) o)
+            = (:open kli-visit kli-go kli-pc kli-bank :then car-cons cdr-cons "equal-same" :repeat)
+            (kli-scan ?c (+ 1 pc) (kli-step f (cons h ss) pc b o) o)
+            = (klo-primitive prim car-cons cdr-cons)
+            (kli-scan ?c (+ 1 pc) (kli-store pc b h ?a) o)
+            = (klo-after-store level) (kli-halt ?a)))))
+
+(lemma klo-numeric
+  (implies (acl2-numberp f) (klg-op f))
+  (assume num (acl2-numberp f))
+  (show (klg-op f) :by (calc (klg-op f) = (klg-op num) t)))
+
+(lemma klo-trap
+  (implies (not (klg-op f))
+           (equal (klc-run (klg-call f ss h tail) pc b o) (kli-halt nil)))
+  (assume bad (not (klg-op f)))
+  (have symbol (not (acl2-numberp f)) :by (:prop klo-numeric bad))
+  (calc (klc-run (klg-call f ss h tail) pc b o)
+        = (klg-call symbol bad) (klc-run (klc-result -1 '(("trap")) nil) pc b o)
+        = (:eval) (klc-run (klc-result -1 (list (list "trap")) nil) pc b o)
+        = klo-single (kli-step "trap" nil pc b o)
+        = kli-step (kli-halt nil)))
+
+(proof klo-call
+  (assume table (klg-table o) level (klr-level h))
+  (abbrev ?r (klg-call f ss h tail) ?v (klr-args ss b) ?k (cons f ?v)
+          ?a (kli-look f ?v o) ?g (klc-good nil tail ?r h pc b o ?a))
+  (cases
+    (case (not (klg-op f))
+      (assume bad (not (klg-op f)))
+      (have trap (equal (klc-run ?r pc b o) (kli-halt nil)) :by (klo-trap bad))
+      (have nilval (equal ?a nil) :by (klg-no-result table bad))
+      (show ?g :by (calc ?g = (klc-good nilval trap "equal-same") t)))
+    (case (klg-op f)
+      (assume valid (klg-op f))
+      (cases
+        (case (not tail)
+          (have eq (equal tail nil) :by ktf-off)
+          (have ok (klc-good nil nil (klg-call f ss h nil) h pc b o ?a)
+            :by (klo-ordinary-good valid level))
+          (show ?g :by (eq ok)))
+        (case tail
+          (have done (equal (klc-run ?r pc b o) (kli-halt ?a))
+            :by (klo-direct level valid))
+          (cases
+            (case (kto-hit ?k o)
+              (have explicit (equal ?a (cons t (ks-find ?k o))) :by kli-look)
+              (have some (consp (cons t (ks-find ?k o))) :by "consp-cons")
+              (have yes (consp ?a) :by (explicit some))
+              (have out (equal (klc-run ?r pc b o) (kli-halt (cons t (cdr ?a))))
+                :by (calc (klc-run ?r pc b o) = done (kli-halt ?a)
+                          = (kli-look cdr-cons) (kli-halt (cons t (cdr ?a)))))
+              (show ?g :by (klc-given yes out)))
+            (case (not (kto-hit ?k o))
+              (have failed (equal (klc-run ?r pc b o) (kli-halt nil))
+                :by (calc (klc-run ?r pc b o) = done (kli-halt ?a) = kli-look (kli-halt nil)))
+              (show ?g :by (calc ?g = (klc-good failed kli-look "equal-same") t)))))))))

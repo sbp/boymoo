@@ -1,0 +1,70 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+
+; Every variable in V is visible in the list L of names in scope.
+(defun KCT-WITHIN (V L)
+  (IF (CONSP V)
+      (IF (KCS-VISIBLE (CAR V) L) (KCT-WITHIN (CDR V) L) (QUOTE NIL))
+    (QUOTE T)))
+
+; The check finds no fault in X. V lists the bound variables and W pairs the
+; definitions with the attachments. The check treats X as a list of terms
+; when M is true and as one term otherwise.
+(defun KCT-SOUND (M X V W)
+  (IF M (NOT (KC-TERMS-FAULT X V W)) (NOT (KC-TERM-FAULT X V W))))
+
+; The scope proof uses four names that resolve to themselves in W. The
+; compiler expands MV-LET with calls to MV-NTH and MV with calls to CONS. It
+; treats IF and RETURN-LAST specially.
+(defun KCT-WORLD (W)
+  (IF (EQUAL (KC-TARGET (QUOTE "COMMON-LISP::IF") (CDR W)) (QUOTE "COMMON-LISP::IF"))
+      (IF (EQUAL (KC-TARGET (QUOTE "ACL2::RETURN-LAST") (CDR W)) (QUOTE "ACL2::RETURN-LAST"))
+          (IF (EQUAL (KC-TARGET (QUOTE "ACL2::MV-NTH") (CDR W)) (QUOTE "ACL2::MV-NTH"))
+              (EQUAL (KC-TARGET (QUOTE "COMMON-LISP::CONS") (CDR W)) (QUOTE "COMMON-LISP::CONS"))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; KCT-PRIMS gives the number of arguments of each primitive.
+; KCT-INSTRUCTIONS gives the definitions the check uses for certain library
+; functions. KCT-OPS maps names to instructions. KCT-ARITY-TABLE,
+; KCT-KNOWN-TABLE and KCT-OP-TABLE relate these tables to the check and the
+; compiler.
+(defun KCT-PRIMS NIL (QUOTE (("ACL2::ACL2-NUMBERP" . 1) ("ACL2::BAD-ATOM<=" . 2) ("ACL2::BINARY-*" . 2) ("ACL2::BINARY-+" . 2) ("ACL2::UNARY--" . 1) ("ACL2::UNARY-/" . 1) ("COMMON-LISP::<" . 2) ("COMMON-LISP::CAR" . 1) ("COMMON-LISP::CDR" . 1) ("COMMON-LISP::CHAR-CODE" . 1) ("COMMON-LISP::CHARACTERP" . 1) ("COMMON-LISP::CODE-CHAR" . 1) ("COMMON-LISP::COMPLEX" . 2) ("ACL2::COMPLEX-RATIONALP" . 1) ("COMMON-LISP::COERCE" . 2) ("COMMON-LISP::CONS" . 2) ("COMMON-LISP::CONSP" . 1) ("COMMON-LISP::DENOMINATOR" . 1) ("COMMON-LISP::EQUAL" . 2) ("COMMON-LISP::IF" . 3) ("COMMON-LISP::IMAGPART" . 1) ("COMMON-LISP::INTEGERP" . 1) ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . 2) ("COMMON-LISP::NUMERATOR" . 1) ("ACL2::PKG-IMPORTS" . 1) ("ACL2::PKG-WITNESS" . 1) ("COMMON-LISP::RATIONALP" . 1) ("COMMON-LISP::REALPART" . 1) ("COMMON-LISP::STRINGP" . 1) ("COMMON-LISP::SYMBOL-NAME" . 1) ("ACL2::SYMBOL-PACKAGE-NAME" . 1) ("COMMON-LISP::SYMBOLP" . 1))))
+
+(defun KCT-INSTRUCTIONS NIL (QUOTE (("ACL2::BINARY-LOGXOR" ("ACL2::I" "ACL2::J") "COMMON-LISP::LOGNOT" ("ACL2::BINARY-LOGEQV" "ACL2::I" "ACL2::J")) ("ACL2::MV-NTH" ("ACL2::N" "ACL2::L") "COMMON-LISP::IF" ("COMMON-LISP::ATOM" "ACL2::L") ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL") ("COMMON-LISP::IF" ("ACL2::ZP" "ACL2::N") ("COMMON-LISP::CAR" "ACL2::L") ("ACL2::MV-NTH" ("ACL2::BINARY-+" ("COMMON-LISP::QUOTE" "-1") "ACL2::N") ("COMMON-LISP::CDR" "ACL2::L")))) ("ACL2::RETURN-LAST" ("ACL2::FN" "ACL2::EAGER-ARG" "ACL2::LAST-ARG") . "ACL2::LAST-ARG") ("ACL2::ZP" ("ACL2::X") "COMMON-LISP::IF" ("COMMON-LISP::INTEGERP" "ACL2::X") ("COMMON-LISP::NOT" ("COMMON-LISP::<" ("COMMON-LISP::QUOTE" "0") "ACL2::X")) ("COMMON-LISP::QUOTE" "COMMON-LISP::T")) ("COMMON-LISP::=" ("ACL2::X" "ACL2::Y") "COMMON-LISP::EQUAL" "ACL2::X" "ACL2::Y") ("COMMON-LISP::ASH" ("ACL2::I" "ACL2::C") "COMMON-LISP::FLOOR" ("ACL2::BINARY-*" ("ACL2::IFIX" "ACL2::I") ("COMMON-LISP::EXPT" ("COMMON-LISP::QUOTE" "2") "ACL2::C")) ("COMMON-LISP::QUOTE" "1")) ("COMMON-LISP::ATOM" ("ACL2::X") "COMMON-LISP::NOT" ("COMMON-LISP::CONSP" "ACL2::X")) ("COMMON-LISP::CHAR" ("ACL2::S" "ACL2::N") "COMMON-LISP::NTH" "ACL2::N" ("COMMON-LISP::COERCE" "ACL2::S" ("COMMON-LISP::QUOTE" "COMMON-LISP::LIST"))) ("COMMON-LISP::ENDP" ("ACL2::X") "COMMON-LISP::ATOM" "ACL2::X") ("COMMON-LISP::EQ" ("ACL2::X" "ACL2::Y") "COMMON-LISP::EQUAL" "ACL2::X" "ACL2::Y") ("COMMON-LISP::EQL" ("ACL2::X" "ACL2::Y") "COMMON-LISP::EQUAL" "ACL2::X" "ACL2::Y") ("COMMON-LISP::LENGTH" ("ACL2::X") "COMMON-LISP::IF" ("COMMON-LISP::STRINGP" "ACL2::X") ("ACL2::LEN" ("COMMON-LISP::COERCE" "ACL2::X" ("COMMON-LISP::QUOTE" "COMMON-LISP::LIST"))) ("ACL2::LEN" "ACL2::X")) ("COMMON-LISP::NOT" ("ACL2::P") "COMMON-LISP::IF" "ACL2::P" ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL") ("COMMON-LISP::QUOTE" "COMMON-LISP::T")) ("COMMON-LISP::NTH" ("ACL2::N" "ACL2::L") "COMMON-LISP::IF" ("COMMON-LISP::ENDP" "ACL2::L") ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL") ("COMMON-LISP::IF" ("ACL2::ZP" "ACL2::N") ("COMMON-LISP::CAR" "ACL2::L") ("COMMON-LISP::NTH" ("ACL2::BINARY-+" ("COMMON-LISP::QUOTE" "-1") "ACL2::N") ("COMMON-LISP::CDR" "ACL2::L")))) ("COMMON-LISP::NULL" ("ACL2::X") "COMMON-LISP::EQ" "ACL2::X" ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL")) ("COMMON-LISP::SUBSEQ" ("ACL2::SEQ" "ACL2::START" "ACL2::END") "COMMON-LISP::IF" ("COMMON-LISP::STRINGP" "ACL2::SEQ") ("COMMON-LISP::COERCE" ("ACL2::SUBSEQ-LIST" ("COMMON-LISP::COERCE" "ACL2::SEQ" ("COMMON-LISP::QUOTE" "COMMON-LISP::LIST")) "ACL2::START" ("COMMON-LISP::IF" "ACL2::END" "ACL2::END" ("COMMON-LISP::LENGTH" "ACL2::SEQ"))) ("COMMON-LISP::QUOTE" "COMMON-LISP::STRING")) ("ACL2::SUBSEQ-LIST" "ACL2::SEQ" "ACL2::START" ("COMMON-LISP::IF" "ACL2::END" "ACL2::END" ("COMMON-LISP::LENGTH" "ACL2::SEQ")))))))
+
+(defun KCT-OPS NIL (QUOTE (("ACL2::ACL2-NUMBERP" . "numberp") ("ACL2::BAD-ATOM<=" . "badatom") ("ACL2::BINARY-*" . "mul") ("ACL2::BINARY-+" . "add") ("ACL2::UNARY--" . "neg") ("ACL2::UNARY-/" . "recip") ("ACL2::COMPLEX-RATIONALP" . "complexp") ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . "intern") ("ACL2::PKG-IMPORTS" . "imports") ("ACL2::PKG-WITNESS" . "witness") ("ACL2::SYMBOL-PACKAGE-NAME" . "symbolpackage") ("ACL2::BINARY-LOGXOR" . "xor") ("ACL2::ZP" . "zp") ("ACL2::MV-NTH" . "nth") ("COMMON-LISP::<" . "lt") ("COMMON-LISP::CAR" . "car") ("COMMON-LISP::CDR" . "cdr") ("COMMON-LISP::CHAR-CODE" . "charcode") ("COMMON-LISP::CHARACTERP" . "characterp") ("COMMON-LISP::CODE-CHAR" . "codechar") ("COMMON-LISP::COMPLEX" . "complex") ("COMMON-LISP::COERCE" . "coerce") ("COMMON-LISP::CONS" . "cons") ("COMMON-LISP::CONSP" . "consp") ("COMMON-LISP::DENOMINATOR" . "denominator") ("COMMON-LISP::EQUAL" . "equal") ("COMMON-LISP::IMAGPART" . "imagpart") ("COMMON-LISP::INTEGERP" . "integerp") ("COMMON-LISP::NUMERATOR" . "numerator") ("COMMON-LISP::RATIONALP" . "rationalp") ("COMMON-LISP::REALPART" . "realpart") ("COMMON-LISP::STRINGP" . "stringp") ("COMMON-LISP::SYMBOL-NAME" . "symbolname") ("COMMON-LISP::SYMBOLP" . "symbolp") ("COMMON-LISP::ASH" . "ash") ("COMMON-LISP::LENGTH" . "length") ("COMMON-LISP::CHAR" . "char") ("COMMON-LISP::SUBSEQ" . "subseq") ("COMMON-LISP::NTH" . "nth") ("COMMON-LISP::EQ" . "equal") ("COMMON-LISP::EQL" . "equal") ("COMMON-LISP::=" . "equal") ("COMMON-LISP::NOT" . "not") ("COMMON-LISP::NULL" . "not") ("COMMON-LISP::ATOM" . "atom") ("COMMON-LISP::ENDP" . "atom"))))
+
+(defthm KCT-ARITY-TABLE
+  (EQUAL (KC-ARITY F DEFS)
+         (IF (ASSOC-EQUAL F (KCT-PRIMS)) (CDR (ASSOC-EQUAL F (KCT-PRIMS)))
+           (IF (KC-KNOWN F DEFS) (LEN (CAR (KC-KNOWN F DEFS))) (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-KNOWN-TABLE
+  (EQUAL (KC-KNOWN F DEFS)
+         (IF (ASSOC-EQUAL F (KCT-INSTRUCTIONS)) (CDR (ASSOC-EQUAL F (KCT-INSTRUCTIONS)))
+           (KC-GET F DEFS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-OP-TABLE
+  (EQUAL (KC-OP F) (CDR (ASSOC-EQUAL F (KCT-OPS))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each step through the variables XS of an MV-LET advances the projection
+; index I and consumes one level of the depth D.
+(defun KCT-STEPS (D XS I)
+  (IF (CONSP D)
+      (IF (CONSP XS) (KCT-STEPS (CDR D) (CDR XS) (BINARY-+ (QUOTE 1) I)) I)
+    D))
+
+
+; Each leaf of X is NIL or a string that the compiler can read as a
+; constant. The dot that introduces the tail of a dotted list is such a
+; string.
+(defun KCF-DATA (X)
+  (IF (CONSP X)
+      (IF (KCF-DATA (CAR X)) (KCF-DATA (CDR X)) (QUOTE NIL))
+    (IF X (IF (STRINGP X) (KCX-ATOM X) (QUOTE NIL)) (QUOTE T))))

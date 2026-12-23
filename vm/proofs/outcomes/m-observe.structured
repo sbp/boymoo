@@ -1,0 +1,47 @@
+(in-package "ACL2")
+
+(lemma kjo-termination
+  (implies (and (consp (kjo-status a d)) (not (consp a))) (consp d))
+  (assume ok (consp (kjo-status a d)) miss (not (consp a)))
+  (cases
+    (case (consp d) (show (consp d) :by (:prop)))
+    (case (not (consp d))
+      (have no (not (consp (kjo-status a d)))
+        :by (calc (not (consp (kjo-status a d))) = (kjo-status miss not) t))
+      (show (consp d) :by (:prop ok no)))))
+
+(lemma kjo-labels
+  (implies (consp d) (consp (khf-labels d)))
+  (assume pair (consp d))
+  (abbrev ?x (cons (khe-select (car d)) (khf-labels (cdr d))))
+  (have eq (equal (khf-labels d) ?x) :by (khf-labels pair))
+  (have cons (consp ?x) :by "consp-cons")
+  (show (consp (khf-labels d)) :by (eq cons)))
+
+(proof kjo-observe
+  (abbrev ?a (kut-eval h x w p v q) ?d (kut-path h x w p v q)
+          ?st (kjo-status ?a ?d) ?m (kc-main s) ?b (cons x nil)
+          ?src (kjo-behavior ?m x v q))
+  (assume ok (kut-given n d s w p q) term (consp ?st))
+  (cases
+    (case (consp ?a)
+      (assume yes (consp ?a))
+      (abbrev ?l (kut-keys h x w p v q) ?run (khm-run ?l 0 ?b ?m v q))
+      (have eq (equal ?run ?a)
+        :by (:prop ok yes (:instance kut-execute (n n) (d d) (s s) (w w) (p p)
+                                                (q q) (h h) (x x) (v v))))
+      (have pair (consp ?run) :by (eq yes))
+      (have result (equal ?src (kjo-status ?run ?d)) :by (kjo-returned pair))
+      (show (equal ?src ?st) :by (calc ?src = result (kjo-status ?run ?d) = eq ?st)))
+    (case (not (consp ?a))
+      (assume miss (not (consp ?a)))
+      (abbrev ?l (kut-done h x w p v q) ?run (khf-explain ?l ?d 0 ?b ?m v q))
+      (have path (consp ?d) :by ((:instance kjo-termination (a ?a)) term miss))
+      (have eq (equal ?run (khf-labels ?d))
+        :by (:prop ok path (:instance kut-refuse (n n) (d d) (s s) (w w) (p p)
+                                                 (q q) (h h) (x x) (v v))))
+      (have keys (consp (khf-labels ?d)) :by (kjo-labels path))
+      (have pair (consp ?run) :by (eq keys))
+      (have none (equal ?src (cons nil nil))
+        :by (:prop pair (:instance kjo-refused (l ?l) (n ?d) (text ?m) (x x) (v v) (q q))))
+      (show (equal ?src ?st) :by (calc ?src = none (cons nil nil) = (kjo-status miss path) ?st)))))

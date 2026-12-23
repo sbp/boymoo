@@ -1,0 +1,111 @@
+(in-package "ACL2")
+
+(lemma kqb-append
+  (implies (consp a)
+           (equal (kz-append a b) (cons (car a) (kz-append (cdr a) b))))
+  (assume ne (consp a))
+  (have safe (not (endp a)) :by (calc (not (endp a)) = (:open endp atom not :then :repeat) t))
+  (show (equal (kz-append a b) (cons (car a) (kz-append (cdr a) b))) :by (kz-append safe)))
+(lemma kqb-empty
+  (implies (not (consp a)) (equal (kz-append a b) b))
+  (assume end (not (consp a)))
+  (show (equal (kz-append a b) b) :by (:open endp atom not :then kz-append :repeat)))
+
+(lemma kqb-rest
+  (implies (kqb-simple (cons a b)) (kqb-simple b))
+  (assume ok (kqb-simple (cons a b)))
+  (cases
+    (case (car a)
+      (have eq (equal (kqb-simple (cons a b)) (kqb-simple b))
+            :by (:open kqb-simple :then "consp-cons" car-cons cdr-cons))
+      (show (kqb-simple b) :by (eq ok)))
+    (case (not (car a))
+      (cases
+        (case (kqb-needs (cadr a))
+          (show (not (kqb-simple (cons a b)))
+            :by (calc (not (kqb-simple (cons a b)))
+                 = (:open kqb-simple not :then "consp-cons" car-cons cdr-cons) t)))
+        (case (not (kqb-needs (cadr a)))
+          (have eq (equal (kqb-simple (cons a b)) (kqb-simple b))
+                :by (:open kqb-simple :then "consp-cons" car-cons cdr-cons))
+          (show (kqb-simple b) :by (eq ok)))))))
+
+(lemma kqb-tail
+  (implies (and (kqb-simple (kz-append a b)) (consp a))
+           (kqb-simple (kz-append (cdr a) b)))
+  (assume ok (kqb-simple (kz-append a b)) ne (consp a))
+  (have pair (kqb-simple (cons (car a) (kz-append (cdr a) b))) :by (ok kqb-append))
+  (show (kqb-simple (kz-append (cdr a) b)) :by ((:instance kqb-rest (a (car a))) pair)))
+
+(proof kqb-left
+  (induct (len a)
+    (case (not (consp a))
+      (show (kqb-simple a) :by (calc (kqb-simple a) = kqb-simple t)))
+    (case (consp a)
+      (assume ih (implies (kqb-simple (kz-append (cdr a) b)) (kqb-simple (cdr a)))
+              ok (kqb-simple (kz-append a b)) ne (consp a))
+      (have rest (kqb-simple (kz-append (cdr a) b)) :by (kqb-tail ok ne))
+      (have tail (kqb-simple (cdr a)) :by (ih rest))
+      (cases
+        (case (caar a)
+          (show (kqb-simple a) :by (tail kqb-simple)))
+        (case (not (caar a))
+          (cases
+            (case (kqb-needs (cadar a))
+              (show (not (kqb-simple (kz-append a b))) :by (calc (not (kqb-simple (kz-append a b)))
+                    = (:open kqb-simple not :then kqb-append "consp-cons" car-cons cdr-cons :repeat) t)))
+            (case (not (kqb-needs (cadar a)))
+              (show (kqb-simple a) :by (tail kqb-simple)))))))))
+
+(proof kqb-right
+  (induct (len a)
+    (case (not (consp a))
+      (assume ok (kqb-simple (kz-append a b)))
+      (show (kqb-simple b) :by (ok kqb-empty)))
+    (case (consp a)
+      (assume ih (implies (kqb-simple (kz-append (cdr a) b)) (kqb-simple b))
+              ok (kqb-simple (kz-append a b)) ne (consp a))
+      (have rest (kqb-simple (kz-append (cdr a) b)) :by (kqb-tail ok ne))
+      (show (kqb-simple b) :by (ih rest)))))
+
+(lemma kqb-lookup
+  (implies (kqb-free (kfa-input r))
+           (kqb-simple (kfa-terms nil (car (ks-find f r)))))
+  (induct (len r)
+    (case (not (consp r))
+      (show (kqb-simple (kfa-terms nil (car (ks-find f r))))
+        :by (calc (kqb-simple (kfa-terms nil (car (ks-find f r))))
+             = (:open kqb-simple kfa-terms ks-find :then :repeat) t)))
+    (case (consp r)
+      (assume ih (implies (kqb-free (kfa-input (cdr r)))
+                          (kqb-simple (kfa-terms nil (car (ks-find f (cdr r))))))
+              ok (kqb-free (kfa-input r)) ne (consp r))
+      (abbrev ?head (kfa-source (cdar r)) ?tail (kfa-input (cdr r)))
+      (have vec (kqb-free (cons ?head ?tail)) :by (ok kfa-input))
+      (have pair (consp (cons ?head ?tail)) :by "consp-cons")
+      (have first (kqb-simple (cdar (cons ?head ?tail))) :by (vec kqb-free pair))
+      (have next (kqb-free (cdr (cons ?head ?tail))) :by (vec kqb-free pair))
+      (cases
+        (case (equal f (caar r))
+          (have head (kqb-simple (kfa-terms nil (car (cdar r))))
+                :by (first car-cons cdr-cons kfa-source))
+          (show (kqb-simple (kfa-terms nil (car (ks-find f r)))) :by (head ks-find)))
+        (case (not (equal f (caar r)))
+          (have tail (kqb-free ?tail) :by (next cdr-cons))
+          (have later (kqb-simple (kfa-terms nil (car (ks-find f (cdr r))))) :by (ih tail))
+          (show (kqb-simple (kfa-terms nil (car (ks-find f r)))) :by (later ks-find)))))))
+
+(lemma kqb-term
+  (equal (kqb-task (kue-term x e)) (kqb-simple (kfa-terms nil x)))
+  :by (:open kqb-task kue-term kue-x kue-ask :then car-cons cdr-cons :repeat))
+(lemma kqb-list
+  (equal (kqb-task (kue-list x e)) (kqb-simple (kfa-terms t x)))
+  :by (:open kqb-task kue-list kue-x kue-ask :then car-cons cdr-cons :repeat))
+(lemma kqb-call
+  (equal (kqb-task (kue-call f b)) (kqb-local f))
+  :by (:open kqb-task kue-call kue-x kue-ask :then car-cons cdr-cons :repeat))
+
+(proof kqb-enter
+  (assume ok (kqb-free (kfa-input r)))
+  (have head (kqb-simple (kfa-terms nil (car (ks-find (kue-x s) r)))) :by (kqb-lookup ok))
+  (show (kqb-task (krx-enter s r)) :by (head krx-enter kqb-term)))

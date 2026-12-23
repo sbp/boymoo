@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+; Every call in the module has the right number of arguments, and the entry
+; takes one.
+(defthm KC-ARITIES
+  (IMPLIES (NOT (KC-FAULT S)) (KUM-ARITIES (KC-COMPILE S)))
+  KEYWORD::RULE-CLASSES NIL)

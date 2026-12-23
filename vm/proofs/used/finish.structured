@@ -1,0 +1,456 @@
+(in-package "ACL2")
+
+(termination kbt-reached :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kbt-reached-none
+  (implies (not (consp xs)) (kbt-reached xs w j))
+  (assume flat (not (consp xs)))
+  (show (kbt-reached xs w j) :by (calc (kbt-reached xs w j) = (:open kbt-reached :then flat) t)))
+
+(lemma kbt-reached-rest
+  (implies (and (consp xs) (kbt-reached xs w j)) (kbt-reached (cdr xs) w j))
+  (assume full (consp xs) all (kbt-reached xs w j))
+  (abbrev ?t (if (equal (car xs) j) t (if (not (kc-op (car xs))) (kc-get (car xs) (car w)) nil)))
+  (have parts (if ?t (kbt-reached (cdr xs) w j) nil) :by (all kbt-reached full))
+  (show (kbt-reached (cdr xs) w j) :by parts))
+
+(lemma kbt-reached-first
+  (implies (and (consp xs) (kbt-reached xs w j))
+           (if (equal (car xs) j) t (if (not (kc-op (car xs))) (kc-get (car xs) (car w)) nil)))
+  (assume full (consp xs) all (kbt-reached xs w j))
+  (abbrev ?t (if (equal (car xs) j) t (if (not (kc-op (car xs))) (kc-get (car xs) (car w)) nil)))
+  (have parts (if ?t (kbt-reached (cdr xs) w j) nil) :by (all kbt-reached full))
+  (show ?t :by parts))
+
+(lemma kbt-reached-make
+  (implies (and (if (equal x j) t (if (not (kc-op x)) (kc-get x (car w)) nil)) (kbt-reached xs w j))
+           (kbt-reached (cons x xs) w j))
+  (assume one (if (equal x j) t (if (not (kc-op x)) (kc-get x (car w)) nil)) rest (kbt-reached xs w j))
+  (have pair (consp (cons x xs)) :by "consp-cons")
+  (cases
+    (case (equal x j)
+      (assume hit (equal x j))
+      (have eq (equal (kbt-reached (cons x xs) w j) (kbt-reached xs w j)) :by (:open kbt-reached :then pair car-cons cdr-cons hit))
+      (show (kbt-reached (cons x xs) w j) :by (rest eq)))
+    (case (not (equal x j))
+      (assume miss (not (equal x j)))
+      (have both (if (not (kc-op x)) (kc-get x (car w)) nil) :by (:prop one miss))
+      (have a (not (kc-op x)) :by both)
+      (have b (kc-get x (car w)) :by both)
+      (have eq (equal (kbt-reached (cons x xs) w j) (kbt-reached xs w j)) :by (:open kbt-reached :then pair car-cons cdr-cons miss a b))
+      (show (kbt-reached (cons x xs) w j) :by (rest eq)))))
+
+(lemma kbt-reached-move
+  (implies (and (consp xs) (and (kbt-reached xs w j) (kbt-reached p w j))) (kbt-reached (cons (car xs) p) w j))
+  (assume full (consp xs) all (kbt-reached xs w j) before (kbt-reached p w j))
+  (have one (if (equal (car xs) j) t (if (not (kc-op (car xs))) (kc-get (car xs) (car w)) nil)) :by (kbt-reached-first full all))
+  (show (kbt-reached (cons (car xs) p) w j) :by ((:instance kbt-reached-make (x (car xs)) (xs p)) one before)))
+
+(lemma kbt-listed-reached
+  (implies (kbt-listed xs w) (kbt-reached xs w j))
+  (induct (len xs)
+    (case (not (consp xs)) (show (kbt-reached xs w j) :by kbt-reached-none))
+    (case (consp xs)
+      (assume ih (implies (kbt-listed (cdr xs) w) (kbt-reached (cdr xs) w j)))
+      (assume all (kbt-listed xs w))
+      (assume full (consp xs))
+      (abbrev ?d (if (not (kc-op (car xs))) (kc-get (car xs) (car w)) nil))
+      (have parts (if ?d (kbt-listed (cdr xs) w) nil) :by (all kbt-listed full))
+      (have d ?d :by parts)
+      (have rest (kbt-listed (cdr xs) w) :by parts)
+      (have tail (kbt-reached (cdr xs) w j) :by (ih rest))
+      (cases
+        (case (equal (car xs) j)
+          (assume hit (equal (car xs) j))
+          (have eq (equal (kbt-reached xs w j) (kbt-reached (cdr xs) w j)) :by (:open kbt-reached :then full hit))
+          (show (kbt-reached xs w j) :by (tail eq)))
+        (case (not (equal (car xs) j))
+          (assume miss (not (equal (car xs) j)))
+          (have eq (equal (kbt-reached xs w j) (kbt-reached (cdr xs) w j)) :by (:open kbt-reached :then full miss d))
+          (show (kbt-reached xs w j) :by (tail eq)))))))
+
+(lemma kbt-reached-rev
+  (implies (and (kbt-reached xs w j) (kbt-reached ys w j)) (kbt-reached (kxs-rev xs ys) w j))
+  (induct (kxs-rev xs ys) :measure (acl2-count xs) :by ("built-in-clause-7")
+    (case (endp xs)
+      (assume h (and (kbt-reached xs w j) (kbt-reached ys w j)))
+      (have b (kbt-reached ys w j) :by h)
+      (have eq (equal (kxs-rev xs ys) ys) :by kxs-rev)
+      (show (kbt-reached (kxs-rev xs ys) w j) :by (b eq)))
+    (case (not (endp xs))
+      (assume ih (implies (and (kbt-reached (cdr xs) w j) (kbt-reached (cons (car xs) ys) w j))
+                          (kbt-reached (kxs-rev (cdr xs) (cons (car xs) ys)) w j)))
+      (assume h (and (kbt-reached xs w j) (kbt-reached ys w j)))
+      (assume e (not (endp xs)))
+      (have full (consp xs) :by (kbt-list-some e))
+      (have a (kbt-reached xs w j) :by h)
+      (have b (kbt-reached ys w j) :by h)
+      (have rest (kbt-reached (cdr xs) w j) :by (kbt-reached-rest full a))
+      (have more (kbt-reached (cons (car xs) ys) w j) :by (kbt-reached-move full a b))
+      (have done (kbt-reached (kxs-rev (cdr xs) (cons (car xs) ys)) w j) :by (ih rest more))
+      (have eq (equal (kxs-rev xs ys) (kxs-rev (cdr xs) (cons (car xs) ys))) :by (:open kxs-rev :then e))
+      (show (kbt-reached (kxs-rev xs ys) w j) :by (done eq)))))
+
+(lemma kbt-list-some
+  (implies (not (endp x)) (consp x))
+  (assume e (not (endp x)))
+  (cases
+    (case (consp x) (show (consp x) :by (:prop)))
+    (case (not (consp x))
+      (have bad (endp x) :by kbt-end)
+      (show (consp x) :by (:prop e bad)))))
+
+(lemma kbt-text-flat
+  (implies (stringp x) (not (consp x)))
+  (assume text (stringp x))
+  (assume pair (consp x))
+  (have bad (not (stringp x)) :by ("consp-not-stringp" pair))
+  (show nil :by (:prop text bad)))
+
+(lemma kbt-reached-reverse
+  (implies (kbt-listed xs w) (kbt-reached (kxs-reverse xs) w j))
+  (assume all (kbt-listed xs w))
+  (cases
+    (case (stringp xs)
+      (assume text (stringp xs))
+      (abbrev ?t (coerce (kxs-rev (coerce xs 'list) nil) 'string))
+      (have eq (equal (kxs-reverse xs) ?t) :by (:open kxs-reverse :then text))
+      (have other (not (equal 'string 'list)) :by (calc (not (equal 'string 'list)) = (:eval) t))
+      (have made (stringp ?t) :by ("stringp-coerce" other))
+      (have flat (not (consp ?t)) :by (kbt-text-flat made))
+      (have done (kbt-reached ?t w j) :by (kbt-reached-none flat))
+      (show (kbt-reached (kxs-reverse xs) w j) :by (done eq)))
+    (case (not (stringp xs))
+      (assume other (not (stringp xs)))
+      (have eq (equal (kxs-reverse xs) (kxs-rev xs nil)) :by (:open kxs-reverse :then other))
+      (have a (kbt-reached xs w j) :by (kbt-listed-reached all))
+      (have n (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+      (have b (kbt-reached nil w j) :by (kbt-reached-none n))
+      (have done (kbt-reached (kxs-rev xs nil) w j) :by (kbt-reached-rev a b))
+      (show (kbt-reached (kxs-reverse xs) w j) :by (done eq)))))
+
+; A scheduler step preserves the restrictions on names in KBT-SOUND.
+
+(define kbt-pass (z w j) (if (kbt-sound z w j) t nil))
+
+(lemma kbt-sound-call
+  (equal (kbt-sound (ksg-call xs c w ps needed acc p) w j)
+         (if (kbt-reached xs w j) (if (kbt-listed (kbt-pending c) w) (kbt-reached p w j) nil) nil))
+  (have same (equal (equal w w) t) :by "equal-same")
+  (show (equal (kbt-sound (ksg-call xs c w ps needed acc p) w j)
+               (if (kbt-reached xs w j) (if (kbt-listed (kbt-pending c) w) (kbt-reached p w j) nil) nil))
+    :by (:open kbt-sound ksg-call :then car-cons cdr-cons "consp-cons" same)))
+
+(lemma kbt-sound-image
+  (equal (kbt-sound (ksg-image pool packages count acc u p) w j) (kbt-reached p w j))
+  (have n (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (show (equal (kbt-sound (ksg-image pool packages count acc u p) w j) (kbt-reached p w j))
+    :by (:open kbt-sound ksg-image :then car-cons cdr-cons n)))
+
+(lemma kbt-sound-body
+  (implies (and (consp xs) (and (kbt-reached xs w j) (and (kbt-listed (kbt-pending c) w) (kbt-reached p w j))))
+           (equal (kbt-pass (ksg-call (cdr xs) (mv-nth 2 (ksc-run depth nil x e h t w c 0))
+                                      w ps used out (cons (car xs) p)) w j) t))
+  (assume full (consp xs) all (kbt-reached xs w j) queue (kbt-listed (kbt-pending c) w) before (kbt-reached p w j))
+  (abbrev ?v (mv-nth 2 (ksc-run depth nil x e h t w c 0)) ?s (ksg-call (cdr xs) ?v w ps used out (cons (car xs) p)))
+  (have a (kbt-reached (cdr xs) w j) :by (kbt-reached-rest full all))
+  (have b (kbt-listed (kbt-pending ?v) w) :by (kbt-context queue))
+  (have c1 (kbt-reached (cons (car xs) p) w j) :by (kbt-reached-move full all before))
+  (have two (if (kbt-listed (kbt-pending ?v) w) (kbt-reached (cons (car xs) p) w j) nil) :by (sp-and-i b c1))
+  (have three (if (kbt-reached (cdr xs) w j) (if (kbt-listed (kbt-pending ?v) w) (kbt-reached (cons (car xs) p) w j) nil) nil) :by (sp-and-i a two))
+  (have good (kbt-sound ?s w j) :by (three kbt-sound-call))
+  (show (equal (kbt-pass ?s w j) t) :by (kbt-pass good)))
+
+(lemma kbt-listed-same
+  (implies (and (equal a b) (kbt-listed b w)) (kbt-listed a w))
+  (assume same (equal a b) ok (kbt-listed b w))
+  (show (kbt-listed a w) :by (ok same)))
+
+(lemma kbt-cell-same
+  (implies (equal a (cons x y)) (consp a))
+  (assume same (equal a (cons x y)))
+  (have cell (consp (cons x y)) :by "consp-cons")
+  (show (consp a) :by (cell same)))
+
+(lemma kbt-sound-reload
+  (implies (and (kbt-listed (kbt-pending c) w) (kbt-reached p w j))
+           (equal (kbt-pass (ksg-call (kxs-reverse (caddr (cdr c)))
+                                      (cons a (cons b (cons d nil))) w ps needed acc p) w j) t))
+  (assume queue (kbt-listed (kbt-pending c) w) before (kbt-reached p w j))
+  (abbrev ?x (kxs-reverse (caddr (cdr c))) ?v (cons a (cons b (cons d nil))) ?s (ksg-call ?x ?v w ps needed acc p))
+  (have q1 (kbt-listed (caddr (cdr c)) w) :by (queue kbt-pending))
+  (have r (kbt-reached ?x w j) :by (kbt-reached-reverse q1))
+  (have e (equal (kbt-pending ?v) nil) :by (kbt-pending car-cons cdr-cons))
+  (have n (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (have l0 (kbt-listed nil w) :by (calc (kbt-listed nil w) = (:open kbt-listed :then n) t))
+  (have l (kbt-listed (kbt-pending ?v) w) :by ((:instance kbt-listed-same (a (kbt-pending ?v)) (b nil)) e l0))
+  (have two (if (kbt-listed (kbt-pending ?v) w) (kbt-reached p w j) nil) :by (sp-and-i l before))
+  (have three (if (kbt-reached ?x w j) (if (kbt-listed (kbt-pending ?v) w) (kbt-reached p w j) nil) nil) :by (sp-and-i r two))
+  (have good (kbt-sound ?s w j) :by (three kbt-sound-call))
+  (show (equal (kbt-pass ?s w j) t) :by (kbt-pass good)))
+
+(lemma kbt-sound-end
+  (implies (kbt-reached p w j) (equal (kbt-pass (ksg-image pool packages count acc u p) w j) t))
+  (assume before (kbt-reached p w j))
+  (have good (kbt-sound (ksg-image pool packages count acc u p) w j) :by (before kbt-sound-image))
+  (show (equal (kbt-pass (ksg-image pool packages count acc u p) w j) t) :by (kbt-pass good)))
+
+(lemma kbt-sound-skip
+  (implies (equal (kbt-pass z w j) t) (equal (kbt-pass (if refusal nil z) w j) t))
+  (assume ok (equal (kbt-pass z w j) t))
+  (abbrev ?g (equal (kbt-pass (if refusal nil z) w j) t))
+  (cases
+    (case refusal
+      (assume yes refusal)
+      (have n (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+      (have r (kbt-reached nil w j) :by (kbt-reached-none n))
+      (have c1 (equal (car (cdr (cdr nil))) nil) :by (calc (car (cdr (cdr nil))) = (:eval) nil))
+      (have c2 (not (consp (car nil))) :by (calc (not (consp (car nil))) = (:eval) t))
+      (have r1 (kbt-reached (car (cdr (cdr nil))) w j) :by (r c1))
+      (have eq (equal (kbt-sound nil w j) (kbt-reached (car (cdr (cdr nil))) w j)) :by (:open kbt-sound :then c2))
+      (have good (kbt-sound nil w j) :by (r1 eq))
+      (have base (equal (kbt-pass nil w j) t) :by (kbt-pass good))
+      (show ?g :by (base yes)))
+    (case (not refusal) (assume no (not refusal)) (show ?g :by (ok no)))))
+
+(lemma kbt-passed
+  (implies (equal (kbt-pass z w j) t) (kbt-sound z w j))
+  (assume ok (equal (kbt-pass z w j) t))
+  (cases
+    (case (kbt-sound z w j) (show (kbt-sound z w j) :by (:prop)))
+    (case (not (kbt-sound z w j))
+      (have no (not (equal (kbt-pass z w j) t)) :by (calc (not (equal (kbt-pass z w j) t)) = (kbt-pass not) t))
+      (show (kbt-sound z w j) :by (:prop ok no)))))
+
+(proof kbt-sound-step
+  (assume all (kbt-reached xs w j) queue (kbt-listed (kbt-pending c) w) before (kbt-reached p w j))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p) ?g (equal (kbt-pass ?s w j) t))
+  (cases
+    (case (consp xs)
+      (assume full (consp xs))
+      (have done ?g :by (:open ksg-step :then kbt-sound-skip kbt-sound-body full all queue before))
+      (show (kbt-sound ?s w j) :by (done kbt-passed)))
+    (case (not (consp xs))
+      (assume none (not (consp xs)))
+      (cases
+        (case (caddr (cdr c))
+          (assume more (caddr (cdr c)))
+          (have done ?g :by (:open ksg-step :then kbt-sound-reload none more queue before))
+          (show (kbt-sound ?s w j) :by (done kbt-passed)))
+        (case (not (caddr (cdr c)))
+          (assume over (not (caddr (cdr c))))
+          (have done ?g :by (:open ksg-step :then kbt-sound-end none over before))
+          (show (kbt-sound ?s w j) :by (done kbt-passed)))))))
+
+; Once the accumulator holds code, the scheduler cannot refuse the entry.
+
+(define kbt-live (z) (if (kbt-alive z) t nil))
+
+(lemma kbt-live-call
+  (implies acc (equal (kbt-live (ksg-call xs c w ps needed acc p)) t))
+  (assume some acc)
+  (abbrev ?z (ksg-call xs c w ps needed acc p))
+  (have first (equal (car ?z) (cons xs c)) :by (ksg-call car-cons))
+  (have cell (consp (cons xs c)) :by "consp-cons")
+  (have pair (consp (car ?z)) :by (cell first))
+  (have fifth (equal (cdr (cdr (cdr (cdr (cdr ?z))))) acc) :by (ksg-call cdr-cons))
+  (have last (cdr (cdr (cdr (cdr (cdr ?z))))) :by (some fifth))
+  (have good (equal (kbt-alive ?z) t) :by (:open kbt-alive :then pair last))
+  (show (equal (kbt-live ?z) t) :by (kbt-live good)))
+
+(lemma kbt-live-image
+  (equal (kbt-live (ksg-image pool packages count acc u p)) t)
+  (abbrev ?z (ksg-image pool packages count acc u p))
+  (have first (equal (car ?z) nil) :by (ksg-image car-cons))
+  (have flat (not (consp (car ?z))) :by (calc (not (consp (car ?z))) = first (not (consp nil)) = (:eval) t))
+  (abbrev ?y (cons nil (cons u (cons p (cons count (cons pool (cons packages acc)))))))
+  (have whole (equal ?z ?y) :by ksg-image)
+  (have cell (consp ?y) :by "consp-cons")
+  (have full (consp ?z) :by (cell whole))
+  (have eq (equal (kbt-alive ?z) (consp ?z)) :by (:open kbt-alive :then flat))
+  (have good (kbt-alive ?z) :by (full eq))
+  (show (equal (kbt-live ?z) t) :by (kbt-live good)))
+
+(lemma kbt-rev-some
+  (implies (consp ys) (consp (kxs-rev xs ys)))
+  (induct (kxs-rev xs ys) :measure (acl2-count xs) :by ("built-in-clause-7")
+    (case (endp xs)
+      (assume full (consp ys))
+      (show (consp (kxs-rev xs ys)) :by (full kxs-rev)))
+    (case (not (endp xs))
+      (assume ih (implies (consp (cons (car xs) ys)) (consp (kxs-rev (cdr xs) (cons (car xs) ys)))))
+      (assume full (consp ys))
+      (have pair (consp (cons (car xs) ys)) :by "consp-cons")
+      (have low (consp (kxs-rev (cdr xs) (cons (car xs) ys))) :by (ih pair))
+      (show (consp (kxs-rev xs ys)) :by (low kxs-rev)))))
+
+(lemma kbt-live-body
+  (equal (kbt-live (ksg-call xs c w ps needed (kxs-rev code (cons h acc)) p)) t)
+  (have pair (consp (cons h acc)) :by "consp-cons")
+  (have more (consp (kxs-rev code (cons h acc))) :by (kbt-rev-some pair))
+  (have some (kxs-rev code (cons h acc)) :by (kbt-pair-true more))
+  (show (equal (kbt-live (ksg-call xs c w ps needed (kxs-rev code (cons h acc)) p)) t) :by (kbt-live-call some)))
+
+(lemma kbt-lived
+  (implies (equal (kbt-live z) t) (kbt-alive z))
+  (assume ok (equal (kbt-live z) t))
+  (cases
+    (case (kbt-alive z) (show (kbt-alive z) :by (:prop)))
+    (case (not (kbt-alive z))
+      (have no (not (equal (kbt-live z) t)) :by (calc (not (equal (kbt-live z) t)) = (kbt-live not) t))
+      (show (kbt-alive z) :by (:prop ok no)))))
+
+; When the compiler uses a definition from the world, its formal
+; parameters determine the arity seen by the scheduler.
+(lemma kbt-one-defined
+  (implies (and (if (not (kc-op name)) (kc-get name (car w)) nil) (equal (kfi-arity name w) 1))
+           (equal (len (car (kc-get name (car w)))) 1))
+  (assume defined (if (not (kc-op name)) (kc-get name (car w)) nil) one (equal (kfi-arity name w) 1))
+  (have def (equal (kfi-def name w) (kc-get name (car w))) :by (:open kfi-def :then defined))
+  (calc (len (car (kc-get name (car w)))) = def (len (car (kfi-def name w))) = kfi-arity (kfi-arity name w) = one 1))
+
+(lemma kbt-ne-one
+  (implies (equal n 1) (equal (ksg-ne n 1) nil))
+  (assume one (equal n 1))
+  (calc (ksg-ne n 1) = one (ksg-ne 1 1) = (:eval) nil))
+
+(proof kbt-alive-step
+  (assume ok (if acc t (if (consp xs) (equal (kfi-arity (car xs) w) 1) nil)))
+  (abbrev ?s (ksg-step xs c w ps needed acc depth p) ?g (equal (kbt-live ?s) t) ?n (car xs)
+          ?d (if (not (kc-op ?n)) (kc-get ?n (car w)) nil))
+  (cases
+    (case (consp xs)
+      (assume full (consp xs))
+      (cases
+        (case acc
+          (assume some acc)
+          (have done ?g :by (:open ksg-step :then kbt-live-body full some not))
+          (show (kbt-alive ?s) :by (done kbt-lived)))
+        (case (not acc)
+          (assume none (not acc))
+          (have one (equal (kfi-arity ?n w) 1) :by (:prop ok none full))
+          (cases
+            (case ?d
+              (assume d ?d)
+              (have size (equal (len (car (kc-get ?n (car w)))) 1) :by (kbt-one-defined d one))
+              (have ne (equal (ksg-ne (len (car (kc-get ?n (car w)))) 1) nil) :by (kbt-ne-one size))
+              (have done ?g :by (:open ksg-step :then kbt-live-body full none d ne))
+              (show (kbt-alive ?s) :by (done kbt-lived)))
+            (case (not ?d)
+              (assume d (not ?d))
+              (have ne (equal (ksg-ne (len '("input")) 1) nil) :by (calc (ksg-ne (len '("input")) 1) = (:eval) nil))
+              (have done ?g :by (:open ksg-step :then kbt-live-body full none d ne car-cons))
+              (show (kbt-alive ?s) :by (done kbt-lived)))))))
+    (case (not (consp xs))
+      (assume flat (not (consp xs)))
+      (have some acc :by (:prop ok flat))
+      (cases
+        (case (caddr (cdr c))
+          (assume more (caddr (cdr c)))
+          (have done ?g :by (:open ksg-step :then kbt-live-call flat more some))
+          (show (kbt-alive ?s) :by (done kbt-lived)))
+        (case (not (caddr (cdr c)))
+          (assume over (not (caddr (cdr c))))
+          (have done ?g :by (:open ksg-step :then kbt-live-image flat over))
+          (show (kbt-alive ?s) :by (done kbt-lived)))))))
+
+; Induction on the step counter carries KBT-SOUND and KBT-ALIVE
+; through the run.
+
+(lemma kbt-sound-advance
+  (implies (kbt-sound s w j) (kbt-sound (ksg-advance s depth) w j))
+  (assume ok (kbt-sound s w j))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (abbrev ?x (car (car s)) ?c (cdr (car s)) ?p (car (cdr s)) ?v (car (cdr (cdr s)))
+              ?t (if (equal ?v w) (if (kbt-reached ?x w j) (if (kbt-listed (kbt-pending ?c) w) (kbt-reached ?p w j) nil) nil) nil))
+      (have parts ?t :by (ok kbt-sound active))
+      (have world (equal ?v w) :by parts)
+      (have a (kbt-reached ?x w j) :by parts)
+      (have b (kbt-listed (kbt-pending ?c) w) :by parts)
+      (have d (kbt-reached ?p w j) :by parts)
+      (abbrev ?step (ksg-step ?x ?c w (cadddr s) (car (cddddr s)) (cdr (cddddr s)) depth ?p)
+              ?real (ksg-step ?x ?c ?v (cadddr s) (car (cddddr s)) (cdr (cddddr s)) depth ?p))
+      (have next (kbt-sound ?step w j) :by (kbt-sound-step a b d))
+      (have eq (equal (ksg-advance s depth) ?step)
+        :by (calc (ksg-advance s depth) = (:open ksg-advance :then active) ?real = (:rewrite world) ?step))
+      (show (kbt-sound (ksg-advance s depth) w j) :by (next eq)))
+    (case (not (consp (car s)))
+      (assume idle (not (consp (car s))))
+      (have eq (equal (ksg-advance s depth) s) :by (:open ksg-advance :then idle))
+      (show (kbt-sound (ksg-advance s depth) w j) :by (ok eq)))))
+
+(lemma kbt-alive-advance
+  (implies (kbt-alive s) (kbt-alive (ksg-advance s depth)))
+  (assume ok (kbt-alive s))
+  (cases
+    (case (consp (car s))
+      (assume active (consp (car s)))
+      (abbrev ?x (car (car s)) ?c (cdr (car s)) ?p (car (cdr s)) ?v (car (cdr (cdr s))) ?acc (cdr (cddddr s))
+              ?t (if ?acc t (if (consp ?x) (equal (kfi-arity (car ?x) ?v) 1) nil))
+              ?step (ksg-step ?x ?c ?v (cadddr s) (car (cddddr s)) ?acc depth ?p))
+      (have same (equal (kbt-alive s) ?t) :by (:open kbt-alive :then active))
+      (have parts ?t :by (ok same))
+      (have next (kbt-alive ?step) :by ((:instance kbt-alive-step (xs ?x) (c ?c) (w ?v) (ps (cadddr s)) (needed (car (cddddr s))) (acc ?acc) (p ?p)) parts))
+      (have eq (equal (ksg-advance s depth) ?step) :by (:open ksg-advance :then active))
+      (show (kbt-alive (ksg-advance s depth)) :by (next eq)))
+    (case (not (consp (car s)))
+      (assume idle (not (consp (car s))))
+      (have eq (equal (ksg-advance s depth) s) :by (:open ksg-advance :then idle))
+      (show (kbt-alive (ksg-advance s depth)) :by (ok eq)))))
+
+(proof kbt-run
+  (induct (ksg-run n z d) :measure (acl2-count n) :by ("built-in-clause-3")
+    (case (not (consp n))
+      (assume h (and (kbt-alive z) (kbt-sound z w j)))
+      (assume over (not (consp n)))
+      (have a (kbt-alive z) :by h)
+      (have b (kbt-sound z w j) :by h)
+      (have eq (equal (ksg-run n z d) z) :by (:open ksg-run :then over))
+      (have a1 (kbt-alive (ksg-run n z d)) :by (a eq))
+      (have b1 (kbt-sound (ksg-run n z d) w j) :by (b eq))
+      (show (and (kbt-alive (ksg-run n z d)) (kbt-sound (ksg-run n z d) w j)) :by (sp-and-i a1 b1)))
+    (case (consp n)
+      (assume ih (implies (and (kbt-alive (ksg-advance z d)) (kbt-sound (ksg-advance z d) w j))
+                          (and (kbt-alive (ksg-run (cdr n) (ksg-advance z d) d)) (kbt-sound (ksg-run (cdr n) (ksg-advance z d) d) w j))))
+      (assume h (and (kbt-alive z) (kbt-sound z w j)))
+      (assume more (consp n))
+      (have a (kbt-alive z) :by h)
+      (have b (kbt-sound z w j) :by h)
+      (have a1 (kbt-alive (ksg-advance z d)) :by (kbt-alive-advance a))
+      (have b1 (kbt-sound (ksg-advance z d) w j) :by (kbt-sound-advance b))
+      (have both (and (kbt-alive (ksg-run (cdr n) (ksg-advance z d) d)) (kbt-sound (ksg-run (cdr n) (ksg-advance z d) d) w j)) :by (ih a1 b1))
+      (have eq (equal (ksg-run n z d) (ksg-run (cdr n) (ksg-advance z d) d)) :by (:open ksg-run :then more))
+      (show (and (kbt-alive (ksg-run n z d)) (kbt-sound (ksg-run n z d) w j)) :by (both eq)))))
+
+(proof kbt-start
+  (assume one (equal (kfi-arity j w) 1))
+  (abbrev ?c (cons '(2 nil ("t" "nil")) (cons 1 (cons (kc-put j 0 nil) (cons nil nil)))) ?z (ksg-start j w ps)
+          ?x (cons j nil))
+  (have eq (equal ?z (ksg-call ?x ?c w ps nil nil nil)) :by ksg-start)
+  (have first (equal (car ?z) (cons ?x ?c)) :by (ksg-start ksg-call car-cons))
+  (have active (consp (car ?z)) :by ((:instance kbt-cell-same (a (car ?z)) (x ?x) (y ?c)) first))
+  (have batch (equal (car (car ?z)) ?x) :by (ksg-start ksg-call car-cons))
+  (have world (equal (car (cdr (cdr ?z))) w) :by (ksg-start ksg-call car-cons cdr-cons))
+  (have fifth (equal (cdr (cdr (cdr (cdr (cdr ?z))))) nil) :by (ksg-start ksg-call cdr-cons))
+  (have none (not (cdr (cdr (cdr (cdr (cdr ?z)))))) :by (calc (not (cdr (cdr (cdr (cdr (cdr ?z)))))) = fifth (not nil) = (:eval) t))
+  (have pair (consp (car (car ?z))) :by ((:instance kbt-cell-same (a (car (car ?z))) (x j) (y nil)) batch))
+  (have size (equal (kfi-arity (car (car (car ?z))) (car (cdr (cdr ?z)))) 1)
+    :by (calc (kfi-arity (car (car (car ?z))) (car (cdr (cdr ?z)))) = batch (kfi-arity (car ?x) (car (cdr (cdr ?z))))
+      = car-cons (kfi-arity j (car (cdr (cdr ?z)))) = world (kfi-arity j w) = one 1))
+  (have same (equal (kbt-alive ?z) (equal (kfi-arity (car (car (car ?z))) (car (cdr (cdr ?z)))) 1)) :by (:open kbt-alive :then active none pair))
+  (have a (kbt-alive ?z) :by (size same))
+  (have n (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+  (have r0 (kbt-reached nil w j) :by (kbt-reached-none n))
+  (have me (if (equal j j) t (if (not (kc-op j)) (kc-get j (car w)) nil)) :by (calc (if (equal j j) t (if (not (kc-op j)) (kc-get j (car w)) nil)) = "equal-same" t))
+  (have r1 (kbt-reached ?x w j) :by (kbt-reached-make me r0))
+  (have q (equal (kbt-pending ?c) nil) :by (kbt-pending car-cons cdr-cons))
+  (have l0 (kbt-listed nil w) :by (calc (kbt-listed nil w) = (:open kbt-listed :then n) t))
+  (have l (kbt-listed (kbt-pending ?c) w) :by ((:instance kbt-listed-same (a (kbt-pending ?c)) (b nil)) q l0))
+  (have two (and (kbt-listed (kbt-pending ?c) w) (kbt-reached nil w j)) :by (sp-and-i l r0))
+  (have three (and (kbt-reached ?x w j) (and (kbt-listed (kbt-pending ?c) w) (kbt-reached nil w j))) :by (sp-and-i r1 two))
+  (have b0 (kbt-sound (ksg-call ?x ?c w ps nil nil nil) w j) :by (three kbt-sound-call))
+  (have b (kbt-sound ?z w j) :by (b0 eq))
+  (show (and (kbt-alive ?z) (kbt-sound ?z w j)) :by (sp-and-i a b)))

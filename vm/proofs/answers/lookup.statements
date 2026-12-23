@@ -1,0 +1,34 @@
+(in-package "ACL2")
+
+; KQA-READ uses the direct operation for calls. The other cases
+; read a lexical binding, a quoted value or an empty argument vector.
+(defun KQA-READ (S P)
+  (IF (KUE-ASK S)
+      (KQA-ANSWER (CDR S) P)
+    (KRX-ANSWER S (QUOTE NIL))))
+
+(defun KQA-FAIL (S P)
+  (IF (KUE-ASK S)
+      (IF (CONSP (CDR S))
+          (IF (CONSP (KQA-ANSWER (CDR S) P)) (QUOTE NIL) (CONS (CDR S) (QUOTE NIL)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KQA-LOG (S P)
+  (IF (KUE-ASK S) (KQA-LEAF (CDR S) P) (QUOTE NIL)))
+
+(defthm KQA-LOGGED
+  (KQA-GRAPH (KQA-LOG S P) P)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-BASE
+  (IMPLIES
+    (IF (KQA-GRAPH Q P) (KQA-SUB (KQA-LOG S P) Q) (QUOTE NIL))
+    (EQUAL (KRX-ANSWER S Q) (KQA-READ S P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-REFUSAL
+  (IMPLIES
+    (IF (KQA-GRAPH Q P) (KQA-SUB (KQA-LOG S P) Q) (QUOTE NIL))
+    (EQUAL (KUF-LEAF S Q) (KQA-FAIL S P)))
+  KEYWORD::RULE-CLASSES NIL)

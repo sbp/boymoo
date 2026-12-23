@@ -1,0 +1,62 @@
+(in-package "ACL2")
+
+; A permutation is a list of positions, each given by the length
+; of a list. Exchange the adjacent rows there when both exist and
+; have distinct identities. This keeps the order of fields intact.
+(defun KAP-PAIR (A B H)
+  (IF (EQUAL (KH-ID A) (KH-ID B))
+      (CONS A (CONS B H))
+    (CONS B (CONS A H))))
+
+(defun KAP-FIRST (H)
+  (IF (CONSP H)
+      (IF (CONSP (CDR H))
+          (KAP-PAIR (CAR H) (CAR (CDR H)) (CDR (CDR H)))
+        H)
+    H))
+
+(defun KAP-SWAP (N H)
+  (IF (CONSP N)
+      (IF (CONSP H)
+          (CONS (CAR H) (KAP-SWAP (CDR N) (CDR H)))
+        H)
+    (KAP-FIRST H)))
+
+(defun KAP-PERMUTE (PS H)
+  (IF (CONSP PS)
+      (KAP-PERMUTE (CDR PS) (KAP-SWAP (CAR PS) H))
+    H))
+
+; The three observations used by the forwarding traversal are the
+; fields of an identity, the total width of a set, and the number
+; of pending references reserved for unforwarded objects.
+(defun KAP-VIEW (MODE KEY H)
+  (IF (EQUAL MODE (QUOTE 0))
+      (KAF-FIELDS H KEY)
+    (IF (EQUAL MODE (QUOTE 1)) (KH-CHARGE H KEY) (KAF-RESERVE H KEY))))
+
+(defun KAP-ADD (MODE KEY OBJ REST)
+  (IF (EQUAL MODE (QUOTE 0))
+      (IF (EQUAL (KH-ID OBJ) KEY) (KH-JOIN (KH-EDGES OBJ) REST) REST)
+    (IF (EQUAL MODE (QUOTE 1))
+        (KH-PAY OBJ (KH-IN (KH-ID OBJ) KEY) REST)
+      (IF (KH-IN (KH-ID OBJ) KEY) REST (KAF-UNITS (KH-EDGES OBJ) REST)))))
+
+(defthm KAP-VIEW-INVARIANT
+  (EQUAL (KAP-VIEW MODE KEY (KAP-PERMUTE PS H)) (KAP-VIEW MODE KEY H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAP-ORDER
+  (EQUAL (KAF-WALK F (KAP-PERMUTE PS H) Q S) (KAF-WALK F H Q S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAP-COST
+  (EQUAL (KAF-BYTES F (KAP-PERMUTE PS H) Q S) (KAF-BYTES F H Q S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAP-EXACT
+  (IMPLIES (KH-ORDERED H)
+           (EQUAL (KAF-BYTES (KAF-LIMIT (KAP-PERMUTE PS H) R (QUOTE NIL))
+                             (KAP-PERMUTE PS H) R (QUOTE NIL))
+                  (KH-SCAN H R)))
+  KEYWORD::RULE-CLASSES NIL)

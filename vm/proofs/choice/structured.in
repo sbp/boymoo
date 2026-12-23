@@ -1,0 +1,19 @@
+(in-package "ACL2")
+
+(termination kz-run :measure (acl2-count f)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+@FETCH@
+
+(proof kz-correct
+  (abbrev ?g
+    (equal (kz-run 15 0 (cons p (cons q (cons x (cons y nil)))))
+           (cons (kz-choose p q x y)
+                 (if p (if q 11 10) (if q 9 8)))))
+  (cases
+    (case p (cases
+      (case q (show ?g :by @EXECUTE@))
+      (case (not q) (show ?g :by @EXECUTE@))))
+    (case (not p) (cases
+      (case q (show ?g :by @EXECUTE@))
+      (case (not q) (show ?g :by @EXECUTE@))))))

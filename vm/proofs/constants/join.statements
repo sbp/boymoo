@@ -1,0 +1,41 @@
+(in-package "ACL2")
+
+; The first and second outputs A and B have been produced in that order.
+; A pair visits the cdr first. Ratios and complex numbers visit their
+; components in field order. X and Y are the corresponding values.
+(defun KCV-JOIN-ROW (OP A B)
+  (IF (EQUAL OP (QUOTE "cons"))
+      (CONS OP (CONS (MV-NTH (QUOTE 0) B) (CONS (MV-NTH (QUOTE 0) A) (QUOTE NIL))))
+    (CONS OP (CONS (MV-NTH (QUOTE 0) A) (CONS (MV-NTH (QUOTE 0) B) (QUOTE NIL))))))
+
+(defun KCV-JOIN-KEY (OP A B)
+  (IF (EQUAL OP (QUOTE "cons"))
+      (CONS (KCV-JOIN-TAG OP) (CONS (MV-NTH (QUOTE 0) B) (MV-NTH (QUOTE 0) A)))
+    (CONS (KCV-JOIN-TAG OP) (CONS (MV-NTH (QUOTE 0) A) (MV-NTH (QUOTE 0) B)))))
+
+(defun KCV-JOIN-VALUE (OP X Y)
+  (IF (EQUAL OP (QUOTE "cons"))
+      (KP-BUILD (KCV-JOIN-TAG OP) Y X)
+    (KP-BUILD (KCV-JOIN-TAG OP) X Y)))
+
+(defun KCV-TOKENS (OP A B D)
+  (KCV-READS (KCV-JOIN-ROW OP A B) (KCV-JOIN-KEY OP A B) D))
+
+(defun KCV-JOIN (OP A B)
+  (KC-RECORD (KCV-JOIN-ROW OP A B) (MV-NTH (QUOTE 1) B)))
+
+(defthm KCV-BINARY
+  (IMPLIES
+    (IF (KCV-EFFECT X P A D)
+        (IF (KCV-EFFECT Y (MV-NTH (QUOTE 1) A) B D) (KCV-TOKENS OP A B D) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCV-EFFECT (KCV-JOIN-VALUE OP X Y) P (KCV-JOIN OP A B) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-LEAF
+  (IMPLIES
+    (IF (KCV-GOOD P D)
+        (KCV-READS XS (CONS (QUOTE NIL) V) D)
+      (QUOTE NIL))
+    (KCV-EFFECT V P (KC-RECORD XS P) D))
+  KEYWORD::RULE-CLASSES NIL)

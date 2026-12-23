@@ -1,0 +1,36 @@
+(in-package "ACL2")
+
+; ATOM and NOT lower to tests against NIL. Express them using
+; the same CONSP and EQUAL applications as the source evaluator.
+(defun KLX-OP (OP A)
+  (IF (EQUAL OP (QUOTE "atom"))
+      (CONS (QUOTE "equal")
+            (CONS (CONS (QUOTE "consp") A)
+                  (CONS (QUOTE -1) (QUOTE NIL))))
+    (IF (EQUAL OP (QUOTE "not"))
+        (CONS (QUOTE "equal")
+              (CONS (CAR A) (CONS (QUOTE -1) (QUOTE NIL))))
+      (CONS OP A))))
+
+(defun KLX-READY (OP A N)
+  (IF (IF (EQUAL OP (QUOTE "atom")) (QUOTE T) (EQUAL OP (QUOTE "not")))
+      (IF (EQUAL (KLR-LEAF (QUOTE -1) N) (QUOTE -1))
+          (EQUAL A (CONS (CAR A) (QUOTE NIL)))
+        (QUOTE NIL))
+    (IF (KLW-NAME OP)
+        (IF (KLG-OP OP) (NOT (ACL2-NUMBERP OP)) (QUOTE NIL))
+      (QUOTE NIL))))
+
+(defun KLX-EMIT (OP R H TAIL)
+  (KLC-PREPEND
+   R
+   (KLC-RESULT H
+               (KZ-APPEND (KC-PRIMITIVE OP H (KLC-S R)) (KC-RETURN H TAIL))
+               (QUOTE NIL))))
+
+(defthm KLX-PRIMITIVE
+  (IMPLIES
+   (KLX-READY OP A N)
+   (EQUAL (KLG-GEN (QUOTE NIL) (KLX-OP OP A) N H TAIL PC)
+          (KLX-EMIT OP (KLG-GEN (QUOTE T) A N H (QUOTE NIL) PC) H TAIL)))
+  KEYWORD::RULE-CLASSES NIL)

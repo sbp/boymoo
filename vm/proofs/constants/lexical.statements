@@ -1,0 +1,78 @@
+(in-package "ACL2")
+
+; The input conditions mention only the source tokens. Integer spans
+; must each be a single nonempty field. A character literal supplies a
+; character at position two. The other atomic tokens are strings or NIL.
+(defun KCX-RATIONAL (X)
+  (IF (< (LENGTH X) (KCV-SLASH X))
+      (KSI-ATOM X (QUOTE (T)))
+    (IF (KSI-ATOM (KCV-NUM X) (QUOTE (T)))
+        (KSI-ATOM (KCV-DEN X) (QUOTE (T)))
+      (QUOTE NIL))))
+
+(defun KCX-ATOM (X)
+  (IF (KCV-NULL X) (QUOTE T)
+    (IF (KCV-TRUE X) (QUOTE T)
+      (IF (KCV-STRING X) (STRINGP X)
+        (IF (KCV-SHARP X)
+            (IF (KCV-BACKSLASH X)
+                (CHARACTERP (CHAR X (QUOTE 2)))
+              (IF (KCX-RATIONAL (KCV-REAL X))
+                  (KCX-RATIONAL (KCV-IMAG X)) (QUOTE NIL)))
+          (IF (KCV-PACKAGE X) (STRINGP X)
+            (KCX-RATIONAL X)))))))
+
+(defun KCX-LEXICAL (X DOTTED)
+  (IF (CONSP X)
+      (IF DOTTED (KCX-LEXICAL (CAR X) (QUOTE NIL))
+        (IF (EQUAL (CAR X) (QUOTE ".")) (KCX-LEXICAL (CDR X) (QUOTE T))
+          (IF (KCX-LEXICAL (CDR X) (QUOTE NIL))
+              (KCX-LEXICAL (CAR X) (QUOTE NIL))
+            (QUOTE NIL))))
+    (KCX-ATOM X)))
+
+(defthm KCX-RAT
+  (IMPLIES (IF (KCV-GOOD P D) (KCX-RATIONAL X) (QUOTE NIL))
+           (KCV-RAT-OK X P D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-COMPLEX
+  (IMPLIES (IF (KCV-GOOD P D) (IF (KCX-RATIONAL A) (KCX-RATIONAL B) (QUOTE NIL)) (QUOTE NIL))
+           (KCV-CX-OK A B P D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-LEAF
+  (IMPLIES (IF (KCV-GOOD P D) (KCX-ATOM X) (QUOTE NIL))
+           (KCV-ATOM-OK X P D D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-VALID
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCX-LEXICAL X DOTTED) (QUOTE NIL))
+    (KCV-VALID X P DOTTED D D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-CONSTANT
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCX-LEXICAL X (QUOTE NIL)) (QUOTE NIL))
+    (KCV-EFFECT (KCV-VALUE X (QUOTE NIL) D) P (KC-CONSTANT X P) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-CORRECT
+  (IMPLIES
+    (IF (KCV-GOOD P D) (KCX-LEXICAL X (QUOTE NIL)) (QUOTE NIL))
+    (EQUAL (KLR-READ (BINARY-+ (QUOTE -1)
+                               (UNARY-- (MV-NTH (QUOTE 0) (KC-CONSTANT X P))))
+                     (KCV-STORE (MV-NTH (QUOTE 1) (KC-CONSTANT X P)) D))
+           (KCV-VALUE X (QUOTE NIL) D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCX-QUOTED
+  (IMPLIES
+    (KCX-LEXICAL X (QUOTE NIL))
+    (EQUAL
+      (KLR-READ
+        (KCV-SLOT (MV-NTH (QUOTE 0) (KC-CONSTANT X (QUOTE (2 NIL ("t" "nil"))))))
+        (KCV-STORE (MV-NTH (QUOTE 1) (KC-CONSTANT X (QUOTE (2 NIL ("t" "nil"))))) D))
+      (KCV-VALUE X (QUOTE NIL) D)))
+  KEYWORD::RULE-CLASSES NIL)

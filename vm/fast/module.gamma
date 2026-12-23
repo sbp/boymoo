@@ -1,0 +1,305 @@
+# The loader leaves cursor at the first byte of the input.
+global constants
+global packages
+global functions
+global nc
+global np
+global nf
+global names
+
+# The position in this string, starting at one, determines the
+# opcode. Keep the arithmetic operations first in the order
+# used by the number routines. The constants name the opcodes
+# tested individually or used as interval endpoints.
+const ops = "add neg mul recip complex ash xor lt cons car cdr consp equal zp integerp numberp rationalp complexp numerator denominator realpart imagpart characterp charcode codechar stringp symbolp symbolname symbolpackage imports witness badatom intern length char nth subseq coerce mov brnil jmp ret trap call tail "
+const plus = 1
+const negate = 2
+const times = 3
+const inverse = 4
+const shift = 6
+const bitxor = 7
+const less = 8
+const makepair = 9
+const gethead = 10
+const gettail = 11
+const ispair = 12
+const equal = 13
+const zero = 14
+const isint = 15
+const isnum = 16
+const israt = 17
+const iscomplex = 18
+const numer = 19
+const denom = 20
+const real = 21
+const imag = 22
+const ischar = 23
+const code = 24
+const char = 25
+const isstring = 26
+const issymbol = 27
+const symname = 28
+const sympkg = 29
+const imports = 30
+const witness = 31
+const badatom = 32
+const intern = 33
+const length = 34
+const atchar = 35
+const nth = 36
+const slice = 37
+const coerce = 38
+const move = 39
+const branch = 40
+const jump = 41
+const ret = 42
+const trap = 43
+const call = 44
+
+proc next unused
+    start = cursor
+    while (cursor < endinput) & (byte(cursor) > 32)
+        cursor = cursor + 1
+    end
+    if cursor >= endinput
+        stop 2
+    end
+    cursor = cursor + 1
+    return start
+end
+
+proc number unused
+    negative = byte(cursor) == 45
+    cursor = cursor + negative
+    n = 0
+    while byte(cursor) >= 48
+        if n > 0x7fffffff
+            stop 2
+        end
+        n = n * 10 + byte(cursor) - 48
+        cursor = cursor + 1
+    end
+    cursor = cursor + 1
+    return n * (1 - 2 * negative)
+end
+
+# The module and emitter both use lowercase hexadecimal. After
+# subtracting the code of 0, the code of a exceeds 10 by 39.
+proc digit c
+    return c - 48 - 39 * (c > 57)
+end
+
+proc hexstring unused
+    a = next(0)
+    n = (cursor - a - 1) >> 1
+    p = string(n)
+    i = 0
+    while i < n
+        poke p + 8 + i, digit(byte(a)) * 16 + digit(byte(a + 1))
+        a = a + 2
+        i = i + 1
+    end
+    return p
+end
+
+proc matches x, s
+    n = word(s - 8)
+    if size(x) != n
+        return 0
+    end
+    return samebytes(x + 8, s, n)
+end
+
+const clpkg = "COMMON-LISP"
+
+proc newsymbol name, pkg
+    if matches(pkg, clpkg)
+        if matches(name, "NIL")
+            return 0
+        end
+        if matches(name, "T")
+            return 8
+        end
+    end
+    return box(46, name, pkg)
+end
+
+proc value i
+    if (i < 0) | (i >= nc)
+        stop 2
+    end
+    return word(constants + i * 8)
+end
+
+# The first byte selects NIL, T, integers, strings or symbols.
+# A second or third byte distinguishes tags with a common prefix.
+# Every reference points to an earlier entry in the constant pool.
+proc constant unused
+    a = next(0)
+    h = byte(a)
+    if h == 110
+        return 0
+    end
+    if h == 116
+        return 8
+    end
+    if h == 105
+        a = next(0)
+        return decimal(a, cursor - 1)
+    end
+    if h == 115
+        x = hexstring(0)
+        if byte(a + 1) == 116
+            return x
+        end
+        return newsymbol(hexstring(0), x)
+    end
+    if byte(a + 1) == 104
+        return number(0) * 8 + 4
+    end
+    x = value(number(0))
+    y = value(number(0))
+    if h == 102
+        return box(30, x, y)
+    end
+    if byte(a + 2) == 110
+        return pair(x, y)
+    end
+    return box(38, x, y)
+end
+
+# The low byte of this rolling hash distinguishes the names in ops.
+# Check this property when loading the table. Each entry packs a name
+# address and an opcode into one word.
+proc mnemonic p, define
+    n = 0
+    h = 0
+    while byte(p + n) > 32
+        h = (h * 143 + byte(p + n)) & 255
+        n = n + 1
+    end
+    slot = names + 8 * h
+    entry = word(slot)
+    if define
+        if entry
+            stop 2
+        end
+        store slot, (p << 8) | define
+        return p + n + 1
+    end
+    cursor = p + n + 1
+    q = entry >> 8
+    if (cursor > endinput) | (entry == 0) | (byte(q + n) != 32)
+        stop 2
+    end
+    while n
+        n = n - 1
+        if byte(p + n) != byte(q + n)
+            stop 2
+        end
+    end
+    return entry & 255
+end
+
+proc function i
+    if (i < 0) | (i >= nf)
+        stop 2
+    end
+    return functions + i * 40
+end
+
+# A function record contains its entry, arity, register count, code and
+# instruction count. A row is 64 bytes. Its last word names its function.
+# The first word receives the instruction address. The next
+# five hold the operation and its operands. The seventh holds
+# the block charge. A call or tail transfer uses the operands
+# for a destination, function, operand vector and arity.
+proc readfunction f
+    skip = next(0)
+    args = number(0)
+    regs = number(0)
+    n = number(0)
+    if (regs < args) | (regs > 0x1000000) | (n <= 0)
+        stop 2
+    end
+    ins = alloc(n * 64)
+    store f + 8, args
+    store f + 16, regs
+    store f + 24, ins
+    store f + 32, n
+    while n
+        op = mnemonic(cursor, 0)
+        store ins + 8, op
+        store ins + 56, f
+        if op >= call
+            if op == call
+                store ins + 16, number(0)
+            end
+            store ins + 24, function(number(0))
+            store ins + 32, free
+            while byte(cursor - 1) == 32
+                p = alloc(8)
+                store p, number(0)
+            end
+            store ins + 40, (free - word(ins + 32)) >> 3
+        else
+            p = ins + 16
+            while byte(cursor - 1) == 32
+                if p >= ins + 48
+                    stop 2
+                end
+                store p, number(0)
+                p = p + 8
+            end
+        end
+        ins = ins + 64
+        n = n - 1
+    end
+end
+
+proc load unused
+    free = table
+    ceiling = text
+    cl = literal(clpkg)
+    staticnil = box(46, literal("NIL"), cl)
+    statict = box(46, literal("T"), cl)
+    acl = literal("ACL2")
+    witnessname = literal("ACL2-PKG-WITNESS")
+    empty = literal("")
+    names = alloc(2048)
+    p = ops
+    i = 1
+    while p < ops + word(ops - 8)
+        p = mnemonic(p, i)
+        i = i + 1
+    end
+    skip = next(0)
+    if number(0) != 1
+        stop 2
+    end
+    nc = number(0)
+    np = number(0)
+    nf = number(0)
+    constants = alloc(nc * 8)
+    packages = alloc(np * 24)
+    functions = alloc(nf * 40)
+    i = 0
+    while i < nc
+        store constants + i * 8, constant(0)
+        i = i + 1
+    end
+    i = 0
+    while i < np
+        skip = next(0)
+        p = packages + i * 24
+        store p, hexstring(0)
+        store p + 8, number(0)
+        store p + 16, value(number(0))
+        i = i + 1
+    end
+    i = 0
+    while i < nf
+        done = readfunction(function(i))
+        i = i + 1
+    end
+end

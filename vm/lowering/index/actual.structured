@@ -1,0 +1,149 @@
+(in-package "ACL2")
+
+(lemma kx-smaller
+  (implies (not (if (zp n) (zp n) (not (< stop n))))
+           (o< (acl2-count (+ -1 n)) (acl2-count n)))
+  (assume step (not (if (zp n) (zp n) (not (< stop n)))))
+  (show (o< (acl2-count (+ -1 n)) (acl2-count n))
+    :by (:prop step (:instance "built-in-clause-9" (x n)))))
+
+(termination kc-hash :measure (acl2-count n)
+  :by ("built-in-clause-1" kx-smaller))
+
+(termination kx-assoc :measure (acl2-count alist)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(termination kc-index :measure (acl2-count depth)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(termination kx-descend :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma kx-read
+  (implies (not (zp d))
+           (equal (kc-index k nil h d r)
+                  (kc-index k nil (kx-next h) (+ -1 d)
+                            (if (kx-left h) (car r) (cdr r)))))
+  (assume ok (not (zp d)))
+  (abbrev ?g (equal (kc-index k nil h d r)
+                    (kc-index k nil (kx-next h) (+ -1 d)
+                              (if (kx-left h) (car r) (cdr r)))))
+  (cases
+    (case (equal (* 2 (kx-shift h -1)) h)
+      (show ?g :by (kc-index ok kx-left kx-next not)))
+    (case (not (equal (* 2 (kx-shift h -1)) h))
+      (show ?g :by (kc-index ok kx-left kx-next not)))))
+
+(lemma kx-write
+  (implies (and (not (zp d)) v)
+           (equal (kc-index j v h d r)
+                  (if (kx-left h)
+                      (cons (kc-index j v (kx-next h) (+ -1 d) (car r)) (cdr r))
+                    (cons (car r) (kc-index j v (kx-next h) (+ -1 d) (cdr r))))))
+  (assume ok (not (zp d)) yes v)
+  (abbrev ?g (equal (kc-index j v h d r)
+                    (if (kx-left h)
+                        (cons (kc-index j v (kx-next h) (+ -1 d) (car r)) (cdr r))
+                      (cons (car r) (kc-index j v (kx-next h) (+ -1 d) (cdr r))))))
+  (cases
+    (case (equal (* 2 (kx-shift h -1)) h)
+      (show ?g :by (kc-index ok yes kx-left kx-next not)))
+    (case (not (equal (* 2 (kx-shift h -1)) h))
+      (show ?g :by (kc-index ok yes kx-left kx-next not)))))
+
+(lemma kx-bucket
+  (equal (cdr (kx-assoc k (kx-acons j v r)))
+         (if (equal k j) v (cdr (kx-assoc k r))))
+  (abbrev ?g (equal (cdr (kx-assoc k (kx-acons j v r)))
+                    (if (equal k j) v (cdr (kx-assoc k r)))))
+  (cases
+    (case (equal k j)
+      (show ?g :by (:open kx-assoc kx-acons :then endp atom not "consp-cons" car-cons cdr-cons)))
+    (case (not (equal k j))
+      (show ?g :by (:open kx-assoc kx-acons :then endp atom not "consp-cons" car-cons cdr-cons)))))
+
+(lemma kx-back
+  (implies v (equal (kc-index j nil h d (kc-index j v h d r)) v))
+  (induct (kx-descend h g d r) :measure (acl2-count d) :by ("built-in-clause-9")
+    (case (zp d)
+      (assume yes v)
+      (show (equal (kc-index j nil h d (kc-index j v h d r)) v)
+        :by (kc-index yes kx-bucket "equal-same")))
+    (case (and (not (zp d)) (kx-left h))
+      (assume ih (implies v (equal (kc-index j nil (kx-next h) (+ -1 d)
+                                   (kc-index j v (kx-next h) (+ -1 d) (car r))) v)))
+      (assume yes v)
+      (show (equal (kc-index j nil h d (kc-index j v h d r)) v)
+        :by (kx-read kx-write yes car-cons ih)))
+    (case (and (not (zp d)) (not (kx-left h)))
+      (assume ih (implies v (equal (kc-index j nil (kx-next h) (+ -1 d)
+                                   (kc-index j v (kx-next h) (+ -1 d) (cdr r))) v)))
+      (assume yes v)
+      (show (equal (kc-index j nil h d (kc-index j v h d r)) v)
+        :by (kx-read kx-write yes cdr-cons ih)))))
+
+(lemma kx-away
+  (implies (and v (not (equal k j)))
+           (equal (kc-index k nil g d (kc-index j v h d r)) (kc-index k nil g d r)))
+  (induct (kx-descend h g d r) :measure (acl2-count d) :by ("built-in-clause-9")
+    (case (zp d)
+      (assume yes v diff (not (equal k j)))
+      (show (equal (kc-index k nil g d (kc-index j v h d r)) (kc-index k nil g d r))
+        :by (kc-index yes kx-bucket diff)))
+    (case (and (not (zp d)) (kx-left h))
+      (assume ih (implies (and v (not (equal k j)))
+                  (equal (kc-index k nil (kx-next g) (+ -1 d)
+                                   (kc-index j v (kx-next h) (+ -1 d) (car r)))
+                         (kc-index k nil (kx-next g) (+ -1 d) (car r)))))
+      (assume yes v diff (not (equal k j)))
+      (abbrev ?g (equal (kc-index k nil g d (kc-index j v h d r)) (kc-index k nil g d r)))
+      (cases
+        (case (kx-left g) (show ?g :by (kx-read kx-write yes car-cons ih diff)))
+        (case (not (kx-left g)) (show ?g :by (kx-read kx-write yes cdr-cons)))))
+    (case (and (not (zp d)) (not (kx-left h)))
+      (assume ih (implies (and v (not (equal k j)))
+                  (equal (kc-index k nil (kx-next g) (+ -1 d)
+                                   (kc-index j v (kx-next h) (+ -1 d) (cdr r)))
+                         (kc-index k nil (kx-next g) (+ -1 d) (cdr r)))))
+      (assume yes v diff (not (equal k j)))
+      (abbrev ?g (equal (kc-index k nil g d (kc-index j v h d r)) (kc-index k nil g d r)))
+      (cases
+        (case (kx-left g) (show ?g :by (kx-read kx-write yes car-cons)))
+        (case (not (kx-left g)) (show ?g :by (kx-read kx-write yes cdr-cons ih diff)))))))
+
+(proof kx-update
+  (assume yes v agree (if (equal k j) (equal g h) t))
+  (abbrev ?g (equal (kc-index k nil g d (kc-index j v h d r))
+                    (if (equal k j) v (kc-index k nil g d r))))
+  (cases
+    (case (equal k j)
+      (assume eq (equal k j))
+      (have same (equal g h) :by agree)
+      (show ?g :by (eq same yes kx-back)))
+    (case (not (equal k j))
+      (show ?g :by (yes kx-away)))))
+
+(proof kx-lookup
+  (assume yes v)
+  (abbrev ?g (equal (kc-get k (kc-put j v r)) (if (equal k j) v (kc-get k r))))
+  (cases
+    (case (equal k j)
+      (assume eq (equal k j))
+      (show ?g :by (eq kc-get kc-put kx-back yes)))
+    (case (not (equal k j)) (show ?g :by (kc-get kc-put kx-away yes)))))
+
+(lemma kx-empty
+  (equal (kc-index k nil h d nil) nil)
+  (induct (kx-descend h g d r) :measure (acl2-count d) :by ("built-in-clause-9")
+    (case (zp d)
+      (have z (endp nil) :by (calc (endp nil) = (:eval) t))
+      (show (equal (kc-index k nil h d nil) nil) :by (:open kc-index :then kx-assoc z)))
+    (case (and (not (zp d)) (kx-left h))
+      (assume ih (equal (kc-index k nil (kx-next h) (+ -1 d) nil) nil))
+      (show (equal (kc-index k nil h d nil) nil) :by (kx-read ih)))
+    (case (and (not (zp d)) (not (kx-left h)))
+      (assume ih (equal (kc-index k nil (kx-next h) (+ -1 d) nil) nil))
+      (show (equal (kc-index k nil h d nil) nil) :by (kx-read ih)))))
+
+(proof kx-absent
+  :by (kc-get kx-empty))

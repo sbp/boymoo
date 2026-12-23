@@ -1,0 +1,260 @@
+# The first procedure is the interface defined in gate.lisp.
+# Globals through answer occupy arena offsets 0 through 80.
+global extent
+global address
+global resume
+global frame
+global free
+global ticks
+global peak
+global threshold
+global base
+global ceiling
+global answer
+proc gate request
+    return 0
+end
+
+const source = 0x00200000
+const table = 0x10000000
+const text = 0x20000000
+const work = 0x30000000
+const heap = 0x40000000
+const second = 0x88000000
+const stack = 0xd0000000
+const topmost = 0xf8000000
+const floorbytes = 8388608
+global endinput
+global cursor
+global alternate
+global staticnil
+global statict
+global empty
+global acl
+global witnessname
+
+proc alloc n
+    if (n < 0) | (n > ceiling - free)
+        stop 3
+    end
+    p = free
+    free = free + n
+    return p
+end
+
+proc box tag, x, y
+    p = alloc(24)
+    store p, tag + 512
+    store p + 8, x
+    store p + 16, y
+    return p
+end
+
+proc fix x
+    return (x >> 1) | (x & 0x8000000000000000)
+end
+
+proc boolean x
+    return (x != 0) * 8
+end
+
+proc kind x
+    if x & 7
+        return 0
+    end
+    if x <= 8
+        return 46
+    end
+    return byte(x)
+end
+
+proc size x
+    return word(x) >> 8
+end
+
+proc string n
+    p = alloc((n + 15) & -8)
+    store p, (n << 8) | 6
+    return p
+end
+
+proc pair x, y
+    p = alloc(16)
+    store p, x
+    store p + 8, y
+    return p + 2
+end
+
+proc head x
+    if (x & 7) == 2
+        return word(x - 2)
+    end
+    return 0
+end
+
+proc tail x
+    if (x & 7) == 2
+        return word(x + 6)
+    end
+    return 0
+end
+
+proc copybytes dest, from, n
+    while n > 0
+        poke dest, byte(from)
+        dest = dest + 1
+        from = from + 1
+        n = n - 1
+    end
+end
+
+proc literal s
+    n = word(s - 8)
+    p = string(n)
+    done = copybytes(p + 8, s, n)
+    return p
+end
+
+proc input unused
+    cursor = source
+    endinput = source
+    while endinput < 0x08000000
+        address = endinput
+        extent = 0x08000000 - endinput
+        n = gate(0)
+        if n < 0
+            stop 2
+        end
+        if n == 0
+            return 0
+        end
+        endinput = endinput + n
+    end
+    stop 3
+end
+
+proc output x
+    address = x + 8
+    extent = size(x)
+    while extent > 0
+        n = gate(1)
+        if n <= 0
+            stop 2
+        end
+        address = address + n
+        extent = extent - n
+    end
+end
+
+proc message s
+    i = 0
+    while i < word(s - 8)
+        err byte(s + i)
+        i = i + 1
+    end
+end
+
+proc digits x, power
+    if (power * 10 <= x) & (power < 1000000000000000000)
+        x = digits(x, power * 10)
+    end
+    n = 48
+    while x >= power
+        x = x - power
+        n = n + 1
+    end
+    err n
+    return x
+end
+
+proc report status
+    done = message("fast instructions ")
+    done = digits(ticks, 1)
+    done = message(" peak-bytes ")
+    done = digits(peak, 1)
+    err 10
+    stop status
+end
+
+# The payload length in a box header is in bytes for a string
+# and in words for every other kind of box.
+proc width h
+    if (h & 255) == 6
+        return ((h >> 8) + 15) & -8
+    end
+    return ((h >> 8) + 1) * 8
+end
+
+proc sample endframe
+    used = endframe - stack + free - base
+    if peak < used
+        peak = used
+    end
+end
+
+# Visit all occupied stack slots, then the growing copy from low
+# addresses to high. An object header cannot be a tagged value.
+# In a box skip the payload only for raw bytes and integer limbs.
+proc collect endframe
+    done = sample(endframe)
+    dest = alternate
+    from = base
+    limit = free
+    p = stack
+    while p != dest
+        x = word(p)
+        # Only aligned pointers and conses have bits zero and
+        # two clear. Static references and return addresses lie
+        # outside the occupied interval of the source space.
+        if (x & 5) == 0
+            if (x >= from) & (x < limit)
+                src = x & -8
+                h = word(src)
+                if (h & 255) == 254
+                    store p, (h >> 8) | (x & 2)
+                else
+                    # Publish the new address on first discovery.
+                    # The low byte 254 cannot begin an ordinary box or
+                    # a cons. Copying each source object at most once
+                    # bounds the destination by the old occupied size.
+                    store p, dest | (x & 2)
+                    store src, (dest << 8) | 254
+                    store dest, h
+                    if x & 2
+                        store dest + 8, word(src + 8)
+                        dest = dest + 16
+                    else
+                        n = width(h)
+                        i = 8
+                        while i < n
+                            store dest + i, word(src + i)
+                            i = i + 8
+                        end
+                        dest = dest + n
+                    end
+                end
+            end
+        else
+            if (x & 7) == 6
+                # The stack may contain a code address with this
+                # tag. Only a header in the heap can skip words.
+                if (p < stack) & ((x & 255) < 30)
+                    p = p + width(x) - 8
+                end
+            end
+        end
+        p = p + 8
+        if p == endframe
+            p = alternate
+        end
+    end
+    free = dest
+    base = alternate
+    alternate = from
+    ceiling = base + (second - heap)
+    n = 2 * (free - base)
+    if n < floorbytes
+        n = floorbytes
+    end
+    threshold = base + n
+end

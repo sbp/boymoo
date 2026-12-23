@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; H contains the exact serialized rows in reverse emission order.
+; The two distinguished keys do not use the index tree.
+(defun KCV-USER (K)
+  (IF (EQUAL K (QUOTE "nil")) (QUOTE NIL) (NOT (EQUAL K (QUOTE "t")))))
+
+(defun KCV-TREE (H)
+  (IF (CONSP H)
+      (IF (KCV-USER (CAR H))
+          (KC-PUT (CAR H) (LEN (CDR H)) (KCV-TREE (CDR H)))
+        (KCV-TREE (CDR H)))
+    (QUOTE NIL)))
+
+; A leaf stores its value in the cdr. A link contains a tag and two indices.
+(defun KCV-ROW (K D)
+  (IF (EQUAL K (QUOTE "nil")) (QUOTE (NIL))
+    (IF (EQUAL K (QUOTE "t")) (QUOTE (NIL . T))
+      (KCX-OPEN K D))))
+
+(defun KCV-LINES (H D)
+  (IF (CONSP H)
+      (CONS (KCV-ROW (CAR H) D) (KCV-LINES (CDR H) D))
+    (QUOTE NIL)))
+
+(defun KCV-POOL (P D)
+  (KCV-LINES (CAR (CDR (CDR P))) D))
+
+(defun KCV-MATCH (V I S)
+  (IF (KP-OLD I S) (EQUAL (KP-GET I S) V) (QUOTE NIL)))
+
+(defun KCV-HIT (R I S)
+  (IF (KP-SAFE R S) (KCV-MATCH (KP-VALUE R S) I S) (QUOTE NIL)))
+
+(defun KCV-LINK (K H)
+  (KC-GET K (KCV-TREE H)))
+
+(defthm KCV-TREE-SOUND
+  (IMPLIES
+    (IF (KP-OK (KCV-LINES H D)) (KCV-LINK K H) (QUOTE NIL))
+    (KCV-HIT (KCV-ROW K D) (KCV-LINK K H) (KCV-LINES H D)))
+  KEYWORD::RULE-CLASSES NIL)

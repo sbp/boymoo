@@ -1,0 +1,29 @@
+(in-package "ACL2")
+
+; P is the list of reachable names, newest first. Each definition
+; is fetched from the Core world W and resolved under the same U.
+(defun KRX-DEFINITION (NAME W D U V)
+  (CONS (KRX-PLAN D (QUOTE NIL) (CDR (KFI-DEF NAME W)) W U V)
+        (CAR (KFI-DEF NAME W))))
+
+(defun KRX-DIRECTORY (P W D U V)
+  (IF (CONSP P)
+      (CONS (CONS (LEN (CDR P)) (KRX-DEFINITION (CAR P) W D U V))
+            (KRX-DIRECTORY (CDR P) W D U V))
+    (QUOTE NIL)))
+
+(defun KRX-RECORD (R U V)
+  (CONS (KRX-PLAN (KHB-D R) (QUOTE NIL) (KHB-X R) (KHB-W R) U V)
+        (KHB-H R)))
+
+(defthm KRX-DIRECTORY-WORLD
+  (IMPLIES
+   (IF (KFN-MATCH A P W D)
+       (IF (KCS-DIRECTORY A)
+           (IF (KFR-DIRECTORY A U)
+               (IF (KCP-DIRECTORY A V S) (KCV-MATCH (QUOTE NIL) (QUOTE 0) S) (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KRX-WORLD (KRX-DIRECTORY P W D U V) (KHB-SOURCE A) (KCP-VALUES S) S))
+  KEYWORD::RULE-CLASSES NIL)

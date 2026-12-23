@@ -1,0 +1,20 @@
+(in-package "ACL2")
+
+; A valid table is the proper list returned by a successful
+; construction. Primitive facts form its initial segment.
+(defun KUE-VALID (L M P Q)
+  (IF (CONSP (KTO-BUILD (QUOTE NIL) L M P Q))
+      (EQUAL (KS-JOIN (KTF-TABLE L M P Q) (QUOTE NIL)) (KTF-TABLE L M P Q))
+    (QUOTE NIL)))
+
+; Y may extend the requested list. This permits evaluation of the
+; second child to add entries after those used by the first child.
+(defthm KUE-WITNESS
+  (IMPLIES
+   (IF (CONSP (KUE-EVAL D S M P Q))
+       (IF (KUE-VALID Y M P Q)
+           (KUE-AFTER (KUE-KEYS D S M P Q L) Y)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KUE-ANSWER S (KTF-TABLE Y M P Q)) (KUE-EVAL D S M P Q)))
+  KEYWORD::RULE-CLASSES NIL)

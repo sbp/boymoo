@@ -1,0 +1,158 @@
+(in-package "ACL2")
+
+(termination kcv-after :measure (acl2-count q)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kcv-same
+  (kcv-after s s)
+  :by (calc (kcv-after s s) = (kcv-after "equal-same") t))
+
+(lemma kcv-more
+  (implies (kcv-after s q) (kcv-after s (cons a q)))
+  (assume old (kcv-after s q))
+  (cases
+    (case (equal s (cons a q))
+      (show (kcv-after s (cons a q))
+            :by (calc (kcv-after s (cons a q)) = kcv-after t)))
+    (case (not (equal s (cons a q)))
+      (show (kcv-after s (cons a q)) :by (old kcv-after "consp-cons" cdr-cons)))))
+
+(lemma kcv-chain
+  (implies (and (kcv-after s q) (kcv-after q u)) (kcv-after s u))
+  (induct (len u)
+    (case (not (consp u))
+      (assume prior (kcv-after s q) after (kcv-after q u))
+      (cases
+        (case (equal q u)
+          (assume same (equal q u))
+          (show (kcv-after s u) :by (prior same)))
+        (case (not (equal q u))
+          (show (not (kcv-after q u))
+                :by (calc (not (kcv-after q u)) = (kcv-after not) t)))))
+    (case (consp u)
+      (assume ih (implies (and (kcv-after s q) (kcv-after q (cdr u))) (kcv-after s (cdr u))))
+      (assume prior (kcv-after s q) after (kcv-after q u))
+      (cases
+        (case (equal q u)
+          (assume same (equal q u))
+          (show (kcv-after s u) :by (prior same)))
+        (case (not (equal q u))
+          (have before (kcv-after q (cdr u)) :by (after kcv-after))
+          (have rest (kcv-after s (cdr u)) :by (ih prior before))
+          (have now (kcv-after s (cons (car u) (cdr u))) :by (kcv-more rest))
+          (show (kcv-after s u) :by (now car-cdr-elim)))))))
+
+(lemma kcv-keep-one
+  (implies (kp-old i s) (kp-preserves i s (cons a s)))
+  (assume old (kp-old i s))
+  (show (kp-preserves i s (cons a s))
+        :by (calc (kp-preserves i s (cons a s))
+                  = (kp-preserves kp-older kp-keep old "equal-same") t)))
+
+(lemma kcv-keeps
+  (implies (and (kcv-after s q) (kp-old i s)) (kp-preserves i s q))
+  (induct (len q)
+    (case (not (consp q))
+      (assume after (kcv-after s q) haveit (kp-old i s))
+      (cases
+        (case (equal s q)
+          (assume eq (equal s q))
+          (have ok (kp-preserves i s s)
+                :by (calc (kp-preserves i s s) = (kp-preserves haveit "equal-same") t))
+          (show (kp-preserves i s q) :by (ok eq)))
+        (case (not (equal s q))
+          (show (not (kcv-after s q))
+                :by (calc (not (kcv-after s q)) = (kcv-after not) t)))))
+    (case (consp q)
+      (assume ih (implies (and (kcv-after s (cdr q)) (kp-old i s))
+                          (kp-preserves i s (cdr q))))
+      (assume after (kcv-after s q) haveit (kp-old i s))
+      (cases
+        (case (equal s q)
+          (assume eq (equal s q))
+          (have ok (kp-preserves i s s)
+                :by (calc (kp-preserves i s s) = (kp-preserves haveit "equal-same") t))
+          (show (kp-preserves i s q) :by (ok eq)))
+        (case (not (equal s q))
+          (have before (kcv-after s (cdr q)) :by (after kcv-after))
+          (have rest (kp-preserves i s (cdr q)) :by (ih before haveit))
+          (have old (kp-old i (cdr q)) :by (rest kp-preserves))
+          (abbrev ?new (cons (car q) (cdr q)))
+          (have grow (kp-preserves i (cdr q) ?new)
+                :by (kcv-keep-one old))
+          (have full (kp-preserves i s ?new)
+                :by ((:instance kp-compose (q (cdr q))) rest grow))
+          (show (kp-preserves i s q) :by (full car-cdr-elim)))))))
+
+(lemma kcv-result
+  (implies (kcv-effect v p x d) (kcv-done v x d))
+  (assume effect (kcv-effect v p x d))
+  (show (kcv-done v x d) :by (effect kcv-effect)))
+
+(lemma kcv-good-after
+  (implies (kcv-effect v p x d) (kcv-good (mv-nth 1 x) d))
+  (assume effect (kcv-effect v p x d))
+  (have ok (kcv-done v x d) :by (kcv-result effect))
+  (show (kcv-good (mv-nth 1 x) d) :by (ok kcv-done)))
+
+(lemma kcv-matched
+  (implies (kcv-effect v p x d)
+           (kcv-match v (mv-nth 0 x) (kcv-pool (mv-nth 1 x) d)))
+  (assume effect (kcv-effect v p x d))
+  (have ok (kcv-done v x d) :by (kcv-result effect))
+  (show (kcv-match v (mv-nth 0 x) (kcv-pool (mv-nth 1 x) d))
+        :by (ok kcv-done)))
+
+(lemma kcv-extends-pool
+  (implies (kcv-effect v p x d)
+           (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 x) d)))
+  (assume effect (kcv-effect v p x d))
+  (show (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 x) d))
+        :by (effect kcv-effect)))
+
+(proof kcv-extends
+  (assume effect (kcv-effect v p x d) old (kp-old i (kcv-pool p d)))
+  (have more (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 x) d))
+        :by (kcv-extends-pool effect))
+  (show (kp-preserves i (kcv-pool p d) (kcv-pool (mv-nth 1 x) d))
+        :by (kcv-keeps more old)))
+
+(lemma kcv-proof
+  (implies (and (kcv-done v x d)
+                (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 x) d)))
+           (kcv-effect v p x d))
+  (assume ok (kcv-done v x d)
+          more (kcv-after (kcv-pool p d) (kcv-pool (mv-nth 1 x) d)))
+  (show (kcv-effect v p x d)
+        :by (calc (kcv-effect v p x d) = kcv-effect t)))
+
+(lemma kcv-append
+  (implies (and (kcv-effect v p a d) (kcv-effect w (mv-nth 1 a) b d))
+           (kcv-effect w p b d))
+  (assume left (kcv-effect v p a d) right (kcv-effect w (mv-nth 1 a) b d))
+  (abbrev ?s (kcv-pool p d) ?q (kcv-pool (mv-nth 1 a) d) ?u (kcv-pool (mv-nth 1 b) d))
+  (have done (kcv-done w b d) :by (kcv-result right))
+  (have l (kcv-after ?s ?q) :by (kcv-extends-pool left))
+  (have r (kcv-after ?q ?u) :by (kcv-extends-pool right))
+  (have all (kcv-after ?s ?u) :by ((:instance kcv-chain (q ?q)) l r))
+  (show (kcv-effect w p b d) :by (kcv-proof done all)))
+
+(proof kcv-insert-row
+  (assume good (kcv-good p d) reads (kcv-reads xs r d) safe (kp-safe r (kcv-pool p d)))
+  (abbrev ?s (kcv-pool p d) ?k (kcv-key xs) ?i (kc-get ?k (cadr p))
+          ?q (kcv-pool (mv-nth 1 (kc-record xs p)) d) ?v (kp-value r ?s))
+  (have done (kcv-done ?v (kc-record xs p) d) :by (kcv-record reads safe))
+  (have result (equal (kc-record xs p) (kc-id ?k p)) :by (kc-record kcv-key))
+  (cases
+    (case ?i
+      (have same (equal ?q ?s)
+            :by (:open :then result kcv-reuse kcv-second))
+      (have reflexive (kcv-after ?s ?s) :by kcv-same)
+      (have inc (kcv-after ?s ?q) :by (reflexive same))
+      (show (kcv-effect ?v p (kc-record xs p) d) :by (kcv-proof done inc)))
+    (case (not ?i)
+      (have change (equal ?q (cons (kcv-row ?k d) ?s))
+            :by (:open :then result kcv-insert kcv-second kcv-add-row))
+      (have step (kcv-after ?s (cons (kcv-row ?k d) ?s)) :by (kcv-more kcv-same))
+      (have inc (kcv-after ?s ?q) :by (step change))
+      (show (kcv-effect ?v p (kc-record xs p) d) :by (kcv-proof done inc)))))

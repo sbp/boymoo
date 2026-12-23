@@ -1,0 +1,26 @@
+(in-package "ACL2")
+
+; A suffix of a reverse history is precisely a pool prefix in load order.
+(defun KCV-AFTER (S Q)
+  (IF (EQUAL S Q) (QUOTE T)
+      (IF (CONSP Q) (KCV-AFTER S (CDR Q)) (QUOTE NIL))))
+
+(defun KCV-EFFECT (V P X D)
+  (IF (KCV-DONE V X D)
+      (IF (KCV-AFTER (KCV-POOL P D) (KCV-POOL (MV-NTH (QUOTE 1) X) D))
+          (QUOTE T) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KCV-EXTENDS
+  (IMPLIES
+    (IF (KCV-EFFECT V P X D) (KP-OLD I (KCV-POOL P D)) (QUOTE NIL))
+    (KP-PRESERVES I (KCV-POOL P D) (KCV-POOL (MV-NTH (QUOTE 1) X) D)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCV-INSERT-ROW
+  (IMPLIES
+    (IF (KCV-GOOD P D)
+        (IF (KCV-READS XS R D) (KP-SAFE R (KCV-POOL P D)) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCV-EFFECT (KP-VALUE R (KCV-POOL P D)) P (KC-RECORD XS P) D))
+  KEYWORD::RULE-CLASSES NIL)

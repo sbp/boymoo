@@ -1,0 +1,36 @@
+; Resolve the numeric program counter in the emitted function.
+(defun KZ-AT (PC)
+  (CAR (KD-SUFFIX PC (QUOTE (@ROWS@)))))
+
+(defun KZ-NEXT (I PC R)
+  (IF (EQUAL (CAR I) (QUOTE JMP))
+      (CAR (CDR I))
+    (IF (EQUAL (CAR I) (QUOTE BRNIL))
+        (IF (KD-READ (CAR (CDR I)) R)
+            (BINARY-+ (QUOTE 1) PC)
+          (CAR (CDR (CDR I))))
+      (BINARY-+ (QUOTE 1) PC))))
+
+(defun KZ-ALTER (I R)
+  (IF (EQUAL (CAR I) (QUOTE MOV))
+      (KD-WRITE (CAR (CDR I)) (KD-READ (CAR (CDR (CDR I))) R) R)
+    R))
+
+(defun KZ-TICK (ANSWER)
+  (CONS (CAR ANSWER) (BINARY-+ (QUOTE 1) (CDR ANSWER))))
+
+; A return yields its value paired with the number of instructions run.
+(defun KZ-RUN (F PC R)
+  (IF (ZP F) (CONS (QUOTE NIL) (QUOTE 0))
+      (IF (EQUAL (CAR (KZ-AT PC)) (QUOTE RET))
+          (CONS (KD-READ (CAR (CDR (KZ-AT PC))) R) (QUOTE 1))
+        (KZ-TICK (KZ-RUN (BINARY-+ (QUOTE -1) F)
+                         (KZ-NEXT (KZ-AT PC) PC R)
+                         (KZ-ALTER (KZ-AT PC) R))))))
+
+(defthm KZ-CORRECT
+  (EQUAL
+   (KZ-RUN (QUOTE 15) (QUOTE 0) (CONS P (CONS Q (CONS X (CONS Y (QUOTE NIL))))))
+   (CONS (KZ-CHOOSE P Q X Y)
+         (IF P (IF Q (QUOTE 11) (QUOTE 10)) (IF Q (QUOTE 9) (QUOTE 8)))))
+  KEYWORD::RULE-CLASSES NIL)

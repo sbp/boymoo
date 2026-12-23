@@ -1,0 +1,33 @@
+(in-package "ACL2")
+
+; What the inspection of the events guarantees about the names that they
+; define and attach. KC-KNOWN gives the definition of a function: the one in
+; the table of the inspection, KCT-INSTRUCTIONS, if it is there, and that of
+; the text otherwise. A text can leave out what the table defines. It cannot
+; define it in another way, and nothing that has a definition, in the table
+; or in the text, has an attachment.
+
+; V is what a text can define K as: nothing, or what the table gives for K,
+; or anything if the table does not have K.
+(defun KCR-FITS (K V)
+  (IF V
+      (IF (ASSOC-EQUAL K (KCT-INSTRUCTIONS))
+          (EQUAL V (CDR (ASSOC-EQUAL K (KCT-INSTRUCTIONS))))
+        (QUOTE T))
+    (QUOTE T)))
+
+; Every row of XS has a definition.
+(defun KCR-ROWS (XS)
+  (IF (CONSP XS) (IF (CDR (CAR XS)) (KCR-ROWS (CDR XS)) (QUOTE NIL)) (QUOTE T)))
+
+; What the text defines F as is what F is known as.
+(defthm KCF-GENUINE
+  (IMPLIES (IF (NOT (KC-FAULT S)) (KC-GET F (CAR (KRC-WORLD S))) (QUOTE NIL))
+           (EQUAL (KC-KNOWN F (CAR (KRC-WORLD S))) (KC-GET F (CAR (KRC-WORLD S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A function that is known has no attachment.
+(defthm KCF-UNATTACHED
+  (IMPLIES (IF (NOT (KC-FAULT S)) (KC-KNOWN F (CAR (KRC-WORLD S))) (QUOTE NIL))
+           (NOT (ASSOC-EQUAL F (CDR (KRC-WORLD S)))))
+  KEYWORD::RULE-CLASSES NIL)

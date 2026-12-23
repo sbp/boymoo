@@ -1,0 +1,178 @@
+(in-package "ACL2")
+(set-ignore-ok T)
+(set-irrelevant-formals-ok T)
+
+; Context W holds (destination function . suspended-frames).
+; Materialize the stack for the current register file B and counter PC.
+(defun KTS-STACK (B PC W)
+  (CONS (CONS (CAR W) (CONS B (CONS (CAR (CDR W)) PC))) (CDR (CDR W))))
+(defun KTS-REGS (S) (KT-REGS (CAR S)))
+(defun KTS-PC (S) (CDR (CDR (CDR (CAR S)))))
+
+; I has the form (OP destination function . resolved-sources).
+; A supplies spare registers, a list of tail links and the last
+; local state of the callee. The table O supplies its return value
+; at the function and actual arguments loaded in the new frame.
+(defun KTS-RECORD (I A)
+  (CONS (CAR (CDR (CDR I))) (CONS (CAR A) (CDR (CDR (CDR I))))))
+
+(defun KTS-PUSH (I S P A)
+  (KT-CALL (CAR (CDR I)) (KTS-RECORD I A) S P))
+
+(defun KTS-CALL (I S P O A)
+  (KT-RETURN
+   (KT-MEANING (CDR (CDR (CDR I))) (CAR (KTS-PUSH I S P A)) O)
+   (KT-BODY (CDR (CDR A)) (KT-ROUTE (CAR (CDR A)) (KTS-PUSH I S P A) P))))
+
+(defthm KTS-ACTUALS
+  (EQUAL (KT-TAKE (CDR (CDR (CDR I))) (KTS-REGS (KTS-PUSH I S P A)))
+         (KD-ARGS (KD-SOURCES (CDR (CDR (CDR I))) P) (KTS-REGS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; All instructions apart from applications update only the local state.
+(defun KTS-STEP (I S P O A)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (KTS-CALL I S P O A)
+    (KT-BODY
+     (CONS (KDN-ALTER (KDN-LINE I (KTS-PC S) P) (KTS-REGS S) O)
+           (CONS (CAR (CDR (CDR (CAR S))))
+                 (KDN-NEXT (KDN-LINE I (KTS-PC S) P) (KTS-PC S) (KTS-REGS S))))
+     S)))
+
+(defthm KTS-ONE
+  (EQUAL (KTS-STEP I (KTS-STACK B PC W) P O A)
+         (KTS-STACK (KDN-ALTER (KDN-LINE I PC P) B O)
+                    (KDN-NEXT (KDN-LINE I PC P) PC B) W))
+  KEYWORD::RULE-CLASSES NIL)
+
+; F lists the visited counters of this fragment, excluding the final
+; return of operand Q. Each executed row takes its own element of A.
+; At the end keep both the last registers and the resumed stack.
+(defun KTS-RUN (F C S P O A Q)
+  (IF (CONSP C)
+      (IF (CONSP F)
+          (IF (EQUAL (CAR F) (KTS-PC S))
+              (KTS-RUN (CDR F)
+                       (KB-ADVANCE (CDR C) (KN-SKIP (CAR C) (KTS-REGS S) P))
+                       (KTS-STEP (CAR C) S P O (CAR A)) P O (CDR A) Q)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF F (QUOTE NIL)
+      (CONS (QUOTE T) (CONS (KTS-REGS S)
+                            (KT-RETURN (KT-READ Q (KTS-REGS S) P) S))))))
+
+; A return needs only the destination and older frames from its context.
+(defun KTS-RESUME (W V)
+  (KT-RETURN V (KTS-STACK (QUOTE NIL) (QUOTE 0) W)))
+
+(defun KTS-FINISH (R W P Q)
+  (IF (CONSP R)
+      (CONS (QUOTE T)
+            (CONS (CDR R) (KTS-RESUME W (KT-READ Q (CDR R) P))))
+    (QUOTE NIL)))
+
+
+; The induction walks a resolved stream and its numeric image together.
+(defun KTS-SYNC (F C PC B P O A)
+  (IF (CONSP F)
+      (KTS-SYNC (CDR F)
+                (KB-ADVANCE (CDR C) (KN-SKIP (CAR C) B P))
+                (KDN-TARGET PC (KN-SKIP (CAR C) B P))
+                (KN-ALTER (CAR C) B P O)
+                P O (CDR A))
+    (QUOTE NIL)))
+
+(defthm KTS-NUMERIC
+  (EQUAL (KTS-RUN F C (KTS-STACK B PC W) P O A Q)
+         (KTS-FINISH (KDN-RUN F (KDN-CODE C PC P) PC B O FN) W P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KTS-TRACE
+  (EQUAL (KTS-RUN F C (KTS-STACK B PC W) P O A Q)
+         (IF (EQUAL F (KDN-PLAN C (QUOTE NIL) PC B P O))
+             (KTS-FINISH (CONS (QUOTE T) (KN-SCAN C (QUOTE NIL) B P O)) W P Q)
+           (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; R is a pair of the resolved result operand and the whole code list.
+; Observe the protected registers at exit and the stack after return.
+(defun KTS-OBS (H X)
+  (IF (CONSP X)
+      (CONS (KS-VIEW H (CAR (CDR X))) (CDR (CDR X)))
+    (QUOTE NIL)))
+
+(defun KTS-EXEC (F R S P O A H)
+  (KTS-OBS H (KTS-RUN F (CDR R) S P O A (CAR R))))
+
+(defthm KTS-WHOLE
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL
+    (KTS-EXEC F (KDF-GEN (QUOTE NIL) X H N) (KTS-STACK B PC W) P O A H)
+    (IF (EQUAL F (KDL-TRACE (KDF-GEN (QUOTE NIL) X H N) PC B P O))
+        (CONS (KS-VIEW H B)
+              (KTS-RESUME W (KDF-DIRECT (QUOTE NIL) X (KT-ENV N B P) O)))
+      (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A nonempty U begins with the destination of an ordinary call.
+; An empty U denotes a tail transfer. I holds the callee, padding
+; and sources, in the order expected by KT-ENTER.
+(defun KTS-ENTER (U I S P)
+  (IF (CONSP U) (KT-CALL (CAR U) I S P) (KT-TAIL I S P)))
+
+(defun KTS-LOAD (I S P)
+  (KT-LOAD (CDR (CDR I)) (KTS-REGS S) P (CAR (CDR I))))
+
+(defun KTS-CONTEXT (U I S)
+  (IF (CONSP U)
+      (CONS (CAR U) (CONS (CAR I) (CONS (KT-ADVANCE (CAR S)) (CDR S))))
+    (CONS (CAR (CAR S)) (CONS (CAR I) (CDR S)))))
+
+(defun KTS-BACK (U S Z)
+  (IF (CONSP U)
+      (CONS (KT-STORE (CAR U) Z (KT-ADVANCE (CAR S))) (CDR S))
+    (KT-RETURN Z S)))
+
+(defthm KTS-START
+  (EQUAL (KTS-ENTER U I S P)
+         (KTS-STACK (KTS-LOAD I S P) (QUOTE 0) (KTS-CONTEXT U I S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KTS-EXIT
+  (EQUAL (KTS-RESUME (KTS-CONTEXT U I S) Z)
+         (KTS-BACK U S Z))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Execute a compiled body starting at instruction zero and return to
+; the same context that provided the arguments.
+(defun KTS-INVOKE (F U I S X H N P O A)
+  (KTS-EXEC F (KDF-GEN (QUOTE NIL) X H N) (KTS-ENTER U I S P) P O A H))
+
+(defun KTS-PLAN (I S X H N P O)
+  (KDL-TRACE (KDF-GEN (QUOTE NIL) X H N) (QUOTE 0) (KTS-LOAD I S P) P O))
+
+(defun KTS-SOURCE (I S X H N P O)
+  (KDF-DIRECT (QUOTE NIL) X (KT-ENV N (KTS-LOAD I S P) P) O))
+
+(defthm KTS-APPLY
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KTS-INVOKE F U I S X H N P O A)
+          (IF (EQUAL F (KTS-PLAN I S X H N P O))
+              (CONS (KS-VIEW H (KTS-LOAD I S P))
+                    (KTS-BACK U S (KTS-SOURCE I S X H N P O)))
+            (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Project the resumed stack after a forwarding return by the caller.
+; A failed derivation is preserved.
+(defun KTS-FORWARD (J R)
+  (IF (CONSP R) (CONS (CAR R) (KT-FORWARD J (CDR R))) (QUOTE NIL)))
+
+(defthm KTS-TAIL
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KTS-FORWARD J (KTS-INVOKE F (CONS J (QUOTE NIL)) I S X H N P O A))
+          (KTS-INVOKE F (QUOTE NIL) I S X H N P O Z)))
+  KEYWORD::RULE-CLASSES NIL)

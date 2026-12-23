@@ -1,0 +1,160 @@
+(in-package "ACL2")
+
+; One straight-line execution through a frame, including forward
+; branches. The trace ends at a call, tail transfer or return.
+(defun KF-TAPE NIL
+  (QUOTE ((CONSP 2 0) (BRNIL 2 6) (CDR 2 0) (CAR 3 0)
+          (CONS 3 3 1) (TAIL 1 2 3) (COERCE 2 1 -4) (RET 2))))
+
+(defun KF-POOL NIL
+  (QUOTE (NIL T LIST STRING)))
+
+(defun KF-AT (N XS)
+  (IF (CONSP XS)
+      (IF (EQUAL N (QUOTE 0)) XS
+        (KF-AT (BINARY-+ (QUOTE -1) N) (CDR XS)))
+    (QUOTE NIL)))
+
+(defun KF-READ (I R)
+  (IF (< I (QUOTE 0))
+      (CAR (KF-AT (BINARY-+ (QUOTE -1) (UNARY-- I)) (KF-POOL)))
+    (CAR (KF-AT I R))))
+
+(defun KF-SET (I V R)
+  (IF (CONSP R)
+      (IF (EQUAL I (QUOTE 0))
+          (CONS V (CDR R))
+        (CONS (CAR R) (KF-SET (BINARY-+ (QUOTE -1) I) V (CDR R))))
+    (QUOTE NIL)))
+
+; These are the only primitives in the two functions.
+(defun KF-OP (OP X Y)
+  (IF (EQUAL OP (QUOTE CONSP)) (CONSP X)
+    (IF (EQUAL OP (QUOTE CDR)) (CDR X)
+      (IF (EQUAL OP (QUOTE CAR)) (CAR X)
+        (IF (EQUAL OP (QUOTE CONS)) (CONS X Y)
+          (IF (EQUAL OP (QUOTE COERCE)) (COERCE X Y) (QUOTE BAD)))))))
+
+(defun KF-MOVE (ROW R)
+  (KF-SET (CAR (CDR ROW))
+          (KF-OP (CAR ROW)
+                 (KF-READ (CAR (CDR (CDR ROW))) R)
+                 (KF-READ (CAR (CDR (CDR (CDR ROW)))) R))
+          R))
+
+(defun KF-STOP (OP)
+  (IF (EQUAL OP (QUOTE CALL)) (QUOTE T)
+    (IF (EQUAL OP (QUOTE TAIL)) (QUOTE T) (EQUAL OP (QUOTE RET)))))
+
+(defun KF-BRANCH (ROW)
+  (EQUAL (CAR ROW) (QUOTE BRNIL)))
+
+(defun KF-NEXT (TAPE PC R)
+  (IF (KF-BRANCH (CAR PC))
+      (IF (KF-READ (CAR (CDR (CAR PC))) R)
+          (CDR PC)
+        (KF-AT (CAR (CDR (CDR (CAR PC)))) TAPE))
+    (CDR PC)))
+
+(defun KF-AFTER (ROW R)
+  (IF (KF-BRANCH ROW) R (KF-MOVE ROW R)))
+
+(defun KF-PREFIX (ROW RESULT)
+  (CONS (CONS ROW (CAR RESULT)) (CDR RESULT)))
+
+; A successful result contains the executed rows, the transfer
+; instruction and all register values just before that transfer.
+(defun KF-EXEC (FUEL TAPE PC R)
+  (IF (CONSP FUEL)
+      (IF (KF-STOP (CAR (CAR PC)))
+          (CONS (CONS (CAR PC) (QUOTE NIL)) (CONS (CAR PC) R))
+        (KF-PREFIX (CAR PC)
+                   (KF-EXEC (CDR FUEL) TAPE
+                            (KF-NEXT TAPE PC R)
+                            (KF-AFTER (CAR PC) R))))
+    (QUOTE NIL)))
+
+(defun KF-LOOP (X A)
+  (CONS X (CONS A (QUOTE (NIL NIL)))))
+
+(defun KF-RUN (X A)
+  (KF-EXEC (KF-TAPE) (KF-TAPE) (KF-TAPE) (KF-LOOP X A)))
+
+(defun KF-ENTER (S)
+  (KF-EXEC (K-ENTRY-CODE) (K-ENTRY-CODE) (K-ENTRY-CODE)
+           (CONS S (QUOTE (NIL NIL)))))
+
+(defun KF-ARGS (ARGS R)
+  (IF (CONSP ARGS)
+      (CONS (KF-READ (CAR ARGS) R) (KF-ARGS (CDR ARGS) R))
+    (QUOTE NIL)))
+
+(defun KF-GIVE (ROW R)
+  (KF-ARGS (IF (EQUAL (CAR ROW) (QUOTE CALL))
+               (CDR (CDR (CDR ROW)))
+             (CDR (CDR ROW)))
+           R))
+
+(defun KF-SEND (RESULT)
+  (KF-GIVE (CAR (CDR RESULT)) (CDR (CDR RESULT))))
+
+(defun KF-RETURN (RESULT)
+  (KF-READ (CAR (CDR (CAR (CDR RESULT)))) (CDR (CDR RESULT))))
+
+(defthm KF-ENTRY
+  (EQUAL (KF-ENTER S)
+         (CONS (QUOTE ((COERCE 1 0 -3) (CALL 2 1 1 -1)))
+               (CONS (QUOTE (CALL 2 1 1 -1))
+                     (CONS S (CONS (K-CHARS S) (QUOTE (NIL)))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-INITIAL
+  (EQUAL (KF-SEND (KF-ENTER S)) (CONS (K-CHARS S) (QUOTE (NIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The registers at the transfer are exactly the roots at the cons.
+(defun KF-LIVE (X A)
+  (CONS X (CONS A (CONS (CDR X) (CONS (KY-ACC X A) (QUOTE NIL))))))
+
+(defthm KF-STEP
+  (IMPLIES (CONSP X)
+           (EQUAL (KF-RUN X A)
+                  (CONS (K-STEP-CODE)
+                        (CONS (QUOTE (TAIL 1 2 3)) (KF-LIVE X A)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-ARGUMENTS
+  (IMPLIES (CONSP X)
+           (EQUAL (KF-SEND (KF-RUN X A))
+                  (CONS (CDR X) (CONS (KY-ACC X A) (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-EXIT
+  (IMPLIES (NOT (CONSP X))
+           (EQUAL (KF-RUN X A)
+                  (CONS (K-EXIT-CODE)
+                        (CONS (QUOTE (RET 2))
+                              (CONS X (CONS A (CONS (COERCE A (QUOTE STRING))
+                                                   (QUOTE (NIL)))))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-RESULT
+  (IMPLIES (NOT (CONSP X))
+           (EQUAL (KF-RETURN (KF-RUN X A)) (COERCE A (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Resume the suspended entry frame, updating only the call destination.
+(defun KF-RESUME (CALLER V)
+  (KF-EXEC (K-ENTRY-CODE) (K-ENTRY-CODE)
+           (CDR (CDR (K-ENTRY-CODE)))
+           (KF-SET (CAR (CDR (CAR (CDR CALLER)))) V (CDR (CDR CALLER)))))
+
+(defthm KF-RESUMED
+  (EQUAL (KF-RESUME (KF-ENTER S) V)
+         (CONS (QUOTE ((RET 2)))
+               (CONS (QUOTE (RET 2)) (CONS S (CONS (K-CHARS S) (CONS V (QUOTE NIL)))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KF-DELIVER
+  (EQUAL (KF-RETURN (KF-RESUME (KF-ENTER S) V)) V)
+  KEYWORD::RULE-CLASSES NIL)

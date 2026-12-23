@@ -1,0 +1,331 @@
+(in-package "ACL2")
+
+(termination krq-field :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination krq-path :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krq-succ
+  (krb-ahead i (+ 1 i))
+  (have pos (< 0 1) :by (calc (< 0 1) = (:eval) t))
+  (have eq (equal (< i (+ 1 i)) (< 0 1))
+    :by (calc (< i (+ 1 i))
+      = commutativity-of-+ (< i (+ i 1))
+      = (krb-positive integer-1) (< 0 1)))
+  (have more (< i (+ 1 i)) :by (eq pos))
+  (abbrev ?g (krb-ahead i (+ 1 i)))
+  (cases
+    (case (equal i (+ 1 i)) (show ?g :by (calc ?g = (:open krb-ahead) t)))
+    (case (not (equal i (+ 1 i)))
+      (have same (equal ?g (< i (+ 1 i))) :by (:open krb-ahead))
+      (show ?g :by (:prop same more (:instance krb-true (x ?g) (y (< i (+ 1 i)))))))))
+
+(lemma krq-move
+  (implies (krg-here s i) (krg-grow i (krq-next s i)))
+  (assume ok (krg-here s i))
+  (have int (integerp i) :by (krg-here ok))
+  (have a (integerp (+ 1 i)) :by (krb-succ int))
+  (abbrev ?g (krg-grow i (krq-next s i)))
+  (cases
+    (case (equal (char s i) (krq-slash))
+      (have b (integerp (+ 1 (+ 1 i))) :by (krb-succ a))
+      (have step (krb-ahead (+ 1 i) (+ 1 (+ 1 i))) :by krq-succ)
+      (have eq (equal ?g (krb-ahead (+ 1 i) (+ 1 (+ 1 i))))
+        :by (:open krg-grow krq-next krq-index :then b))
+      (show ?g :by (:prop eq step (:instance krb-true (x ?g)
+                        (y (krb-ahead (+ 1 i) (+ 1 (+ 1 i))))))))
+    (case (not (equal (char s i) (krq-slash)))
+      (show ?g :by (calc ?g = (:open krg-grow krq-next krq-index :then a krb-ahead "equal-same") t)))))
+
+(lemma krq-close
+  (implies (and (krq-last s i d (length s)) (krg-here s i))
+           (not (< i (+ -1 (length s)))))
+  (assume last (krq-last s i d (length s)) here (krg-here s i))
+  (have int (integerp i) :by (here krg-here))
+  (have num (acl2-numberp i) :by (int krb-number))
+  (have top (equal (length s) (+ 1 i)) :by (last krq-last))
+  (have eq (equal (+ -1 (length s)) i)
+    :by (calc (+ -1 (length s))
+      = top (+ -1 (+ 1 i))
+      = associativity-of-+ (+ (+ -1 1) i)
+      = (:eval) (+ 0 i)
+      = (ka-zero-left num) i))
+  (have no (not (< i i)) :by ka-irreflexive)
+  (show (not (< i (+ -1 (length s)))) :by (eq no)))
+
+(lemma krq-until
+  (implies (and (char s i) (equal (char s i) d)) (not (krq-inside s i d end)))
+  (assume present (char s i) close (equal (char s i) d))
+  (abbrev ?g (not (krq-inside s i d end)))
+  (show ?g :by (calc ?g = (:open not krq-inside :then close "equal-same" :repeat) t)))
+
+(lemma krq-open
+  (implies (krq-inside s i d end) (not (equal (char s i) d)))
+  (assume yes (krq-inside s i d end))
+  (have present (char s i) :by (yes krq-inside))
+  (show (not (equal (char s i) d)) :by (:prop present yes krq-until)))
+
+(lemma krq-body
+  (equal (kc-unquote fuel s i acc)
+         (if (or (zp fuel) (not (< i (+ -1 (length s)))))
+             (coerce (reverse acc) 'string)
+           (kc-unquote (+ -1 fuel) s (krq-next s i)
+                       (cons (char s (krq-index s i)) acc))))
+  :by (kc-unquote krq-index krq-slash krq-next))
+
+(lemma krq-advance
+  (implies (and (not (zp fuel)) (krq-inside s i d (length s))
+                (krq-letter s i d x))
+           (equal (kc-unquote fuel s i acc)
+                  (kc-unquote (+ -1 fuel) s (krq-next s i) (cons x acc))))
+  (assume more (not (zp fuel)) inside (krq-inside s i d (length s))
+          letter (krq-letter s i d x))
+  (have present (char s i) :by (krq-inside inside))
+  (have open (not (equal (char s i) d)) :by (:prop inside (:instance krq-open (end (length s)))))
+  (have before (< i (+ -1 (length s))) :by (krq-inside inside present open))
+  (have value (equal x (char s (krq-index s i))) :by (krq-letter letter))
+  (have unroll
+    (equal (kc-unquote fuel s i acc)
+           (if (or (zp fuel) (not (< i (+ -1 (length s)))))
+               (coerce (reverse acc) 'string)
+             (kc-unquote (+ -1 fuel) s (krq-next s i)
+                         (cons (char s (krq-index s i)) acc))))
+    :by krq-body)
+  (calc (kc-unquote fuel s i acc)
+    = (:open :then unroll more before not :repeat)
+      (kc-unquote (+ -1 fuel) s (krq-next s i) (cons (char s (krq-index s i)) acc))
+    = value (kc-unquote (+ -1 fuel) s (krq-next s i) (cons x acc))))
+
+(lemma krq-here
+  (implies (krq-field xs s i d end) (krg-here s i))
+  (assume ok (krq-field xs s i d end))
+  (cases
+    (case (consp xs) (show (krg-here s i) :by (krq-field ok)))
+    (case (not (consp xs)) (show (krg-here s i) :by (krq-field ok)))))
+
+(lemma krq-room
+  (implies (and (krg-here s i) (krb-room fuel i (length s)))
+           (krb-room (+ -1 fuel) (krq-next s i) (length s)))
+  (assume here (krg-here s i) room (krb-room fuel i (length s)))
+  (have move (krg-grow i (krq-next s i)) :by (krq-move here))
+  (show (krb-room (+ -1 fuel) (krq-next s i) (length s))
+    :by (:prop here room move (:instance krg-advance (pos i) (j (krq-next s i))))))
+
+(proof krq-unquote
+  (induct (krq-path xs s i d fuel acc)
+    :measure (acl2-count xs) :by ("built-in-clause-3")
+    (case (not (consp xs))
+      (assume field (krq-field xs s i d (length s)) room (krb-room fuel i (length s))
+              type (not (stringp acc)))
+      (have here (krg-here s i) :by (:prop field (:instance krq-here (end (length s)))))
+      (have empty (equal xs nil) :by (krq-field field here))
+      (have fin (krq-last s i d (length s)) :by (krq-field field here empty))
+      (have close (not (< i (+ -1 (length s)))) :by (:prop fin here krq-close))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (show (equal (kc-unquote fuel s i acc) (coerce (revappend acc xs) 'string))
+        :by (:open kc-unquote :then more close not reverse type empty :repeat)))
+    (case (consp xs)
+      (assume ih
+        (implies
+          (and (krq-field (cdr xs) s (krq-next s i) d (length s))
+               (krb-room (+ -1 fuel) (krq-next s i) (length s))
+               (not (stringp (cons (car xs) acc))))
+          (equal (kc-unquote (+ -1 fuel) s (krq-next s i) (cons (car xs) acc))
+                 (coerce (revappend (cons (car xs) acc) (cdr xs)) 'string))))
+      (assume field (krq-field xs s i d (length s)) room (krb-room fuel i (length s))
+              type (not (stringp acc)))
+      (have here (krg-here s i) :by (krq-field field))
+      (have inside (krq-inside s i d (length s)) :by (krq-field field here))
+      (have letter (krq-letter s i d (car xs)) :by (krq-field field here inside))
+      (have tail (krq-field (cdr xs) s (krq-next s i) d (length s))
+        :by (krq-field field here inside letter))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (have remaining (krb-room (+ -1 fuel) (krq-next s i) (length s))
+        :by (krq-room here room))
+      (have type1 (not (stringp (cons (car xs) acc))) :by krt-not-string)
+      (have pair (equal (cons (car xs) (cdr xs)) xs) :by car-cdr-elim)
+      (calc (kc-unquote fuel s i acc)
+        = (more inside letter (:instance krq-advance (x (car xs))))
+          (kc-unquote (+ -1 fuel) s (krq-next s i) (cons (car xs) acc))
+        = (ih tail remaining type1) (coerce (revappend (cons (car xs) acc) (cdr xs)) 'string)
+        = (krt-push pair) (coerce (revappend acc xs) 'string)))))
+
+(lemma krq-kinds
+  (equal (krq-delim d) (or (equal d (krq-bar)) (equal d (krq-double))))
+  :by (krq-delim krq-bar krq-double))
+
+(lemma krq-mark
+  (implies (krq-delim d)
+           (equal (if d (if (krq-codes d) (if (krq-escapes d) t nil) nil) nil) t))
+  (assume mark (krq-delim d))
+  (abbrev ?g (if d (if (krq-codes d) (if (krq-escapes d) t nil) nil) nil))
+  (cases
+    (case (equal d (krq-bar))
+      (assume eq (equal d (krq-bar)))
+      (calc ?g
+        = eq (if (krq-bar) (if (krq-codes (krq-bar)) (if (krq-escapes (krq-bar)) t nil) nil) nil)
+        = (:eval) t))
+    (case (not (equal d (krq-bar)))
+      (have same (equal (equal d (krq-double)) (krq-delim d)) :by krq-kinds)
+      (have eq (equal d (krq-double)) :by (:prop same mark (:instance krb-true (x (equal d (krq-double))) (y (krq-delim d)))))
+      (cases
+        (case (equal d (krq-double))
+          (assume right (equal d (krq-double)))
+          (calc ?g
+            = right (if (krq-double) (if (krq-codes (krq-double))
+                       (if (krq-escapes (krq-double)) t nil) nil) nil)
+            = (:eval) t))
+        (case (not (equal d (krq-double)))
+          (show (equal ?g t) :by (:prop eq)))))))
+
+(lemma krq-accept
+  (implies (krq-delim d) (and d (krq-codes d) (krq-escapes d)))
+  (assume mark (krq-delim d))
+  (abbrev ?g (if d (if (krq-codes d) (if (krq-escapes d) t nil) nil) nil))
+  (have eq (equal ?g t) :by (krq-mark mark))
+  (have ok ?g :by (:prop eq (:instance krb-true (x ?g) (y t))))
+  (show (and d (krq-codes d) (krq-escapes d)) :by (:prop ok)))
+
+(lemma krq-choose
+  (equal (kc-decode s)
+         (if (krq-codes (char s 0))
+             (kc-unquote (kc-budget s) s 1 nil)
+           s))
+  :by (kc-decode kc-unescape krq-codes))
+
+(proof krq-decode
+  (assume mark (krq-delim (char s 0)) field (krq-field xs s 1 (char s 0) (length s)))
+  (have test (krq-codes (char s 0))
+    :by (:prop mark (:instance krq-accept (d (char s 0)))))
+  (have one (krb-ahead 0 1) :by (calc (krb-ahead 0 1) = (:eval) t))
+  (have room (krb-room (kc-budget s) 1 (length s)) :by (krg-budget one integer-1))
+  (have empty (not (stringp nil)) :by (calc (not (stringp nil)) = (:eval) t))
+  (have decode (equal (kc-unquote (kc-budget s) s 1 nil) (coerce (revappend nil xs) 'string))
+    :by (:prop field room empty (:instance krq-unquote (d (char s 0)) (i 1)
+                                               (acc nil) (fuel (kc-budget s)))))
+  (show (equal (kc-decode s) (coerce xs 'string)) :by (krq-choose test decode krt-pop)))
+
+(termination krs-path :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma krs-spec-eq
+  (equal (kc-span fuel s i d) (krs-spec fuel s i d))
+  :by (:open kc-span :then krs-spec krs-break krs-hop krq-escapes krq-slash))
+
+(lemma krs-body
+  (equal (kc-span fuel s i d)
+    (if (zp fuel) i
+      (if d
+          (if (or (not (char s i)) (equal (char s i) d)) (+ 1 i)
+            (kc-span (+ -1 fuel) s (krs-hop s i d) d))
+        (if (krs-break (char-code (char s i))) i
+          (kc-span (+ -1 fuel) s (+ 1 i) nil)))))
+  (calc (kc-span fuel s i d)
+    = krs-spec-eq (krs-spec fuel s i d)
+    = krs-spec (if (zp fuel) i
+      (if d
+          (if (or (not (char s i)) (equal (char s i) d)) (+ 1 i)
+            (kc-span (+ -1 fuel) s (krs-hop s i d) d))
+        (if (krs-break (char-code (char s i))) i
+          (kc-span (+ -1 fuel) s (+ 1 i) nil))))))
+
+(lemma krs-stop
+  (implies (and (not (zp fuel)) d)
+           (equal (kc-span fuel s i d)
+                  (if (or (not (char s i)) (equal (char s i) d))
+                      (+ 1 i)
+                    (kc-span (+ -1 fuel) s (krs-hop s i d) d))))
+  (assume bound (not (zp fuel)) delim d)
+  (show (equal (kc-span fuel s i d)
+               (if (or (not (char s i)) (equal (char s i) d))
+                   (+ 1 i)
+                 (kc-span (+ -1 fuel) s (krs-hop s i d) d)))
+    :by (krs-body bound delim)))
+
+(lemma krs-last
+  (implies (and (not (zp fuel)) d (equal (char s i) d))
+           (equal (kc-span fuel s i d) (+ 1 i)))
+  (assume more (not (zp fuel)) mark d final (equal (char s i) d))
+  (show (equal (kc-span fuel s i d) (+ 1 i))
+    :by (krs-stop more mark final "equal-same" not)))
+
+(lemma krs-step
+  (implies (and (not (zp fuel)) d (char s i) (not (equal (char s i) d)))
+           (equal (kc-span fuel s i d) (kc-span (+ -1 fuel) s (krs-hop s i d) d)))
+  (assume more (not (zp fuel)) mark d present (char s i) inside (not (equal (char s i) d)))
+  (show (equal (kc-span fuel s i d) (kc-span (+ -1 fuel) s (krs-hop s i d) d))
+    :by (krs-stop more mark present inside not)))
+
+(lemma krq-hop
+  (implies (krq-escapes d) (equal (krs-hop s i d) (krq-next s i)))
+  (assume escapes (krq-escapes d))
+  (cases
+    (case (equal (char s i) (krq-slash))
+      (calc (krs-hop s i d)
+        = (krs-hop escapes) (+ i 2)
+        = commutativity-of-+ (+ 2 i)
+        = (:eval) (+ (+ 1 1) i)
+        = associativity-of-+ (+ 1 (+ 1 i))
+        = (krq-next krq-index) (krq-next s i)))
+    (case (not (equal (char s i) (krq-slash)))
+      (calc (krs-hop s i d)
+        = krs-hop (+ i 1)
+        = commutativity-of-+ (+ 1 i)
+        = (krq-next krq-index) (krq-next s i)))))
+
+(proof krq-span
+  (induct (krs-path xs s i fuel)
+    :measure (acl2-count xs) :by ("built-in-clause-3")
+    (case (not (consp xs))
+      (assume field (krq-field xs s i d end) mark (krq-delim d)
+              room (krb-room fuel i (length s)))
+      (have here (krg-here s i) :by (:prop field krq-here))
+      (have empty (equal xs nil) :by (krq-field field here))
+      (have fin (krq-last s i d end) :by (krq-field field here empty))
+      (have close (equal (char s i) d) :by (krq-last fin))
+      (have done (equal end (+ 1 i)) :by (krq-last fin close))
+      (have delim d :by (:prop mark krq-accept))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (calc (kc-span fuel s i d)
+        = (krs-last more delim close) (+ 1 i)
+        = done end))
+    (case (consp xs)
+      (assume ih
+        (implies (and (krq-field (cdr xs) s (krq-next s i) d end)
+                      (krq-delim d)
+                      (krb-room (+ -1 fuel) (krq-next s i) (length s)))
+                 (equal (kc-span (+ -1 fuel) s (krq-next s i) d) end)))
+      (assume field (krq-field xs s i d end) mark (krq-delim d)
+              room (krb-room fuel i (length s)))
+      (have here (krg-here s i) :by (krq-field field))
+      (have inside (krq-inside s i d end) :by (krq-field field here))
+      (have letter (krq-letter s i d (car xs)) :by (krq-field field here inside))
+      (have tail (krq-field (cdr xs) s (krq-next s i) d end)
+        :by (krq-field field here inside letter))
+      (have more (not (zp fuel)) :by (room here (:instance krg-more (pos i))))
+      (have remaining (krb-room (+ -1 fuel) (krq-next s i) (length s))
+        :by (krq-room here room))
+      (have delim d :by (:prop mark krq-accept))
+      (have escapes (krq-escapes d) :by (:prop mark krq-accept))
+      (have present (char s i) :by (krq-inside inside))
+      (have open (not (equal (char s i) d)) :by (:prop inside krq-open))
+      (calc (kc-span fuel s i d)
+        = (krs-step more delim present open) (kc-span (+ -1 fuel) s (krs-hop s i d) d)
+        = (krq-hop escapes) (kc-span (+ -1 fuel) s (krq-next s i) d)
+        = (ih tail mark remaining) end))))
+
+(proof krq-part
+  (assume mark (krq-delim (char s i))
+          field (krq-field xs s (+ 1 i) (char s i) end)
+          int (integerp i)
+          start (krb-ahead 0 (+ 1 i)))
+  (have next (integerp (+ 1 i)) :by (krb-succ int))
+  (have room (krb-room (kc-budget s) (+ 1 i) (length s))
+    :by (krg-budget start next))
+  (have body (equal (kc-span (kc-budget s) s (+ 1 i) (char s i)) end)
+    :by (:prop field mark room (:instance krq-span (i (+ 1 i)) (d (char s i)) (fuel (kc-budget s)))))
+  (have select (equal (kc-part s i)
+                      (if (krq-delim (char s i)) (kc-through s (+ 1 i) (char s i))
+                        (kc-through s i nil)))
+    :by (kc-part krq-delim))
+  (show (equal (kc-part s i) end) :by (select mark kc-through body)))

@@ -1,0 +1,119 @@
+(in-package "ACL2")
+
+(lemma kqb-right-list
+  (implies (car s)
+           (equal (krx-right s v) (kue-list (cdr (kue-x s)) (kue-e s))))
+  (assume ls (car s))
+  (show (equal (krx-right s v) (kue-list (cdr (kue-x s)) (kue-e s)))
+        :by (:open krx-right kue-right kue-ask kue-list :then ls car-cons cdr-cons :repeat)))
+
+(lemma kqb-right-test
+  (implies (and (not (car s)) (kdf-testp (kue-x s)))
+           (equal (krx-right s v)
+                  (kue-term (if v (kb-yes (kue-x s)) (kb-no (kue-x s))) (kue-e s))))
+  (assume tm (not (car s)) br (kdf-testp (kue-x s)))
+  (show (equal (krx-right s v)
+               (kue-term (if v (kb-yes (kue-x s)) (kb-no (kue-x s))) (kue-e s)))
+        :by (:open krx-right kue-right kue-ask kue-term :then tm br car-cons cdr-cons :repeat)))
+
+(lemma kqb-right-let
+  (implies (and (not (car s)) (not (kdf-testp (kue-x s))) (kdf-lambdap (kue-x s)))
+           (equal (krx-right s v)
+                  (kue-term (kb-yes (car (kue-x s))) (kl-bind (kb-test (car (kue-x s))) v (kue-e s)))))
+  (assume tm (not (car s)) app (not (kdf-testp (kue-x s))) lm (kdf-lambdap (kue-x s)))
+  (show (equal (krx-right s v)
+               (kue-term (kb-yes (car (kue-x s))) (kl-bind (kb-test (car (kue-x s))) v (kue-e s))))
+        :by (:open krx-right kue-right kue-ask kue-term :then tm app lm car-cons cdr-cons :repeat)))
+
+(lemma kqb-recode
+  (equal (kue-x (kue-call f v)) f) :by (:open kue-call kue-x :then car-cons cdr-cons :repeat))
+(lemma kqb-asked
+  (kue-ask (kue-call f v))
+  (show (kue-ask (kue-call f v))
+    :by (calc (kue-ask (kue-call f v)) = (:open kue-call kue-ask :then car-cons cdr-cons :repeat) t)))
+
+(lemma kqb-right-apply
+  (implies (and (not (car s)) (not (kdf-testp (kue-x s))) (not (kdf-lambdap (kue-x s))))
+           (equal (krx-right s v) (kue-call (cdr (car (kue-x s))) v)))
+  (assume tm (not (car s)) app (not (kdf-testp (kue-x s))) fn (not (kdf-lambdap (kue-x s))))
+  (show (equal (krx-right s v) (kue-call (cdr (car (kue-x s))) v))
+        :by (:open krx-right kue-right :then tm app fn kqb-recode kqb-asked :repeat)))
+
+(proof kqb-first
+  (assume split (krx-split s) good (kqb-task s))
+  (abbrev ?x (kue-x s) ?task (kue-left s)
+          ?args (kfa-terms t (cdr ?x)) ?test (kfa-terms nil (kb-test ?x))
+          ?yes (kfa-terms nil (kb-yes ?x)) ?no (kfa-terms nil (kb-no ?x)))
+  (have ready (kue-split s) :by (split krx-split))
+  (have term (not (kue-ask s)) :by (ready kue-split))
+  (have pair (consp ?x) :by (ready kue-split))
+  (have terms (kqb-simple (kfa-terms (car s) ?x)) :by (good term kqb-task))
+  (cases
+    (case (car s)
+      (abbrev ?head (kfa-terms nil (car ?x)))
+      (have both (kqb-simple (kz-append ?head ?args)) :by (terms pair kfa-terms))
+      (have head (kqb-simple ?head) :by ((:instance kqb-left (b ?args)) both))
+      (show (kqb-task ?task) :by (head kue-left kqb-term)))
+    (case (not (car s))
+      (have live (not (krx-quoted ?x)) :by (split krx-split))
+      (cases
+        (case (kdf-testp ?x)
+          (have all (kqb-simple (kz-append ?test (kz-append ?yes ?no)))
+                :by (terms pair live kfa-terms))
+          (have test (kqb-simple ?test) :by ((:instance kqb-left (b (kz-append ?yes ?no))) all))
+          (show (kqb-task ?task) :by (test kue-left kqb-term)))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (abbrev ?body (kfa-terms nil (kb-yes (car ?x))))
+              (have both (kqb-simple (kz-append ?args ?body)) :by (terms pair live kfa-terms))
+              (have args (kqb-simple ?args) :by ((:instance kqb-left (b ?body)) both))
+              (show (kqb-task ?task) :by (args kue-left kqb-list)))
+            (case (not (kdf-lambdap ?x))
+              (abbrev ?f (cdr (car ?x)) ?site (kfa-site ?f (cdr ?x)))
+              (have both (kqb-simple (kz-append ?args ?site)) :by (terms pair live kfa-terms))
+              (have args (kqb-simple ?args) :by ((:instance kqb-left (b ?site)) both))
+              (show (kqb-task ?task) :by (args kue-left kqb-list)))))))))
+
+(proof kqb-second
+  (assume split (krx-split s) good (kqb-task s))
+  (abbrev ?x (kue-x s) ?task (krx-right s v)
+          ?args (kfa-terms t (cdr ?x)) ?test (kfa-terms nil (kb-test ?x))
+          ?yes (kfa-terms nil (kb-yes ?x)) ?no (kfa-terms nil (kb-no ?x)))
+  (have ready (kue-split s) :by (split krx-split))
+  (have term (not (kue-ask s)) :by (ready kue-split))
+  (have pair (consp ?x) :by (ready kue-split))
+  (have terms (kqb-simple (kfa-terms (car s) ?x)) :by (good term kqb-task))
+  (cases
+    (case (car s)
+      (abbrev ?head (kfa-terms nil (car ?x)))
+      (have both (kqb-simple (kz-append ?head ?args)) :by (terms pair kfa-terms))
+      (have rest (kqb-simple ?args) :by ((:instance kqb-right (a ?head)) both))
+      (show (kqb-task ?task) :by (rest kqb-right-list kqb-list)))
+    (case (not (car s))
+      (have live (not (krx-quoted ?x)) :by (split krx-split))
+      (cases
+        (case (kdf-testp ?x)
+          (have all (kqb-simple (kz-append ?test (kz-append ?yes ?no)))
+                :by (terms pair live kfa-terms))
+          (have arms (kqb-simple (kz-append ?yes ?no)) :by ((:instance kqb-right (a ?test)) all))
+          (cases
+            (case v
+              (have yes (kqb-simple ?yes) :by ((:instance kqb-left (b ?no)) arms))
+              (show (kqb-task ?task) :by (yes kqb-right-test kqb-term)))
+            (case (not v)
+              (have no (kqb-simple ?no) :by ((:instance kqb-right (a ?yes)) arms))
+              (show (kqb-task ?task) :by (no kqb-right-test kqb-term)))))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (abbrev ?body (kfa-terms nil (kb-yes (car ?x))))
+              (have both (kqb-simple (kz-append ?args ?body)) :by (terms pair live kfa-terms))
+              (have body (kqb-simple ?body) :by ((:instance kqb-right (a ?args)) both))
+              (show (kqb-task ?task) :by (body kqb-right-let kqb-term)))
+            (case (not (kdf-lambdap ?x))
+              (abbrev ?f (cdr (car ?x)) ?site (kfa-site ?f (cdr ?x)))
+              (have both (kqb-simple (kz-append ?args ?site)) :by (terms pair live kfa-terms))
+              (have site (kqb-simple ?site) :by ((:instance kqb-right (a ?args)) both))
+              (have local (kqb-local ?f) :by ((:instance kqb-site (xs (cdr ?x))) site))
+              (show (kqb-task ?task) :by (local kqb-right-apply kqb-call)))))))))

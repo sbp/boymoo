@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+(defun KJE-TRACE (N K CODE S O P)
+  (IF (CONSP N)
+      (IF (CONSP K)
+          (IF (KTO-HIT K (KJE-LOCAL K O P)) (QUOTE NIL)
+            (IF (CONSP (KS-FIND (CAR K) CODE))
+                (IF (EQUAL (KJE-EXEC K CODE S O P) (KLI-HALT (QUOTE NIL)))
+                    (KHF-STACK K (KJE-TRACE (CDR N) (KJE-NEXT K CODE S O P) CODE S O P))
+                  (QUOTE NIL))
+              (CONS K (QUOTE NIL))))
+        (CONS (QUOTE NIL) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defun KJE-TRACK (N K CODE S O P)
+  (IF (CONSP N)
+      (BINARY-APPEND
+        (BINARY-APPEND (KQA-LEAF K P) (KJE-READ K CODE S O P))
+        (KJE-TRACK (CDR N) (KJE-NEXT K CODE S O P) CODE S O P))
+    (QUOTE NIL)))
+
+(defthm KJE-TRACKED
+  (KQA-GRAPH (KJE-TRACK N K CODE S O P) P)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJE-TRACE-SAME
+  (IMPLIES
+   (IF (KQA-GRAPH Q P) (KQA-SUB (KJE-TRACK N K CODE S O P) Q) (QUOTE NIL))
+   (EQUAL (KJE-TRACE N K CODE S O P) (KHF-TRACE N K CODE S (KS-JOIN Q O))))
+  KEYWORD::RULE-CLASSES NIL)

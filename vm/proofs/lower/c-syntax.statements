@@ -1,0 +1,44 @@
+(in-package "ACL2")
+
+; The three compound expression constructors preserve the original
+; order of actuals and distinguish the syntax tags from call heads.
+(defun KLW-TEST (A Y Z)
+  (CONS (QUOTE IF) (CONS A (CONS Y (CONS Z (QUOTE NIL))))))
+
+(defun KLW-BIND (V S A)
+  (CONS (CONS (QUOTE COMMON-LISP::LAMBDA) (CONS V (CONS S (QUOTE NIL)))) A))
+
+(defun KLW-NAME (F)
+  (IF (EQUAL F (QUOTE IF)) (QUOTE NIL)
+    (IF (EQUAL (CAR F) (QUOTE COMMON-LISP::LAMBDA)) (QUOTE NIL) (QUOTE T))))
+
+(defthm KLW-FORM
+  (IMPLIES
+   (KLW-NAME F)
+   (EQUAL (KLG-GEN (QUOTE NIL) (CONS F A) N H TAIL PC)
+          (KLC-PREPEND
+           (KLG-GEN (QUOTE T) A N H (QUOTE NIL) PC)
+           (KLG-CALL F (KLC-S (KLG-GEN (QUOTE T) A N H (QUOTE NIL) PC)) H TAIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLW-LAMBDA
+  (IMPLIES
+   (IF (EQUAL (KLG-GEN (QUOTE T) A N H (QUOTE NIL) PC) R)
+       (EQUAL (KLG-GEN (QUOTE NIL) S (KC-BIND V (KLC-S R) N)
+                      (KLC-U R) TAIL (KLC-END R PC)) Q)
+     (QUOTE NIL))
+   (EQUAL (KLG-GEN (QUOTE NIL) (KLW-BIND V S A) N H TAIL PC)
+          (KLC-PREPEND R (KLG-LEAVE Q H TAIL))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLW-IF
+  (IMPLIES
+   (IF (EQUAL (KLG-GEN (QUOTE NIL) A N H (QUOTE NIL) PC) R)
+       (IF (EQUAL (KLG-GEN (QUOTE NIL) Y N H TAIL (KLG-START R PC)) U)
+           (EQUAL (KLG-GEN (QUOTE NIL) Z N H TAIL
+                           (KLG-OTHER (KLG-START R PC) (KLG-ARM U H TAIL) TAIL)) V)
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KLG-GEN (QUOTE NIL) (KLW-TEST A Y Z) N H TAIL PC)
+          (KLG-IF R H TAIL PC U V)))
+  KEYWORD::RULE-CLASSES NIL)

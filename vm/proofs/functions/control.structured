@@ -1,0 +1,116 @@
+(in-package "ACL2")
+
+(lemma kfw-branch
+  (implies (and (kfw-read s b) (kfw-check c b))
+           (kfw-check (cons (list "brnil" s j) c) b))
+  (assume slot (kfw-read s b) code (kfw-check c b))
+  (abbrev ?row (list "brnil" s j))
+  (have eq (equal (ky-inputs ?row) (list s))
+        :by (:open ky-inputs member-equal endp atom not :then car-cons cdr-cons :repeat))
+  (have src (ky-reads (list s) b) :by (kfw-one slot))
+  (have inputs (ky-reads (ky-inputs ?row) b) :by (eq src))
+  (show (kfw-check (cons ?row c) b) :by (kfw-row inputs code)))
+
+(lemma kfw-jump
+  (kfw-check (klg-jump j z tail) b)
+  (cases
+    (case tail
+      (have empty (kfw-check nil b) :by kfw-clear)
+      (show (kfw-check (klg-jump j z tail) b) :by (klg-jump empty)))
+    (case (not tail)
+      (abbrev ?row (list "jmp" (klc-end z j)))
+      (have eq (equal (ky-inputs ?row) nil)
+            :by (:open ky-inputs member-equal endp atom not :then car-cons cdr-cons :repeat))
+      (have empty (ky-reads nil b) :by kfw-empty)
+      (have src (ky-reads (ky-inputs ?row) b) :by (eq empty))
+      (have code (kfw-check (list ?row) b) :by (kfw-single src))
+      (show (kfw-check (klg-jump j z tail) b) :by (klg-jump code)))))
+
+(lemma kfw-choice-out
+  (implies (and (kfw-ok nil tail y b) (if tail t (equal (klc-s y) h)))
+           (kfw-out nil tail h b))
+  (assume ok (kfw-ok nil tail y b) ret (if tail t (equal (klc-s y) h)))
+  (cases
+    (case tail
+      (assume yes tail)
+      (show (kfw-out nil tail h b) :by (kfw-out-tail yes)))
+    (case (not tail)
+      (have eq (equal (klc-s y) h) :by (:prop ret))
+      (have value (kfw-out nil tail (klc-s y) b) :by (ok kfw-ok))
+      (show (kfw-out nil tail h b) :by (value eq)))))
+
+(lemma kfw-left
+  (implies (ky-fits (kz-append x y) b) (ky-fits x b))
+  (assume ok (ky-fits (kz-append x y) b))
+  (have both (and (ky-fits x b) (ky-fits y b)) :by (ok kfw-fits-append))
+  (show (ky-fits x b) :by both))
+
+(lemma kfw-right
+  (implies (ky-fits (kz-append x y) b) (ky-fits y b))
+  (assume ok (ky-fits (kz-append x y) b))
+  (have both (and (ky-fits x b) (ky-fits y b)) :by (ok kfw-fits-append))
+  (show (ky-fits y b) :by both))
+
+(proof kfw-choice
+  (assume slot (kfw-read s b) ylaw (kfw-law nil tail y b) zlaw (kfw-law nil tail z b)
+          ret (if tail t (equal (klc-s y) h)))
+  (abbrev ?r (klg-choice s h tail i y z) ?g (kfw-law nil tail ?r b)
+          ?j (klg-other i y tail) ?jump (klg-jump ?j z tail)
+          ?right (kz-append ?jump (klc-c z))
+          ?arms (kz-append (klc-c y) ?right) ?br (list "brnil" s ?j)
+          ?code (cons ?br ?arms))
+  (cases
+    (case (not (ky-fits (klc-c ?r) b))
+      (assume bad (not (ky-fits (klc-c ?r) b)))
+      (show ?g :by (kfw-law-not bad)))
+    (case (ky-fits (klc-c ?r) b)
+      (assume ok (ky-fits (klc-c ?r) b))
+      (have fit (ky-fits ?code b) :by (ok klg-choice klc-c-result))
+      (have both (and (kfw-dest ?br b) (ky-fits ?arms b)) :by (fit kfw-fits-cons))
+      (have arms (ky-fits ?arms b) :by both)
+      (have first (ky-fits (klc-c y) b) :by ((:instance kfw-left (y ?right)) arms))
+      (have next (ky-fits ?right b) :by ((:instance kfw-right (x (klc-c y)) (y ?right) (b b)) arms))
+      (have last (ky-fits (klc-c z) b) :by ((:instance kfw-right (x ?jump) (y (klc-c z)) (b b)) next))
+      (have yes (kfw-ok nil tail y b) :by (kfw-use ylaw first))
+      (have no (kfw-ok nil tail z b) :by (kfw-use zlaw last))
+      (have cy (kfw-check (klc-c y) b) :by (yes kfw-ok))
+      (have cz (kfw-check (klc-c z) b) :by (no kfw-ok))
+      (have jump (kfw-check ?jump b) :by kfw-jump)
+      (have right (kfw-check ?right b) :by (kfw-join jump cz))
+      (have rest (kfw-check ?arms b) :by (kfw-join cy right))
+      (have code (kfw-check ?code b) :by (kfw-branch slot rest))
+      (have out (kfw-out nil tail h b) :by ((:instance kfw-choice-out (y y)) yes ret))
+      (have result (kfw-law nil tail (klc-result h ?code nil) b) :by (kfw-result code out))
+      (show ?g :by (klg-choice result)))))
+
+(lemma kfw-join-slot
+  (if tail t (equal (klc-s (klg-arm y h tail)) h))
+  (cases
+    (case tail (show (if tail t (equal (klc-s (klg-arm y h tail)) h)) :by (:prop)))
+    (case (not tail)
+      (have eq (equal (klc-s (klg-arm y h tail)) h)
+            :by (klg-arm klg-move klc-s-prepend klc-s-result))
+      (show (if tail t (equal (klc-s (klg-arm y h tail)) h)) :by (:prop eq)))))
+
+(proof kfw-if
+  (assume test (kfw-law nil nil r b)
+          left (kfw-law nil tail y b) right (kfw-law nil tail z b))
+  (abbrev ?i (klg-start r pc) ?y (klg-arm y h tail) ?z (klg-arm z h tail)
+          ?c (klg-choice (klc-s r) h tail ?i ?y ?z)
+          ?g (kfw-law nil tail (klg-if r h tail pc y z) b))
+  (cases
+    (case (not (ky-fits (klc-c r) b))
+      (assume bad (not (ky-fits (klc-c r) b)))
+      (have yes (kfw-law nil tail (klc-prepend r ?c) b) :by (kfw-no-prefix bad))
+      (show ?g :by (klg-if yes)))
+    (case (ky-fits (klc-c r) b)
+      (assume fits (ky-fits (klc-c r) b))
+      (have ok (kfw-ok nil nil r b) :by (kfw-use test fits))
+      (have src (kfw-read (klc-s r) b) :by (kfw-out-src ok))
+      (have yes (kfw-law nil tail ?y b) :by (kfw-arm left))
+      (have no (kfw-law nil tail ?z b) :by (kfw-arm right))
+      (have slot (if tail t (equal (klc-s ?y) h)) :by kfw-join-slot)
+      (have choice (kfw-law nil tail ?c b) :by (kfw-choice src yes no slot))
+      (have both (kfw-law nil tail (klc-prepend r ?c) b)
+            :by ((:instance kfw-prefix (m nil) (tail nil) (last tail)) test choice))
+      (show ?g :by (klg-if both)))))

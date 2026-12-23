@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; The reference machine chooses the next threshold by comparing
+; surviving bytes with half of the minimum threshold.
+(defun KRV-LIMIT (LIVE)
+  (IF (< LIVE (QUOTE 4194304)) (QUOTE 8388608) (BINARY-+ LIVE LIVE)))
+
+(defthm KRV-THRESHOLD
+  (IMPLIES (ACL2-NUMBERP LIVE)
+           (EQUAL (KRV-LIMIT LIVE) (KX-LIMIT LIVE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; W holds cumulative allocation, cumulative reclamation and a threshold.
+; Their difference is the heap charge seen by the reference machine.
+(defun KRV-BYTES (W)
+  (BINARY-+ (CAR W) (UNARY-- (CAR (CDR W)))))
+
+(defun KRV-VIEW (W)
+  (CONS (KRV-BYTES W) (CDR (CDR W))))
+
+(defun KRV-GAUGE (S)
+  (CONS (KX-TOTAL (CAR S)) (CDR S)))
+
+(defun KRV-ALLOCATE (ROW W)
+  (CONS (BINARY-+ (KX-TOTAL (CAR (CDR ROW))) (CAR W)) (CDR W)))
+
+(defun KRV-RESET (W LIVE)
+  (CONS (CAR W)
+        (CONS (BINARY-+ (CAR W) (UNARY-- LIVE)) (KRV-LIMIT LIVE))))
+
+(defthm KRV-ALLOCATION
+  (IMPLIES
+   (EQUAL (KRV-VIEW W) (KRV-GAUGE S))
+   (EQUAL (KRV-VIEW (KRV-ALLOCATE ROW W))
+          (CONS (KX-TOTAL (KV-BEFORE ROW S)) (CDR S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRV-RESET-EXACT
+  (IMPLIES (ACL2-NUMBERP LIVE)
+           (EQUAL (KRV-VIEW (KRV-RESET W LIVE))
+                  (CONS LIVE (KX-LIMIT LIVE))))
+  KEYWORD::RULE-CLASSES NIL)

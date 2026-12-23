@@ -1,0 +1,8 @@
+(in-package "ACL2")
+(mutual-recursion
+ (defun f (x)
+   (declare (xargs :mode :logic))
+   (if (consp x) (g (cdr x)) x))
+ (defun g (x)
+   (declare (xargs :mode :program))
+   (if (consp x) (f (cdr x)) x)))

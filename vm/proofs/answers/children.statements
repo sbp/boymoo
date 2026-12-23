@@ -1,0 +1,11 @@
+(in-package "ACL2")
+
+; Every subtask is independent of the package records. In
+; particular, the second claim holds for every argument value.
+(defthm KQB-FIRST
+  (IMPLIES (IF (KRX-SPLIT S) (KQB-TASK S) (QUOTE NIL)) (KQB-TASK (KUE-LEFT S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-SECOND
+  (IMPLIES (IF (KRX-SPLIT S) (KQB-TASK S) (QUOTE NIL)) (KQB-TASK (KRX-RIGHT S V)))
+  KEYWORD::RULE-CLASSES NIL)

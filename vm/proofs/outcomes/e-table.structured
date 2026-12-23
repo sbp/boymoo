@@ -1,0 +1,100 @@
+(in-package "ACL2")
+
+(proof kjo-at
+  (assume ok (kjo-valid o code p q))
+  (have check (kjo-fact (kjo-fault o code p q) o code p q) :by (ok kjo-valid))
+  (show (kjo-fact k o code p q) :by (:prop check kjo-fault)))
+
+(lemma kjo-keep-hit
+  (implies (kto-hit k o) (kto-hit k (kjo-put i v o)))
+  (assume hit (kto-hit k o))
+  (abbrev ?g (kto-hit k (kjo-put i v o)))
+  (show ?g :by (calc ?g = (kjo-put ktf-hit-join hit) t)))
+
+(lemma kjo-keep-value
+  (implies (kto-hit k o) (equal (ks-find k (kjo-put i v o)) (ks-find k o)))
+  (assume hit (kto-hit k o))
+  (show (equal (ks-find k (kjo-put i v o)) (ks-find k o)) :by (kjo-put kto-prior hit)))
+
+(lemma kjo-put-hit
+  (kto-hit i (kjo-put i v o))
+  (abbrev ?g (kto-hit i (kjo-put i v o)))
+  (abbrev ?x (cons (cons i v) nil))
+  (have eq (equal (kto-hit i ?x) t) :by (kto-hit "consp-cons" car-cons "equal-same"))
+  (show ?g :by (calc ?g = kjo-put (kto-hit i (ks-join o ?x))
+                        = ktf-hit-join (if (kto-hit i o) t (kto-hit i ?x))
+                        = eq t)))
+
+(lemma kjo-put-value
+  (implies (not (kto-hit i o)) (equal (ks-find i (kjo-put i v o)) v))
+  (assume miss (not (kto-hit i o)))
+  (abbrev ?x (cons (cons i v) nil))
+  (calc (ks-find i (kjo-put i v o))
+        = kjo-put (ks-find i (ks-join o ?x))
+        = (kto-prior miss) (ks-find i ?x)
+        = (ks-find "consp-cons" car-cons cdr-cons "equal-same") v))
+
+(lemma kjo-put-miss
+  (implies (and (not (kto-hit k o)) (not (equal k i))) (not (kto-hit k (kjo-put i v o))))
+  (assume miss (not (kto-hit k o)) different (not (equal k i)))
+  (abbrev ?g (not (kto-hit k (kjo-put i v o))))
+  (abbrev ?x (cons (cons i v) nil))
+  (have eq (equal (kto-hit k ?x) nil)
+    :by (:open kto-hit :then "consp-cons" car-cons cdr-cons different :repeat))
+  (show ?g :by (calc ?g = kjo-put (not (kto-hit k (ks-join o ?x)))
+                        = (ktf-hit-join miss) (not (kto-hit k ?x))
+                        = (eq not) t)))
+
+(lemma kjo-put-one
+  (kjo-one k t o (kjo-put i v o))
+  (abbrev ?g (kjo-one k t o (kjo-put i v o)))
+  (cases
+    (case (kto-hit k o)
+      (assume hit (kto-hit k o))
+      (have yes (kto-hit k (kjo-put i v o)) :by (kjo-keep-hit hit))
+      (have same (equal (ks-find k (kjo-put i v o)) (ks-find k o)) :by (kjo-keep-value hit))
+      (show ?g :by (calc ?g = (kjo-one hit yes same "equal-same") t)))
+    (case (not (kto-hit k o))
+      (show ?g :by (calc ?g = kjo-one t)))))
+
+(proof kjo-extend
+  (abbrev ?r (kjo-put i v o) ?k (kjo-bad t o ?r))
+  (have one (kjo-one ?k t o ?r) :by kjo-put-one)
+  (have eq (equal (kjo-cover t o ?r) (kjo-one ?k t o ?r)) :by kjo-cover)
+  (show (kjo-cover t o ?r)
+    :by ((:instance kdf-equal (x (kjo-cover t o ?r)) (y (kjo-one ?k t o ?r))) eq one)))
+
+(lemma kjo-return
+  (implies (consp (kjo-value a)) (not (equal a (kli-halt nil))))
+  (assume done (consp (kjo-value a)))
+  (cases
+    (case (equal a (kli-halt nil))
+      (assume stop (equal a (kli-halt nil)))
+      (have no (not (consp (kjo-value a)))
+        :by (calc (not (consp (kjo-value a))) = stop (not (consp (kjo-value (kli-halt nil))))
+                  = kli-halt (not (consp (kjo-value (cons nil nil))))
+                  = (kjo-value car-cons cdr-cons not) t))
+      (show (not (equal a (kli-halt nil))) :by (:prop done no)))
+    (case (not (equal a (kli-halt nil))) (show (not (equal a (kli-halt nil))) :by (:prop)))))
+
+(lemma kjo-strict
+  (implies (and (kjo-law a b k t o) (consp (kjo-value a))) (equal a b))
+  (assume law (kjo-law a b k t o) done (consp (kjo-value a)))
+  (have live (not (equal a (kli-halt nil))) :by (kjo-return done))
+  (cases
+    (case k
+      (have no (not (kjo-law a b k t o))
+        :by (calc (not (kjo-law a b k t o)) = (kjo-law live not) t))
+      (show (equal a b) :by (:prop law no)))
+    (case (not k)
+      (show (equal a b) :by (kjo-law law live)))))
+
+(proof kjo-stable
+  (assume ok (kjo-code code) done (consp (kjo-run k code p o)))
+  (abbrev ?r (kjo-put i v o) ?a (khc-exec k code p o)
+          ?b (khc-exec k code p ?r) ?key (khf-next k code p ?r))
+  (have cover (kjo-cover t o ?r) :by kjo-extend)
+  (have law (kjo-law ?a ?b ?key t o) :by (kjo-body cover ok))
+  (have answer (consp (kjo-value ?a)) :by (kjo-run done))
+  (have eq (equal ?a ?b) :by ((:instance kjo-strict (k ?key) (o o)) law answer))
+  (show (equal (kjo-run k code p ?r) (kjo-run k code p o)) :by (kjo-run eq)))

@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; Each key names a function number and the actual argument vector.
+; Start with primitive answers. Complete the dependencies first,
+; run the body and extend the table only on an explicit return.
+(defun KHC-ADD (K O STAGE)
+  (IF (CAR STAGE) (QUOTE NIL)
+    (IF (CONSP (CDR STAGE))
+        (CONS (QUOTE T) (KS-JOIN O (CONS (CONS K (CDR (CDR STAGE))) (QUOTE NIL))))
+      (QUOTE NIL))))
+
+(defun KHC-EXEC (K CODE S O)
+  (KHB-RUN (KS-FIND (CAR K) CODE) (CDR K) S O))
+
+(defun KHC-CALL (K CODE S R)
+  (IF (CONSP R)
+      (KHC-ADD K (CDR R) (KHC-EXEC K CODE S (CDR R)))
+    (QUOTE NIL)))
+
+(defun KHC-BUILD (L CODE S Q)
+  (IF (CONSP L)
+      (KHC-CALL (CAR L) CODE S (KHC-BUILD (CDR L) CODE S Q))
+    (CONS (QUOTE T) Q)))
+
+(defthm KHC-DOMAIN
+  (IMPLIES
+   (IF (KHB-ALL A)
+       (IF (KLG-TABLE Q) (CONSP (KTO-BUILD (QUOTE NIL) L (KHB-SOURCE A) P Q)) (QUOTE NIL))
+     (QUOTE NIL))
+   (KLG-TABLE (KTF-TABLE L (KHB-SOURCE A) P Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHC-AGREE
+  (IMPLIES
+   (IF (KHB-ALL A)
+       (IF (KHA-POOL P S)
+           (IF (KLG-TABLE Q) (CONSP (KTO-BUILD (QUOTE NIL) L (KHB-SOURCE A) P Q)) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHC-BUILD L (KHB-EMIT A) S Q)
+          (KTO-BUILD (QUOTE NIL) L (KHB-SOURCE A) P Q)))
+  KEYWORD::RULE-CLASSES NIL)

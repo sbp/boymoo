@@ -1,0 +1,7 @@
+(in-package "ACL2")
+
+(termination kuk-items :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(termination kuk-events :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))

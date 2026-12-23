@@ -1,0 +1,17 @@
+(in-package "ACL2")
+
+(defthm KFT-LOWER
+  (IMPLIES
+   (IF (KLV-FIT D (QUOTE NIL) X E H TAIL W C PC N)
+       (IF (KFT-TREE (QUOTE NIL) (CAR (KLN-PLAN D (QUOTE NIL) X W C)))
+           (IF (KFT-ENV N)
+               (IF (INTEGERP H) (INTEGERP PC) (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (KFI-CODE (MV-NTH (QUOTE 1) (KSC-RUN D (QUOTE NIL) X E H TAIL W C PC))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFT-MAP
+  (KFT-ENV (KHA-MAP N))
+  KEYWORD::RULE-CLASSES NIL)

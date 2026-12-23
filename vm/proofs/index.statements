@@ -1,0 +1,21 @@
+(in-package "ACL2")
+
+; D supplies one branch table per level, from root to bucket.
+; Each table may route any number of keys to the same branch.
+; K is the key, Q is the directory and V is the inserted value.
+(defun KI-GET (D K Q)
+  (IF (CONSP D)
+      (KI-GET (CDR D) K (IF (KS-FIND K (CAR D)) (CAR Q) (CDR Q)))
+    (KS-FIND K Q)))
+
+(defun KI-PUT (D K V Q)
+  (IF (CONSP D)
+      (IF (KS-FIND K (CAR D))
+          (CONS (KI-PUT (CDR D) K V (CAR Q)) (CDR Q))
+        (CONS (CAR Q) (KI-PUT (CDR D) K V (CDR Q))))
+    (CONS (CONS K V) Q)))
+
+(defthm KI-CORRECT
+  (EQUAL (KI-GET D K (KI-PUT D J V Q))
+         (IF (EQUAL K J) V (KI-GET D K Q)))
+  KEYWORD::RULE-CLASSES NIL)

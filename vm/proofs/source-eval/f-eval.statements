@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; The induction uses one source task for each recursive call.
+(defun KRX-NEXT (D Z M P S Q)
+  (KUE-RIGHT Z (CDR (KUE-EVAL D (KRX-LOAD (KUE-LEFT Z) S) M P Q))))
+
+(defun KRX-WALK (D Z R M P S Q)
+  (IF (CONSP D)
+      (IF (KUE-SPLIT Z)
+          (CONS
+           (KRX-WALK (CDR D) (KUE-LEFT Z) R M P S Q)
+           (KRX-WALK (CDR D) (KRX-NEXT (CDR D) Z M P S Q) R M P S Q))
+        (IF (KUE-USER Z M)
+            (KRX-WALK (CDR D) (KRX-DOWN Z R M) R M P S Q)
+          (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KRX-CORRECT
+  (IMPLIES
+   (IF (KRX-WORLD R M P S) (KRX-WELL Z) (QUOTE NIL))
+   (EQUAL (KRX-EVAL D (KRX-VIEW Z S) R Q)
+          (KUE-EVAL D (KRX-LOAD Z S) M P Q)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-ROOT
+  (IMPLIES
+   (KRX-WORLD R M P S)
+   (EQUAL (KRX-EVAL D (KUE-CALL F B) R Q)
+          (KUE-EVAL D (KUE-CALL F B) M P Q)))
+  KEYWORD::RULE-CLASSES NIL)

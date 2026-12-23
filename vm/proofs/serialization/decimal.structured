@@ -1,0 +1,303 @@
+(in-package "ACL2")
+
+(lemma ksd-reverse-cons
+  (equal (revappend (cons h t1) acc)
+         (revappend t1 (cons h acc)))
+  :by (:open endp atom not :then (:instance revappend (x (cons h t1))) "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma ksd-reverse-empty
+  (equal (revappend nil acc) acc)
+  :by (:open endp atom not :then revappend :repeat))
+
+(proof ksd-reverse
+  (induct (revappend xs y)
+    (case (endp xs)
+      (show (equal (revappend (revappend xs y) z)
+                   (revappend y (binary-append xs z))) :by (revappend binary-append)))
+    (case (not (endp xs))
+      (assume ih (equal (revappend (revappend (cdr xs) (cons (car xs) y)) z)
+                        (revappend (cons (car xs) y) (binary-append (cdr xs) z))))
+      (calc (revappend (revappend xs y) z)
+            = revappend (revappend (revappend (cdr xs) (cons (car xs) y)) z)
+            = ih (revappend (cons (car xs) y) (binary-append (cdr xs) z))
+            = ksd-reverse-cons (revappend y (cons (car xs) (binary-append (cdr xs) z)))
+            = binary-append (revappend y (binary-append xs z))))))
+
+(proof ksd-digit-chars
+  (induct (len xs)
+    (case (not (consp xs))
+      (assume digits (ksd-digits xs))
+      (have z (equal xs nil) :by (ksd-digits digits))
+      (have ok (equal (character-listp nil) t) :by (:eval))
+      (show (character-listp xs) :by (calc (character-listp xs) = z (character-listp nil) = ok t)))
+    (case (consp xs)
+      (assume ih (implies (ksd-digits (cdr xs)) (character-listp (cdr xs)))
+              digits (ksd-digits xs))
+      (have g (ksd-glyph (car xs)) :by (ksd-digits digits))
+      (have ch (characterp (car xs)) :by (g ksd-glyph))
+      (have tl (ksd-digits (cdr xs)) :by (ksd-digits digits))
+      (have cl (character-listp (cdr xs)) :by (ih tl))
+      (have at (equal (atom xs) nil) :by (:open atom not))
+      (have eq (equal (character-listp xs) (character-listp (cdr xs)))
+            :by (character-listp at ch))
+      (show (character-listp xs) :by ((:instance ksd-equal-true
+        (x (character-listp xs)) (y (character-listp (cdr xs)))) eq cl)))))
+
+(proof ksd-digit-clean
+  (induct (len xs)
+    (case (not (consp xs))
+      (assume digits (ksd-digits xs))
+      (have z (equal xs nil) :by (ksd-digits digits))
+      (have ok (equal (kse-clean nil) t) :by (:eval))
+      (show (kse-clean xs) :by (calc (kse-clean xs) = z (kse-clean nil) = ok t)))
+    (case (consp xs)
+      (assume ih (implies (ksd-digits (cdr xs)) (kse-clean (cdr xs)))
+              digits (ksd-digits xs))
+      (have g (ksd-glyph (car xs)) :by (ksd-digits digits))
+      (have ch (kse-ok (car xs)) :by (g ksd-glyph))
+      (have tl (ksd-digits (cdr xs)) :by (ksd-digits digits))
+      (have cl (kse-clean (cdr xs)) :by (ih tl))
+      (have eq (equal (kse-clean xs) (kse-clean (cdr xs)))
+            :by (:open kse-clean :then ch))
+      (show (kse-clean xs) :by ((:instance ksd-equal-true
+        (x (kse-clean xs)) (y (kse-clean (cdr xs)))) eq cl)))))
+
+(lemma ksd-not-end
+  (implies (not (endp xs)) (consp xs))
+  (assume nx (not (endp xs)))
+  (assume no (not (consp xs)))
+  (have z (equal (endp xs) t) :by (:open endp atom not))
+  (show (endp xs) :by (krv-assert z)))
+
+(proof ksd-forward
+  (induct (revappend xs y)
+    (case (endp xs)
+      (assume dx (ksd-digits xs) dy (ksd-digits y))
+      (show (ksd-digits (revappend xs y)) :by (revappend dy)))
+    (case (not (endp xs))
+      (assume ih (implies (and (ksd-digits (cdr xs)) (ksd-digits (cons (car xs) y)))
+                          (ksd-digits (revappend (cdr xs) (cons (car xs) y))))
+              dx (ksd-digits xs) dy (ksd-digits y))
+      (have ne (consp xs) :by ksd-not-end)
+      (have hd (ksd-glyph (car xs)) :by (ne dx ksd-digits))
+      (have tail (ksd-digits (cdr xs)) :by (ne dx ksd-digits))
+      (have chunk (ksd-digits (cons (car xs) y)) :by (ksd-push hd dy))
+      (have rec (ksd-digits (revappend (cdr xs) (cons (car xs) y)))
+            :by (ih tail chunk))
+      (show (ksd-digits (revappend xs y)) :by (revappend rec)))))
+
+(lemma ksd-nonempty
+  (implies (consp y) (consp (revappend xs y)))
+  (induct (revappend xs y)
+    (case (endp xs)
+      (assume cy (consp y))
+      (show (consp (revappend xs y)) :by (revappend cy)))
+    (case (not (endp xs))
+      (assume ih (implies (consp (cons (car xs) y))
+                          (consp (revappend (cdr xs) (cons (car xs) y))))
+              cy (consp y))
+      (have rec (consp (revappend (cdr xs) (cons (car xs) y))) :by (ih "consp-cons"))
+      (show (consp (revappend xs y)) :by (revappend rec)))))
+
+(proof ksd-abs
+  (assume i (integerp n))
+  (cases
+    (case (< n 0)
+      (assume neg (< n 0))
+      (have ip (integerp (- n)) :by "integerp-unary--")
+      (have pos (< 0 (- n)) :by (krv-negative i neg))
+      (have nn (not (< (- n) 0)) :by (krv-positive ip pos))
+      (have ok (natp (- n)) :by (ksd-natural ip nn))
+      (have eq (equal (abs n) (- n)) :by (:open abs minusp))
+      (show (natp (abs n)) :by (ok eq)))
+    (case (not (< n 0))
+      (assume nn (not (< n 0)))
+      (have ok (natp n) :by (ksd-natural i nn))
+      (have eq (equal (abs n) n) :by (:open abs minusp))
+      (show (natp (abs n)) :by (ok eq)))))
+
+(proof ksd-magnitude-value
+  (assume ok (ksd-places-ok n 10 rp))
+  (abbrev ?r (mv-nth 0 rp) ?ds (mv-nth 1 rp) ?c (ksd-char ?r))
+  (have hd (ksd-bound n 10 ?r ?ds) :by (ok ksd-places-ok))
+  (have rg (ksd-range ?r 10) :by (hd ksd-bound))
+  (have ds (ksd-digits ?ds) :by (hd ksd-bound))
+  (have num (equal (+ ?r (* 10 (ksd-value ?ds))) n) :by (hd ksd-bound))
+  (have chars (character-listp ?ds) :by (ksd-digit-chars ds))
+  (have exact (equal (binary-append ?ds nil) ?ds) :by (kse-list-right chars))
+  (calc (ksd-value (revappend (ksd-magnitude rp) nil))
+        = ksd-magnitude (ksd-value (revappend (revappend ?ds (cons ?c nil)) nil))
+        = ksd-reverse (ksd-value (revappend (cons ?c nil) (binary-append ?ds nil)))
+        = exact (ksd-value (revappend (cons ?c nil) ?ds))
+        = ksd-reverse-cons (ksd-value (revappend nil (cons ?c ?ds)))
+        = ksd-reverse-empty (ksd-value (cons ?c ?ds))
+        = ksd-place-value (+ (ksd-digit ?c) (* 10 (ksd-value ?ds)))
+        = (ksd-digit-value rg) (+ ?r (* 10 (ksd-value ?ds)))
+        = num n))
+
+(proof ksd-magnitude-digits
+  (assume ok (ksd-places-ok n 10 rp))
+  (abbrev ?r (mv-nth 0 rp) ?ds (mv-nth 1 rp) ?c (ksd-char ?r))
+  (have hd (ksd-bound n 10 ?r ?ds) :by (ok ksd-places-ok))
+  (have rg (ksd-range ?r 10) :by (hd ksd-bound))
+  (have ds (ksd-digits ?ds) :by (hd ksd-bound))
+  (have glyph (ksd-glyph ?c) :by (ksd-write-digit rg))
+  (have empty (equal (ksd-digits nil) t) :by (:eval))
+  (have ys (ksd-digits nil) :by (krv-assert empty))
+  (have tail (ksd-digits (cons ?c nil)) :by (ksd-push glyph ys))
+  (have ready (ksd-digits (revappend ?ds (cons ?c nil))) :by (ksd-forward ds tail))
+  (show (ksd-digits (ksd-magnitude rp)) :by (ksd-magnitude ready)))
+
+(lemma ksd-not-sign
+  (implies (ksd-glyph c) (not (equal c (code-char 45))))
+  (assume glyph (ksd-glyph c))
+  (assume eq (equal c (code-char 45)))
+  (have m (equal (ksd-glyph (code-char 45)) nil) :by (:eval))
+  (have e (equal (ksd-glyph c) nil) :by (calc (ksd-glyph c) = eq (ksd-glyph (code-char 45)) = m nil))
+  (show (not (ksd-glyph c)) :by (calc (not (ksd-glyph c)) = (:open not :then e) t)))
+
+(lemma ksd-read-unsigned
+  (implies (not (equal (car xs) (code-char 45)))
+           (equal (ksd-parse xs) (ksd-value (revappend xs nil))))
+  (assume nm (not (equal (car xs) (code-char 45))))
+  (show (equal (ksd-parse xs) (ksd-value (revappend xs nil)))
+        :by (:rewrite* ksd-parse sp-if-false)))
+
+(lemma ksd-read-positive
+  (implies (and (consp xs) (ksd-digits xs))
+           (equal (ksd-parse xs) (ksd-value (revappend xs nil))))
+  (assume cx (consp xs) dx (ksd-digits xs))
+  (have gl (ksd-glyph (car xs)) :by (ksd-digits dx cx))
+  (have nm (not (equal (car xs) (code-char 45))) :by (ksd-not-sign gl))
+  (show (equal (ksd-parse xs) (ksd-value (revappend xs nil))) :by (ksd-read-unsigned nm)))
+
+(lemma ksd-read-negative
+  (equal (ksd-parse (cons (code-char 45) xs)) (- (ksd-value (revappend xs nil))))
+  :by (:open ksd-parse :then car-cons cdr-cons))
+
+(lemma ksd-places-abs
+  (implies (integerp n) (ksd-places-ok (abs n) 10 (kc-places (abs n) 10)))
+  (assume hi (integerp n))
+  (have hp (equal (posp 10) t) :by (:eval))
+  (have ten (posp 10) :by (krv-assert hp))
+  (have hn (natp (abs n)) :by (ksd-abs hi))
+  (show (ksd-places-ok (abs n) 10 (kc-places (abs n) 10)) :by (ksd-places hn ten)))
+
+(lemma ksd-magnitude-nonempty
+  (consp (ksd-magnitude rp))
+  (abbrev ?u (cons (ksd-char (mv-nth 0 rp)) nil))
+  (have ne (consp ?u) :by "consp-cons")
+  (have has (consp (revappend (mv-nth 1 rp) ?u)) :by (ksd-nonempty ne))
+  (show (consp (ksd-magnitude rp)) :by (ksd-magnitude has)))
+
+(lemma ksd-positive-output
+  (implies (not (< n 0))
+           (equal (kc-decimal n nil) (ksd-magnitude (kc-places (abs n) 10))))
+  (assume nn (not (< n 0)))
+  (show (equal (kc-decimal n nil) (ksd-magnitude (kc-places (abs n) 10)))
+        :by (:open kc-decimal ksd-magnitude ksd-char)))
+
+(lemma ksd-negative-output
+  (implies (< n 0)
+           (equal (kc-decimal n nil) (cons (code-char 45) (ksd-magnitude (kc-places (abs n) 10)))))
+  (assume neg (< n 0))
+  (show (equal (kc-decimal n nil) (cons (code-char 45) (ksd-magnitude (kc-places (abs n) 10))))
+        :by (:open kc-decimal ksd-magnitude ksd-char)))
+
+(proof ksd-integer
+  (assume hi (integerp n))
+  (abbrev ?p (kc-places (abs n) 10) ?m (ksd-magnitude ?p))
+  (have hp (ksd-places-ok (abs n) 10 ?p) :by ksd-places-abs)
+  (have value (equal (ksd-value (revappend ?m nil)) (abs n)) :by (ksd-magnitude-value hp))
+  (cases
+    (case (< n 0)
+      (assume neg (< n 0))
+      (calc (ksd-parse (kc-decimal n nil))
+            = (ksd-negative-output neg) (ksd-parse (cons (code-char 45) ?m))
+            = ksd-read-negative (- (ksd-value (revappend ?m nil)))
+            = value (- (abs n))
+            = (:open abs minusp) (- (- n))
+            = (krv-double-negation hi) n))
+    (case (not (< n 0))
+      (assume nn (not (< n 0)))
+      (have ne (consp ?m) :by ksd-magnitude-nonempty)
+      (have dig (ksd-digits ?m) :by ((:instance ksd-magnitude-digits (n (abs n))) hp))
+      (calc (ksd-parse (kc-decimal n nil))
+            = (ksd-positive-output nn) (ksd-parse ?m)
+            = (ksd-read-positive ne dig) (ksd-value (revappend ?m nil))
+            = value (abs n)
+            = (:open abs minusp) n))))
+
+(lemma ksd-as-leaf
+  (implies (integerp n) (equal (kse-leaf n) (kc-decimal n nil)))
+  (assume hi (integerp n))
+  (have num (acl2-numberp n) :by krv-number)
+  (have ns (not (stringp n)) :by ("acl2-numberp-not-stringp" num))
+  (show (equal (kse-leaf n) (kc-decimal n nil)) :by (:open kse-leaf :then ns)))
+
+(proof kse-leaf-integer
+  (assume hi (integerp n))
+  (calc (ksd-parse (kse-leaf n))
+        = (ksd-as-leaf hi) (ksd-parse (kc-decimal n nil))
+        = (ksd-integer hi) n))
+
+(lemma kse-character-cons
+  (implies (and (characterp c) (character-listp xs))
+           (character-listp (cons c xs)))
+  (assume ch (characterp c) cp (character-listp xs))
+  (have eq (equal (character-listp (cons c xs)) (character-listp xs))
+        :by (:open atom not :then (:instance character-listp (l (cons c xs))) "consp-cons" car-cons cdr-cons ch :repeat))
+  (assume no (not (character-listp (cons c xs))))
+  (show (not (character-listp xs)) :by (no eq)))
+
+(lemma kse-clean-cons
+  (implies (and (kse-ok c) (kse-clean xs))
+           (kse-clean (cons c xs)))
+  (assume ch (kse-ok c) cp (kse-clean xs))
+  (have eq (equal (kse-clean (cons c xs)) (kse-clean xs))
+        :by (:open kse-clean :then "consp-cons" car-cons cdr-cons ch))
+  (assume no (not (kse-clean (cons c xs))))
+  (show (not (kse-clean xs)) :by (no eq)))
+
+(lemma ksd-abs-digits
+  (implies (integerp n) (ksd-digits (ksd-magnitude (kc-places (abs n) 10))))
+  (assume hi (integerp n))
+  (abbrev ?p (kc-places (abs n) 10))
+  (have hp (ksd-places-ok (abs n) 10 ?p) :by ksd-places-abs)
+  (show (ksd-digits (ksd-magnitude ?p))
+        :by ((:instance ksd-magnitude-digits (n (abs n))) hp)))
+
+(proof kse-integer-clean
+  (assume hi (integerp n))
+  (abbrev ?m (ksd-magnitude (kc-places (abs n) 10)))
+  (have digits (ksd-digits ?m) :by ksd-abs-digits)
+  (have clean (kse-clean ?m) :by (ksd-digit-clean digits))
+  (have eq (equal (kse-leaf n) (kc-decimal n nil)) :by ksd-as-leaf)
+  (cases
+    (case (< n 0)
+      (assume neg (< n 0))
+      (have sign (equal (kse-ok (code-char 45)) t) :by (:eval))
+      (have ok (kse-ok (code-char 45)) :by (krv-assert sign))
+      (have signed (kse-clean (cons (code-char 45) ?m)) :by (kse-clean-cons ok clean))
+      (have rep (equal (kc-decimal n nil) (cons (code-char 45) ?m)) :by ksd-negative-output)
+      (show (kse-clean (kse-leaf n)) :by (eq rep signed)))
+    (case (not (< n 0))
+      (have rep (equal (kc-decimal n nil) ?m) :by ksd-positive-output)
+      (show (kse-clean (kse-leaf n)) :by (eq rep clean)))))
+
+(proof kse-integer-chars
+  (assume hi (integerp n))
+  (abbrev ?m (ksd-magnitude (kc-places (abs n) 10)))
+  (have digits (ksd-digits ?m) :by ksd-abs-digits)
+  (have chars (character-listp ?m) :by (ksd-digit-chars digits))
+  (have eq (equal (kse-leaf n) (kc-decimal n nil)) :by ksd-as-leaf)
+  (cases
+    (case (< n 0)
+      (assume neg (< n 0))
+      (have ok (characterp (code-char 45)) :by code-char-type)
+      (have signed (character-listp (cons (code-char 45) ?m)) :by (kse-character-cons ok chars))
+      (have rep (equal (kc-decimal n nil) (cons (code-char 45) ?m)) :by ksd-negative-output)
+      (show (character-listp (kse-leaf n)) :by (eq rep signed)))
+    (case (not (< n 0))
+      (have rep (equal (kc-decimal n nil) ?m) :by ksd-positive-output)
+      (show (character-listp (kse-leaf n)) :by (eq rep chars)))))

@@ -1,0 +1,68 @@
+; D bounds the syntax descent. A depth of four reaches every leaf.
+; The two applications bind P and Q, with a second argument that
+; reuses a register from the enclosing environment.
+(defun KDX-RECORD (D)
+  (KDL-STATIC (QUOTE (((P Q) (IF P X Q) Q)))
+              D
+              (QUOTE (P Q))
+              (QUOTE ((IF P Q P) P))
+              (QUOTE (IF P Q P))
+              (QUOTE (NIL NIL NIL NIL))
+              (QUOTE ((P NIL) (Q NIL NIL) (X NIL NIL NIL) (Y NIL NIL NIL NIL)))))
+
+
+; KDN-LINE places the last operand in the final tail of the row.
+(defun KDX-LINE (I)
+  (IF (EQUAL (CAR I) (QUOTE JMP))
+      (CONS (QUOTE JMP) (CAR (CDR I)))
+    (CONS (CAR I) (CONS (CAR (CDR I)) (CAR (CDR (CDR I)))))))
+
+(defun KDX-PACK (C)
+  (IF (CONSP C)
+      (CONS (KDX-LINE (CAR C)) (KDX-PACK (CDR C)))
+    (QUOTE NIL)))
+
+; Compare instructions and require both lists to end together.
+(defun KDX-OK (C PC ROWS)
+  (IF (CONSP C)
+      (IF (CONSP ROWS)
+          (IF (EQUAL (KDN-LINE (CAR C) PC (QUOTE NIL)) (KDX-LINE (CAR ROWS)))
+              (KDX-OK (CDR C) (BINARY-+ (QUOTE 1) PC) (CDR ROWS))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (CONSP ROWS) (QUOTE NIL) (QUOTE T))))
+
+(defun KDX-CODE (PC)
+  (KD-SUFFIX PC (QUOTE (@ROWS@))))
+
+(defthm KDX-MATCH
+  (EQUAL (KDN-CODE (CDR (KDX-RECORD (QUOTE (NIL NIL NIL NIL)))) (QUOTE 0) (QUOTE NIL)) (KDX-PACK (KDX-CODE (QUOTE 0))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KDX-RESULT
+  (EQUAL (KD-OPERAND (CAR (KDX-RECORD (QUOTE (NIL NIL NIL NIL)))) (QUOTE NIL)) (QUOTE 4))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The last three instructions start at address 14.
+(defun KDX-LAST (PC)
+  (CAR (KD-SUFFIX (BINARY-+ (QUOTE -14) PC) (QUOTE (@LAST@)))))
+
+(defun KDX-FINISH (R)
+  (KD-READ
+   (CAR (CDR (KDX-LAST (KDN-NEXT (KDX-LINE (KDX-LAST (QUOTE 14))) (QUOTE 14) R))))
+   R))
+
+(defun KDX-FILE (B)
+  (CDR (KDN-RUN (KDL-TRACE (KDX-RECORD (QUOTE (NIL NIL NIL NIL)))
+                           (QUOTE 0) B (QUOTE NIL) (QUOTE NIL))
+                (KDX-PACK (KDX-CODE (QUOTE 0)))
+                (QUOTE 0) B (QUOTE NIL) (QUOTE NIL))))
+
+; Prefixes are observed in reverse register order.
+(defun KDX-SELECT (OBS)
+  (IF (CAR OBS) (CAR (CDR (CDR OBS))) (CAR (CDR OBS))))
+
+(defthm KDX-CORRECT
+  (EQUAL (KDX-FINISH (KDX-FILE (CONS P (CONS Q (CONS X (CONS Y (QUOTE NIL)))))))
+         (KDX-CHOOSE P Q X Y))
+  KEYWORD::RULE-CLASSES NIL)

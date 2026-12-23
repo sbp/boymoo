@@ -1,0 +1,166 @@
+(in-package "ACL2")
+
+(proof kjo-key
+  (assume ok (kjo-cover strict o r))
+  (have check (kjo-one (kjo-bad strict o r) strict o r) :by (ok kjo-cover))
+  (show (kjo-one k strict o r) :by (:prop check kjo-bad)))
+
+(lemma kjo-same
+  (implies (and (kjo-cover strict o r) (kto-hit k o) (kto-hit k r))
+           (equal (ks-find k o) (ks-find k r)))
+  (assume ok (kjo-cover strict o r) old (kto-hit k o) new (kto-hit k r))
+  (have law (kjo-one k strict o r) :by (kjo-key ok))
+  (show (equal (ks-find k o) (ks-find k r)) :by (kjo-one law old new)))
+
+(lemma kjo-weak
+  (implies (and (kjo-cover strict o r) (kto-hit k o) (not (kto-hit k r)))
+           (not strict))
+  (assume ok (kjo-cover strict o r) old (kto-hit k o) miss (not (kto-hit k r)))
+  (have law (kjo-one k strict o r) :by (kjo-key ok))
+  (cases
+    (case strict
+      (have bad (not (kjo-one k strict o r))
+        :by (calc (not (kjo-one k strict o r)) = (kjo-one old miss not) t))
+      (show (not strict) :by (:prop bad law)))
+    (case (not strict) (show (not strict) :by (:prop)))))
+
+(lemma kjo-numeric
+  (implies (and (kjo-cover strict o r) (kto-hit k o) (not (kto-hit k r)))
+           (acl2-numberp (car k)))
+  (assume ok (kjo-cover strict o r) old (kto-hit k o) miss (not (kto-hit k r)))
+  (have law (kjo-one k strict o r) :by (kjo-key ok))
+  (have weak (not strict) :by ((:instance kjo-weak (k k) (o o) (r r)) ok old miss))
+  (show (acl2-numberp (car k)) :by (kjo-one law old miss weak)))
+
+(lemma kjo-unchanged
+  (kjo-law a a nil strict o)
+  (abbrev ?g (kjo-law a a nil strict o))
+  (show ?g :by (calc ?g = (kjo-law "equal-same") t)))
+
+(lemma kjo-stop
+  (kjo-law (kli-halt nil) b k strict o)
+  (abbrev ?g (kjo-law (kli-halt nil) b k strict o))
+  (show ?g :by (calc ?g = (kjo-law "equal-same") t)))
+
+(lemma kjo-missing
+  (implies (and (not strict) (consp k) (kto-hit k o))
+           (kjo-law a (kli-halt nil) k strict o))
+  (assume weak (not strict) pair (consp k) hit (kto-hit k o))
+  (abbrev ?g (kjo-law a (kli-halt nil) k strict o))
+  (have any k :by (kuf-nonempty pair))
+  (cases
+    (case (equal a (kli-halt nil))
+      (show ?g :by (calc ?g = kjo-law t)))
+    (case (not (equal a (kli-halt nil)))
+      (have eq (equal ?g (kto-hit k o)) :by (kjo-law any weak "equal-same" pair))
+      (show ?g :by ((:instance kdf-equal (x ?g) (y (kto-hit k o))) eq hit)))))
+
+(lemma kjo-stop-if
+  (implies (equal a (kli-halt nil)) (kjo-law a b k strict o))
+  (assume stop (equal a (kli-halt nil)))
+  (have ready (kjo-law (kli-halt nil) b k strict o) :by kjo-stop)
+  (show (kjo-law a b k strict o) :by (stop ready)))
+
+(lemma kjo-common
+  (implies (and (equal a b) (equal k nil)) (kjo-law a b k strict o))
+  (assume same (equal a b) none (equal k nil))
+  (have ready (kjo-law b b nil strict o) :by kjo-unchanged)
+  (show (kjo-law a b k strict o) :by (same none ready)))
+
+(lemma kjo-call
+  (implies (kjo-cover strict o r)
+           (kjo-law (kli-store pc b h (kli-look f v o))
+                    (kli-store pc b h (kli-look f v r))
+                    (kud-missing (cons f v) r) strict o))
+  (assume ok (kjo-cover strict o r))
+  (abbrev ?k (cons f v) ?x (kli-look f v o) ?y (kli-look f v r)
+          ?a (kli-store pc b h ?x) ?b (kli-store pc b h ?y)
+          ?g (kjo-law ?a ?b (kud-missing (cons f v) r) strict o))
+  (cases
+    (case (not (kto-hit ?k o))
+      (have miss (equal ?x nil) :by kli-look)
+      (have stop (equal ?a (kli-halt nil)) :by (miss kli-store))
+      (show ?g :by (stop kjo-stop-if)))
+    (case (kto-hit ?k o)
+      (assume yes (kto-hit ?k o))
+      (cases
+        (case (kto-hit ?k r)
+          (assume hit (kto-hit ?k r))
+          (have eq (equal (ks-find ?k o) (ks-find ?k r))
+            :by ((:instance kjo-same (strict strict)) ok yes hit))
+          (have answer (equal ?x ?y) :by (kli-look yes hit eq))
+          (have none (equal (kud-missing ?k r) nil) :by (kud-missing hit))
+          (have same (equal ?a ?b) :by answer)
+          (show ?g :by (same none kjo-common)))
+        (case (not (kto-hit ?k r))
+          (assume miss (not (kto-hit ?k r)))
+          (have weak (not strict) :by ((:instance kjo-weak (k ?k) (o o) (r r)) ok yes miss))
+          (have stop (equal ?b (kli-halt nil)) :by (kli-look miss kli-store))
+          (have pair (consp ?k) :by "consp-cons")
+          (have gap (kjo-law ?a (kli-halt nil) ?k strict o) :by (kjo-missing weak pair yes))
+          (show ?g :by (stop kud-missing miss gap)))))))
+
+(lemma kjo-tail
+  (implies (kjo-cover strict o r)
+           (kjo-law (kli-halt (kli-look f v o))
+                    (kli-halt (kli-look f v r))
+                    (kud-missing (cons f v) r) strict o))
+  (assume ok (kjo-cover strict o r))
+  (abbrev ?k (cons f v) ?x (kli-look f v o) ?y (kli-look f v r)
+          ?a (kli-halt ?x) ?b (kli-halt ?y)
+          ?g (kjo-law ?a ?b (kud-missing (cons f v) r) strict o))
+  (cases
+    (case (not (kto-hit ?k o))
+      (have miss (equal ?x nil) :by kli-look)
+      (have stop (equal ?a (kli-halt nil)) :by (miss))
+      (show ?g :by (stop kjo-stop-if)))
+    (case (kto-hit ?k o)
+      (assume yes (kto-hit ?k o))
+      (cases
+        (case (kto-hit ?k r)
+          (assume hit (kto-hit ?k r))
+          (have eq (equal (ks-find ?k o) (ks-find ?k r))
+            :by ((:instance kjo-same (strict strict)) ok yes hit))
+          (have answer (equal ?x ?y) :by (kli-look yes hit eq))
+          (have none (equal (kud-missing ?k r) nil) :by (kud-missing hit))
+          (have same (equal ?a ?b) :by answer)
+          (show ?g :by (same none kjo-common)))
+        (case (not (kto-hit ?k r))
+          (assume miss (not (kto-hit ?k r)))
+          (have weak (not strict) :by ((:instance kjo-weak (k ?k) (o o) (r r)) ok yes miss))
+          (have stop (equal ?b (kli-halt nil)) :by (kli-look miss))
+          (have pair (consp ?k) :by "consp-cons")
+          (have gap (kjo-law ?a (kli-halt nil) ?k strict o) :by (kjo-missing weak pair yes))
+          (show ?g :by (stop kud-missing miss gap)))))))
+
+(lemma kjo-primitive
+  (implies (and (kjo-cover strict o r) (not (acl2-numberp f)))
+           (kjo-law (kli-store pc b h (kli-look f v o))
+                    (kli-store pc b h (kli-look f v r))
+                    nil strict o))
+  (assume ok (kjo-cover strict o r) tag (not (acl2-numberp f)))
+  (abbrev ?k (cons f v) ?x (kli-look f v o) ?y (kli-look f v r)
+          ?a (kli-store pc b h ?x) ?b (kli-store pc b h ?y)
+          ?g (kjo-law ?a ?b nil strict o))
+  (cases
+    (case (not (kto-hit ?k o))
+      (have miss (equal ?x nil) :by kli-look)
+      (have stop (equal ?a (kli-halt nil)) :by (miss kli-store))
+      (show ?g :by (stop kjo-stop-if)))
+    (case (kto-hit ?k o)
+      (assume yes (kto-hit ?k o))
+      (cases
+        (case (kto-hit ?k r)
+          (assume hit (kto-hit ?k r))
+          (have eq (equal (ks-find ?k o) (ks-find ?k r))
+            :by ((:instance kjo-same (strict strict)) ok yes hit))
+          (have answer (equal ?x ?y) :by (kli-look yes hit eq))
+          (have same (equal ?a ?b) :by answer)
+          (have none (equal nil nil) :by "equal-same")
+          (show ?g :by (same none kjo-common)))
+        (case (not (kto-hit ?k r))
+          (assume miss (not (kto-hit ?k r)))
+          (have num (acl2-numberp (car ?k))
+            :by ((:instance kjo-numeric (strict strict) (o o) (r r)) ok yes miss))
+          (have bad (acl2-numberp f) :by (car-cons num))
+          (show ?g :by (:prop bad tag)))))))

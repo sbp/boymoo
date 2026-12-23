@@ -1,0 +1,26 @@
+(in-package "ACL2")
+(termination ku-prior :measure (acl2-count trace)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ku-valid :measure (acl2-count keys)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ku-body-correct
+  (equal (ku-body t x h b env ops) (ku-body nil x h b env ops))
+  :by (ku-body ks-value kj-trace-correct))
+
+(lemma ku-row-correct
+  (equal (ku-row t k f ops prim) (ku-row nil k f ops prim))
+  :by (ku-row ku-body-correct))
+
+(proof ku-certificate
+  (induct (len keys)
+    (case (not (consp keys))
+      (show (equal (ku-valid t keys defs ops prim) (ku-valid nil keys defs ops prim))
+        :by (ku-valid)))
+    (case (consp keys)
+      (assume ih (equal (ku-valid t (cdr keys) defs ops prim)
+                        (ku-valid nil (cdr keys) defs ops prim)))
+      (show (equal (ku-valid t keys defs ops prim) (ku-valid nil keys defs ops prim))
+        :by (ku-valid ku-row-correct ih)))))
+
+(proof ku-returns-correct :by (ku-returns ku-certificate))

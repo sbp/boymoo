@@ -1,0 +1,116 @@
+(in-package "ACL2")
+
+; The post-state of each non-transfer instruction contributes a row.
+; For a cons, AFTER holds the new value and all the callee roots.
+(defun KK-CONS (STACK FULL ROW AFTER)
+  (KG-ROW STACK
+          (CONS (KR-CELL (QUOTE 1) (KF-READ (CAR (CDR ROW)) AFTER)) (QUOTE NIL))
+          (KF-ROOTS FULL AFTER)))
+
+; The result of conversion to LIST is the chain to allocate. Conversion
+; to STRING reads the list to compute the charge of a single object.
+(defun KK-CONVERT (STACK FULL ROW BEFORE AFTER)
+  (IF (EQUAL (KF-READ (CAR (CDR (CDR (CDR ROW)))) BEFORE) (QUOTE LIST))
+      (KG-ROW STACK
+              (KR-CHAIN (QUOTE 0) (KF-READ (CAR (CDR ROW)) AFTER) (QUOTE NIL))
+              (KY-REGS (KF-READ (CAR (CDR ROW)) AFTER) (QUOTE NIL) (QUOTE NIL)))
+    (KG-ROW STACK
+            (CONS (KX-OBJECT (QUOTE 1)
+                             (KZ-STRING (KF-READ (CAR (CDR (CDR ROW))) BEFORE)))
+                  (QUOTE NIL))
+            (KY-REGS FULL (CAR (CDR AFTER)) (QUOTE (1))))))
+
+(defun KK-ACCOUNT (STACK FULL ROW BEFORE AFTER)
+  (IF (EQUAL (CAR ROW) (QUOTE CONS))
+      (KK-CONS STACK FULL ROW AFTER)
+    (IF (EQUAL (CAR ROW) (QUOTE COERCE))
+        (KK-CONVERT STACK FULL ROW BEFORE AFTER)
+      (KG-ROW STACK (QUOTE NIL) (QUOTE NIL)))))
+
+; Execute the same code and register updates as KF-EXEC. When the
+; PC reaches a transfer, the next rows are supplied by MORE.
+(defun KK-ROWS (FUEL TAPE PC R STACK FULL MORE)
+  (IF (CONSP FUEL)
+      (IF (KF-STOP (CAR (CAR PC)))
+          MORE
+        (CONS (KK-ACCOUNT STACK FULL (CAR PC) R (KF-AFTER (CAR PC) R))
+              (KK-ROWS (CDR FUEL) TAPE (KF-NEXT TAPE PC R)
+                       (KF-AFTER (CAR PC) R) STACK FULL MORE)))
+    (QUOTE NIL)))
+
+(defun KK-CALLER (S MORE)
+  (CONS (KG-ROW (K-FRAME (QUOTE 3))
+                (KR-HEAP (QUOTE NIL) (QUOTE NIL) (K-STORAGE S))
+                (KY-REGS (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))
+        (KK-ROWS (K-ENTRY-CODE) (K-ENTRY-CODE) (K-ENTRY-CODE)
+                 (CONS S (QUOTE (NIL NIL))) (K-FRAME (QUOTE 3)) (QUOTE NIL) MORE)))
+
+; The first row accounts for the simultaneous transfer into the callee.
+(defun KK-BOTH NIL
+  (BINARY-+ (K-FRAME (QUOTE 3)) (K-FRAME (QUOTE 4))))
+
+(defun KK-CALLEE (FULL X A MORE)
+  (CONS (KG-ROW (KK-BOTH) (QUOTE NIL) (QUOTE NIL))
+        (KK-ROWS (KF-TAPE) (KF-TAPE) (KF-TAPE) (KF-LOOP X A)
+                 (KK-BOTH) FULL MORE)))
+
+(defthm KK-ENTRY
+  (EQUAL (KK-CALLER S (KG-LOOP (K-CHARS S) (K-CHARS S) (QUOTE NIL)))
+         (KG-HISTORY S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KK-STEP
+  (IMPLIES
+   (CONSP X)
+   (EQUAL (KK-CALLEE FULL X A MORE)
+          (KG-BLOCK (K-STEP-CODE)
+                    (KR-CELL (QUOTE 1) (KY-ACC X A))
+                    (KY-REGS FULL (KY-ACC X A) (KY-EXTRA X A))
+                    MORE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KK-EXIT
+  (IMPLIES (NOT (CONSP X))
+           (EQUAL (KK-CALLEE FULL X A (KG-END FULL))
+                  (KG-EXIT FULL A (KZ-STRING A))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Pass the argument vector read from the transfer instruction into
+; the next frame, or append the suspended caller's final return.
+(defun KK-TURN (FUEL FULL ARGS)
+  (IF (KF-TAILP (KF-PASS ARGS))
+      (IF (CONSP FUEL)
+          (KK-CALLEE FULL (CAR ARGS) (CAR (CDR ARGS))
+                     (KK-TURN (CDR FUEL) FULL (KF-SEND (KF-PASS ARGS))))
+        (QUOTE NIL))
+    (KK-CALLEE FULL (CAR ARGS) (CAR (CDR ARGS)) (KG-END FULL))))
+
+(defun KK-HISTORY (S)
+  (KK-CALLER S (KK-TURN (K-CHARS S) (K-CHARS S) (KF-SEND (KF-ENTER S)))))
+
+(defthm KK-LOOP
+  (EQUAL (KK-TURN X FULL (CONS X (CONS A (QUOTE NIL))))
+         (KG-LOOP FULL X A))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KK-SITES
+  (EQUAL (KK-HISTORY S) (KG-HISTORY S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; This report gives the result and both charges using the general
+; account applied to the rows collected during register execution.
+(defun KK-REPORT (S)
+  (CONS (CAR (KF-PROGRAM S))
+        (CONS (CAR (KV-RUN (KK-HISTORY S)))
+              (CAR (CDR (KV-RUN (KK-HISTORY S)))))))
+
+(defthm KK-PROGRAM-EXACT
+  (EQUAL (KK-REPORT S)
+         (CONS
+          (COERCE (K-FINISH (K-CHARS S) (QUOTE NIL)) (QUOTE STRING))
+          (CONS
+           (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (K-SIZE (K-CHARS S))))
+           (BINARY-+
+            (BINARY-+ (QUOTE 88) (BINARY-+ (K-STORAGE S) (K-STORAGE S)))
+            (BINARY-* (QUOTE 32) (K-SIZE (K-CHARS S)))))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,22 @@
+# Input and output for a program that runs on the build host, with the
+# language's own statements, a byte at a time. It stands first, where a
+# runtime reserves its gate, so that faster code can be put over it.
+proc gate request
+    n = 0
+    if request == 0
+        while n < extent
+            get ch
+            if ch == -1
+                return n
+            end
+            poke address + n, ch
+            n = n + 1
+        end
+        return n
+    end
+    while n < extent
+        put byte(address + n)
+        n = n + 1
+    end
+    return n
+end

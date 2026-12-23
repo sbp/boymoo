@@ -1,0 +1,46 @@
+(in-package "ACL2")
+
+; Every key already present in A keeps its number in B.
+(defun KFR-AT (A B K)
+  (IF (KX-FIND K A) (EQUAL (KX-FIND K B) (KX-FIND K A)) (QUOTE T)))
+
+(defchoose KFR-BAD (K) (A B) (NOT (KFR-AT A B K)))
+
+(defun KFR-BEFORE (A B) (KFR-AT A B (KFR-BAD A B)))
+
+(defthm KFR-GET
+  (IMPLIES
+   (IF (KFR-BEFORE A B) (KX-FIND K A) (QUOTE NIL))
+   (EQUAL (KX-FIND K B) (KX-FIND K A)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-SAME
+  (KFR-BEFORE A A)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-TRANSITIVE
+  (IMPLIES
+    (IF (KFR-BEFORE A B) (KFR-BEFORE B C) (QUOTE NIL))
+    (KFR-BEFORE A C))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-READ
+  (IMPLIES
+   (CAR A)
+   (EQUAL (KX-FIND K (MV-NTH (QUOTE 1) (KC-ID J A)))
+          (IF (EQUAL K J) (MV-NTH (QUOTE 0) (KC-ID J A)) (KX-FIND K A))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-ADD
+  (IMPLIES
+   (KXS-ALL (CDR C) P)
+   (KFR-BEFORE (CDR C) (CDR (KLN-ADD F C))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFR-NUMBER
+  (IMPLIES
+   (IF (KXS-ALL (CDR C) P)
+       (KFR-BEFORE (CDR (KLN-ADD F C)) U)
+     (QUOTE NIL))
+   (EQUAL (KLN-NUMBER F C) (KX-FIND F U)))
+  KEYWORD::RULE-CLASSES NIL)

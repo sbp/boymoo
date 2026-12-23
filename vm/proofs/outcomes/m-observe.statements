@@ -1,0 +1,12 @@
+(in-package "ACL2")
+
+; A pair on the source side certifies termination, either with
+; bytes or with refusal. The target receives no call order or depth.
+(defthm KJO-OBSERVE
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P Q)
+       (CONSP (KJO-STATUS (KUT-EVAL H X W P V Q) (KUT-PATH H X W P V Q)))
+     (QUOTE NIL))
+   (EQUAL (KJO-BEHAVIOR (KC-MAIN S) X V Q)
+          (KJO-STATUS (KUT-EVAL H X W P V Q) (KUT-PATH H X W P V Q))))
+  KEYWORD::RULE-CLASSES NIL)

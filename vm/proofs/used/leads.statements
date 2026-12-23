@@ -1,0 +1,54 @@
+(in-package "ACL2")
+
+; In a text that passes the check, a reserved name has no attachment and
+; resolves to itself.
+
+(defthm KCT-LINKS-FREE
+  (IMPLIES (NOT (KC-FAULT S)) (KCT-FREE (CDR (KRC-WORLD S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-OWN-TARGET
+  (IMPLIES (IF (KCT-FREE LINKS) (KC-RESERVED F) (QUOTE NIL))
+           (EQUAL (KC-TARGET F LINKS) F))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KCT-HEADS lists the six names that the check forbids as attachment
+; targets.
+(defun KCT-HEADS NIL
+  (QUOTE ("COMMON-LISP::IF" "COMMON-LISP::QUOTE" "COMMON-LISP::LAMBDA" "COMMON-LISP::LET"
+          "ACL2::MV-LET" "ACL2::MV")))
+
+; KCT-AWAY requires every attachment in LINKS to end at a name outside
+; KCT-HEADS.
+(defun KCT-AWAY (LINKS)
+  (IF (CONSP LINKS)
+      (IF (MEMBER-EQUAL (CDR (CAR LINKS)) (KCT-HEADS)) (QUOTE NIL) (KCT-AWAY (CDR LINKS)))
+    (QUOTE T)))
+
+(defthm KCT-DIRECTED
+  (IMPLIES
+    (IF (KCF-PASSED XS PS DEFS AS) (KCT-AWAY LINKS) (QUOTE NIL))
+    (KCT-AWAY (CDR (CAR (KRE-RESULT K XS OLD PS LINKS ENTRY)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCT-AWAY-TARGET
+  (IMPLIES
+    (IF (NOT (KC-FAULT S)) (NOT (MEMBER-EQUAL F (KCT-HEADS))) (QUOTE NIL))
+    (NOT (MEMBER-EQUAL (KC-TARGET F (CDR (KRC-WORLD S))) (KCT-HEADS))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; In a text that passes the check, F resolves to itself if the text or
+; KCT-INSTRUCTIONS defines it.
+(defthm KCF-STAYS
+  (IMPLIES
+    (IF (NOT (KC-FAULT S)) (KC-KNOWN F (CAR (KRC-WORLD S))) (QUOTE NIL))
+    (EQUAL (KC-TARGET F (CDR (KRC-WORLD S))) F))
+  KEYWORD::RULE-CLASSES NIL)
+
+; In a text that passes the check, the entry resolves to a name outside
+; KCT-HEADS.
+(defthm KCF-OWN-ENTRY
+  (IMPLIES
+    (NOT (KC-FAULT S))
+    (NOT (MEMBER-EQUAL (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S))) (KCT-HEADS))))
+  KEYWORD::RULE-CLASSES NIL)

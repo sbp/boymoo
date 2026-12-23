@@ -1,0 +1,78 @@
+(in-package "ACL2")
+
+; Check resolution inputs. No generated row, address or result
+; is compared against the output of the compiler.
+(defun KLV-BOTH (A B) (IF A B (QUOTE NIL)))
+
+(defun KLV-REF (X E N) (EQUAL (KLR-LEAF X N) (CDR (KX-ASSOC X E))))
+
+(defun KLV-LITERAL (P N)
+  (IF (ATOM (CAR P))
+      (EQUAL (KLR-LEAF (CAR P) N) (CAR P))
+    (QUOTE NIL)))
+
+(defun KLV-LEGAL (X W P N)
+  (KLN-LEGAL (KC-TARGET (CAR X) (CDR W)) (CAR P) W (CDR P) N))
+
+; Abbreviations for a list head, a test, its first arm and
+; the argument list of an application.
+(defun KLV-HEAD (D X W C) (KLN-PLAN D (QUOTE NIL) (CAR X) W C))
+(defun KLV-TEST (D X W C) (KLN-PLAN D (QUOTE NIL) (KB-TEST X) W C))
+(defun KLV-YES (D X W C) (KLN-PLAN D (QUOTE NIL) (KB-YES X) W (CDR (KLV-TEST D X W C))))
+(defun KLV-ACTUALS (D X W C) (KLN-PLAN D (QUOTE T) (CDR X) W C))
+
+(defun KLV-FIT (D M X E H TAIL W C PC N)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH
+             (KLV-FIT (CDR D) (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC N)
+             (KLV-FIT (CDR D) (QUOTE T) (CDR X) E
+                      (KLG-NEXT (KLN-VALUE (KLV-HEAD (CDR D) X W C) N H PC) H)
+                      (QUOTE NIL) W (CDR (KLV-HEAD (CDR D) X W C))
+                      (KLC-END (KLN-VALUE (KLV-HEAD (CDR D) X W C) N H PC) PC) N)))
+        (IF (ATOM X)
+            (KLV-REF X E N)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (KLV-LITERAL (KLN-LITERAL (KB-TEST X) C) N)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                 (KLV-FIT (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W C PC N)
+                 (KLV-BOTH
+                  (KLV-FIT (CDR D) (QUOTE NIL) (KB-YES X) E H TAIL W
+                           (CDR (KLV-TEST (CDR D) X W C))
+                           (KLN-START (KLV-TEST (CDR D) X W C) N H PC) N)
+                  (KLV-FIT (CDR D) (QUOTE NIL) (KB-NO X) E H TAIL W
+                           (CDR (KLV-YES (CDR D) X W C))
+                           (KLN-OTHER (KLV-TEST (CDR D) X W C)
+                                      (KLV-YES (CDR D) X W C) N H TAIL PC) N)))
+              (IF (KLN-SUGAR X)
+                  (KLV-FIT (CDR D) (QUOTE NIL) (KLN-EXPAND X) E H TAIL W C PC N)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                     (KLV-FIT (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC N)
+                     (KLV-FIT
+                      (CDR D) (QUOTE NIL) (KB-YES (CAR X))
+                      (KC-BIND (KB-TEST (CAR X))
+                               (KLC-S (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC)) E)
+                      (KLC-U (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC)) TAIL W
+                      (CDR (KLV-ACTUALS (CDR D) X W C))
+                      (KLC-END (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC) PC)
+                      (KC-BIND (KB-TEST (CAR X))
+                               (KLC-S (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC)) N)))
+                  (KLV-BOTH
+                   (KLV-FIT (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC N)
+                   (KLV-LEGAL X W (KLV-ACTUALS (CDR D) X W C) N))))))))
+    (QUOTE NIL)))
+
+(defun KLV-OUTPUT (D M X H TAIL W C PC N)
+  (KLN-EXPECT (IF M (QUOTE T) (QUOTE NIL)) (KLN-PLAN D M X W C) N H
+              (IF M (QUOTE NIL) TAIL) PC))
+
+(defthm KLV-CORRESPOND
+  (IMPLIES
+   (KLV-FIT D M X E H TAIL W C PC N)
+   (EQUAL (KSC-RUN D M X E H TAIL W C PC)
+          (KLV-OUTPUT D M X H TAIL W C PC N)))
+  KEYWORD::RULE-CLASSES NIL)

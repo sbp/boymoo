@@ -1,0 +1,285 @@
+(in-package "ACL2")
+
+(termination kue-eval :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kue-keys :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kue-walk :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kue-after :measure (acl2-count y)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kue-refl
+  (kue-after x x)
+  :by (calc (kue-after x x) = (kue-after "equal-same") t))
+
+(lemma kue-later
+  (implies (and (consp y) (kue-after x (cdr y))) (kue-after x y))
+  (assume pair (consp y) rest (kue-after x (cdr y)))
+  (cases
+    (case (equal x y) (show (kue-after x y) :by (calc (kue-after x y) = kue-after t)))
+    (case (not (equal x y)) (show (kue-after x y) :by (kue-after pair rest)))))
+
+(lemma kue-transitive
+  (implies (and (kue-after x y) (kue-after y z)) (kue-after x z))
+  (induct (ks-join z nil)
+    (case (not (consp z))
+      (assume a (kue-after x y) b (kue-after y z))
+      (have eq (equal y z) :by (b kue-after))
+      (show (kue-after x z) :by (a eq)))
+    (case (consp z)
+      (assume a (kue-after x y) b (kue-after y z)
+              ih (implies (and (kue-after x y) (kue-after y (cdr z))) (kue-after x (cdr z))))
+      (cases
+        (case (equal y z)
+          (assume same (equal y z))
+          (show (kue-after x z) :by (a same)))
+        (case (not (equal y z))
+          (have tail (kue-after y (cdr z)) :by (b kue-after))
+          (have prev (kue-after x (cdr z)) :by (ih a tail))
+          (show (kue-after x z) :by (kue-later prev)))))))
+
+(lemma kue-add-later
+  (kue-after x (kue-add k x))
+  (cases
+    (case (ktf-listed k x)
+      (show (kue-after x (kue-add k x)) :by (kue-add kue-refl)))
+    (case (not (ktf-listed k x))
+      (have pair (consp (cons k x)) :by "consp-cons")
+      (have rest (kue-after x (cdr (cons k x))) :by (cdr-cons kue-refl))
+      (have later (kue-after x (cons k x)) :by (kue-later pair rest))
+      (show (kue-after x (kue-add k x)) :by (kue-add later)))))
+
+(proof kue-prefix
+  (induct (kue-walk d s m p q l)
+    (case (and (consp d) (not (kue-split s)) (not (kue-user s m)))
+      (show (kue-after l (kue-keys d s m p q l)) :by (calc (kue-after l (kue-keys d s m p q l)) = kue-keys (kue-after l l) = (kue-after "equal-same") t)))
+    (case (not (consp d))
+      (show (kue-after l (kue-keys d s m p q l)) :by (calc (kue-after l (kue-keys d s m p q l)) = kue-keys (kue-after l l) = (kue-after "equal-same") t)))
+    (case (and (consp d) (kue-split s))
+      (assume left (kue-after l (kue-keys (cdr d) (kue-left s) m p q l))
+              right (kue-after (kue-keys (cdr d) (kue-left s) m p q l)
+                               (kue-keys (cdr d)
+                                         (kue-right s (cdr (kue-eval (cdr d) (kue-left s) m p q)))
+                                         m p q (kue-keys (cdr d) (kue-left s) m p q l))))
+      (abbrev ?x (kue-keys (cdr d) (kue-left s) m p q l)
+              ?r (kue-right s (cdr (kue-eval (cdr d) (kue-left s) m p q)))
+              ?z (kue-keys (cdr d) ?r m p q ?x))
+      (have both (kue-after l ?z) :by ((:instance kue-transitive (y ?x)) left right))
+      (show (kue-after l (kue-keys d s m p q l)) :by (kue-keys both)))
+    (case (and (consp d) (not (kue-split s)) (kue-user s m))
+      (assume ih (kue-after l (kue-keys (cdr d) (kue-enter s m p) m p q l)))
+      (abbrev ?a (kue-keys (cdr d) (kue-enter s m p) m p q l))
+      (have step (kue-after ?a (kue-add (cdr s) ?a)) :by kue-add-later)
+      (have both (kue-after l (kue-add (cdr s) ?a)) :by ((:instance kue-transitive (y ?a)) ih step))
+      (show (kue-after l (kue-keys d s m p q l)) :by (kue-keys both)))))
+
+(lemma kue-term-value
+  (equal (kue-answer (kue-term x e) o) (kue-check nil x e o))
+  :by (:open kue-term kue-answer kue-ask kue-x kue-e kue-check :then car-cons cdr-cons :repeat))
+
+(lemma kue-list-value
+  (equal (kue-answer (kue-list x e) o) (kue-check t x e o))
+  :by (:open kue-list kue-answer kue-ask kue-x kue-e kue-check :then car-cons cdr-cons :repeat))
+
+(lemma kue-call-value
+  (equal (kue-answer (kue-call f b) o)
+         (if (kto-hit (cons f b) o) (cons t (ks-find (cons f b) o)) nil))
+  :by (:open kue-call kue-answer kue-ask :then car-cons cdr-cons :repeat))
+
+(lemma kue-form-value
+  (implies (not (kue-ask s))
+           (equal (kue-answer s o) (kue-check (car s) (kue-x s) (kue-e s) o)))
+  (assume plain (not (kue-ask s)))
+  (show (equal (kue-answer s o) (kue-check (car s) (kue-x s) (kue-e s) o))
+    :by (kue-answer kue-check plain)))
+
+(lemma kue-right-value
+  (implies (not (car s))
+           (equal (kue-make s (cons t v) (kue-check m x e o)) (kue-check m x e o)))
+  (assume single (not (car s)))
+  (abbrev ?g (equal (kue-make s (cons t v) (kue-check m x e o)) (kue-check m x e o)))
+  (cases
+    (case (kud-source m x e o) (show ?g :by (kue-make kue-check "consp-cons" single)))
+    (case (not (kud-source m x e o)) (show ?g :by (kue-make kue-check "consp-cons" single)))))
+
+(lemma kue-or-yes
+  (implies x (equal (kud-or x y) x))
+  (assume yes x)
+  (show (equal (kud-or x y) x) :by (kud-or yes)))
+
+(lemma kue-or-no
+  (implies (not x) (equal (kud-or x y) y))
+  (assume no (not x))
+  (show (equal (kud-or x y) y) :by (kud-or no)))
+
+(lemma kue-many
+  (implies (and (consp x) m (car s))
+           (equal (kue-check m x e o)
+                  (kue-make s (kue-check nil (car x) e o) (kue-check t (cdr x) e o))))
+  (assume pair (consp x) args m mode (car s))
+  (abbrev ?g (equal (kue-check m x e o)
+                    (kue-make s (kue-check nil (car x) e o) (kue-check t (cdr x) e o))))
+  (cases
+    (case (kud-source nil (car x) e o)
+      (show ?g :by (kue-check kud-source pair args kue-or-yes kue-make)))
+    (case (not (kud-source nil (car x) e o))
+      (cases
+        (case (kud-source t (cdr x) e o)
+          (show ?g :by (kue-check kud-source pair args kue-or-no kue-make "consp-cons")))
+        (case (not (kud-source t (cdr x) e o))
+          (show ?g :by (kue-check kud-source pair args kue-or-no kue-make kdf-direct mode
+                                  "consp-cons" cdr-cons)))))))
+
+
+(lemma kue-conditional
+  (implies (and (consp x) (kdf-testp x) (not (car s)))
+           (equal (kue-check nil x e o)
+                  (kue-make s
+                            (kue-check nil (kb-test x) e o)
+                            (kue-check nil
+                                       (if (cdr (kue-check nil (kb-test x) e o))
+                                           (kb-yes x) (kb-no x)) e o))))
+  (assume pair (consp x) test (kdf-testp x) single (not (car s)))
+  (abbrev ?a (kue-check nil (kb-test x) e o) ?v (kdf-direct nil (kb-test x) e o)
+          ?b (kue-check nil (if (cdr ?a) (kb-yes x) (kb-no x)) e o)
+          ?g (equal (kue-check nil x e o) (kue-make s ?a ?b)))
+  (cases
+    (case (kud-source nil (kb-test x) e o)
+      (show ?g :by (kue-check kud-source pair test kue-or-yes kue-make)))
+    (case (not (kud-source nil (kb-test x) e o))
+      (have value (equal ?a (cons t ?v)) :by kue-check)
+      (have same (equal (kue-make s ?a ?b) ?b) :by (value kue-right-value single))
+      (cases
+        (case ?v
+          (have stop (equal (kud-source nil x e o) (kud-source nil (kb-yes x) e o))
+            :by (calc (kud-source nil x e o)
+                 = (kud-source pair test)
+                 (kud-or (kud-source nil (kb-test x) e o)
+                         (kud-select ?v (kud-source nil (kb-yes x) e o) (kud-source nil (kb-no x) e o)))
+                 = (kud-or kud-select) (kud-source nil (kb-yes x) e o)))
+          (have chosen (equal (kdf-direct nil x e o) (kdf-direct nil (kb-yes x) e o))
+            :by (kdf-direct pair test))
+          (calc (kue-check nil x e o)
+                = (kue-check stop chosen)
+                (kue-check nil (kb-yes x) e o)
+                = (value cdr-cons) ?b = same (kue-make s ?a ?b)))
+        (case (not ?v)
+          (have stop (equal (kud-source nil x e o) (kud-source nil (kb-no x) e o))
+            :by (calc (kud-source nil x e o)
+                 = (kud-source pair test)
+                 (kud-or (kud-source nil (kb-test x) e o)
+                         (kud-select ?v (kud-source nil (kb-yes x) e o) (kud-source nil (kb-no x) e o)))
+                 = (kud-or kud-select) (kud-source nil (kb-no x) e o)))
+          (have chosen (equal (kdf-direct nil x e o) (kdf-direct nil (kb-no x) e o))
+            :by (kdf-direct pair test))
+          (calc (kue-check nil x e o)
+                = (kue-check stop chosen)
+                (kue-check nil (kb-no x) e o)
+                = (value cdr-cons) ?b = same (kue-make s ?a ?b)))))))
+
+(lemma kue-binding
+  (implies (and (consp x) (not (kdf-testp x)) (kdf-lambdap x) (not (car s)))
+           (equal (kue-check nil x e o)
+                  (kue-make s (kue-check t (cdr x) e o)
+                            (kue-check nil (kb-yes (car x))
+                                       (kl-bind (kb-test (car x)) (cdr (kue-check t (cdr x) e o)) e) o))))
+  (assume pair (consp x) plain (not (kdf-testp x)) binding (kdf-lambdap x) single (not (car s)))
+  (abbrev ?a (kue-check t (cdr x) e o) ?v (kdf-direct t (cdr x) e o)
+          ?b (kue-check nil (kb-yes (car x)) (kl-bind (kb-test (car x)) (cdr ?a) e) o)
+          ?g (equal (kue-check nil x e o) (kue-make s ?a ?b)))
+  (cases
+    (case (kud-source t (cdr x) e o)
+      (show ?g :by (kue-check kud-source pair plain binding kue-or-yes kue-make)))
+    (case (not (kud-source t (cdr x) e o))
+      (have value (equal ?a (cons t ?v)) :by kue-check)
+      (have same (equal (kue-make s ?a ?b) ?b) :by (value kue-right-value single))
+      (abbrev ?u (kl-bind (kb-test (car x)) ?v e) ?body (kb-yes (car x)))
+      (have stop (equal (kud-source nil x e o) (kud-source nil ?body ?u o))
+        :by (calc (kud-source nil x e o) = (kud-source pair plain binding)
+                  (kud-or (kud-source t (cdr x) e o) (kud-source nil ?body ?u o))
+                  = kud-or (kud-source nil ?body ?u o)))
+      (have chosen (equal (kdf-direct nil x e o) (kdf-direct nil ?body ?u o))
+        :by (kdf-direct pair plain binding))
+      (calc (kue-check nil x e o)
+            = (kue-check stop chosen)
+            (kue-check nil (kb-yes (car x)) (kl-bind (kb-test (car x)) ?v e) o)
+            = (value cdr-cons) ?b = same (kue-make s ?a ?b)))))
+
+(lemma kue-operation
+  (implies (and (consp x) (not (kdf-testp x)) (not (kdf-lambdap x)) (not (car s)))
+           (equal (kue-check nil x e o)
+                  (kue-make s (kue-check t (cdr x) e o)
+                            (kue-answer (kue-call (car x) (cdr (kue-check t (cdr x) e o))) o))))
+  (assume pair (consp x) plain (not (kdf-testp x)) op (not (kdf-lambdap x)) single (not (car s)))
+  (abbrev ?a (kue-check t (cdr x) e o) ?k (cons (car x) (kdf-direct t (cdr x) e o))
+          ?b (kue-answer (kue-call (car x) (cdr ?a)) o)
+          ?g (equal (kue-check nil x e o) (kue-make s ?a ?b)))
+  (cases
+    (case (kud-source t (cdr x) e o)
+      (show ?g :by (kue-check kud-source pair plain op kue-or-yes kue-make)))
+    (case (not (kud-source t (cdr x) e o))
+      (have stop (equal (kud-source nil x e o) (kud-missing ?k o))
+        :by (calc (kud-source nil x e o) = (kud-source pair plain op)
+                  (kud-or (kud-source t (cdr x) e o) (kud-missing ?k o))
+                  = kud-or (kud-missing ?k o)))
+      (have chosen (equal (kdf-direct nil x e o) (ks-find ?k o))
+        :by (kdf-direct pair plain op))
+      (cases
+        (case (kto-hit ?k o)
+          (abbrev ?v (cons t (ks-find ?k o)))
+          (calc (kue-check nil x e o)
+                = (kue-check stop chosen) (if (kud-missing ?k o) nil ?v)
+                = kud-missing ?v
+                = (kue-check kue-make single "consp-cons") (kue-make s ?a ?v)
+                = (kue-call-value kue-check cdr-cons) (kue-make s ?a ?b)))
+        (case (not (kto-hit ?k o))
+          (have present ?k :by kud-nonempty)
+          (calc (kue-check nil x e o)
+                = (kue-check stop chosen) (if (kud-missing ?k o) nil (cons t (ks-find ?k o)))
+                = (kud-missing present) nil
+                = (kue-check kue-make "consp-cons") (kue-make s ?a nil)
+                = (kue-call-value kue-check cdr-cons) (kue-make s ?a ?b)))))))
+
+(proof kue-combine
+  (assume split (kue-split s))
+  (abbrev ?x (kue-x s) ?e (kue-e s) ?a (kue-answer (kue-left s) o)
+          ?b (kue-answer (kue-right s (cdr ?a)) o)
+          ?g (equal (kue-answer s o) (kue-make s ?a ?b)))
+  (have expr (not (kue-ask s)) :by (split kue-split))
+  (have pair (consp ?x) :by (split kue-split expr))
+  (cases
+    (case (car s)
+      (calc (kue-answer s o)
+            = (kue-form-value expr ) (kue-check (car s) ?x ?e o)
+            = ((:instance kue-many (s s)) pair )
+            (kue-make s (kue-check nil (car ?x) ?e o) (kue-check t (cdr ?x) ?e o))
+            = (kue-left kue-right kue-term-value kue-list-value)
+            (kue-make s ?a ?b)))
+    (case (not (car s))
+      (assume atom (not (car s)))
+      (have nil-mode (equal (car s) nil) :by (atom kp-not))
+      (cases
+        (case (kdf-testp ?x)
+          (calc (kue-answer s o)
+            = (kue-form-value expr nil-mode) (kue-check nil ?x ?e o)
+            = ((:instance kue-conditional (s s)) pair atom)
+            (kue-make s (kue-check nil (kb-test ?x) ?e o) (kue-check nil (if (cdr (kue-check nil (kb-test ?x) ?e o)) (kb-yes ?x) (kb-no ?x)) ?e o))
+            = (kue-left kue-right kue-term-value kue-list-value)
+            (kue-make s ?a ?b)))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (calc (kue-answer s o)
+            = (kue-form-value expr nil-mode) (kue-check nil ?x ?e o)
+            = ((:instance kue-binding (s s)) pair atom)
+            (kue-make s (kue-check t (cdr ?x) ?e o) (kue-check nil (kb-yes (car ?x)) (kl-bind (kb-test (car ?x)) (cdr (kue-check t (cdr ?x) ?e o)) ?e) o))
+            = (kue-left kue-right kue-term-value kue-list-value)
+            (kue-make s ?a ?b)))
+            (case (not (kdf-lambdap ?x))
+              (calc (kue-answer s o)
+            = (kue-form-value expr nil-mode) (kue-check nil ?x ?e o)
+            = ((:instance kue-operation (s s)) pair atom)
+            (kue-make s (kue-check t (cdr ?x) ?e o) (kue-answer (kue-call (car ?x) (cdr (kue-check t (cdr ?x) ?e o))) o))
+            = (kue-left kue-right kue-term-value kue-list-value)
+            (kue-make s ?a ?b)))))))))

@@ -1,0 +1,13 @@
+(in-package "ACL2")
+
+(proof kc-arities
+  (assume ok (not (kc-fault s)))
+  (abbrev ?d (kbt-limit s) ?w (kuk-document s) ?p (kcf-names s))
+  (have ready (kut-given ?d ?d s ?w ?p nil) :by (kcf-given ok))
+  (have code (equal (kc-compile s) (kc-main s)) :by (:open kc-compile :then ok))
+  (have valid (kfa-valid (kfa-input (kut-program ?w ?p t))) :by ((:instance kcf-signatures (v t)) ok))
+  (have same (equal (kfa-out (kfi-functions (kc-main s))) (kfa-input (kut-program ?w ?p t)))
+    :by ((:instance kfa-main (n ?d) (d ?d) (w ?w) (p ?p) (q nil) (v t)) ready))
+  (have valid2 (kfa-valid (kfa-out (kfi-functions (kc-main s)))) :by (valid same))
+  (have valid3 (kum-arities (kc-main s)) :by (valid2 kum-arities))
+  (show (kum-arities (kc-compile s)) :by (valid3 code)))

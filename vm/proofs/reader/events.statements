@@ -1,0 +1,79 @@
+(in-package "ACL2")
+
+; Extract a stream of source forms using only the text and package state.
+; Definitions, attachments and entry selection play no role in this pass.
+(defun KRE-MORE (S POS)
+  (< (KC-SKIP S POS) (LENGTH S)))
+(defun KRE-PARSE (S POS PKG)
+  (KC-LIST S (BINARY-+ (QUOTE 1) (KC-SKIP S POS)) PKG (QUOTE T) (QUOTE NIL)))
+(defun KRE-X (S POS PKG)
+  (MV-NTH (QUOTE 0) (KRE-PARSE S POS PKG)))
+(defun KRE-J (S POS PKG)
+  (MV-NTH (QUOTE 1) (KRE-PARSE S POS PKG)))
+(defun KRE-CURRENT (X PKG PS)
+  (IF (EQUAL (KC-KEYWORD X) (QUOTE "in-package"))
+      (ASSOC-EQUAL (CAR (CDR X)) PS)
+    PKG))
+(defun KRE-PACKAGES (X PS)
+  (IF (EQUAL (KC-KEYWORD X) (QUOTE "defpkg")) (KC-PACKAGE X PS) PS))
+
+(defun KRE-FORMS (FUEL S POS PKG PS)
+  (IF (ZP FUEL) (QUOTE NIL)
+      (IF (KRE-MORE S POS)
+          (CONS (KRE-X S POS PKG)
+                (KRE-FORMS (BINARY-+ (QUOTE -1) FUEL) S (KRE-J S POS PKG)
+                           (KRE-CURRENT (KRE-X S POS PKG) PKG PS)
+                           (KRE-PACKAGES (KRE-X S POS PKG) PS)))
+        (QUOTE NIL))))
+
+; Read a definition of K from the list of parsed forms. Carry only the
+; current answer for this key, together with the observable metadata.
+(defun KRE-PAIR (X)
+  (IF (CONSP (CAR (CDR X))) (CAR (CDR X)) (CDR X)))
+
+(defun KRE-LINK (X LINKS)
+  (IF (EQUAL (KC-KEYWORD X) (QUOTE "defattach"))
+      (CONS (CONS (CAR (KRE-PAIR X)) (CAR (CDR (KRE-PAIR X)))) LINKS)
+    LINKS))
+
+(defun KRE-START (X ENTRY)
+  (IF (EQUAL (KC-KEYWORD X) (QUOTE "table"))
+      (IF (EQUAL (CAR (CDR X)) (QUOTE "ACL2::BOYMOO-PROGRAM"))
+          (IF (EQUAL (CAR (CDR (CDR X))) (QUOTE "KEYWORD::ENTRY"))
+              (CAR (CDR (CAR (CDR (CDR (CDR X)))))) ENTRY)
+        ENTRY)
+    ENTRY))
+
+(defun KRE-RESULT (K XS OLD PS LINKS ENTRY)
+  (IF (ENDP XS)
+      (CONS (CONS OLD LINKS) (CONS PS (CONS ENTRY (QUOTE NIL))))
+    (KRE-RESULT K (CDR XS)
+      (KRE-UPDATE K (KC-KEYWORD (CAR XS)) (CAR XS) OLD)
+      (KRE-PACKAGES (CAR XS) PS)
+      (KRE-LINK (CAR XS) LINKS)
+      (KRE-START (CAR XS) ENTRY))))
+
+(defun KRE-OBSERVE (K RESULT)
+  (CONS (CONS (KC-GET K (CAR (CAR RESULT))) (CDR (CAR RESULT))) (CDR RESULT)))
+
+; The induction advances the production accumulators by one event.
+(defun KRE-PATH (FUEL S POS PKG PS DEFS LINKS ENTRY)
+  (IF (ZP FUEL) (CONS DEFS (CONS LINKS (CONS ENTRY (CONS PS (CONS PKG (CONS S POS))))))
+    (KRE-PATH (BINARY-+ (QUOTE -1) FUEL) S (KRE-J S POS PKG)
+      (KRE-CURRENT (KRE-X S POS PKG) PKG PS)
+      (KRE-PACKAGES (KRE-X S POS PKG) PS)
+      (KC-BODIES (KC-KEYWORD (KRE-X S POS PKG)) (KRE-X S POS PKG) DEFS)
+      (KRE-LINK (KRE-X S POS PKG) LINKS)
+      (KRE-START (KRE-X S POS PKG) ENTRY))))
+
+(defthm KRE-SCAN
+  (EQUAL (KRE-OBSERVE K (KC-SCAN FUEL S POS PKG PS DEFS LINKS ENTRY))
+         (KRE-RESULT K (KRE-FORMS FUEL S POS PKG PS) (KC-GET K DEFS) PS LINKS ENTRY))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRE-EVENTS
+  (EQUAL (KRE-OBSERVE K (KC-EVENTS S (QUOTE 0) (QUOTE NIL) (QUOTE NIL)
+                                   (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+         (KRE-RESULT K (KRE-FORMS (KC-BUDGET S) S (QUOTE 0) (QUOTE NIL) (QUOTE NIL))
+                     (QUOTE NIL) (QUOTE NIL) (QUOTE NIL) (QUOTE "ACL2::MAIN")))
+  KEYWORD::RULE-CLASSES NIL)

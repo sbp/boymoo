@@ -1,0 +1,18 @@
+(in-package "ACL2")
+
+(proof kfw-module
+  (assume exit (equal (ksg-run n (ksg-start j w ps) depth)
+                      (ksg-image pool packages count acc u p))
+          fit (khb-all (kfd-directory n j w ps depth)) data (kfi-data pool packages))
+  (abbrev ?h (kfi-log n j w ps depth) ?text (kc-image pool packages count acc))
+  (have valid (kfi-steps n (ksg-start j w ps) depth) :by (kfx-steps fit))
+  (have both (and (equal count (len p)) (equal (kx-find j u) (kq-slot j p)))
+        :by ((:instance ksg-count (n n) (j j) (w w) (ps ps) (depth depth)
+                                  (pool pool) (packages packages) (acc acc)) exit))
+  (have size (equal count (len p)) :by both)
+  (have sync (kfi-sync p acc ?h)
+        :by ((:instance kfi-image (pool pool) (packages packages) (count count) (u u)) exit valid))
+  (have eq (equal (kfi-functions ?text) (kfi-table ?h))
+        :by ((:instance kfi-decode (p p)) sync size data))
+  (have ok (kfw-table (kfi-table ?h)) :by (kfw-log fit))
+  (show (kfw-table (kfi-functions ?text)) :by (eq ok)))

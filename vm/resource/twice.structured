@@ -1,0 +1,84 @@
+(in-package "ACL2")
+
+(lemma krt-rename-a (equal (kv-row (krt-names) (kat-a)) (krt-a)) :by (:eval))
+(lemma krt-rename-b (equal (kv-row (krt-names) (kat-b)) (krt-b)) :by (:eval))
+(lemma krt-rename-c (equal (kv-row (krt-names) (kat-c)) (krt-c)) :by (:eval))
+(lemma krt-rename-d (equal (kv-row (krt-names) (kat-d)) (krt-d)) :by (:eval))
+
+(proof krt-rename
+  :by (:open krt-rows kat-rows kv-history
+             :then "consp-cons" car-cons cdr-cons
+                   krt-rename-a krt-rename-b krt-rename-c krt-rename-d :repeat))
+
+(lemma krt-pass
+  (implies (equal (krv-row d row s) t)
+           (equal (krv-valid (cons d files) (cons row rows) s)
+                  (krv-valid files rows (kv-next row s))))
+  (assume ok (equal (krv-row d row s) t))
+  (show (equal (krv-valid (cons d files) (cons row rows) s)
+               (krv-valid files rows (kv-next row s)))
+    :by ((:instance krv-valid (files (cons d files)) (rows (cons row rows)) (s s))
+         "consp-cons" car-cons cdr-cons ok)))
+
+(lemma krt-first-row (equal (krv-row nil (krt-a) (krv-start)) t) :by (:eval))
+(lemma krt-first-state (equal (kv-next (krt-a) (krv-start)) (krt-one)) :by (:eval))
+(lemma krt-second-row (equal (krv-row (krt-first) (krt-b) (krt-one)) t) :by (:eval))
+(lemma krt-second-state (equal (kv-next (krt-b) (krt-one)) (krt-two)) :by (:eval))
+(lemma krt-third-row (equal (krv-row nil (krt-c) (krt-two)) t) :by (:eval))
+(lemma krt-third-state (equal (kv-next (krt-c) (krt-two)) (krt-three)) :by (:eval))
+(lemma krt-fourth-row (equal (krv-row (krt-second) (krt-d) (krt-three)) t) :by (:eval))
+
+(proof krt-valid
+  (abbrev ?d (cons (krt-second) nil) ?c (cons nil ?d) ?b (cons (krt-first) ?c)
+          ?z (cons (krt-d) nil) ?y (cons (krt-c) ?z) ?x (cons (krt-b) ?y))
+  (show (krv-valid (krt-files) (krt-rows) (krv-start))
+    :by (calc (krv-valid (krt-files) (krt-rows) (krv-start))
+              = (krt-files krt-rows) (krv-valid (cons nil ?b) (cons (krt-a) ?x) (krv-start))
+              = (krt-pass krt-first-row krt-first-state) (krv-valid ?b ?x (krt-one))
+              = (krt-pass krt-second-row krt-second-state) (krv-valid ?c ?y (krt-two))
+              = (krt-pass krt-third-row krt-third-state) (krv-valid ?d ?z (krt-three))
+              = (krt-pass krt-fourth-row)
+                (krv-valid nil nil (kv-next (krt-d) (krt-three)))
+              = krv-valid t)))
+
+(lemma krt-model
+  (equal (kv-run (kat-rows)) (kat-report))
+  (calc (kv-run (kat-rows))
+        = (kv-run kat-initial) (kv-account (kat-rows) (kat-initial))
+        = (kat-check cdr-cons) (cdr (kat-check (kat-rows) (kat-initial)))
+        = kat-count (cdr (cons t (kat-report)))
+        = cdr-cons (kat-report)))
+
+(proof krt-reference
+  (abbrev ?rows (krt-rows) ?files (krt-files) ?w (krv-zero) ?s (krv-start))
+  (have ok (krv-valid ?files ?rows ?s) :by krt-valid)
+  (have start (equal (krv-view ?w) (krv-gauge ?s)) :by (:eval))
+  (calc (krv-account ?files ?rows ?w)
+        = (krv-history ok start) (kv-account ?rows ?s)
+        = (krv-start kv-run) (kv-run ?rows)
+        = krt-rename (kv-run (kv-history (krt-names) (kat-rows)))
+        = kv-address-independent (kv-run (kat-rows))
+        = krt-model (kat-report)))
+
+(proof krt-copy
+  (abbrev ?rows (krt-rows) ?files (krt-files) ?w (krv-zero) ?s (krv-start))
+  (have ok (krv-valid ?files ?rows ?s) :by krt-valid)
+  (have start (equal (krv-view ?w) (krv-gauge ?s)) :by (:eval))
+  (calc (krv-copy layouts p ?rows options ?s)
+        = (krv-physical ok start) (krv-account ?files ?rows ?w)
+        = krt-reference (kat-report)))
+
+(proof krt-sparse
+  (abbrev ?rows (krt-rows) ?files (krt-files) ?w (krv-zero) ?s (krv-start)
+          ?a (krv-account ?files ?rows ?w) ?b (krv-copy layouts p ?rows options ?s)
+          ?peak (krv-sparse layouts p ?rows options extras))
+  (have width (kas-widths ?rows) :by (calc (kas-widths ?rows) = (:eval) t))
+  (have ok (krv-valid ?files ?rows ?s) :by krt-valid)
+  (have eq (equal (cons (car ?a) (car (cdr ?a))) (cons (car ?b) ?peak))
+        :by (krv-exact ok width))
+  (calc ?peak
+        = cdr-cons (cdr (cons (car ?b) ?peak))
+        = eq (cdr (cons (car ?a) (car (cdr ?a))))
+        = cdr-cons (car (cdr ?a))
+        = krt-reference (car (cdr (kat-report)))
+        = (:eval) 16777248))

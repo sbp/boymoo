@@ -1,0 +1,11 @@
+(in-package "ACL2")
+
+; P is the prefix before a formal V. Q is the prefix of source
+; operands before X, R is the caller's register list and D the pool.
+(defthm KF-ENTRY
+  (IMPLIES
+   (IF (NOT (CONSP (KP-SEARCH V P))) (EQUAL (LEN P) (LEN Q)) (QUOTE NIL))
+   (EQUAL (KD-READ (KS-FIND V (KC-FORMALS (KS-JOIN P (CONS V A)) (QUOTE 0)))
+                   (KD-ARGS (KD-SOURCES (KS-JOIN Q (CONS X B)) D) R))
+          (KT-READ X R D)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,11 @@
+(in-package "ACL2")
+
+; The package table on the execution side is read from the module.
+(defthm KJD-DECODED
+  (IMPLIES
+   (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+       (CONSP (KJO-SOURCE H X W P V))
+     (QUOTE NIL))
+   (EQUAL (KJD-IR (KC-MAIN S) X V (KFP-PACKAGES (KC-MAIN S) V))
+          (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)

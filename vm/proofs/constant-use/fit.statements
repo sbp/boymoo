@@ -1,0 +1,67 @@
+(in-package "ACL2")
+
+; Check the nonliteral inputs to lowering. At an application of a
+; lambda, formal names must be distinct from numeric operands.
+(defun KCP-LEGAL (D M X E H TAIL W C PC N)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (QUOTE T)
+            (KLV-BOTH
+             (KCP-LEGAL (CDR D) (QUOTE NIL) (CAR X) E H (QUOTE NIL) W C PC N)
+             (KCP-LEGAL (CDR D) (QUOTE T) (CDR X) E
+                      (KLG-NEXT (KLN-VALUE (KLV-HEAD (CDR D) X W C) N H PC) H)
+                      (QUOTE NIL) W (CDR (KLV-HEAD (CDR D) X W C))
+                      (KLC-END (KLN-VALUE (KLV-HEAD (CDR D) X W C) N H PC) PC) N)))
+        (IF (ATOM X)
+            (KLV-REF X E N)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                 (KCP-LEGAL (CDR D) (QUOTE NIL) (KB-TEST X) E H (QUOTE NIL) W C PC N)
+                 (KLV-BOTH
+                  (KCP-LEGAL (CDR D) (QUOTE NIL) (KB-YES X) E H TAIL W
+                           (CDR (KLV-TEST (CDR D) X W C))
+                           (KLN-START (KLV-TEST (CDR D) X W C) N H PC) N)
+                  (KCP-LEGAL (CDR D) (QUOTE NIL) (KB-NO X) E H TAIL W
+                           (CDR (KLV-YES (CDR D) X W C))
+                           (KLN-OTHER (KLV-TEST (CDR D) X W C)
+                                      (KLV-YES (CDR D) X W C) N H TAIL PC) N)))
+              (IF (KLN-SUGAR X)
+                  (KCP-LEGAL (CDR D) (QUOTE NIL) (KLN-EXPAND X) E H TAIL W C PC N)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                     (KCP-FORMALS (KB-TEST (CAR X)))
+                     (KLV-BOTH
+                      (KCP-LEGAL (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC N)
+                      (KCP-LEGAL
+                       (CDR D) (QUOTE NIL) (KB-YES (CAR X))
+                       (KC-BIND (KB-TEST (CAR X))
+                                (KLC-S (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC)) E)
+                       (KLC-U (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC)) TAIL W
+                       (CDR (KLV-ACTUALS (CDR D) X W C))
+                       (KLC-END (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC) PC)
+                       (KC-BIND (KB-TEST (CAR X))
+                                (KLC-S (KLN-ARGS (KLV-ACTUALS (CDR D) X W C) N H PC)) N))))
+                  (KLV-BOTH
+                   (KCP-LEGAL (CDR D) (QUOTE T) (CDR X) E H (QUOTE NIL) W C PC N)
+                   (KLV-LEGAL X W (KLV-ACTUALS (CDR D) X W C) N))))))))
+    (QUOTE NIL)))
+
+(defun KCP-END (C V S)
+  (KCV-AFTER (KCP-POOL C V) S))
+
+(defthm KCP-FIT
+  (IMPLIES
+    (IF (KCP-LEGAL D M X E H TAIL W C PC N)
+        (IF (KCP-ENV N S)
+            (IF (KCV-GOOD (CAR C) V)
+                (IF (KCP-INPUT D M X)
+                    (KCP-END (CDR (KLN-PLAN D M X W C)) V S)
+                  (QUOTE NIL))
+              (QUOTE NIL))
+          (QUOTE NIL))
+      (QUOTE NIL))
+    (KLV-FIT D M X E H TAIL W C PC N))
+  KEYWORD::RULE-CLASSES NIL)

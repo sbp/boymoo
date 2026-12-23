@@ -1,0 +1,144 @@
+(in-package "ACL2")
+
+(lemma kfc-extend-row
+  (implies (and (kfc-row r c pc old) (kfc-entry k tail))
+           (kfc-row r (kz-append c k) pc tail))
+  (assume row (kfc-row r c pc old) ok (kfc-entry k tail))
+  (abbrev ?g (kfc-row r (kz-append c k) pc tail))
+  (cases
+    (case (equal (car r) "brnil")
+      (have hit (kfc-hit c pc (caddr r) old) :by (row kfc-row))
+      (have more (kfc-hit (kz-append c k) pc (caddr r) tail)
+            :by ((:instance kfc-preserve (old old)) hit ok))
+      (have eq (equal ?g (kfc-hit (kz-append c k) pc (caddr r) tail)) :by kfc-row)
+      (show ?g :by ((:instance ksd-equal-true
+        (x ?g) (y (kfc-hit (kz-append c k) pc (caddr r) tail))) eq more)))
+    (case (not (equal (car r) "brnil"))
+      (cases
+        (case (equal (car r) "jmp")
+          (have hit (kfc-hit c pc (cadr r) old) :by (row kfc-row))
+          (have more (kfc-hit (kz-append c k) pc (cadr r) tail)
+                :by ((:instance kfc-preserve (old old)) hit ok))
+          (have eq (equal ?g (kfc-hit (kz-append c k) pc (cadr r) tail)) :by kfc-row)
+          (show ?g :by ((:instance ksd-equal-true
+            (x ?g) (y (kfc-hit (kz-append c k) pc (cadr r) tail))) eq more)))
+        (case (not (equal (car r) "jmp"))
+          (show ?g :by (calc ?g = (:open kfc-row) t)))))))
+
+(lemma kfc-cons-links
+  (implies (and (kfc-row r c (+ 1 pc) tail) (kfc-links c (+ 1 pc) tail))
+           (kfc-links (cons r c) pc tail))
+  (assume row (kfc-row r c (+ 1 pc) tail) links (kfc-links c (+ 1 pc) tail))
+  (abbrev ?g (kfc-links (cons r c) pc tail) ?y (kfc-links c (+ 1 pc) tail))
+  (have eq (equal ?g ?y) :by (:open kfc-links :then "consp-cons" car-cons cdr-cons row))
+  (show ?g :by ((:instance ksd-equal-true (x ?g) (y ?y)) eq links)))
+
+(lemma kfc-extend-links
+  (implies (and (acl2-numberp pc) (kfc-links c pc old)
+                (kfc-entry k tail) (kfc-links k (kli-end pc c) tail))
+           (kfc-links (kz-append c k) pc tail))
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume num (acl2-numberp pc) links (kfc-links c pc old)
+              ok (kfc-entry k tail) after (kfc-links k (kli-end pc c) tail))
+      (have zero (equal (kli-end pc c) pc)
+        :by (calc (kli-end pc c) = (kli-end len) (kli-end pc nil) = (kli-zero num) pc))
+      (show (kfc-links (kz-append c k) pc tail)
+            :by (kli-append-empty zero after)))
+    (case (consp c)
+      (assume ih (implies (and (acl2-numberp (+ 1 pc)) (kfc-links (cdr c) (+ 1 pc) old)
+                               (kfc-entry k tail) (kfc-links k (kli-end (+ 1 pc) (cdr c)) tail))
+                          (kfc-links (kz-append (cdr c) k) (+ 1 pc) tail))
+              num (acl2-numberp pc) links (kfc-links c pc old)
+              ok (kfc-entry k tail) after (kfc-links k (kli-end pc c) tail))
+      (abbrev ?i (+ 1 pc) ?rest (kz-append (cdr c) k))
+      (have next (acl2-numberp ?i) :by closure)
+      (have head (kfc-row (car c) (cdr c) ?i old) :by (links kfc-links))
+      (have end (kfc-links (cdr c) ?i old) :by (links kfc-links head))
+      (have then (kfc-links k (kli-end ?i (cdr c)) tail) :by (kli-advance after))
+      (have rest (kfc-links ?rest ?i tail) :by (ih next end ok then))
+      (have first (kfc-row (car c) ?rest ?i tail)
+            :by ((:instance kfc-extend-row (old old)) head ok))
+      (have more (kfc-links (cons (car c) ?rest) pc tail) :by (kfc-cons-links first rest))
+      (show (kfc-links (kz-append c k) pc tail) :by (kli-append-more more)))))
+
+(lemma kfc-closed-pair
+  (implies (kfc-closed c) (consp c))
+  (assume ok (kfc-closed c))
+  (show (consp c) :by (ok kfc-closed)))
+
+(lemma kfc-closed-cons
+  (implies (kfc-closed c) (kfc-closed (cons r c)))
+  (assume ok (kfc-closed c))
+  (have pair (consp c) :by (kfc-closed-pair ok))
+  (have eq (equal (kfc-closed (cons r c)) (kfc-closed c))
+        :by (:open kfc-closed :then "consp-cons" cdr-cons pair))
+  (show (kfc-closed (cons r c))
+        :by ((:instance ksd-equal-true (x (kfc-closed (cons r c))) (y (kfc-closed c))) eq ok)))
+
+(lemma kfc-closed-append
+  (implies (kfc-closed k) (kfc-closed (kz-append c k)))
+  (induct (len c)
+    (case (not (consp c))
+      (assume ok (kfc-closed k))
+      (show (kfc-closed (kz-append c k)) :by (kli-append-empty ok)))
+    (case (consp c)
+      (assume ih (implies (kfc-closed k) (kfc-closed (kz-append (cdr c) k)))
+              ok (kfc-closed k))
+      (have rest (kfc-closed (kz-append (cdr c) k)) :by (ih ok))
+      (have all (kfc-closed (cons (car c) (kz-append (cdr c) k))) :by (kfc-closed-cons rest))
+      (show (kfc-closed (kz-append c k)) :by (kli-append-more all)))))
+
+(lemma kfc-entry-of
+  (implies (kfc-legal k pc tail) (kfc-entry k tail))
+  (assume ok (kfc-legal k pc tail))
+  (cases
+    (case tail
+      (have closed (kfc-closed k) :by (ok kfc-legal))
+      (have pair (consp k) :by (kfc-closed-pair closed))
+      (have eq (equal (kfc-entry k tail) (consp k)) :by kfc-entry)
+      (show (kfc-entry k tail)
+            :by ((:instance ksd-equal-true (x (kfc-entry k tail)) (y (consp k))) eq pair)))
+    (case (not tail)
+      (show (kfc-entry k tail) :by (calc (kfc-entry k tail) = (:open kfc-entry) t)))))
+
+(lemma kfc-legal-intro
+  (implies (and (kfc-links c pc tail) (if tail (kfc-closed c) t))
+           (kfc-legal c pc tail))
+  (assume links (kfc-links c pc tail) last (if tail (kfc-closed c) t))
+  (have eq (equal (kfc-legal c pc tail) (if tail (kfc-closed c) t))
+        :by (kfc-legal links))
+  (show (kfc-legal c pc tail)
+        :by ((:instance ksd-equal-true (x (kfc-legal c pc tail)) (y (if tail (kfc-closed c) t)))
+             eq last)))
+
+(proof kfc-join
+  (assume num (acl2-numberp pc) before (kfc-legal c pc old)
+          after (kfc-legal k (kli-end pc c) tail))
+  (abbrev ?i (kli-end pc c) ?all (kz-append c k))
+  (have entry (kfc-entry k tail) :by ((:instance kfc-entry-of (pc ?i)) after))
+  (have x (kfc-links c pc old) :by (before kfc-legal))
+  (have y (kfc-links k ?i tail) :by (after kfc-legal))
+  (have links (kfc-links ?all pc tail)
+        :by ((:instance kfc-extend-links (old old)) num x entry y))
+  (cases
+    (case tail
+      (have closed (kfc-closed k) :by (after kfc-legal))
+      (have last (kfc-closed ?all) :by (kfc-closed-append closed))
+      (have end (if tail (kfc-closed ?all) t) :by (:prop last))
+      (show (kfc-legal ?all pc tail) :by (kfc-legal-intro links end)))
+    (case (not tail)
+      (have end (if tail (kfc-closed ?all) t) :by (:prop))
+      (show (kfc-legal ?all pc tail) :by (kfc-legal-intro links end)))))
+
+(proof kfc-prefix
+  (assume num (acl2-numberp pc) before (kfc-ok r pc nil) after (kfc-ok s (klc-end r pc) tail))
+  (abbrev ?c (klc-c r) ?k (klc-c s) ?i (kli-end pc ?c) ?all (kz-append ?c ?k))
+  (have x (kfc-legal ?c pc nil) :by (before kfc-ok))
+  (have y (kfc-legal ?k ?i tail) :by (after kfc-ok klc-end))
+  (have both (kfc-legal ?all pc tail) :by ((:instance kfc-join (old nil)) num x y))
+  (have eq (equal (kfc-ok (klc-prepend r s) pc tail) (kfc-legal ?all pc tail))
+        :by (kfc-ok klc-c-prepend))
+  (show (kfc-ok (klc-prepend r s) pc tail)
+        :by ((:instance ksd-equal-true
+               (x (kfc-ok (klc-prepend r s) pc tail)) (y (kfc-legal ?all pc tail))) eq both)))

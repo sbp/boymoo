@@ -1,0 +1,42 @@
+(in-package "ACL2")
+
+; A node has its value, the byte offset immediately following it and
+; a list of children. Atomic tokens already have the first two fields.
+(defun KUK-LIST (ACC END)
+  ((LAMBDA (ITEMS J)
+     (CONS (KRT-NODES ITEMS) (CONS J (CONS ITEMS (QUOTE NIL)))))
+   (REVERSE ACC) END))
+
+(defun KUK-ITEMS (FUEL S POS PKG EVENT ACC)
+  (IF (ZP FUEL)
+      (KUK-LIST ACC POS)
+    ((LAMBDA (C I FUEL S PKG EVENT ACC)
+       (IF (IF C (EQUAL C (KRT-CLOSE)) (QUOTE T))
+           (KUK-LIST ACC (BINARY-+ (QUOTE 1) I))
+         ((LAMBDA (A FUEL S PKG ACC)
+            (KUK-ITEMS (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR A)) PKG (QUOTE NIL)
+                       (CONS A ACC)))
+          (IF (EQUAL C (KRT-OPEN))
+              (KUK-ITEMS (BINARY-+ (QUOTE -1) FUEL) S (BINARY-+ (QUOTE 1) I) PKG
+                         (QUOTE NIL) (QUOTE NIL))
+              (KC-ATOM S I (IF EVENT (QUOTE NIL) PKG)))
+          FUEL S PKG ACC)))
+     (KRT-CHAR S POS) (KC-SKIP S POS) FUEL S PKG EVENT ACC)))
+
+; Document construction can fail on malformed input. KRC-VALID checks the
+; result independently.
+(defun KUK-EVENTS (FUEL S POS PKG PS ACC)
+  (IF (ZP FUEL)
+      (REVERSE ACC)
+    (IF (KRE-MORE S POS)
+        ((LAMBDA (A FUEL S PKG PS ACC)
+           (KUK-EVENTS (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR A))
+                       (KRE-CURRENT (CAR A) PKG PS)
+                       (KRE-PACKAGES (CAR A) PS)
+                       (CONS A ACC)))
+         (KUK-ITEMS (KC-BUDGET S) S (KRT-AFTER S POS) PKG (QUOTE T) (QUOTE NIL))
+         FUEL S PKG PS ACC)
+      (REVERSE ACC))))
+
+(defun KUK-DOCUMENT (S)
+  (KUK-EVENTS (KC-BUDGET S) S (QUOTE 0) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))

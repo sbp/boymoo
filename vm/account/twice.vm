@@ -1,0 +1,9 @@
+kestrel 1 3 0 1
+nil
+t
+int 0
+fn 1 2 4
+cons 1 0 0
+subseq 0 0 -3 -1
+cons 1 0 -1
+ret 0

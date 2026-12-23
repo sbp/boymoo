@@ -1,0 +1,21 @@
+(in-package "ACL2")
+
+; The formals are the third field. The body is the final field, so the
+; declaration forms between the formals and body have no effect here.
+(defun KRE-BINDING (F)
+  (CONS (KC-ELEMENTS (CAR (CDR (CDR F)))) (CAR (LAST F))))
+
+; The last declaration of the requested name shadows all earlier ones.
+; Search the list directly, without using the hash, tree or buckets.
+(defun KRE-FIND (K XS)
+  (IF (ENDP XS) (QUOTE NIL)
+      ((LAMBDA (TAIL K XS)
+         (IF TAIL TAIL
+             (IF (EQUAL K (CAR (CDR (CAR XS))))
+                 (KRE-BINDING (CAR XS)) (QUOTE NIL))))
+       (KRE-FIND K (CDR XS)) K XS)))
+
+(defthm KRE-DEFS
+  (EQUAL (KC-GET K (KC-DEFS XS DEFS))
+         (IF (KRE-FIND K XS) (KRE-FIND K XS) (KC-GET K DEFS)))
+  KEYWORD::RULE-CLASSES NIL)

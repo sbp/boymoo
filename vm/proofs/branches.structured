@@ -1,0 +1,474 @@
+(in-package "ACL2")
+
+(termination kb-span :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kb-scan :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kb-scan-one
+  (equal (kb-run (cons i c) b e o)
+         (kb-scan c (kb-skip i b e) (kb-alter i b e o) e o))
+  :by (kb-run kb-scan "consp-cons" car-cons cdr-cons))
+
+(lemma kb-scan-span
+  (equal (kb-scan (ks-join c k) (kb-span c) b e o)
+         (kb-run k b e o))
+  (induct (kb-span c)
+    (case (not (consp c))
+      (show (equal (kb-scan (ks-join c k) (kb-span c) b e o)
+                   (kb-run k b e o))
+        :by (ks-join kb-span kb-run)))
+    (case (consp c)
+      (assume ih
+        (equal (kb-scan (ks-join (cdr c) k) (kb-span (cdr c)) b e o)
+               (kb-run k b e o)))
+      (show (equal (kb-scan (ks-join c k) (kb-span c) b e o)
+                   (kb-run k b e o))
+        :by (ks-join kb-span kb-scan "consp-cons" cdr-cons ih)))))
+
+(lemma kb-begin
+  (equal (kb-scan c nil b e o) (kb-run c b e o))
+  :by kb-run)
+
+(lemma kb-jump
+  (equal (kb-run (cons (cons 'jmp (kb-span c)) (ks-join c k)) b e o)
+         (kb-run k b e o))
+  :by (:open kb-skip kb-alter :then kb-scan-one car-cons cdr-cons kb-scan-span :repeat))
+
+(lemma kb-true
+  (implies (ks-read s b e)
+    (equal (kb-run (kb-branch s c k) b e o)
+           (kb-run (ks-join c k) b e o)))
+  (assume p (ks-read s b e))
+  (show (equal (kb-run (kb-branch s c k) b e o) (kb-run (ks-join c k) b e o))
+    :by (:open kb-branch kb-skip kb-alter
+               :then kb-scan-one car-cons cdr-cons kb-begin p :repeat)))
+
+(lemma kb-false
+  (implies (not (ks-read s b e))
+    (equal (kb-run (kb-branch s c k) b e o)
+           (kb-run k b e o)))
+  (assume p (not (ks-read s b e)))
+  (show (equal (kb-run (kb-branch s c k) b e o) (kb-run k b e o))
+    :by (:open kb-branch kb-skip kb-alter
+               :then kb-scan-one car-cons cdr-cons kb-scan-span p :repeat)))
+
+(termination kb-lift :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kb-op
+  (equal (kb-run (cons (cons 'op i) k) b e o)
+         (kb-run k (ks-exec i b e o) e o))
+  :by (:open kb-skip kb-alter :then kb-scan-one car-cons cdr-cons kb-begin :repeat))
+
+(lemma kb-strict
+  (equal (kb-run (ks-join (kb-lift c) k) b e o)
+         (kb-run k (ks-engine c b e o) e o))
+  (induct (ks-engine c b e o)
+    (case (not (consp c))
+      (show (equal (kb-run (ks-join (kb-lift c) k) b e o)
+                   (kb-run k (ks-engine c b e o) e o))
+        :by (kb-lift ks-join ks-engine)))
+    (case (consp c)
+      (assume ih
+        (equal (kb-run (ks-join (kb-lift (cdr c)) k)
+                       (ks-exec (car c) b e o) e o)
+               (kb-run k (ks-engine (cdr c) (ks-exec (car c) b e o) e o)
+                       e o)))
+      (show (equal (kb-run (ks-join (kb-lift c) k) b e o)
+                   (kb-run k (ks-engine c b e o) e o))
+        :by (ks-join kb-lift "consp-cons" car-cons cdr-cons kb-op ih ks-engine)))))
+
+(lemma kb-mov
+  (equal (kb-run (cons (cons 'mov (cons h s)) k) b e o)
+         (kb-run k (ks-set h (ks-read s b e) b) e o))
+  :by (:open kb-skip kb-alter :then kb-scan-one car-cons cdr-cons kb-begin :repeat))
+
+(lemma kb-join-cons
+  (equal (ks-join (cons i x) y) (cons i (ks-join x y)))
+  :by (ks-join "consp-cons" car-cons cdr-cons))
+
+(lemma kb-join-nil (equal (ks-join nil k) k) :by ks-join)
+
+(lemma kb-join-one
+  (equal (ks-join (cons i nil) k) (cons i k))
+  :by (kb-join-cons kb-join-nil))
+
+(lemma kb-join-assoc
+  (equal (ks-join (ks-join x y) z) (ks-join x (ks-join y z)))
+  (induct (ks-join x y)
+    (case (not (consp x))
+      (show (equal (ks-join (ks-join x y) z) (ks-join x (ks-join y z))) :by ks-join))
+    (case (consp x)
+      (assume ih (equal (ks-join (ks-join (cdr x) y) z) (ks-join (cdr x) (ks-join y z))))
+      (show (equal (ks-join (ks-join x y) z)
+                   (ks-join x (ks-join y z)))
+        :by (ks-join kb-join-cons ih)))))
+
+(lemma kb-append-branch
+  (equal (ks-join (kb-branch s c no) k)
+         (kb-branch s c (ks-join no k)))
+  :by (kb-branch kb-join-cons kb-join-assoc))
+
+(lemma kb-take-yes
+  (implies (ks-read s b e)
+    (equal (kb-run (ks-join (kb-choice s yes no) k) b e o)
+           (kb-run (ks-join yes (kb-yes-k no k)) b e o)))
+  (assume positive (ks-read s b e))
+  (calc (kb-run (ks-join (kb-choice s yes no) k) b e o)
+        = (kb-choice kb-append-branch kb-true kb-join-assoc kb-join-one kb-yes-k)
+        (kb-run (ks-join yes (kb-yes-k no k)) b e o)))
+
+(lemma kb-take-no
+  (implies (not (ks-read s b e))
+    (equal (kb-run (ks-join (kb-choice s yes no) k) b e o)
+           (kb-run (ks-join no k) b e o)))
+  (assume negative (not (ks-read s b e)))
+  (calc (kb-run (ks-join (kb-choice s yes no) k) b e o)
+        = (kb-choice kb-append-branch kb-false)
+        (kb-run (ks-join no k) b e o)))
+
+(lemma kb-resume
+  (equal (kb-run (kb-yes-k no k) b e o) (kb-run k b e o)) :by (kb-yes-k kb-over kb-jump))
+
+(lemma kb-base-run
+  (equal (kb-run (ks-join (kb-stem m x h) k) b e o)
+         (kb-run k (kb-base m x h b e o) e o))
+  (abbrev ?g (equal (kb-run (ks-join (kb-stem m x h) k) b e o)
+                    (kb-run k (kb-base m x h b e o) e o)))
+  (cases
+    (case (kb-move m x)
+      (show ?g :by (kb-stem kb-base kb-join-one kb-mov)))
+    (case (not (kb-move m x))
+      (show ?g :by (kb-stem kb-base kb-strict ks-after)))))
+
+(lemma kb-base-value
+  (equal (kb-seen m x h (kb-base m x h b e o) e)
+         (cons (ks-eval (kb-list m) x e o) (ks-view h b)))
+  (abbrev ?g (equal (kb-seen m x h (kb-base m x h b e o) e)
+                    (cons (ks-eval (kb-list m) x e o) (ks-view h b))))
+  (cases
+    (case (equal m 'args)
+      (calc (kb-seen m x h (kb-base m x h b e o) e)
+            = (kb-seen kb-base kb-move kb-list ks-pack-slots ks-actuals ks-argument-prefix)
+            (cons (ks-eval (kb-list m) x e o) (ks-view h b))))
+    (case (not (equal m 'args))
+      (cases
+        (case (not m)
+          (show ?g :by (kb-seen kb-base kb-move kb-list ks-value ks-preserve)))
+        (case m
+          (cases
+            (case (consp x)
+              (calc (kb-seen m x h (kb-base m x h b e o) e)
+                    = (kb-seen kb-base kb-move kb-list ks-view-next ks-app-result)
+                    (cons (ks-eval (kb-list m) x e o) (ks-view h b))))
+            (case (not (consp x))
+              (show ?g :by (kb-seen kb-base kb-move kb-list ks-read ks-loc
+                             car-cons cdr-cons ks-view-store ks-eval)))))))))
+
+(termination kb-direct :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kb-gen :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kb-post :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kb-path :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kb-route :measure (acl2-count d)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kb-form
+  (implies (and (consp x) (not (equal m 'args)))
+    (equal (kb-seen m x h b e) (ks-view (cons nil h) b)))
+  (assume node (consp x) expr (not (equal m 'args)))
+  (cases
+    (case m
+      (show (equal (kb-seen m x h b e) (ks-view (cons nil h) b)) :by kb-seen))
+    (case (not m)
+      (show (equal (kb-seen m x h b e) (ks-view (cons nil h) b))
+        :by (kb-seen ks-read ks-loc car-cons cdr-cons ks-view-next)))))
+
+(lemma kb-use
+  (equal (ks-view (cons nil h) (ks-exec (ks-insn x h) b e o))
+         (ks-write (car x) (kb-seen 'args (cdr x) h b e) o))
+  (calc (ks-view (cons nil h) (ks-exec (ks-insn x h) b e o))
+        = ks-issue (ks-step (cons (car x) (ks-refs (cdr x)))
+                            (ks-view (ks-top (cdr x) h) b) e o)
+        = (ks-step kb-seen car-cons cdr-cons)
+        (ks-write (car x) (kb-seen 'args (cdr x) h b e) o)))
+
+(lemma kb-split
+  (implies (consp x)
+    (equal (kb-seen 'args x h b e)
+           (ks-front (ks-source (car x))
+                     (kb-seen 'args (cdr x) (ks-bump (car x) h) b e) e)))
+  (assume pair (consp x))
+  (show (equal (kb-seen 'args x h b e)
+               (ks-front (ks-source (car x)) (kb-seen 'args (cdr x) (ks-bump (car x) h) b e) e))
+    :by (kb-seen ks-refs ks-top ks-pack "consp-cons" car-cons cdr-cons)))
+
+(lemma kb-front
+  (equal (ks-front (ks-source x) (cons vs (ks-view (ks-bump x h) b)) e)
+         (cons (cons (car (kb-seen nil x h b e)) vs) (cdr (kb-seen nil x h b e))))
+  :by (ks-front-loc kb-seen car-cons cdr-cons))
+
+(lemma kb-post-value
+  (equal (kb-seen m x h (kb-post d m x h b e o) e)
+         (cons (kb-direct d m x e o) (ks-view h b)))
+  (induct (kb-path d m x h b e o)
+    (case (not (consp d))
+      (show (equal (kb-seen m x h (kb-post d m x h b e o) e)
+                   (cons (kb-direct d m x e o) (ks-view h b)))
+        :by (kb-post kb-direct kb-base-value)))
+    (case (consp d)
+      (assume head
+        (equal (kb-seen nil (car x) h
+                        (kb-post (cdr d) nil (car x) h b e o) e)
+               (cons (kb-direct (cdr d) nil (car x) e o) (ks-view h b))))
+      (assume tail
+        (equal (kb-seen 'args (cdr x) (ks-bump (car x) h)
+                        (kb-post (cdr d) 'args (cdr x) (ks-bump (car x) h) (kb-head d x h b e o) e o) e)
+               (cons (kb-direct (cdr d) 'args (cdr x) e o)
+                     (ks-view (ks-bump (car x) h) (kb-head d x h b e o)))))
+      (assume test
+        (equal (kb-seen nil (kb-test x) h
+                        (kb-post (cdr d) nil (kb-test x) h b e o) e)
+               (cons (kb-direct (cdr d) nil (kb-test x) e o) (ks-view h b))))
+      (assume yes
+        (equal (kb-seen t (kb-yes x) h
+                        (kb-post (cdr d) t (kb-yes x) h (kb-state d x h b e o) e o) e)
+               (cons (kb-direct (cdr d) t (kb-yes x) e o) (ks-view h (kb-state d x h b e o)))))
+      (assume no
+        (equal (kb-seen t (kb-no x) h
+                        (kb-post (cdr d) t (kb-no x) h (kb-state d x h b e o) e o) e)
+               (cons (kb-direct (cdr d) t (kb-no x) e o) (ks-view h (kb-state d x h b e o)))))
+      (assume call
+        (equal (kb-seen 'args (cdr x) h
+                        (kb-post (cdr d) 'args (cdr x) h b e o) e)
+               (cons (kb-direct (cdr d) 'args (cdr x) e o) (ks-view h b))))
+      (abbrev ?d (cdr d) ?q (kb-test x) ?y (kb-yes x) ?n (kb-no x)
+              ?b (kb-state d x h b e o)
+              ?v (kb-direct ?d nil ?q e o)
+              ?a (kb-head d x h b e o)
+              ?s (kb-seen m x h (kb-post d m x h b e o) e)
+              ?t (cons (kb-direct d m x e o) (ks-view h b)))
+      (cases
+        (case (not (consp x))
+          (show (equal ?s ?t) :by (kb-post kb-direct kb-base-value)))
+        (case (consp x)
+          (cases
+            (case (equal m 'args)
+              (abbrev ?j (ks-bump (car x) h)
+                      ?c (kb-post ?d 'args (cdr x) ?j ?a e o)
+                      ?v2 (kb-direct ?d 'args (cdr x) e o)
+                      ?v1 (kb-direct ?d nil (car x) e o))
+              (calc ?s
+                    = (kb-post kb-head kb-seen)
+                    (kb-seen 'args x h ?c e)
+                    = (kb-split tail)
+                    (ks-front (ks-source (car x)) (cons ?v2 (ks-view ?j ?a)) e)
+                    = (kb-front kb-head head car-cons cdr-cons)
+                    (cons (cons ?v1 ?v2) (ks-view h b))
+                    = kb-direct ?t))
+            (case (not (equal m 'args))
+              (cases
+                (case (not (equal (car x) 'if))
+                  (abbrev ?z (kb-post ?d 'args (cdr x) h b e o))
+                  (calc ?s
+                        = (kb-form kb-post)
+                        (ks-view (cons nil h) (ks-exec (ks-insn x h) ?z e o))
+                        = (kb-use call)
+                        (ks-write (car x) (cons (kb-direct ?d 'args (cdr x) e o)
+                                                (ks-view h b)) o)
+                        = (ks-write car-cons cdr-cons kb-direct) ?t))
+                (case (equal (car x) 'if)
+                  (have saved (equal (ks-view h ?b) (ks-view h b))
+                    :by (calc (ks-view h ?b)
+                              = (kb-state kb-seen cdr-cons)
+                              (cdr (kb-seen nil ?q h (kb-post ?d nil ?q h b e o) e))
+                              = (test cdr-cons) (ks-view h b)))
+                  (cases
+                    (case ?v
+                      (calc ?s
+                            = (kb-form kb-post kb-state kb-seen)
+                            (kb-seen t ?y h (kb-post ?d t ?y h ?b e o) e)
+                            = (yes saved kb-direct) ?t))
+                    (case (not ?v)
+                      (calc ?s
+                            = (kb-form kb-post kb-state kb-seen)
+                            (kb-seen t ?n h (kb-post ?d t ?n h ?b e o) e)
+                            = (no saved kb-direct) ?t))))))))))))
+
+(lemma kb-probe
+  (equal (ks-read (ks-loc x h) (kb-post d nil x h b e o) e)
+         (kb-direct d nil x e o))
+  (abbrev ?b (kb-post d nil x h b e o))
+  (calc (ks-read (ks-loc x h) ?b e)
+        = (kb-seen car-cons)
+        (car (kb-seen nil x h ?b e))
+        = (kb-post-value car-cons) (kb-direct d nil x e o)))
+
+(proof kb-continuation
+  (induct (kb-route d m x h b e o k)
+    (case (not (consp d))
+      (show (equal (kb-run (ks-join (kb-gen d m x h) k) b e o)
+                   (kb-run k (kb-post d m x h b e o) e o))
+        :by (kb-gen kb-post kb-base-run)))
+    (case (consp d)
+      (assume head
+        (equal (kb-run (ks-join (kb-gen (cdr d) nil (car x) h)
+                                (ks-join (kb-gen (cdr d) 'args (cdr x) (ks-bump (car x) h)) k))
+                       b e o)
+               (kb-run (ks-join (kb-gen (cdr d) 'args (cdr x) (ks-bump (car x) h)) k)
+                       (kb-post (cdr d) nil (car x) h b e o) e o)))
+      (assume tail
+        (equal (kb-run (ks-join (kb-gen (cdr d) 'args (cdr x) (ks-bump (car x) h)) k)
+                       (kb-head d x h b e o) e o)
+               (kb-run k
+                       (kb-post (cdr d) 'args (cdr x) (ks-bump (car x) h)
+                                (kb-head d x h b e o) e o) e o)))
+      (assume test
+        (equal (kb-run (ks-join (kb-gen (cdr d) nil (kb-test x) h) (kb-rest d x h k))
+                       b e o)
+               (kb-run (kb-rest d x h k)
+                       (kb-post (cdr d) nil (kb-test x) h b e o) e o)))
+      (assume yes
+        (equal (kb-run (ks-join (kb-gen (cdr d) t (kb-yes x) h)
+                                (kb-yes-k (kb-gen (cdr d) t (kb-no x) h) k))
+                       (kb-state d x h b e o) e o)
+               (kb-run (kb-yes-k (kb-gen (cdr d) t (kb-no x) h) k)
+                       (kb-post (cdr d) t (kb-yes x) h (kb-state d x h b e o) e o) e o)))
+      (assume no
+        (equal (kb-run (ks-join (kb-gen (cdr d) t (kb-no x) h) k)
+                       (kb-state d x h b e o) e o)
+               (kb-run k
+                       (kb-post (cdr d) t (kb-no x) h (kb-state d x h b e o) e o) e o)))
+      (assume call
+        (equal (kb-run (ks-join (kb-gen (cdr d) 'args (cdr x) h) (ks-join (kb-opcode x h) k))
+                       b e o)
+               (kb-run (ks-join (kb-opcode x h) k)
+                       (kb-post (cdr d) 'args (cdr x) h b e o) e o)))
+      (abbrev ?d (cdr d) ?q (kb-test x) ?s (ks-loc ?q h)
+              ?b (kb-state d x h b e o)
+              ?test (kb-gen ?d nil ?q h)
+              ?yes (kb-gen ?d t (kb-yes x) h)
+              ?no (kb-gen ?d t (kb-no x) h)
+              ?branch (kb-choice ?s ?yes ?no)
+              ?start (kb-run (ks-join (kb-gen d m x h) k) b e o)
+              ?last (kb-run k (kb-post d m x h b e o) e o))
+      (cases
+        (case (not (consp x))
+          (show (equal ?start ?last) :by (kb-gen kb-post kb-base-run)))
+        (case (consp x)
+          (cases
+            (case (equal m 'args)
+              (abbrev ?j (ks-bump (car x) h)
+                      ?a (kb-gen ?d nil (car x) h)
+                      ?r (ks-join (kb-gen ?d 'args (cdr x) ?j) k)
+                      ?f (kb-head d x h b e o))
+              (calc ?start
+                    = (kb-gen kb-join-assoc)
+                    (kb-run (ks-join ?a ?r) b e o)
+                    = head (kb-run ?r (kb-post ?d nil (car x) h b e o) e o)
+                    = kb-head (kb-run ?r ?f e o)
+                    = tail (kb-run k (kb-post ?d 'args (cdr x) ?j ?f e o) e o)
+                    = (kb-post kb-head) ?last))
+            (case (not (equal m 'args))
+              (cases
+                (case (not (equal (car x) 'if))
+                  (abbrev ?i (ks-join (kb-opcode x h) k)
+                          ?v (kb-post ?d 'args (cdr x) h b e o))
+                  (calc ?start
+                        = (kb-gen kb-join-assoc)
+                        (kb-run (ks-join (kb-gen ?d 'args (cdr x) h) ?i) b e o)
+                        = call (kb-run ?i ?v e o)
+                        = (kb-opcode kb-join-one)
+                        (kb-run (cons (cons 'op (ks-insn x h)) k) ?v e o)
+                        = kb-op (kb-run k (ks-exec (ks-insn x h) ?v e o) e o)
+                        = kb-post ?last))
+                (case (equal (car x) 'if)
+                  (have arrived (equal ?start (kb-run (ks-join ?branch k) ?b e o))
+                    :by (calc ?start
+                              = (kb-gen kb-join-assoc)
+                              (kb-run (ks-join ?test (ks-join ?branch k)) b e o)
+                              = kb-rest
+                              (kb-run (ks-join ?test (kb-rest d x h k)) b e o)
+                              = test
+                              (kb-run (kb-rest d x h k) (kb-post ?d nil ?q h b e o) e o)
+                              = (kb-rest kb-state)
+                              (kb-run (ks-join ?branch k) ?b e o)))
+                  (have value (equal (ks-read ?s ?b e) (kb-direct ?d nil ?q e o))
+                    :by (kb-state kb-probe))
+                  (cases path
+                    (case (kb-direct ?d nil ?q e o)
+                      (have take (ks-read ?s ?b e) :by (path value))
+                      (calc ?start
+                            = arrived (kb-run (ks-join ?branch k) ?b e o)
+                            = (kb-take-yes take)
+                            (kb-run (ks-join ?yes (kb-yes-k ?no k)) ?b e o)
+                            = yes
+                            (kb-run (kb-yes-k ?no k) (kb-post ?d t (kb-yes x) h ?b e o) e o)
+                            = kb-resume
+                            (kb-run k (kb-post ?d t (kb-yes x) h ?b e o) e o)
+                            = (kb-post kb-state) ?last))
+                    (case (not (kb-direct ?d nil ?q e o))
+                      (have skip (not (ks-read ?s ?b e)) :by (path value))
+                      (calc ?start
+                            = arrived (kb-run (ks-join ?branch k) ?b e o)
+                            = (kb-take-no skip)
+                            (kb-run (ks-join ?no k) ?b e o)
+                            = no
+                            (kb-run k (kb-post ?d t (kb-no x) h ?b e o) e o)
+                            = (kb-post kb-state) ?last))))))))))))
+
+(proof kb-compile-correct
+  (abbrev ?code (ks-join (kb-gen d m x h) nil)
+          ?b (kb-post d m x h b e o))
+  (calc (kb-seen m x h (kb-run ?code b e o) e)
+        = kb-continuation
+        (kb-seen m x h (kb-run nil ?b e o) e)
+        = (kb-run kb-scan kb-post-value)
+        (cons (kb-direct d m x e o) (ks-view h b))))
+
+(termination kb-advance :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kb-advance-one
+  (equal (kb-advance (cons i rest) (cons x n)) (kb-advance rest n))
+  :by (kb-advance "consp-cons" cdr-cons))
+
+(lemma kb-advance-prefix
+  (equal (kb-advance (ks-join prefix rest) (ks-join (kb-span prefix) n))
+         (kb-advance rest n))
+  (induct (kb-span prefix)
+    (case (not (consp prefix))
+      (show (equal (kb-advance (ks-join prefix rest) (ks-join (kb-span prefix) n))
+                   (kb-advance rest n))
+        :by (kb-span ks-join)))
+    (case (consp prefix)
+      (assume ih
+        (equal (kb-advance (ks-join (cdr prefix) rest) (ks-join (kb-span (cdr prefix)) n))
+               (kb-advance rest n)))
+      (show (equal (kb-advance (ks-join prefix rest) (ks-join (kb-span prefix) n))
+                   (kb-advance rest n))
+        :by (ks-join kb-span kb-join-cons kb-advance-one ih)))))
+
+(lemma kb-advance-scan
+  (equal (kb-run (kb-advance c n) b e o)
+         (kb-scan c n b e o))
+  (induct (kb-advance c n)
+    (case (and (consp c) (not (consp n)))
+      (show (equal (kb-run (kb-advance c n) b e o) (kb-scan c n b e o))
+        :by (kb-advance kb-run kb-scan)))
+    (case (not (consp c))
+      (show (equal (kb-run (kb-advance c n) b e o) (kb-scan c n b e o))
+        :by (kb-advance kb-run kb-scan)))
+    (case (and (consp c) (consp n))
+      (assume ih (equal (kb-run (kb-advance (cdr c) (cdr n)) b e o)
+                        (kb-scan (cdr c) (cdr n) b e o)))
+      (show (equal (kb-run (kb-advance c n) b e o)
+                   (kb-scan c n b e o))
+        :by (kb-advance ih kb-scan)))))
+
+(proof kb-absolute-target
+  :by (kb-pc kb-advance-prefix kb-advance-one kb-advance-scan kb-scan-one))

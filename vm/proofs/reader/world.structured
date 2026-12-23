@@ -1,0 +1,71 @@
+(in-package "ACL2")
+
+(lemma kre-any-cell
+  (cons a b)
+  (cases
+    (case (cons a b)
+      (assume ok (cons a b))
+      (show (cons a b) :by ok))
+    (case (not (cons a b))
+      (assume absent (not (cons a b)))
+      (have z (equal (cons a b) nil)
+        :by (:prop absent (:instance "non-nil-true" (x (cons a b)))))
+      (have cell (consp (cons a b)) :by "consp-cons")
+      (have bad (consp nil) :by (cell z))
+      (have no (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+      (show (cons a b) :by (:prop bad no)))))
+
+(lemma kre-pair-put
+  (equal (kc-get k (kc-put j (cons a b) r))
+         (if (equal k j) (cons a b) (kc-get k r)))
+  :by (kx-lookup kre-any-cell))
+
+(lemma kre-stobj-body
+  (equal (kc-stobj s defs)
+         (kc-put (kre-test-name s) (kre-test-def s)
+                 (kc-put (kre-make-name s) (kre-make-def) defs)))
+  :by (kc-stobj kre-test-name kre-test-def kre-make-name kre-make-def kre-prefix))
+
+(lemma kre-stobj-test
+  (equal (kc-get k (kc-put j (kre-test-def s) r))
+         (if (equal k j) (kre-test-def s) (kc-get k r)))
+  :by (kre-test-def kre-pair-put))
+
+(lemma kre-stobj-make
+  (equal (kc-get k (kc-put j (kre-make-def) r))
+         (if (equal k j) (kre-make-def) (kc-get k r)))
+  (have yes (cons nil (quote ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL"))) :by kre-any-cell)
+  (have present (kre-make-def) :by (yes kre-make-def))
+  (show (equal (kc-get k (kc-put j (kre-make-def) r))
+               (if (equal k j) (kre-make-def) (kc-get k r)))
+    :by (kx-lookup present)))
+
+(proof kre-stobj-effect
+  :by (kre-stobj-body kre-stobj-test kre-stobj-make kre-stobj))
+
+(lemma kre-one
+  (equal (kc-get k (kc-defs (cons x nil) defs))
+         (if (equal k (cadr x)) (kre-binding x) (kc-get k defs)))
+  (have head (equal (kc-defs (cons x nil) defs)
+                    (kc-put (cadr x) (kre-binding x) defs))
+    :by (:open kc-defs :then endp atom not "consp-cons" car-cons cdr-cons kre-binding :repeat))
+  (show (equal (kc-get k (kc-defs (cons x nil) defs))
+               (if (equal k (cadr x)) (kre-binding x) (kc-get k defs)))
+    :by (head kre-install)))
+
+(proof kre-bodies
+  (abbrev ?g (equal (kc-get k (kc-bodies op x defs))
+                    (kre-update k op x (kc-get k defs))))
+  (cases
+    (case (member-equal op '("defun" "defund"))
+      (show ?g :by (kc-bodies kre-update kre-one)))
+    (case (not (member-equal op '("defun" "defund")))
+      (cases
+        (case (equal op "mutual-recursion")
+          (show ?g :by (kc-bodies kre-update kre-defs)))
+        (case (not (equal op "mutual-recursion"))
+          (cases
+            (case (equal op "defstobj")
+              (show ?g :by (kc-bodies kre-update kre-stobj-effect)))
+            (case (not (equal op "defstobj"))
+              (show ?g :by (kc-bodies kre-update)))))))))

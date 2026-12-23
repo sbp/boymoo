@@ -1,0 +1,310 @@
+(in-package "ACL2")
+
+(proof kxs-every
+  (assume ok (kxs-all u p))
+  (have check (kxs-check u p (kxs-bad u p)) :by (ok kxs-all))
+  (show (kxs-check u p k) :by (:prop check kxs-bad)))
+
+(define kxs-view (v k)
+  (if (equal (cadr v) (len (cdar v)))
+      (equal (cddr v) (kq-slot k (cdar v)))
+    nil))
+
+(lemma kxs-observe
+  (equal (kxs-view (kx-seen i u k p) k) (kxs-check u p k))
+  :by (:open kxs-view kx-seen kxs-check :then car-cons cdr-cons :repeat))
+
+(lemma kxs-true
+  (equal (kxs-view (kx-expect x k) k) t)
+  :by (:open kxs-view kx-expect :then car-cons cdr-cons "equal-same" :repeat))
+
+(lemma kxs-first
+  (kxs-check (list 1 (kc-put j 0 nil) nil) (list j) k)
+  (abbrev ?u (list 1 (kc-put j 0 nil) nil) ?p (list j))
+  (show (kxs-check ?u ?p k)
+    :by (calc (kxs-check ?u ?p k)
+              = (kxs-observe) (kxs-view (kx-seen 0 ?u k ?p) k)
+              = (kx-first) (kxs-view (kx-expect (cons 0 ?p) k) k)
+              = kxs-true t)))
+
+(lemma kxs-pack
+  (implies (kxs-check u p (kxs-bad u p)) (kxs-all u p))
+  (assume ok (kxs-check u p (kxs-bad u p)))
+  (show (kxs-all u p) :by (ok kxs-all)))
+
+(proof kxs-start
+  (abbrev ?u (list 1 (kc-put j 0 nil) nil) ?p (list j))
+  (have ok (kxs-check ?u ?p (kxs-bad ?u ?p)) :by kxs-first)
+  (show (kxs-all ?u ?p) :by (kxs-pack ok)))
+
+(lemma kxs-step
+  (implies (kxs-all u p) (kxs-check (cadr (kc-id j u)) p k))
+  (assume ok (kxs-all u p))
+  (abbrev ?r (kx-rows u p) ?i (kc-id j u))
+  (have one (kxs-check u p j) :by (kxs-every ok))
+  (have two (kxs-check u p k) :by (kxs-every ok))
+  (have n (equal (car u) (len ?r)) :by (one kxs-check))
+  (have a (equal (kx-find j u) (kq-slot j ?r)) :by (n one kxs-check))
+  (have b (equal (kx-find k u) (kq-slot k ?r)) :by (n two kxs-check))
+  (have id (equal (kx-answer ?i k p) (kx-expect (kp-put j ?r) k))
+    :by (kx-id-correct n a b))
+  (show (kxs-check (cadr ?i) p k)
+    :by (calc (kxs-check (cadr ?i) p k)
+              = kxs-observe (kxs-view (kx-seen (car ?i) (cadr ?i) k p) k)
+              = kx-answer (kxs-view (kx-answer ?i k p) k)
+              = id (kxs-view (kx-expect (kp-put j ?r) k) k)
+              = kxs-true t)))
+
+(proof kxs-insert
+  (assume ok (kxs-all u p))
+  (abbrev ?v (cadr (kc-id j u)))
+  (have right (kxs-check ?v p (kxs-bad ?v p)) :by (kxs-step ok))
+  (show (kxs-all ?v p) :by (kxs-pack right)))
+
+(lemma kxs-boundary
+  (implies (kxs-all u p) (kxs-check (kx-clear u) (kx-rows u p) k))
+  (assume ok (kxs-all u p))
+  (have yes (kxs-check u p k) :by (ok kxs-every))
+  (have same (equal (kxs-check (kx-clear u) (kx-rows u p) k) (kxs-check u p k))
+    :by (calc (kxs-check (kx-clear u) (kx-rows u p) k)
+              = kxs-observe (kxs-view (kx-seen 0 (kx-clear u) k (kx-rows u p)) k)
+              = kx-boundary (kxs-view (kx-seen 0 u k p) k)
+              = kxs-observe (kxs-check u p k)))
+  (show (kxs-check (kx-clear u) (kx-rows u p) k) :by (same yes)))
+
+(termination kxs-rev :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(termination kxs-unique :measure (acl2-count l)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kxs-put
+  (implies (kxs-unique r) (kxs-unique (cdr (kp-put j r))))
+  (assume ok (kxs-unique r))
+  (cases
+    (case (consp (kp-search j r))
+      (show (kxs-unique (cdr (kp-put j r))) :by (kp-put cdr-cons ok)))
+    (case (not (consp (kp-search j r)))
+      (have yes (kxs-unique (cons j r))
+        :by (kxs-unique "consp-cons" car-cons cdr-cons ok))
+      (show (kxs-unique (cdr (kp-put j r))) :by (kp-put cdr-cons yes)))))
+
+(lemma kxs-history
+  (implies (kxs-all u p)
+           (equal (kx-rows (cadr (kc-id j u)) p) (cdr (kp-put j (kx-rows u p)))))
+  (assume ok (kxs-all u p))
+  (abbrev ?r (kx-rows u p) ?i (kc-id j u))
+  (have check (kxs-check u p j) :by (ok kxs-every))
+  (have n (equal (car u) (len ?r)) :by (check kxs-check))
+  (have a (equal (kx-find j u) (kq-slot j ?r)) :by (n check kxs-check))
+  (have id (equal (kx-answer ?i j p) (kx-expect (kp-put j ?r) j))
+    :by (:prop n a (:instance kx-id-correct (k j))))
+  (calc (kx-rows (cadr ?i) p)
+        = (kx-answer kx-seen car-cons cdr-cons) (cdar (kx-answer ?i j p))
+        = id (cdar (kx-expect (kp-put j ?r) j))
+        = (kx-expect car-cons) (cdr (kp-put j ?r))))
+
+(proof kxs-extend
+  (assume ok (kxs-all u p) distinct (kxs-unique (kx-rows u p)))
+  (have yes (kxs-unique (cdr (kp-put j (kx-rows u p)))) :by (kxs-put distinct))
+  (show (kxs-unique (kx-rows (cadr (kc-id j u)) p))
+    :by (kxs-history ok yes)))
+
+(lemma kxs-cons
+  (equal (kxs-rev (cons a b) d) (kxs-rev b (cons a d)))
+  :by (:open kxs-rev :then endp atom not "consp-cons" car-cons cdr-cons))
+
+(lemma kxs-flip
+  (equal (kxs-rev (kxs-rev x y) p) (kxs-rev y (ks-join x p)))
+  (induct (kxs-rev x y) :measure (acl2-count x) :by ("built-in-clause-7")
+    (case (endp x)
+      (assume empty (endp x))
+      (have base (not (consp x)) :by (empty endp atom))
+      (show (equal (kxs-rev (kxs-rev x y) p) (kxs-rev y (ks-join x p)))
+        :by (kxs-rev ks-join empty base)))
+    (case (not (endp x))
+      (assume ih (equal (kxs-rev (kxs-rev (cdr x) (cons (car x) y)) p)
+                        (kxs-rev (cons (car x) y) (ks-join (cdr x) p))))
+      (assume full (not (endp x)))
+      (have yes (consp x) :by kp-not-endp)
+      (have step (equal (kxs-rev x y) (kxs-rev (cdr x) (cons (car x) y)))
+        :by (:open kxs-rev :then full))
+      (show (equal (kxs-rev (kxs-rev x y) p) (kxs-rev y (ks-join x p)))
+        :by (step ih kxs-cons ks-join yes)))))
+
+(lemma kxs-full
+  (implies (consp x) (not (endp x)))
+  (assume a (endp x))
+  (show (not (consp x)) :by (a endp atom)))
+
+(lemma kxs-empty
+  (equal (kxs-rev nil p) p)
+  (have z (endp nil) :by (calc (endp nil) = (:eval) t))
+  (show (equal (kxs-rev nil p) p) :by (kxs-rev z)))
+
+(lemma kxs-plan-both
+  (implies (and (kxs-all u (kxs-rev x p)) (kxs-unique (kx-rows u (kxs-rev x p))))
+           (kxs-plan x u p))
+  (assume ok (kxs-all u (kxs-rev x p)) unique (kxs-unique (kx-rows u (kxs-rev x p))))
+  (have same (equal (kxs-plan x u p) (kxs-unique (kx-rows u (kxs-rev x p))))
+    :by (kxs-plan ok))
+  (show (kxs-plan x u p) :by (unique same)))
+
+(proof kxs-entry
+  (abbrev ?u (list 1 (kc-put j 0 nil) nil) ?r (kxs-rev (list j) nil))
+  (have rev (equal ?r (list j)) :by (kxs-cons kxs-empty))
+  (have one (kxs-all ?u (list j)) :by kxs-start)
+  (have base (kxs-all ?u ?r) :by (one rev))
+  (have rows (equal (kx-rows ?u ?r) (list j))
+    :by (kx-rows car-cons cdr-cons ks-join rev))
+  (have none (equal (kp-search j nil) nil) :by kp-search)
+  (have end (equal (kxs-unique nil) t) :by kxs-unique)
+  (have ok (kxs-unique (kx-rows ?u ?r))
+    :by (calc (kxs-unique (kx-rows ?u ?r))
+              = rows (kxs-unique (list j))
+              = (:open kxs-unique :then none end "consp-cons" car-cons cdr-cons not) t))
+  (show (kxs-plan (list j) ?u nil) :by (kxs-plan-both base ok)))
+
+(proof kxs-request
+  (abbrev ?r (kxs-rev x p) ?v (cadr (kc-id j u)))
+  (assume ok (kxs-plan x u p))
+  (have all (kxs-all u ?r) :by (ok kxs-plan))
+  (have clean (kxs-unique (kx-rows u ?r)) :by (ok kxs-plan))
+  (have next (kxs-all ?v ?r) :by (kxs-insert all))
+  (have added (kxs-unique (kx-rows ?v ?r)) :by (kxs-extend all clean))
+  (show (kxs-plan x ?v p) :by (kxs-plan-both next added)))
+
+(proof kxs-next
+  (assume yes (consp x))
+  (have e (not (endp x)) :by (kxs-full yes))
+  (have step (equal (kxs-rev x p) (kxs-rev (cdr x) (cons (car x) p)))
+    :by (:open kxs-rev :then e))
+  (show (equal (kxs-plan (cdr x) u (cons (car x) p)) (kxs-plan x u p))
+    :by (kxs-plan step)))
+
+(lemma kxs-fill
+  (implies (not (stringp x))
+           (equal (kxs-rev (kxs-reverse x) p) (ks-join x p)))
+  (assume seq (not (stringp x)))
+  (show (equal (kxs-rev (kxs-reverse x) p) (ks-join x p))
+    :by (kxs-reverse seq kxs-flip kxs-empty)))
+
+(proof kxs-batch
+  (assume ok (kxs-plan nil u p) listp (not (stringp (caddr u))))
+  (have base (kxs-all u p) :by (ok kxs-plan kxs-empty))
+  (abbrev ?v (kx-clear u) ?r (kx-rows u p))
+  (have check (kxs-check ?v ?r (kxs-bad ?v ?r)) :by (base kxs-boundary))
+  (have done (kxs-all ?v ?r) :by (check kxs-pack))
+  (abbrev ?x (kxs-reverse (caddr u)))
+  (have rev (equal (kxs-rev ?x p) ?r) :by (kxs-fill listp kx-rows))
+  (have stable (equal (kx-rows ?v ?r) ?r) :by (kx-rows kx-clear car-cons cdr-cons ks-join))
+  (have clean (kxs-unique ?r) :by (ok kxs-plan kxs-empty base))
+  (have same (kxs-all ?v (kxs-rev ?x p)) :by (done rev))
+  (have pure (kxs-unique (kx-rows ?v (kxs-rev ?x p))) :by (clean stable rev))
+  (show (kxs-plan ?x ?v p) :by (kxs-plan-both same pure)))
+
+(proof kxs-done
+  (assume ok (kxs-plan nil u p) none (not (caddr u)))
+  (have base (kxs-all u p) :by (ok kxs-plan kxs-empty))
+  (have valid (kxs-check u p k) :by (base kxs-every))
+  (have z (equal (caddr u) nil) :by (none kp-not))
+  (have rows (equal (kx-rows u p) p) :by (kx-rows z ks-join))
+  (show (if (equal (car u) (len p)) (equal (kx-find k u) (kq-slot k p)) nil)
+    :by (valid kxs-check rows)))
+
+(proof kxs-emit
+  :by (kxs-flip kxs-cons))
+
+(termination kxs-suffix :measure (acl2-count l)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kxs-found
+  (equal (kp-search j (cons j p)) (cons j p))
+  :by (kp-search "consp-cons" car-cons "equal-same"))
+
+(lemma kxs-pass
+  (implies (and (kxs-unique l) (consp l)
+                (equal (kp-search j (cdr l)) (cons j p)))
+           (equal (kp-search j l) (cons j p)))
+  (assume clean (kxs-unique l) pair (consp l)
+          later (equal (kp-search j (cdr l)) (cons j p)))
+  (have absent (not (consp (kp-search (car l) (cdr l)))) :by (clean kxs-unique pair))
+  (cases
+    (case (equal j (car l))
+      (assume same (equal j (car l)))
+      (have yes (equal (kp-search (car l) (cdr l)) (cons (car l) p)) :by (later same))
+      (have cons (consp (cons (car l) p)) :by "consp-cons")
+      (have found (consp (kp-search (car l) (cdr l))) :by (yes cons))
+      (show (equal (kp-search j l) (cons j p)) :by (:prop found absent)))
+    (case (not (equal j (car l)))
+      (show (equal (kp-search j l) (cons j p)) :by (kp-search pair later)))))
+
+(lemma kxs-search
+  (implies (and (kxs-unique l) (kxs-suffix (cons j p) l))
+           (equal (kp-search j l) (cons j p)))
+  (induct (len l) :measure (acl2-count l) :by ("built-in-clause-3")
+    (case (not (consp l))
+      (assume clean (kxs-unique l) has (kxs-suffix (cons j p) l))
+      (have no (not (kxs-suffix (cons j p) l)) :by (kxs-suffix))
+      (show (equal (kp-search j l) (cons j p)) :by (:prop has no)))
+    (case (consp l)
+      (assume ih (implies (and (kxs-unique (cdr l)) (kxs-suffix (cons j p) (cdr l)))
+                          (equal (kp-search j (cdr l)) (cons j p))))
+      (assume clean (kxs-unique l) has (kxs-suffix (cons j p) l) pair (consp l))
+      (cases
+        (case (equal (cons j p) l)
+          (assume same (equal (cons j p) l))
+          (have back (equal l (cons j p)) :by same)
+          (show (equal (kp-search j l) (cons j p)) :by (back kxs-found)))
+        (case (not (equal (cons j p) l))
+          (have tail (kxs-unique (cdr l)) :by (clean kxs-unique pair))
+          (have more (kxs-suffix (cons j p) (cdr l)) :by (has kxs-suffix pair))
+          (have later (equal (kp-search j (cdr l)) (cons j p)) :by (ih tail more))
+          (show (equal (kp-search j l) (cons j p)) :by (kxs-pass clean pair later)))))))
+
+(lemma kxs-suffix-cons
+  (implies (kxs-suffix s y) (kxs-suffix s (cons a y)))
+  (assume ok (kxs-suffix s y))
+  (cases
+    (case (equal s (cons a y))
+      (show (kxs-suffix s (cons a y))
+        :by (calc (kxs-suffix s (cons a y)) = (kxs-suffix "consp-cons") t)))
+    (case (not (equal s (cons a y)))
+      (show (kxs-suffix s (cons a y)) :by (kxs-suffix "consp-cons" cdr-cons ok)))))
+
+(lemma kxs-suffix-rev
+  (implies (kxs-suffix s y) (kxs-suffix s (kxs-rev x y)))
+  (induct (kxs-rev x y) :measure (acl2-count x) :by ("built-in-clause-7")
+    (case (endp x)
+      (assume ok (kxs-suffix s y))
+      (show (kxs-suffix s (kxs-rev x y)) :by (kxs-rev ok)))
+    (case (not (endp x))
+      (assume ih (implies (kxs-suffix s (cons (car x) y))
+                          (kxs-suffix s (kxs-rev (cdr x) (cons (car x) y)))))
+      (assume ok (kxs-suffix s y))
+      (have next (kxs-suffix s (cons (car x) y)) :by (kxs-suffix-cons ok))
+      (have has (kxs-suffix s (kxs-rev (cdr x) (cons (car x) y))) :by (ih next))
+      (show (kxs-suffix s (kxs-rev x y)) :by (has kxs-rev)))))
+
+(lemma kxs-suffix-join
+  (implies (kxs-suffix s y) (kxs-suffix s (ks-join x y)))
+  (assume ok (kxs-suffix s y))
+  (have has (kxs-suffix s (kxs-rev (kxs-rev x nil) y)) :by (kxs-suffix-rev ok))
+  (show (kxs-suffix s (ks-join x y)) :by (has kxs-flip kxs-empty)))
+
+(proof kxs-slot
+  (abbrev ?s (cons j p) ?r (kxs-rev (cons j x) p) ?l (kx-rows u ?r))
+  (assume ok (kxs-plan (cons j x) u p))
+  (have distinct (kxs-unique ?l) :by (ok kxs-plan))
+  (have one (kxs-suffix ?s ?s)
+    :by (calc (kxs-suffix ?s ?s) = (kxs-suffix "consp-cons" "equal-same") t))
+  (have chain (kxs-suffix ?s (kxs-rev x ?s)) :by (one kxs-suffix-rev))
+  (have order (kxs-suffix ?s ?r) :by (chain kxs-cons))
+  (have full (kxs-suffix ?s (ks-join (caddr u) ?r)) :by (kxs-suffix-join order))
+  (have has (kxs-suffix ?s ?l) :by (full kx-rows))
+  (have found (equal (kp-search j ?l) ?s) :by (kxs-search distinct has))
+  (have good (kxs-all u ?r) :by (ok kxs-plan))
+  (have fact (kxs-check u ?r j) :by (good kxs-every))
+  (have slot (equal (kx-find j u) (kq-slot j ?l)) :by (fact kxs-check))
+  (show (equal (kx-find j u) (len p))
+    :by (slot kq-slot found "consp-cons" cdr-cons)))

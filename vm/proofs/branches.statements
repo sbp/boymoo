@@ -1,0 +1,213 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; A forward target is represented by the number of records to skip
+; after the current instruction. KB-SPAN counts records in unary.
+(defun KB-SPAN (C)
+  (IF (CONSP C) (CONS (QUOTE NIL) (KB-SPAN (CDR C))) (QUOTE NIL)))
+
+(defun KB-SKIP (I B E)
+  (IF (EQUAL (CAR I) (QUOTE JMP))
+      (CDR I)
+    (IF (EQUAL (CAR I) (QUOTE BRNIL))
+        (IF (KS-READ (CAR (CDR I)) B E) (QUOTE NIL) (CDR (CDR I)))
+      (QUOTE NIL))))
+
+(defun KB-ALTER (I B E O)
+  (IF (EQUAL (CAR I) (QUOTE OP))
+      (KS-EXEC (CDR I) B E O)
+    (IF (EQUAL (CAR I) (QUOTE MOV))
+        (KS-SET (CAR (CDR I)) (KS-READ (CDR (CDR I)) B E) B)
+      B)))
+
+; The scanner passes over intervening records without executing them.
+; This definition recurses only on shorter code and needs no fuel.
+(defun KB-SCAN (C SKIP B E O)
+  (IF (CONSP C)
+      (IF (CONSP SKIP)
+          (KB-SCAN (CDR C) (CDR SKIP) B E O)
+        (KB-SCAN (CDR C) (KB-SKIP (CAR C) B E)
+                 (KB-ALTER (CAR C) B E O) E O))
+    B))
+
+(defun KB-RUN (C B E O)
+  (KB-SCAN C (QUOTE NIL) B E O))
+
+(defun KB-BRANCH (S C K)
+  (CONS (CONS (QUOTE BRNIL) (CONS S (KB-SPAN C))) (KS-JOIN C K)))
+
+; Embed strict code without changing its instruction count.
+(defun KB-LIFT (C)
+  (IF (CONSP C)
+      (CONS (CONS (QUOTE OP) (CAR C)) (KB-LIFT (CDR C)))
+    (QUOTE NIL)))
+
+; The true arm jumps across the false arm. A false test skips the
+; true arm together with that jump. K may be any continuation.
+(defun KB-OVER (NO)
+  (CONS (QUOTE JMP) (KB-SPAN NO)))
+
+(defun KB-YES-K (NO K)
+  (CONS (KB-OVER NO) (KS-JOIN NO K)))
+
+(defun KB-CHOICE (S YES NO)
+  (KB-BRANCH S (KS-JOIN YES (CONS (KB-OVER NO) (QUOTE NIL))) NO))
+
+; E is the environment of resolved leaves. O gives the operation results.
+; H is the first available register in vector B.
+; The three delivery modes are NIL for an operand, T for an arm
+; and ARGS for an argument vector. Only an arm needs a leaf move.
+(defun KB-MOVE (M X)
+  (IF (EQUAL M (QUOTE ARGS)) (QUOTE NIL)
+    (IF M (IF (CONSP X) (QUOTE NIL) (QUOTE T)) (QUOTE NIL))))
+
+(defun KB-LIST (M)
+  (IF (EQUAL M (QUOTE ARGS)) (QUOTE T) (QUOTE NIL)))
+
+(defun KB-BASE (M X H B E O)
+  (IF (KB-MOVE M X)
+      (KS-SET H (KS-READ (KS-LOC X H) B E) B)
+    (KS-AFTER (KB-LIST M) X H B E O)))
+
+(defun KB-STEM (M X H)
+  (IF (KB-MOVE M X)
+      (CONS (CONS (QUOTE MOV) (CONS H (KS-LOC X H))) (QUOTE NIL))
+    (KB-LIFT (KS-ASSEMBLE (KB-LIST M) X H))))
+
+(defun KB-SEEN (M X H B E)
+  (IF (EQUAL M (QUOTE ARGS))
+      (KS-PACK (KS-REFS X) (KS-VIEW (KS-TOP X H) B) E)
+    (IF M
+        (KS-VIEW (CONS (QUOTE NIL) H) B)
+      (CONS (KS-READ (KS-LOC X H) B E) (KS-VIEW H B)))))
+
+; D bounds the length of a descent through the syntax tree. At the
+; cutoff all the remaining expressions are interpreted as strict.
+(defun KB-TEST (X) (CAR (CDR X)))
+(defun KB-YES (X) (CAR (CDR (CDR X))))
+(defun KB-NO (X) (CAR (CDR (CDR (CDR X)))))
+
+(defun KB-DIRECT (D M X E O)
+  (IF (CONSP D)
+      (IF (CONSP X)
+          (IF (EQUAL M (QUOTE ARGS))
+              (CONS (KB-DIRECT (CDR D) (QUOTE NIL) (CAR X) E O)
+                    (KB-DIRECT (CDR D) (QUOTE ARGS) (CDR X) E O))
+            (IF (EQUAL (CAR X) (QUOTE IF))
+                (IF (KB-DIRECT (CDR D) (QUOTE NIL) (KB-TEST X) E O)
+                    (KB-DIRECT (CDR D) (QUOTE T) (KB-YES X) E O)
+                  (KB-DIRECT (CDR D) (QUOTE T) (KB-NO X) E O))
+              (KS-FIND (CONS (CAR X) (KB-DIRECT (CDR D) (QUOTE ARGS) (CDR X) E O)) O)))
+        (KS-EVAL (KB-LIST M) X E O))
+    (KS-EVAL (KB-LIST M) X E O)))
+
+(defun KB-OPCODE (X H)
+  (CONS (CONS (QUOTE OP) (KS-INSN X H)) (QUOTE NIL)))
+
+(defun KB-GEN (D M X H)
+  (IF (CONSP D)
+      (IF (CONSP X)
+          (IF (EQUAL M (QUOTE ARGS))
+              (KS-JOIN (KB-GEN (CDR D) (QUOTE NIL) (CAR X) H)
+                       (KB-GEN (CDR D) (QUOTE ARGS) (CDR X) (KS-BUMP (CAR X) H)))
+            (IF (EQUAL (CAR X) (QUOTE IF))
+                (KS-JOIN (KB-GEN (CDR D) (QUOTE NIL) (KB-TEST X) H)
+                         (KB-CHOICE (KS-LOC (KB-TEST X) H)
+                                    (KB-GEN (CDR D) (QUOTE T) (KB-YES X) H)
+                                    (KB-GEN (CDR D) (QUOTE T) (KB-NO X) H)))
+              (KS-JOIN (KB-GEN (CDR D) (QUOTE ARGS) (CDR X) H) (KB-OPCODE X H))))
+        (KB-STEM M X H))
+    (KB-STEM M X H)))
+
+; The intermediate evaluator computes the register vector after
+; the selected branch without depending on jump addresses.
+(defun KB-POST (D M X H B E O)
+  (IF (CONSP D)
+      (IF (CONSP X)
+          (IF (EQUAL M (QUOTE ARGS))
+              (KB-POST (CDR D) (QUOTE ARGS) (CDR X) (KS-BUMP (CAR X) H)
+                       (KB-POST (CDR D) (QUOTE NIL) (CAR X) H B E O) E O)
+            (IF (EQUAL (CAR X) (QUOTE IF))
+                (IF (KB-DIRECT (CDR D) (QUOTE NIL) (KB-TEST X) E O)
+                    (KB-POST (CDR D) (QUOTE T) (KB-YES X) H
+                             (KB-POST (CDR D) (QUOTE NIL) (KB-TEST X) H B E O) E O)
+                  (KB-POST (CDR D) (QUOTE T) (KB-NO X) H
+                           (KB-POST (CDR D) (QUOTE NIL) (KB-TEST X) H B E O) E O))
+              (KS-EXEC (KS-INSN X H)
+                       (KB-POST (CDR D) (QUOTE ARGS) (CDR X) H B E O) E O)))
+        (KB-BASE M X H B E O))
+    (KB-BASE M X H B E O)))
+
+(defun KB-STATE (D X H B E O)
+  (KB-POST (CDR D) (QUOTE NIL) (KB-TEST X) H B E O))
+
+(defun KB-HEAD (D X H B E O)
+  (KB-POST (CDR D) (QUOTE NIL) (CAR X) H B E O))
+
+; The induction visits two children for an argument list, three for
+; a conditional, and the argument vector for an application. Every
+; recursive visit starts with its actual frontier and registers.
+(defun KB-PATH (D M X H B E O)
+  (IF (CONSP D)
+      (CONS
+        (CONS (KB-PATH (CDR D) (QUOTE NIL) (CAR X) H B E O)
+                (KB-PATH (CDR D) (QUOTE ARGS) (CDR X) (KS-BUMP (CAR X) H)
+                         (KB-HEAD D X H B E O) E O))
+        (CONS
+          (CONS (KB-PATH (CDR D) (QUOTE NIL) (KB-TEST X) H B E O)
+                  (CONS (KB-PATH (CDR D) (QUOTE T) (KB-YES X) H (KB-STATE D X H B E O) E O)
+                        (KB-PATH (CDR D) (QUOTE T) (KB-NO X) H (KB-STATE D X H B E O) E O)))
+          (KB-PATH (CDR D) (QUOTE ARGS) (CDR X) H B E O)))
+    M))
+
+; Every continuation begins just after the corresponding fragment.
+(defun KB-REST (D X H K)
+  (KS-JOIN (KB-CHOICE (KS-LOC (KB-TEST X) H)
+                      (KB-GEN (CDR D) (QUOTE T) (KB-YES X) H)
+                      (KB-GEN (CDR D) (QUOTE T) (KB-NO X) H))
+           K))
+
+(defun KB-ROUTE (D M X H B E O K)
+  (IF (CONSP D)
+      (CONS
+        (CONS (KB-ROUTE (CDR D) (QUOTE NIL) (CAR X) H B E O
+                          (KS-JOIN (KB-GEN (CDR D) (QUOTE ARGS) (CDR X) (KS-BUMP (CAR X) H)) K))
+                (KB-ROUTE (CDR D) (QUOTE ARGS) (CDR X) (KS-BUMP (CAR X) H)
+                          (KB-HEAD D X H B E O) E O K))
+        (CONS
+          (CONS (KB-ROUTE (CDR D) (QUOTE NIL) (KB-TEST X) H B E O (KB-REST D X H K))
+                  (CONS (KB-ROUTE (CDR D) (QUOTE T) (KB-YES X) H (KB-STATE D X H B E O)
+                                  E O (KB-YES-K (KB-GEN (CDR D) (QUOTE T) (KB-NO X) H) K))
+                        (KB-ROUTE (CDR D) (QUOTE T) (KB-NO X) H (KB-STATE D X H B E O) E O K)))
+          (KB-ROUTE (CDR D) (QUOTE ARGS) (CDR X) H B E O (KS-JOIN (KB-OPCODE X H) K))))
+    M))
+
+(defthm KB-CONTINUATION
+  (EQUAL (KB-RUN (KS-JOIN (KB-GEN D M X H) K) B E O)
+         (KB-RUN K (KB-POST D M X H B E O) E O))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KB-COMPILE-CORRECT
+  (EQUAL (KB-SEEN M X H
+                  (KB-RUN (KS-JOIN (KB-GEN D M X H) (QUOTE NIL)) B E O) E)
+         (CONS (KB-DIRECT D M X E O) (KS-VIEW H B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A PC is a unary index into the function. At an instruction preceded
+; by PREFIX the successor index is the length of PREFIX plus one plus
+; the number of skipped records. Even a fall-through uses this formula.
+(defun KB-PC (PREFIX OFFSET)
+  (KS-JOIN (KB-SPAN PREFIX) (CONS (QUOTE NIL) OFFSET)))
+
+(defun KB-ADVANCE (C N)
+  (IF (CONSP C)
+      (IF (CONSP N) (KB-ADVANCE (CDR C) (CDR N)) C)
+    C))
+
+(defthm KB-ABSOLUTE-TARGET
+  (EQUAL (KB-RUN
+          (KB-ADVANCE (KS-JOIN PREFIX (CONS I REST))
+                      (KB-PC PREFIX (KB-SKIP I B E)))
+          (KB-ALTER I B E O) E O)
+         (KB-RUN (CONS I REST) B E O))
+  KEYWORD::RULE-CLASSES NIL)

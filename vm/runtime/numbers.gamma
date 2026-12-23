@@ -1,0 +1,692 @@
+# A number that is worked on has the form of an integer box, in the
+# heap or in scratch: a header with the count of limbs above the low
+# byte 14 or, for a negative number, 22, then the magnitude in limbs of
+# 64 bits, least significant first. The last limb is not zero.
+const nstart = 0x08000000
+const mask = 0xffffffff
+global nfree
+
+# For each of the N limbs x of X and y of Y, from the least: set the
+# limb of P to m ^ ((x ^ m) + y * d + c) and c to what exceeds 64 bits.
+# M is 0 or -1. Return the last c. With M zero this adds a multiple of Y
+# to X, and with M -1 it subtracts one. P may coincide with X or Y. The
+# limb itself is the sum modulo 2^64. The carry comes from the products
+# of halves: none of the sums below exceeds 2^64 - 1.
+# If d and c are below 2^32, half of them are zero.
+proc nrow p, x, y, d, m, c, n
+    j = mask
+    k = 32
+    e = d >> k
+    f = d & j
+    n = p + 8 * n
+    x = x - p
+    y = y - p
+    while p < n
+        v = word(y + p)
+        s = word(x + p) ^ m
+        t = (((v & j) * f + (s & j) + (c & j)) >> k) + (s >> k) + (v >> k) * f
+        store p, (s + v * d + c) ^ m
+        if e | (c >> k)
+            c = (v >> k) * e + (t >> k) + (((v & j) * e + (t & j) + (c >> k)) >> k)
+        else
+            c = t >> k
+        end
+        p = p + 8
+    end
+    return c
+end
+
+# Scratch for a header and N limbs.
+proc nspace n
+    p = nfree
+    nfree = p + n * 8 + 8
+    if nfree > table
+        stop 3
+    end
+    return p
+end
+
+# Where the integer that is the result is built: at the heap cursor,
+# where it stays, or in scratch, above the two small operands, if it
+# might not fit below the ceiling. N is the header of a number, or the
+# sum of two headers; the result has at most one limb more than they.
+proc nroom n
+    p = free
+    if n > ceiling - p
+        return nspace((n >> 8) + 1)
+    end
+    return p
+end
+
+# Drop zero limbs from the top of a number that has just been made. The
+# header, which is not zero, ends the search.
+proc ntrim p
+    h = word(p)
+    n = h >> 5
+    while word(p + n) == 0
+        n = n - 8
+        store p, (n << 5) + (h & 255)
+    end
+    if n == 0
+        store p, 14
+    end
+    return p
+end
+
+proc nsign a
+    return (word(a) >> 4) & 1
+end
+
+# The number for a value: a large integer as it lies, a small one made at
+# P. It is no address, zero, for a fraction or a complex number. A value
+# that is not a number counts as zero.
+proc nload x, p
+    if x & 7
+        store p, 14 + (((x & 1) & (x > 1)) << 8)
+        store p + 8, x >> 1
+        if x < 0
+            store p, 278
+            store p + 8, (1 - x) >> 1
+        end
+        return p
+    end
+    if x > 8
+        k = byte(x)
+        if (k == 14) | (k == 22)
+            return x
+        end
+        if (k == 30) | (k == 38)
+            return 0
+        end
+    end
+    store p, 14
+    return p
+end
+
+# The number for the integer fix of a value.
+proc nint x
+    p = nspace(1)
+    a = nload(x, p)
+    if a
+        return a
+    end
+    return nload(1, p)
+end
+
+# The value of a number, trimmed or not: the unique immediate or a
+# fresh box.
+proc npack p
+    h = word(p)
+    n = h >> 5
+    while word(p + n) == 0
+        n = n - 8
+        store p, (n << 5) + (h & 255)
+    end
+    if n <= 8
+        if n == 0
+            return 1
+        end
+        v = word(p + 8)
+        h = (h >> 4) & 1
+        if ((v - h) >> 62) == 0
+            return 1 + v * (2 - 4 * h)
+        end
+    end
+    n = n + 8
+    if p == free
+        free = p + n
+        return p
+    end
+    q = alloc(n)
+    done = copybytes(q, p, n)
+    return q
+end
+
+# Every sixteen decimal digits fit in one limb. A valid integer token
+# always has a digit following any optional sign.
+proc decimal first, last
+    neg = byte(first) == 45
+    first = first + neg
+    nfree = nstart
+    p = nspace((last - first + 18) >> 4)
+    n = 0
+    while first < last
+        c = nrow(p + 8, p + 8, p + 8, 9, 0, byte(first) - 48, n)
+        if c
+            n = n + 1
+            store p + 8 * n, c
+        end
+        first = first + 1
+    end
+    store p, (n << 8) + 14 + 8 * neg
+    return npack(p)
+end
+
+# Whether a < b. Of numbers of one sign and size, the highest limbs
+# decide if they differ. Otherwise a borrow from the whole difference of
+# the magnitudes does, which nobody keeps.
+proc nless a, b
+    h = word(a)
+    k = word(b)
+    neg = (h >> 4) & 1
+    if h == k
+        n = h >> 8
+        h = word(a + n * 8)
+        k = word(b + n * 8)
+        if h == k
+            p = nspace(n) + 8
+            nfree = p - 8
+            if neg
+                return nrow(p, b + 8, a + 8, 1, -1, 0, n)
+            end
+            return nrow(p, a + 8, b + 8, 1, -1, 0, n)
+        end
+        neg = neg ^ ((h ^ k) >> 63)
+    else
+        if (h ^ k) & 8
+            return neg
+        end
+    end
+    return (h < k) ^ neg
+end
+
+# Build a + b at P, or a - b if SUB is 24, the difference of the two low
+# bytes. P has room for one limb more than the longer operand, and the
+# header counts it even if it is zero. If b turns out to be longer, or
+# larger and of the other sign, build b + a, or the opposite of b - a.
+proc nsum p, a, b, sub
+    n = word(a)
+    k = word(b) ^ sub
+    m = -(((n ^ k) >> 3) & 1)
+    tag = n & 255
+    n = n >> 8
+    k = k >> 8
+    swap = n < k
+    if swap == 0
+        c = nrow(p + 8, a + 8, b + 8, 1, m, 0, k)
+        if n > k
+            i = 8 * k + 8
+            c = nrow(p + i, a + i, a + i, 0, m, c, n - k)
+        end
+        swap = m & c
+    end
+    if swap
+        c = nsum(p, b, a, sub)
+        store p, word(p) ^ sub
+        return p
+    end
+    store p + 8 * n + 8, c
+    store p, (n << 8) + 256 + tag
+    return p
+end
+
+# The product, at P. The rows run along the longer operand. The first
+# one makes y * d as y + y * (d - 1), or as y - y if d is zero, so that
+# nothing need be cleared.
+proc nproduct p, a, b
+    k = word(a) >> 8
+    n = word(b) >> 8
+    if k > n
+        return nproduct(p, b, a)
+    end
+    if k == 0
+        store p, 14
+        return p
+    end
+    q = p + 8
+    y = b + 8
+    d = word(a + 8)
+    z = d == 0
+    store q + n * 8, nrow(q, y, y, d - 1 + 2 * z, -z, 0, n)
+    i = 1
+    while i < k
+        i = i + 1
+        q = q + 8
+        store q + n * 8, nrow(q, q, y, word(a + i * 8), 0, 0, n)
+    end
+    store p, ((k + n) << 8) + (byte(a) ^ byte(b) ^ 14)
+    return p
+end
+
+# The magnitude less one of the negative number A, in scratch.
+proc nlower a
+    n = size(a)
+    q = nspace(n)
+    done = nrow(q + 8, a + 8, a + 8, 0, -1, 1, n)
+    return q
+end
+
+# Shift by the count of a small integer Y: to the left by B bits, and to
+# the left or right by K bytes, which are whole limbs. The last limb that
+# a right shift drops gives the first carry. A right shift rounds down:
+# that of a negative number shifts the magnitude less one and adds one.
+proc nshift a, y
+    h = word(a)
+    n = h >> 5
+    b = (y >> 1) & 63
+    c = 0
+    if y < 0
+        k = ((127 - y) >> 7) << 3
+        if k > n
+            return 1 - ((h & 16) >> 3)
+        end
+        if h & 16
+            a = nlower(a)
+            c = 1
+        end
+        a = a + k
+        c = c + ((word(a) >> 1) >> (63 - b))
+        n = n - k
+        h = h - (k << 5)
+        p = nroom(h)
+        q = p + 8
+    else
+        if y >> 40
+            stop 3
+        end
+        k = (y >> 7) << 3
+        h = h + (k << 5)
+        p = nroom(h)
+        q = p + 8 + k
+        k = nrow(p + 8, p + 8, p + 8, 1, -1, 0, k >> 3)
+    end
+    store q + n, nrow(q, a + 8, a + 8, (1 << b) - 1, 0, c, n >> 3)
+    store p, h + 256
+    return npack(p)
+end
+
+# The exclusive or, at P. The complement of a negative number is its
+# magnitude less one.
+proc nxor p, a, b
+    g = word(a)
+    h = word(b)
+    if g < h
+        return nxor(p, b, a)
+    end
+    if g & 16
+        a = nlower(a)
+    end
+    if h & 16
+        b = nlower(b)
+    end
+    m = g >> 5
+    n = h >> 5
+    i = 0
+    while i < n
+        i = i + 8
+        store p + i, word(a + i) ^ word(b + i)
+    end
+    while i < m
+        i = i + 8
+        store p + i, word(a + i)
+    end
+    h = (g ^ h) & 16
+    if h
+        i = i + 8
+        store p + i, nrow(p + 8, p + 8, p + 8, 0, 0, 1, m >> 3)
+        h = 8
+    end
+    store p, (i << 5) + 14 + h
+    return p
+end
+
+# The quotient of A by a divisor of it, an odd number B times 2^K, with
+# the low byte TAG. The first row copies A shifted right by K bits, which
+# is left by 64 less the bits of K within a limb, one limb lower. Then
+# each limb of the quotient, from the least, takes the place of the limb
+# that it clears. I becomes the inverse of the least limb of B modulo
+# 2^64: a round doubles its count of right bits. If B is no divisor, the
+# limbs above, two more than A has, keep what is left, in two's complement.
+proc ndivide a, b, k, tag
+    n = size(a) - (k >> 6)
+    p = nspace(n + 2)
+    a = a + 8 + ((k >> 6) << 3)
+    store p + 8 * n, nrow(p, a, a, (2 << (63 - (k & 63))) - 1, 0, 0, n)
+    last = p + 8 * n + 16
+    store last - 8, 0
+    store last, 0
+    v = word(b + 8)
+    i = v
+    while v * i != 1
+        i = i * (2 - v * i)
+    end
+    k = size(b)
+    n = n - k + 1
+    q = p
+    while q < p + 8 * n
+        q = q + 8
+        d = word(q) * i
+        c = nrow(q, q, b + 8, d, -1, 0, k)
+        store q, d
+        a = q + 8 * k
+        while (c != 0) & (a <= last)
+            c = nrow(a, a, a, 0, -1, c, 1)
+            a = a + 8
+        end
+    end
+    store p, (n << 8) + tag
+    return ntrim(p)
+end
+
+# How often two divides A, which is not zero.
+proc ntwos a
+    i = 0
+    while ((word(a + 8 + ((i >> 6) << 3)) >> (i & 63)) & 1) == 0
+        i = i + 1
+    end
+    return i
+end
+
+# From the lowest 64 bits S and T of an odd number X and a number Y,
+# find 62 halvings of Y that keep the common divisors: before one, an
+# odd Y takes X or -X, whichever leaves it divisible by four. NREM is
+# what a bound for the bits of Y has above one for those of X. When it is
+# negative the old Y becomes X, so that an addition raises the sum of the
+# bounds by one, and the two halvings after it lower it by two. Leave at
+# M the four factors of the results, (a * X + b * Y) / 2^62 and
+# (c * X + d * Y) / 2^62.
+global nrem
+proc nhalve s, t, m
+    e = nrem
+    a = 1
+    b = 0
+    c = 0
+    d = 1
+    one = 1
+    k = 62
+    while k
+        if t & one
+            z = one - ((s + t) & 2)
+            u = t
+            v = c
+            w = d
+            t = t + z * s
+            c = c + z * a
+            d = d + z * b
+            if e < 0
+                e = -e
+                s = u
+                a = v
+                b = w
+            end
+            e = e + one
+        end
+        t = t >> one
+        a = a + a
+        b = b + b
+        e = e - one
+        k = k - one
+    end
+    store m, a
+    store m + 8, b
+    store m + 16, c
+    store m + 24, d
+    nrem = e
+end
+
+# Numbers in two's complement are given by their first limbs. Make the
+# one of N limbs at P that is u times the K limbs at X.
+proc nset p, x, u, k, n
+    c = nrow(p, p, p, 1, -1, 0, n)
+    c = -(u < 0)
+    c = nrow(p, p, x, (u ^ c) - c, c, 0, k)
+    store p - 8, (n << 8) + 14
+    return p
+end
+
+# Of X and Y, with N limbs, make the number at P that is 1/2^62 of
+# u * X + v * Y, which 2^62 divides. M has the factors u and v. A shift
+# right by 62 bits is one left by two, one limb lower.
+proc nmix p, x, y, m, n
+    c = nset(p, x, word(m), n, n)
+    v = word(m + 8)
+    c = -(v < 0)
+    c = nrow(p, p, y, (v ^ c) - c, c, 0, n)
+    c = nrow(p - 8, p, p, 3, 0, 0, n)
+    store p + 8 * n - 8, -(c >> 1)
+    store p - 8, (n << 8) + 14
+end
+
+# The greatest common divisor of an odd number A and a number B that is
+# not shorter. First multiples of A shorten B. X and Y have N limbs, of
+# which the last is only a sign, and the next two numbers are made G above
+# or below them.
+proc ngcd a, b
+    n = size(a) + 1
+    b = ndivide(b, a, 0, 14) + 8 * (size(b) - n) + 24
+    x = nset(nspace(n) + 8, a + 8, 1, n - 1, n)
+    y = nset(nspace(n) + 8, b, 1, n, n)
+    g = nspace(2 * n + 2) + 8 - x
+    m = nspace(3)
+    nrem = 0
+    while size(ntrim(y - 8))
+        i = 8 * n - 8
+        while (word(x + i) == word(x + i - 8)) & (word(y + i) == word(y + i - 8))
+            i = i - 8
+            n = n - 1
+        end
+        z = nhalve(word(x), word(y), m)
+        z = nmix(x + g, x, y, m, n)
+        z = nmix(y + g, x, y, m + 16, n)
+        x = x + g
+        y = y + g
+        g = -g
+    end
+    return ntrim(nset(y, x, 1 + 2 * word(x + 8 * n - 8), n, n) - 8)
+end
+
+# A scratch rational stores references to two magnitudes. Its
+# denominator is positive. Reduce only the result being exported.
+proc nratio a, b
+    p = nspace(1)
+    store p, a
+    store p + 8, b
+    return p
+end
+
+proc nrat x
+    if kind(x) == 30
+        return nratio(nint(word(x + 8)), nint(word(x + 16)))
+    end
+    return nratio(nint(x), nint(3))
+end
+
+proc npart x, i
+    if kind(x) == 38
+        return nrat(word(x + i))
+    end
+    if i == 16
+        return nrat(1)
+    end
+    return nrat(x)
+end
+
+proc nplus a, b, sub
+    x = nmul(word(a), word(b + 8))
+    y = nmul(word(b), word(a + 8))
+    p = nspace(size(x) + size(y) + 1)
+    p = ntrim(nsum(p, x, y, sub))
+    return nratio(p, nmul(word(a + 8), word(b + 8)))
+end
+
+proc nmul a, b
+    return ntrim(nproduct(nspace(size(a) + size(b)), a, b))
+end
+
+proc ntimes a, b
+    return nratio(nmul(word(a), word(b)), nmul(word(a + 8), word(b + 8)))
+end
+
+proc nunit a
+    return (word(a) == 270) & (word(a + 8) == 1)
+end
+
+# Put a scratch rational that is not zero in lowest terms, and the sign
+# where it belongs.
+proc nreduce p
+    a = word(p)
+    b = word(p + 8)
+    g = nint(3)
+    j = 0
+    if (nunit(a) | nunit(b)) == 0
+        i = ntwos(a)
+        j = ntwos(b)
+        if size(a) < size(b)
+            g = ngcd(ndivide(a, g, i, 14), b)
+        else
+            g = ngcd(ndivide(b, g, j, 14), a)
+        end
+        if i < j
+            j = i
+        end
+    end
+    store p, ndivide(a, g, j, byte(a) ^ byte(b) ^ 14)
+    store p + 8, ndivide(b, g, j, 14)
+end
+
+proc nexport p
+    if (size(word(p)) == 0) | nunit(word(p + 8))
+        return npack(word(p))
+    end
+    done = nreduce(p)
+    x = npack(word(p))
+    if nunit(word(p + 8))
+        return x
+    end
+    return box(30, x, npack(word(p + 8)))
+end
+
+proc ndistance p
+    if nsign(word(p)) | (size(word(p)) == 0)
+        return 0
+    end
+    done = nreduce(p)
+    if nunit(word(p + 8)) == 0
+        return 0
+    end
+    a = word(p)
+    if (size(a) > 1) | (word(a + 8) >> 32)
+        stop 3
+    end
+    return word(a + 8)
+end
+
+# The result of any operation of arithmetic on any two values. Shifts
+# and exclusive or take the integer fix of a value. A shift by a count
+# that is not an integer is a shift by zero, and one by a count of more
+# than 64 bits is out of reach, or leaves only the sign.
+proc ngeneral op, x, y
+    nfree = nstart
+    if op == 6
+        a = nint(x)
+        if size(a) == 0
+            return 1
+        end
+        if (y & 1) == 0
+            k = kind(y)
+            y = 1 | ((k == 22) << 63) | ((k == 14) << 62)
+        end
+        return nshift(a, y)
+    end
+    if op == 7
+        a = nint(x)
+        b = nint(y)
+        return npack(nxor(nroom(word(a) + word(b)), a, b))
+    end
+    # A fraction with its sign changed stays in lowest terms.
+    if (op == 2) & (kind(x) == 30)
+        a = arithmetic(2, word(x + 8), 1)
+        return box(30, a, npack(nint(word(x + 16))))
+    end
+    if op == 5
+        a = nrat(x)
+        b = nrat(y)
+    else
+        a = npart(x, 8)
+        b = npart(x, 16)
+        c = npart(y, 8)
+        d = npart(y, 16)
+        if op == 1
+            a = nplus(a, c, 0)
+            b = nplus(b, d, 0)
+        end
+        if op == 2
+            a = nplus(c, a, 24)
+            b = nplus(d, b, 24)
+        end
+        if op == 3
+            f = nplus(ntimes(a, c), ntimes(b, d), 24)
+            b = nplus(ntimes(a, d), ntimes(b, c), 0)
+            a = f
+        end
+        if op == 4
+            if size(word(b))
+                f = nplus(ntimes(a, a), ntimes(b, b), 0)
+                f = nratio(word(f + 8), word(f))
+                a = ntimes(a, f)
+                b = ntimes(nplus(d, b, 24), f)
+            else
+                if size(word(a)) == 0
+                    return 1
+                end
+                a = nratio(word(a + 8), word(a))
+            end
+        end
+        if op >= 8
+            f = nplus(a, c, 24)
+            g = nplus(b, d, 24)
+            if op == 8
+                if size(word(f))
+                    return boolean(nsign(word(f)))
+                end
+                return boolean(nsign(word(g)))
+            end
+            if size(word(g))
+                return 0
+            end
+            return ndistance(f)
+        end
+    end
+    r = nexport(a)
+    if size(word(b))
+        return box(38, r, nexport(b))
+    end
+    return r
+end
+
+# Operations in order are add, negate, multiply, reciprocal, complex,
+# shift, xor, less than and the positive integer difference for subseq.
+# This procedure is the short way for two integers.
+proc arithmetic op, x, y
+    nfree = nstart + 32
+    a = nload(x, nstart)
+    if op == 6
+        if a * (y & 1) * (word(a) >> 8)
+            return nshift(a, y)
+        end
+        return ngeneral(op, x, y)
+    end
+    b = nload(y, nstart + 16)
+    if a * b
+        if op == 8
+            return nless(a, b) * 8
+        end
+        h = word(a)
+        p = nroom(h + word(b))
+        if op == 1
+            return npack(nsum(p, a, b, 0))
+        end
+        if op == 2
+            b = nrow(p + 8, a + 8, a + 8, 0, 0, 0, h >> 8)
+            store p, h ^ 24
+            return npack(p)
+        end
+        if op == 3
+            return npack(nproduct(p, a, b))
+        end
+        if op == 7
+            return npack(nxor(p, a, b))
+        end
+    end
+    return ngeneral(op, x, y)
+end

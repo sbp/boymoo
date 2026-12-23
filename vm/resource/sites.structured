@@ -1,0 +1,83 @@
+(in-package "ACL2")
+
+(termination kk-rows :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kk-width
+  (equal (kk-both) 88)
+  :by (:eval))
+
+(proof kk-entry
+  :by (:open kk-caller k-entry-code kk-rows kk-account kk-convert
+             kf-stop kf-next kf-after kf-branch kf-move kf-op kf-set kf-read kf-at kf-pool
+             k-chars kg-history kg-start kg-call
+             :then kf-initial "consp-cons" car-cons cdr-cons :repeat))
+
+(proof kk-step
+  (assume step (consp x))
+  (show (equal (kk-callee full x a more)
+               (kg-block (k-step-code) (kr-cell 1 (ky-acc x a))
+                         (ky-regs full (ky-acc x a) (ky-extra x a)) more))
+        :by (:open kk-callee kk-rows kk-account kk-cons
+                   kf-tape kf-loop kf-stop kf-next kf-after kf-branch
+                   kf-move kf-op kf-set kf-read kf-at kf-pool
+                   kg-block k-step-code kg-wait kf-roots kf-consed ky-acc ky-extra
+                   :then kk-width step "consp-cons" car-cons cdr-cons :repeat)))
+
+(proof kk-exit
+  (assume done (not (consp x)))
+  (show (equal (kk-callee full x a (kg-end full)) (kg-exit full a (kz-string a)))
+        :by (:open kk-callee kk-rows kk-account kk-convert
+                   kf-tape kf-loop kf-stop kf-next kf-after kf-branch
+                   kf-move kf-op kf-set kf-read kf-at kf-pool
+                   kg-block kg-exit k-exit-code kg-wait
+                   :then kk-width done "consp-cons" car-cons cdr-cons :repeat)))
+
+(termination kk-turn :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kk-vector
+  (equal (kf-pass (cons x (cons a nil))) (kf-run x a))
+  :by (kf-pass car-cons cdr-cons))
+
+(proof kk-loop
+  (induct (k-finish x a)
+    (case (not (consp x))
+      (assume done (not (consp x)))
+      (abbrev ?args (cons x (cons a nil)) ?r (kf-run x a)
+              ?regs (cons x (cons a (cons (coerce a 'string) '(nil)))))
+      (have exit (equal ?r (cons (k-exit-code) (cons '(ret 2) ?regs))) :by (kf-exit done))
+      (have last (equal (kf-tailp ?r) nil) :by (kf-tailp exit car-cons cdr-cons))
+      (calc (kk-turn x full ?args)
+            = (kk-turn kk-vector last car-cons cdr-cons) (kk-callee full x a (kg-end full))
+            = (kk-exit done) (kg-exit full a (kz-string a))
+            = (kg-finish done) (kg-loop full x a)))
+    (case (consp x)
+      (assume step (consp x)
+              ih (equal (kk-turn (cdr x) full (cons (cdr x) (cons (cons (car x) a) nil)))
+                        (kg-loop full (cdr x) (cons (car x) a))))
+      (abbrev ?args (cons x (cons a nil)) ?r (kf-run x a) ?regs (kf-live x a)
+              ?acc (ky-acc x a) ?new (cons (cdr x) (cons ?acc nil))
+              ?more (kg-loop full (cdr x) ?acc))
+      (have body (equal ?r (cons (k-step-code) (cons '(tail 1 2 3) ?regs))) :by (kf-step step))
+      (have tail (equal (kf-tailp ?r) t) :by (kf-tailp body car-cons cdr-cons))
+      (have send (equal (kf-send ?r) ?new) :by (kf-arguments step))
+      (have next (equal (kk-turn (cdr x) full ?new) ?more) :by (ih ky-acc))
+      (calc (kk-turn x full ?args)
+            = (kk-turn kk-vector tail send car-cons cdr-cons)
+              (kk-callee full x a (kk-turn (cdr x) full ?new))
+            = next (kk-callee full x a ?more)
+            = (kk-step step)
+              (kg-block (k-step-code) (kr-cell 1 ?acc) (ky-regs full ?acc (ky-extra x a)) ?more)
+            = (kg-begin step) (kg-loop full x a)))))
+
+(proof kk-sites
+  (abbrev ?x (k-chars s))
+  (calc (kk-history s)
+        = (kk-history kf-initial) (kk-caller s (kk-turn ?x ?x (cons ?x '(nil))))
+        = (:eval) (kk-caller s (kk-turn ?x ?x (cons ?x (cons nil nil))))
+        = kk-loop (kk-caller s (kg-loop ?x ?x nil))
+        = kk-entry (kg-history s)))
+
+(proof kk-program-exact
+  :by (kk-report kk-sites kf-observation car-cons kg-program-exact))

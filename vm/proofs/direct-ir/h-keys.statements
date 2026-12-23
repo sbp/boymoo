@@ -1,0 +1,25 @@
+(in-package "ACL2")
+
+; Any list of proposed calls preserves the separation of the two domains.
+(defthm KJE-NUMERIC
+  (IMPLIES
+   (IF (KJO-CODE CODE) (KTO-HIT K (CDR (KJE-BUILD L CODE S P))) (QUOTE NIL))
+   (ACL2-NUMBERP (CAR K)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJE-PRIMITIVE
+  (IMPLIES
+   (NOT (ACL2-NUMBERP F))
+   (EQUAL
+    (KLI-LOOK F VS
+      (KJE-LOCAL (CONS F VS)
+                 (CDR (KJE-BUILD L (KFD-MODULE (KFI-FUNCTIONS TEXT)) (KHM-STORE TEXT V) P))
+                 P))
+    (KQA-ANSWER (CONS F VS) P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJE-USER
+  (IMPLIES
+   (ACL2-NUMBERP F)
+   (EQUAL (KJE-LOCAL (CONS F VS) O P) O))
+  KEYWORD::RULE-CLASSES NIL)

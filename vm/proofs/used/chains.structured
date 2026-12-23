@@ -1,0 +1,133 @@
+(in-package "ACL2")
+
+(lemma kbt-append
+  (stringp (string-append a b))
+  (abbrev ?t (coerce (binary-append (coerce a 'list) (coerce b 'list)) 'string))
+  (have eq (equal (string-append a b) ?t)
+    :by (calc (string-append a b)
+      = string-append (return-last 'mbe1-raw (string-append a b) ?t)
+      = return-last ?t))
+  (have other (not (equal 'string 'list)) :by (calc (not (equal 'string 'list)) = (:eval) t))
+  (have text (stringp ?t) :by ("stringp-coerce" other))
+  (show (stringp (string-append a b)) :by (eq text)))
+
+; KC-SAY always returns a string, so even an empty message signals a fault.
+(lemma kbt-say
+  (stringp (kc-say xs))
+  (cases
+    (case (endp xs)
+      (have eq (equal (kc-say xs) "") :by kc-say)
+      (have base (stringp "") :by (calc (stringp "") = (:eval) t))
+      (show (stringp (kc-say xs)) :by (eq base)))
+    (case (not (endp xs))
+      (have eq (equal (kc-say xs) (string-append (car xs) (kc-say (cdr xs)))) :by kc-say)
+      (have text (stringp (string-append (car xs) (kc-say (cdr xs)))) :by kbt-append)
+      (show (stringp (kc-say xs)) :by (eq text)))))
+
+(lemma kbt-say-fault
+  (kc-say xs)
+  (have text (stringp (kc-say xs)) :by kbt-say)
+  (show (kc-say xs) :by (kbt-string-true text)))
+
+; A conditional returns NIL precisely when its selected branch does.
+; Each use of KBT-NO-FAULT-IF takes one conditional apart. If the
+; first branch returns a message and the second returns a fault,
+; the result is a fault regardless of the test.
+(lemma kbt-no-fault-if
+  (equal (not (if a b c)) (if a (if b nil t) (not c)))
+  (cases
+    (case a
+      (assume yes a)
+      (show (equal (not (if a b c)) (if a (if b nil t) (not c))) :by (:open not :then yes)))
+    (case (not a)
+      (assume no (not a))
+      (show (equal (not (if a b c)) (if a (if b nil t) (not c))) :by (:open not :then no)))))
+
+(lemma kbt-circle-end
+  (implies (and (assoc-equal f links) (not (consp p))) (kc-circle f links (len p)))
+  (assume next (assoc-equal f links) empty (not (consp p)))
+  (have none (equal (len p) 0) :by len)
+  (have stop (zp 0) :by (calc (zp 0) = (:eval) t))
+  (show (kc-circle f links (len p))
+    :by (calc (kc-circle f links (len p)) = none (kc-circle f links 0) = (:open kc-circle not :then next stop) t)))
+
+(lemma kbt-circle-step
+  (implies (and (assoc-equal f links) (consp p))
+           (equal (kc-circle f links (len p))
+                  (kc-circle (cdr (assoc-equal f links)) links (len (cdr p)))))
+  (assume next (assoc-equal f links) more (consp p))
+  (have size (equal (len p) (+ 1 (len (cdr p)))) :by len)
+  (have some (not (zp (+ 1 (len (cdr p))))) :by kbt-len-positive)
+  (calc (kc-circle f links (len p))
+    = size (kc-circle f links (+ 1 (len (cdr p))))
+    = (:open kc-circle :then next some)
+      (kc-circle (cdr (assoc-equal f links)) links (+ -1 (+ 1 (len (cdr p)))))
+    = kbt-len-back (kc-circle (cdr (assoc-equal f links)) links (len (cdr p)))))
+
+(lemma kbt-walk
+  (implies (not (kc-circle f links (len p))) (kz-walk p f links))
+  (induct (kz-walk p f links) :measure (acl2-count p)
+    (case (and (assoc-equal f links) (not (consp p)))
+      (assume ok (not (kc-circle f links (len p))))
+      (have bad (kc-circle f links (len p)) :by kbt-circle-end)
+      (show (kz-walk p f links) :by (:prop ok bad)))
+    (case (not (assoc-equal f links))
+      (have eq (equal (kz-walk p f links) (cons f nil)) :by kz-walk)
+      (have base (consp (cons f nil)) :by "consp-cons")
+      (have pair (consp (kz-walk p f links)) :by (eq base))
+      (show (kz-walk p f links) :by (kbt-pair-true pair)))
+    (case (and (assoc-equal f links) (consp p))
+      (assume ih (implies (not (kc-circle (cdr (assoc-equal f links)) links (len (cdr p))))
+                          (kz-walk (cdr p) (cdr (assoc-equal f links)) links)))
+      (assume ok (not (kc-circle f links (len p))))
+      (assume live (and (assoc-equal f links) (consp p)))
+      (have next (assoc-equal f links) :by (:prop live))
+      (have more (consp p) :by (:prop live))
+      (have free (not (kc-circle (cdr (assoc-equal f links)) links (len (cdr p))))
+        :by (ok kbt-circle-step next more))
+      (have rest (kz-walk (cdr p) (cdr (assoc-equal f links)) links) :by (ih free))
+      (show (kz-walk p f links) :by (rest kz-walk next more)))))
+
+(lemma kbt-circle-fault
+  (implies (and (consp xs) (kc-circle (car (car xs)) links (len links))) (kc-links-fault xs links))
+  (assume more (consp xs) back (kc-circle (car (car xs)) links (len links)))
+  (assume clean (not (kc-links-fault xs links)))
+  (have e (not (endp xs)) :by (kbt-not-end more))
+  (have bad (equal (not (kc-links-fault xs links)) nil)
+    :by (:open kc-links-fault :then e back kbt-no-fault-if kbt-say-fault not))
+  (show nil :by (clean bad)))
+
+(lemma kbt-links-rest
+  (implies (and (consp xs) (not (kc-links-fault xs links)))
+           (not (kc-links-fault (cdr xs) links)))
+  (assume full (consp xs) clean (not (kc-links-fault xs links)))
+  (assume wrong (kc-links-fault (cdr xs) links))
+  (have e (not (endp xs)) :by (kbt-not-end full))
+  (have bad (equal (not (kc-links-fault xs links)) nil)
+    :by (:open kc-links-fault :then e wrong kbt-no-fault-if kbt-no-fault-if kbt-say-fault not))
+  (show nil :by (clean bad)))
+
+(proof kcf-links-chains
+  (induct (kuk-chains xs links) :measure (acl2-count xs)
+    (case (and (consp xs) (not (kz-walk links (car (car xs)) links)))
+      (assume ok (not (kc-links-fault xs links)))
+      (assume live (and (consp xs) (not (kz-walk links (car (car xs)) links))))
+      (have more (consp xs) :by (:prop live))
+      (have stuck (not (kz-walk links (car (car xs)) links)) :by (:prop live))
+      (have back (kc-circle (car (car xs)) links (len links))
+        :by (:prop stuck (:instance kbt-walk (p links) (f (car (car xs))))))
+      (have bad (kc-links-fault xs links) :by (kbt-circle-fault more back))
+      (show (kuk-chains xs links) :by (:prop ok bad)))
+    (case (not (consp xs))
+      (show (kuk-chains xs links) :by (calc (kuk-chains xs links) = kuk-chains t)))
+    (case (and (consp xs) (kz-walk links (car (car xs)) links))
+      (assume ih (implies (not (kc-links-fault (cdr xs) links)) (kuk-chains (cdr xs) links)))
+      (assume ok (not (kc-links-fault xs links)))
+      (assume live (and (consp xs) (kz-walk links (car (car xs)) links)))
+      (have more (consp xs) :by (:prop live))
+      (have ends (kz-walk links (car (car xs)) links) :by (:prop live))
+      (have rest (not (kc-links-fault (cdr xs) links)) :by (kbt-links-rest more ok))
+      (have tail (kuk-chains (cdr xs) links) :by (ih rest))
+      (show (kuk-chains xs links) :by (tail kuk-chains more ends)))))
+
+(proof kcf-chains :by (:instance kcf-links-chains (xs links)))

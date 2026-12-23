@@ -1,0 +1,44 @@
+(in-package "ACL2")
+
+; A normalized expression names each literal by its negative operand.
+; Pair each of those keys with the same operand, including -1.
+(defun KCP-KEYS (S)
+  (IF (CONSP S)
+      (CONS (CONS (KCV-SLOT (LEN (CDR S))) (KCV-SLOT (LEN (CDR S))))
+            (KCP-KEYS (CDR S)))
+    (QUOTE NIL)))
+
+(defun KCP-NAMES (E S)
+  (BINARY-APPEND E (KCP-KEYS S)))
+
+(defun KCP-LOCALS (E)
+  (IF (CONSP E)
+      (IF (STRINGP (CAR (CAR E))) (KCP-LOCALS (CDR E)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KCP-REGISTERS (R)
+  (IF (CONSP R)
+      (IF (KLR-LEVEL (CAR (CAR R))) (KCP-REGISTERS (CDR R)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KCP-FORMALS (V)
+  (IF (CONSP V)
+      (IF (ACL2-NUMBERP (CAR V)) (QUOTE NIL) (KCP-FORMALS (CDR V)))
+    (QUOTE T)))
+
+(defthm KCP-SELF
+  (IMPLIES (KP-OLD I S)
+           (EQUAL (KS-FIND (KCV-SLOT I) (KCP-KEYS S)) (KCV-SLOT I)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-LEAF
+  (IMPLIES
+    (IF (KCP-LOCALS E) (KP-OLD I S) (QUOTE NIL))
+    (EQUAL (KLR-LEAF (KCV-SLOT I) (KCP-NAMES E S)) (KCV-SLOT I)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCP-SAFE
+  (IMPLIES
+    (IF (KLR-LEVEL H) (KLR-SAFE E H) (QUOTE NIL))
+    (KLR-SAFE (KCP-NAMES E S) H))
+  KEYWORD::RULE-CLASSES NIL)

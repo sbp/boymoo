@@ -1,0 +1,97 @@
+(in-package "ACL2")
+
+(lemma kd-parent
+  (equal (+ -24 (kd-end next left right)) (+ (+ next left) right))
+  (abbrev ?x (+ left right))
+  (have n (acl2-numberp ?x) :by closure)
+  (calc (+ -24 (kd-end next left right))
+        = kd-end (+ -24 (+ next (+ 24 ?x)))
+        = associativity-of-+ (+ (+ -24 next) (+ 24 ?x))
+        = commutativity-of-+ (+ (+ next -24) (+ 24 ?x))
+        = associativity-of-+ (+ next (+ -24 (+ 24 ?x)))
+        = associativity-of-+ (+ next (+ (+ -24 24) ?x))
+        = (:eval) (+ next (+ 0 ?x))
+        = (ka-zero-left n) (+ next ?x)
+        = associativity-of-+ (+ (+ next left) right)))
+
+(lemma kd-plus-zero
+  (implies (acl2-numberp x) (equal (+ x 0) x))
+  (assume n (acl2-numberp x))
+  (calc (+ x 0) = commutativity-of-+ (+ 0 x) = (ka-zero-left n) x))
+
+(proof kd-end-left
+  (abbrev ?a (+ next left))
+  (have num (acl2-numberp ?a) :by closure)
+  (calc (+ (+ -24 (kd-end next left right)) (- right))
+        = kd-parent (+ (+ ?a right) (- right))
+        = associativity-of-+ (+ ?a (+ right (- right)))
+        = inverse-of-+ (+ ?a 0)
+        = (kd-plus-zero num) ?a))
+
+(proof kd-end-right
+  (abbrev ?b (+ (+ next left) right))
+  (have num (acl2-numberp ?b) :by closure)
+  (calc (+ (+ -24 (kd-end next left right)) (unary-- 0))
+        = kd-parent (+ ?b (unary-- 0))
+        = (:eval) (+ ?b 0)
+        = (kd-plus-zero num) ?b))
+
+(proof kd-component-exact
+  (assume fresh (not (zp (kd-end next left right))))
+  (abbrev ?i (kd-end next left right)
+          ?x (kd-component ?i a b firstp right)
+          ?v (kd-number a next left) ?w (kd-number b (+ next left) right))
+  (cases
+    (case firstp
+      (calc ?x
+            = (kd-component fresh)
+            (if (kd-immediate a) a (cons (+ (+ -24 ?i) (- right)) a))
+            = kd-end-left (if (kd-immediate a) a (cons (+ next left) a))
+            = kd-number ?v
+            = () (if firstp ?v ?w)))
+    (case (not firstp)
+      (calc ?x
+            = (kd-component fresh)
+            (if (kd-immediate b) b (cons (+ (+ -24 ?i) (unary-- 0)) b))
+            = kd-end-right (if (kd-immediate b) b (cons (+ (+ next left) right) b))
+            = kd-number ?w
+            = () (if firstp ?v ?w)))))
+
+(proof kd-component-static
+  (have z (zp 0) :by (calc (zp 0) = (:eval) t))
+  (show (equal (kd-component 0 a b firstp width) (if firstp a b)) :by (kd-component z)))
+
+(lemma kd-own-id
+  (equal (kd-id (cons i n)) i)
+  :by (kd-id "consp-cons" car-cons))
+
+(lemma kd-raw-number
+  (implies (acl2-numberp n) (equal (kd-raw (cons i n)) n))
+  (assume num (acl2-numberp n))
+  (have notpair (not (consp n)) :by ("consp-not-acl2-numberp" num))
+  (have atom (atom n) :by (calc (atom n) = (atom notpair not) t))
+  (show (equal (kd-raw (cons i n)) n)
+    :by (:open kd-raw :then "consp-cons" cdr-cons atom)))
+
+(proof kd-field-exact
+  (assume r (rationalp n) proper (not (integerp n))
+          fresh (not (zp (kd-end next left right))))
+  (abbrev ?i (kd-end next left right) ?x (cons ?i n) ?a (numerator n) ?b (denominator n))
+  (have num (acl2-numberp n) :by ("rationalp-acl2-numberp" r))
+  (have raw (equal (kd-raw ?x) n) :by (kd-raw-number num))
+  (calc (kd-field ?x firstp right)
+        = (kd-field raw r proper) (kd-component (kd-id ?x) ?a ?b firstp right)
+        = kd-own-id (kd-component ?i ?a ?b firstp right)
+        = (kd-component-exact fresh)
+        (if firstp (kd-number ?a next left) (kd-number ?b (+ next left) right))))
+
+(proof kd-part-exact
+  (assume r (complex-rationalp n) fresh (not (zp (kd-end next left right))))
+  (abbrev ?i (kd-end next left right) ?x (cons ?i n) ?a (realpart n) ?b (imagpart n))
+  (have num (acl2-numberp n) :by ("complex-rationalp-acl2-numberp" r))
+  (have raw (equal (kd-raw ?x) n) :by (kd-raw-number num))
+  (calc (kd-part ?x firstp right)
+        = (kd-part raw r) (kd-component (kd-id ?x) ?a ?b firstp right)
+        = kd-own-id (kd-component ?i ?a ?b firstp right)
+        = (kd-component-exact fresh)
+        (if firstp (kd-number ?a next left) (kd-number ?b (+ next left) right))))

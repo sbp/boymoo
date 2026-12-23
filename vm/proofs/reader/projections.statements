@@ -1,0 +1,93 @@
+(in-package "ACL2")
+
+; A multiple-value producer has already returned V. A source binding
+; takes the successive components in order, even for an ignored name.
+(defun KRJ-VALUES (VARS I V)
+  (IF (ENDP VARS) (QUOTE NIL)
+      (CONS (MV-NTH I V)
+            (KRJ-VALUES (CDR VARS) (BINARY-+ (QUOTE 1) I) V))))
+
+; Evaluate the projection arguments of the generated lambda. Read each
+; quoted integer back from its string and fetch the variable in E.
+(defun KRJ-ONE (X E)
+  (IF (EQUAL (CAR X) (QUOTE "ACL2::MV-NTH"))
+      (IF (EQUAL (CAR (CAR (CDR X))) (QUOTE "COMMON-LISP::QUOTE"))
+          (MV-NTH (KSD-PARSE (COERCE (CAR (CDR (CAR (CDR X)))) (QUOTE LIST)))
+                  (KS-FIND (CAR (CDR (CDR X))) E))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KRJ-MAP (XS E)
+  (IF (CONSP XS)
+      (CONS (KRJ-ONE (CAR XS) E) (KRJ-MAP (CDR XS) E))
+    (QUOTE NIL)))
+
+(defun KRJ-CALL (I)
+  (CONS (QUOTE "ACL2::MV-NTH")
+    (CONS (CONS (QUOTE "COMMON-LISP::QUOTE")
+                (CONS (COERCE (KC-DECIMAL I (QUOTE NIL)) (QUOTE STRING)) (QUOTE NIL)))
+          (CONS (QUOTE NIL) (QUOTE NIL)))))
+
+(defthm KRJ-PROJECTIONS
+  (IMPLIES
+    (INTEGERP I)
+    (EQUAL (KRJ-MAP (KC-PROJECT VARS I) E)
+           (KRJ-VALUES VARS I (KS-FIND (QUOTE NIL) E))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Source names are strings, so the extra NIL binding cannot shadow one.
+(defun KRJ-AUX (V E)
+  (CONS (CONS (QUOTE NIL) V) E))
+(defthm KRJ-FRESH
+  (IMPLIES
+    (STRINGP K)
+    (EQUAL (KS-FIND K (KC-BIND VARS ARGS (KRJ-AUX V E)))
+           (KS-FIND K (KC-BIND VARS ARGS E))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Observe a lambda's formal list and body and its actual expressions.
+(defun KRJ-NAMES (FORM) (CAR (CDR (CAR FORM))))
+(defun KRJ-BODY (FORM) (CAR (CDR (CDR (CAR FORM)))))
+(defun KRJ-ACTUALS (FORM) (CDR FORM))
+(defun KRJ-OP (FORM) (CAR (CAR FORM)))
+
+; Enter the inner lambda by evaluating every projection in the outer
+; environment. Keep both lambda tags, the only producer argument, the
+; original formal list, body and the binding read at an arbitrary name.
+(defun KRJ-INNER (K FORM ENV)
+  (CONS (KRJ-OP FORM)
+    (CONS (KRJ-NAMES FORM)
+      (CONS (KRJ-BODY FORM)
+        (KS-FIND K
+          (KC-BIND (KRJ-NAMES FORM) (KRJ-MAP (KRJ-ACTUALS FORM) ENV) ENV))))))
+
+(defun KRJ-OUTER (K FORM V E)
+  (CONS (KRJ-OP FORM)
+    (CONS (KRJ-ACTUALS FORM)
+      (KRJ-INNER K (KRJ-BODY FORM)
+                 (KC-BIND (KRJ-NAMES FORM) (CONS V (QUOTE NIL)) E)))))
+
+(defun KRJ-SOURCE (K X V E)
+  (CONS (QUOTE "COMMON-LISP::LAMBDA")
+    (CONS (CONS (CAR (CDR (CDR X))) (QUOTE NIL))
+      (CONS (QUOTE "COMMON-LISP::LAMBDA")
+        (CONS (CAR (CDR X))
+          (CONS (CAR (LAST X))
+            (KS-FIND K (KC-BIND (CAR (CDR X))
+              (KRJ-VALUES (CAR (CDR X)) (QUOTE 0) V) E))))))))
+
+(defthm KRJ-MULTIPLE
+  (IMPLIES
+    (IF (STRINGP K) (EQUAL (CAR X) (QUOTE "ACL2::MV-LET")) (QUOTE NIL))
+    (EQUAL (KRJ-OUTER K (KLN-EXPAND X) V E) (KRJ-SOURCE K X V E)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRJ-SINGLE
+  (IMPLIES
+    (EQUAL (CAR X) (QUOTE "COMMON-LISP::LET"))
+    (EQUAL (KLN-EXPAND X)
+      (KC-APPLY
+        (CONS (CAR (CAR (CAR (CDR X)))) (QUOTE NIL))
+        (CAR (LAST X))
+        (CONS (CAR (CDR (CAR (CAR (CDR X))))) (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)

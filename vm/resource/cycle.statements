@@ -1,0 +1,177 @@
+(in-package "ACL2")
+
+; One input byte supplies one loop iteration. Counts in the range
+; of tagged integers use immediate integers throughout this program.
+(defun KCC-ENTRY NIL (QUOTE ((LENGTH 1 0) (TAIL 1 1 0))))
+(defun KCC-STEP NIL
+  (QUOTE ((ZP 2 0) (BRNIL 2 3) (ADD 2 0 -3) (SUBSEQ 3 1 -4 -5) (TAIL 1 2 3))))
+(defun KCC-END NIL (QUOTE ((ZP 2 0) (BRNIL 2 3) (RET 1))))
+
+; Every copy has an eight-byte header and an 8,388,600-byte payload.
+; The old and new strings are in registers 1 and 3 at collection.
+(defun KCC-WRITE (S)
+  (CONS (KX-OBJECT (BINARY-+ (QUOTE 1) (KH-ID (CAR (CAR S)))) (QUOTE 8388608))
+        (CAR S)))
+
+(defun KCC-ROOTS (H)
+  (CONS (KH-ID (CAR H)) (CONS (KH-ID (CAR (CDR H))) (QUOTE NIL))))
+
+; After collection at identity 3, identities 3 and 2 can be named
+; 1 and 0 again. This exchanges the names everywhere in the state.
+(defun KCC-PERM NIL (QUOTE ((3 . 1) (2 . 0))))
+
+(defun KCC-CHECK (H LIMIT)
+  (IF (< (KX-TOTAL H) LIMIT)
+      (CONS H LIMIT)
+    (IF (EQUAL (KH-ID (CAR H)) (QUOTE 3))
+        (KV-STATE (KCC-PERM) (KX-COLLECT H (KCC-ROOTS H)))
+      (KX-COLLECT H (KCC-ROOTS H)))))
+
+(defun KCC-NEXT (S)
+  (KCC-CHECK (KCC-WRITE S) (CDR S)))
+
+(defun KCC-USE (H)
+  (BINARY-+ (K-FRAME (QUOTE 4)) (KX-TOTAL H)))
+
+(defun KCC-HIGH (S P)
+  (KA-HIGH P (KCC-USE (KCC-WRITE S))))
+
+(defun KCC-WALK (X S P)
+  (IF (CONSP X)
+      (KCC-WALK (CDR X) (KCC-NEXT S) (KCC-HIGH S P))
+    P))
+
+(defun KCC-PRE (B)
+  (KA-HIGH (BINARY-+ (K-FRAME (QUOTE 2)) B) (BINARY-+ (K-FRAME (QUOTE 4)) B)))
+
+(defun KCC-TIME (X)
+  (IF (CONSP X)
+      (BINARY-+ (KY-TIME (KCC-STEP)) (KCC-TIME (CDR X)))
+    (KY-TIME (KCC-END))))
+
+(defun KCC-PROGRAM (X B)
+  (CONS (BINARY-+ (KY-TIME (KCC-ENTRY)) (KCC-TIME X))
+        (KCC-WALK X (KX-GC (KX-START B)) (KCC-PRE B))))
+
+(defthm KCC-COUNT
+  (EQUAL (CAR (KCC-PROGRAM X B))
+         (BINARY-+ (QUOTE 5) (BINARY-* (QUOTE 5) (K-SIZE X))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; H1, H2 and H3 are the heaps just before the first three tests
+; for collection after a copy. B is the input charge.
+(defun KCC-H1 (B)
+  (CONS (KX-OBJECT (QUOTE 1) (QUOTE 8388608)) (CAR (KX-START B))))
+
+(defun KCC-H2 (B)
+  (CONS (KX-OBJECT (QUOTE 2) (QUOTE 8388608)) (KCC-H1 B)))
+
+(defun KCC-H3 (B)
+  (CONS (KX-OBJECT (QUOTE 3) (QUOTE 8388608)) (KCC-H2 B)))
+
+(defun KCC-L (B)
+  (BINARY-+ (BINARY-+ (QUOTE 8388608) B) (BINARY-+ (QUOTE 8388608) B)))
+
+(defun KCC-ONE (B) (CONS (KCC-H1 B) (KCC-L B)))
+(defun KCC-TWO (B) (CONS (KCC-H2 B) (KCC-L B)))
+
+(defun KCC-PAIR NIL (KCC-ONE (QUOTE 8388608)))
+(defun KCC-TRIPLE NIL (KCC-TWO (QUOTE 8388608)))
+
+(defthm KCC-FIRST-COLLECT
+  (IMPLIES (IF (ACL2-NUMBERP B) (< (QUOTE 0) B) (QUOTE NIL))
+           (EQUAL (KX-COLLECT (KCC-H1 B) (KCC-ROOTS (KCC-H1 B)))
+                  (KCC-ONE B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-THIRD-COLLECT
+  (EQUAL (KV-STATE (KCC-PERM)
+                   (KX-COLLECT (KCC-H3 B) (KCC-ROOTS (KCC-H3 B))))
+         (KCC-PAIR))
+  KEYWORD::RULE-CLASSES NIL)
+
+; B is a positive input charge strictly below the initial threshold.
+(defun KCC-SMALL (B)
+  (IF (ACL2-NUMBERP B)
+      (IF (< (QUOTE 0) B) (< B (QUOTE 8388608)) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KCC-FIRST
+  (IMPLIES (KCC-SMALL B)
+           (EQUAL (KCC-NEXT (KX-GC (KX-START B))) (KCC-ONE B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-SECOND
+  (IMPLIES (KCC-SMALL B)
+           (EQUAL (KCC-NEXT (KCC-ONE B)) (KCC-TWO B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-THIRD
+  (IMPLIES (KCC-SMALL B)
+           (EQUAL (KCC-NEXT (KCC-TWO B)) (KCC-PAIR)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-FOURTH
+  (EQUAL (KCC-NEXT (KCC-PAIR)) (KCC-TRIPLE))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-FIFTH
+  (EQUAL (KCC-NEXT (KCC-TRIPLE)) (KCC-PAIR))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The fifth sample reaches four copy charges plus the 48-byte frame.
+; Each subsequent sample starts in one of just two accounting states.
+(defun KCC-PHASE (S)
+  (IF (EQUAL S (KCC-PAIR)) (QUOTE T) (EQUAL S (KCC-TRIPLE))))
+
+(defthm KCC-STABLE
+  (IMPLIES (KCC-PHASE S)
+           (EQUAL (KCC-WALK X S (QUOTE 33554480)) (QUOTE 33554480)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-PEAK
+  (IMPLIES (KCC-SMALL B)
+           (EQUAL (KCC-WALK (CONS A (CONS C (CONS D (CONS E (CONS F X)))))
+                            (KX-GC (KX-START B)) (KCC-PRE B))
+                  (QUOTE 33554480)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-EXACT
+  (IMPLIES
+   (KCC-SMALL B)
+   (EQUAL (KCC-PROGRAM (CONS A (CONS C (CONS D (CONS E (CONS F X))))) B)
+          (CONS
+           (BINARY-+ (QUOTE 5)
+                     (BINARY-* (QUOTE 5) (K-SIZE (CONS A (CONS C (CONS D (CONS E (CONS F X))))))))
+           (QUOTE 33554480))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The collection bit is precisely the test in KCC-CHECK.
+(defun KCC-DUE (S)
+  (IF (< (KX-TOTAL (KCC-WRITE S)) (CDR S)) (QUOTE NIL) (QUOTE T)))
+
+(defun KCC-FLAGS (X S)
+  (IF (CONSP X)
+      (CONS (KCC-DUE S) (KCC-FLAGS (CDR X) (KCC-NEXT S)))
+    (QUOTE NIL)))
+
+(defun KCC-ALTERNATE (X BIT)
+  (IF (CONSP X)
+      (CONS BIT (KCC-ALTERNATE (CDR X) (NOT BIT)))
+    (QUOTE NIL)))
+
+(defthm KCC-SCHEDULE
+  (IMPLIES (KCC-SMALL B)
+           (EQUAL (KCC-FLAGS X (KX-GC (KX-START B)))
+                  (KCC-ALTERNATE X (QUOTE T))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCC-STRING-EXACT
+  (IMPLIES
+   (IF (< (K-STORAGE S) (QUOTE 8388608))
+       (EQUAL (K-CHARS S) (CONS A (CONS C (CONS D (CONS E (CONS F X))))))
+     (QUOTE NIL))
+   (EQUAL (KCC-PROGRAM (K-CHARS S) (K-STORAGE S))
+          (CONS (BINARY-+ (QUOTE 5) (BINARY-* (QUOTE 5) (K-SIZE (K-CHARS S))))
+                (QUOTE 33554480))))
+  KEYWORD::RULE-CLASSES NIL)

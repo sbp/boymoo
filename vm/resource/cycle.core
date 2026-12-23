@@ -1,0 +1,12 @@
+(in-package "ACL2")
+
+(defun KR-CYCLE (N X)
+  (IF (ZP N)
+      X
+    (KR-CYCLE (BINARY-+ N (QUOTE -1))
+              (SUBSEQ X (QUOTE 0) (QUOTE 8388600)))))
+
+(defun KR-PAD (S)
+  (KR-CYCLE (LENGTH S) S))
+
+(table BOYMOO-PROGRAM KEYWORD::ENTRY (QUOTE KR-PAD))

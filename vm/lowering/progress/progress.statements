@@ -1,0 +1,63 @@
+(in-package "ACL2")
+
+; KSP-COVER compares two natural numbers in unary. The entries
+; themselves have no meaning.
+(defun KSP-COVER (N K)
+  (IF (CONSP N)
+      (IF (CONSP K) (KSP-COVER (CDR N) (CDR K)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KSP-DOUBLE (P)
+  (IF (CONSP P)
+      (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KSP-DOUBLE (CDR P))))
+    (QUOTE NIL)))
+
+(defun KSP-TICKS (N B)
+  (IF (CONSP N) (KSP-TICKS (CDR N) (CONS (QUOTE NIL) B)) B))
+
+; The three phases are waiting for another batch, processing a
+; name and ready to exit. The latter two add one and two units.
+(defun KSP-LIMIT (XS C P)
+  (IF (CONSP XS)
+      (CONS (QUOTE NIL) (KSP-DOUBLE P))
+    (IF (CAR (CDR (CDR (CDR C))))
+        (KSP-DOUBLE P)
+      (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KSP-DOUBLE P))))))
+
+(defun KSP-BOUND (B S)
+  (IF (CONSP (CAR S))
+      (KSP-COVER B (KSP-LIMIT (CAR (CAR S)) (CDR (CAR S)) (CAR (CDR S))))
+    (QUOTE T)))
+
+(defthm KSP-STEP
+  (IMPLIES
+    (KSP-COVER B (KSP-LIMIT XS C P))
+    (KSP-BOUND (CONS (QUOTE NIL) B) (KSG-STEP XS C W PS NEEDED ACC DEPTH P)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KSP-ADVANCE
+  (IMPLIES
+    (KSP-BOUND B S)
+    (KSP-BOUND (CONS (QUOTE NIL) B) (KSG-ADVANCE S DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Track the current state and elapsed ticks in the same induction.
+(defun KSP-WALK (N S DEPTH B)
+  (IF (CONSP N)
+      (KSP-WALK (CDR N) (KSG-ADVANCE S DEPTH) DEPTH (CONS (QUOTE NIL) B))
+    (KSP-BOUND B S)))
+
+(defthm KSP-RUN
+  (IMPLIES
+    (KSP-BOUND B S)
+    (KSP-BOUND (KSP-TICKS N B) (KSG-RUN N S DEPTH)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A pending run with P processed names has taken at most
+; twice the length of P plus one steps.
+(defthm KSP-PROGRESS
+  (IMPLIES
+    (IF (EQUAL S (KSG-RUN N (KSG-START J W PS) DEPTH)) (CONSP (CAR S)) (QUOTE NIL))
+    (KSP-COVER (KSP-TICKS N (QUOTE (NIL)))
+               (CONS (QUOTE NIL) (CONS (QUOTE NIL) (KSP-DOUBLE (CAR (CDR S)))))))
+  KEYWORD::RULE-CLASSES NIL)

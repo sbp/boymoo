@@ -1,0 +1,142 @@
+(in-package "ACL2")
+
+(lemma kfr-every
+  (implies (kfr-before a b) (kfr-at a b k))
+  (assume ok (kfr-before a b))
+  (have check (kfr-at a b (kfr-bad a b)) :by (ok kfr-before))
+  (show (kfr-at a b k) :by (:prop check kfr-bad)))
+
+(lemma kfr-intro
+  (implies (kfr-at a b (kfr-bad a b)) (kfr-before a b))
+  (assume ok (kfr-at a b (kfr-bad a b)))
+  (show (kfr-before a b) :by (ok kfr-before)))
+
+(proof kfr-get
+  (assume ok (kfr-before a b) yes (kx-find k a))
+  (have check (kfr-at a b k) :by (kfr-every ok))
+  (show (equal (kx-find k b) (kx-find k a)) :by (check kfr-at yes)))
+
+(lemma kfr-identity
+  (implies (equal (cadr a) (cadr b)) (kfr-before a b))
+  (assume eq (equal (cadr a) (cadr b)))
+  (have check (kfr-at a b (kfr-bad a b))
+        :by (calc (kfr-at a b (kfr-bad a b))
+                  = (:open kfr-at kx-find :then eq "equal-same" :repeat) t))
+  (show (kfr-before a b) :by (kfr-intro check)))
+
+(proof kfr-same
+  (have eq (equal (cadr a) (cadr a)) :by "equal-same")
+  (show (kfr-before a a) :by (kfr-identity eq)))
+
+(lemma kfr-agree
+  (implies (and (kfr-before a b) (kfr-before b c)) (kfr-at a c k))
+  (assume ab (kfr-before a b) bc (kfr-before b c))
+  (cases
+    (case (kx-find k a)
+      (assume old (kx-find k a))
+      (have b (equal (kx-find k b) (kx-find k a)) :by (kfr-get ab old))
+      (have seen (kx-find k b) :by (b old))
+      (have c (equal (kx-find k c) (kx-find k b)) :by (kfr-get bc seen))
+      (show (kfr-at a c k)
+            :by (calc (kfr-at a c k)
+                      = (:open kfr-at :then old) (equal (kx-find k c) (kx-find k a))
+                      = (b c "equal-same") t)))
+    (case (not (kx-find k a))
+      (show (kfr-at a c k) :by (calc (kfr-at a c k) = (:open kfr-at) t)))))
+
+(proof kfr-transitive
+  (assume ab (kfr-before a b) bc (kfr-before b c))
+  (have check (kfr-at a c (kfr-bad a c))
+        :by ((:instance kfr-agree (b b)) ab bc))
+  (show (kfr-before a c) :by (kfr-intro check)))
+
+(proof kfr-read
+  (assume valid (car a))
+  (abbrev ?id (kc-id j a)
+          ?g (equal (kx-find k (mv-nth 1 ?id))
+                    (if (equal k j) (mv-nth 0 ?id) (kx-find k a))))
+  (cases
+    (case (kc-get j (cadr a))
+      (cases
+        (case (equal k j)
+          (assume same (equal k j))
+          (show ?g :by (:open kx-find :then krc-one krc-zero kc-id car-cons cdr-cons same)))
+        (case (not (equal k j))
+          (show ?g :by (:open kx-find :then krc-one krc-zero kc-id car-cons cdr-cons)))))
+    (case (not (kc-get j (cadr a)))
+      (have put (equal (kc-get k (kc-put j (car a) (cadr a)))
+                       (if (equal k j) (car a) (kc-get k (cadr a))))
+            :by (kx-lookup valid))
+      (show ?g :by (:open kx-find :then krc-one krc-zero kc-id car-cons cdr-cons put)))))
+
+(lemma kfr-count
+  (implies (kxs-all a p) (car a))
+  (assume ok (kxs-all a p))
+  (have check (kxs-check a p nil) :by (kxs-every ok))
+  (have size (equal (car a) (len (kx-rows a p))) :by (check kxs-check))
+  (have len (len (kx-rows a p)) :by kq-numeric)
+  (show (car a) :by ((:instance ksd-equal-true (x (car a)) (y (len (kx-rows a p)))) size len)))
+
+(lemma kfr-hit
+  (implies (kx-find j a) (equal (mv-nth 1 (kc-id j a)) a))
+  (assume hit (kx-find j a))
+  (have old (kc-get j (cadr a)) :by (hit kx-find))
+  (show (equal (mv-nth 1 (kc-id j a)) a) :by (krc-one kc-id old car-cons cdr-cons)))
+
+(lemma kfr-id-at
+  (implies (car a) (kfr-at a (mv-nth 1 (kc-id j a)) k))
+  (assume valid (car a))
+  (abbrev ?b (mv-nth 1 (kc-id j a)) ?g (kfr-at a ?b k))
+  (cases
+    (case (kx-find k a)
+      (assume old (kx-find k a))
+      (cases
+        (case (equal k j)
+          (assume eq (equal k j))
+          (have hit (kx-find j a) :by (eq old))
+          (have same (equal ?b a) :by (kfr-hit hit))
+          (show ?g :by (calc ?g = (:open kfr-at :then same "equal-same") t)))
+        (case (not (equal k j))
+          (have eq (equal (kx-find k ?b) (if (equal k j) (mv-nth 0 (kc-id j a)) (kx-find k a)))
+                :by (kfr-read valid))
+          (show ?g :by (calc ?g = (:open kfr-at :then eq old "equal-same") t)))))
+    (case (not (kx-find k a))
+      (show ?g :by (calc ?g = (:open kfr-at) t)))))
+
+(proof kfr-add
+  (assume ok (kxs-all (cdr c) p))
+  (abbrev ?a (cdr c) ?b (mv-nth 1 (kc-id f ?a)))
+  (have valid (car ?a) :by ((:instance kfr-count (p p)) ok))
+  (have at (kfr-at ?a ?b (kfr-bad ?a ?b)) :by (kfr-id-at valid))
+  (have yes (kfr-before ?a ?b) :by (kfr-intro at))
+  (show (kfr-before ?a (cdr (kln-add f c))) :by (kln-add cdr-cons yes)))
+
+(lemma kfr-id
+  (implies (car a) (mv-nth 0 (kc-id j a)))
+  (assume valid (car a))
+  (cases
+    (case (kc-get j (cadr a))
+      (assume hit (kc-get j (cadr a)))
+      (have eq (equal (mv-nth 0 (kc-id j a)) (kc-get j (cadr a))) :by (krc-zero kc-id car-cons hit))
+      (show (mv-nth 0 (kc-id j a)) :by ((:instance ksd-equal-true
+        (x (mv-nth 0 (kc-id j a))) (y (kc-get j (cadr a)))) eq hit)))
+    (case (not (kc-get j (cadr a)))
+      (have eq (equal (mv-nth 0 (kc-id j a)) (car a)) :by (krc-zero kc-id car-cons))
+      (show (mv-nth 0 (kc-id j a)) :by ((:instance ksd-equal-true
+        (x (mv-nth 0 (kc-id j a))) (y (car a))) eq valid)))))
+
+(proof kfr-number
+  (assume ok (kxs-all (cdr c) p) end (kfr-before (cdr (kln-add f c)) u))
+  (abbrev ?a (cdr c) ?id (kc-id f ?a) ?b (mv-nth 1 ?id))
+  (have valid (car ?a) :by ((:instance kfr-count (p p)) ok))
+  (have first (equal (kx-find f ?b) (if (equal f f) (mv-nth 0 ?id) (kx-find f ?a)))
+        :by (kfr-read valid))
+  (have read (equal (kx-find f ?b) (mv-nth 0 ?id)) :by (first "equal-same"))
+  (have used (mv-nth 0 ?id) :by (kfr-id valid))
+  (have seen (kx-find f ?b) :by ((:instance ksd-equal-true
+    (x (kx-find f ?b)) (y (mv-nth 0 ?id))) read used))
+  (have more (kfr-before ?b u) :by (end kln-add cdr-cons))
+  (calc (kln-number f c)
+        = kln-number (mv-nth 0 ?id)
+        = read (kx-find f ?b)
+        = ((:instance kfr-get (a ?b) (b u) (k f)) more seen) (kx-find f u)))

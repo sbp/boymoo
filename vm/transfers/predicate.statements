@@ -1,0 +1,46 @@
+(in-package "ACL2")
+
+; This is the Core body of the compiler's primitive instruction builder.
+(defun KC-PRIMITIVE (OP H XS)
+  (IF (EQUAL OP (QUOTE "atom"))
+      (CONS (CONS (QUOTE "consp") (CONS H (CONS (CAR XS) (QUOTE NIL))))
+            (CONS (CONS (QUOTE "equal") (CONS H (CONS H (CONS (QUOTE -1) (QUOTE NIL)))))
+                  (QUOTE NIL)))
+    (IF (EQUAL OP (QUOTE "not"))
+        (CONS (CONS (QUOTE "equal") (CONS H (CONS (CAR XS) (CONS (QUOTE -1) (QUOTE NIL)))))
+              (QUOTE NIL))
+      (CONS (CONS OP (CONS H XS)) (QUOTE NIL)))))
+
+; The two instructions used in predicate expansions act on tagged
+; operands. The literal -1 reads as NIL, the first pool constant.
+(defun KE-OP (OP XS B P)
+  (IF (EQUAL OP (QUOTE "consp"))
+      (CONSP (KT-READ (CAR XS) B P))
+    (EQUAL (KT-READ (CAR XS) B P) (KT-READ (CAR (CDR XS)) B P))))
+
+(defun KE-RUN (C B P)
+  (IF (CONSP C)
+      (KE-RUN (CDR C)
+              (KS-SET (CDR (CAR (CDR (CAR C))))
+                      (KE-OP (CAR (CAR C)) (CDR (CDR (CAR C))) B P) B)
+              P)
+    B))
+
+(defthm KE-ATOM
+  (EQUAL (KS-VIEW (CONS (QUOTE NIL) H)
+                  (KE-RUN (KC-PRIMITIVE (QUOTE "atom") (CONS (QUOTE NIL) H) XS) B P))
+         (CONS (ATOM (KT-READ (CAR XS) B P)) (KS-VIEW H B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-NOT
+  (EQUAL (KS-VIEW (CONS (QUOTE NIL) H)
+                  (KE-RUN (KC-PRIMITIVE (QUOTE "not") (CONS (QUOTE NIL) H) XS) B P))
+         (CONS (NOT (KT-READ (CAR XS) B P)) (KS-VIEW H B)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KE-EQUAL
+  (EQUAL (KS-VIEW (CONS (QUOTE NIL) H)
+                  (KE-RUN (KC-PRIMITIVE (QUOTE "equal") (CONS (QUOTE NIL) H) XS) B P))
+         (CONS (EQUAL (KT-READ (CAR XS) B P) (KT-READ (CAR (CDR XS)) B P))
+               (KS-VIEW H B)))
+  KEYWORD::RULE-CLASSES NIL)

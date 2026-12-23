@@ -1,0 +1,41 @@
+
+; The entry and each attachment target are atoms in the representation
+; read from a text without a fault. Following the links preserves this
+; property, which suffices for KBT-KNOWN.
+
+(defun KBT-FLAT-LINKS (LINKS)
+  (IF (CONSP LINKS)
+      (IF (CONSP (CDR (CAR LINKS))) (QUOTE NIL) (KBT-FLAT-LINKS (CDR LINKS)))
+    (QUOTE T)))
+
+(defthm KBT-FLAT-WALK
+  (IMPLIES (IF (NOT (CONSP F)) (KBT-FLAT-LINKS LINKS) (QUOTE NIL))
+           (NOT (CONSP (CAR (KZ-WALK P F LINKS)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KBT-PASSAGE follows the events with the arguments of KCF-PASSED
+; and KRE-RESULT in the same induction.
+(defun KBT-PASSAGE (XS K OLD PS DEFS LINKS ENTRY AS)
+  (IF (CONSP XS)
+      (KBT-PASSAGE (CDR XS) K (KRE-UPDATE K (KC-KEYWORD (CAR XS)) (CAR XS) OLD)
+                   (KRE-PACKAGES (CAR XS) PS)
+                   (KC-BODIES (KC-KEYWORD (CAR XS)) (CAR XS) DEFS)
+                   (KRE-LINK (CAR XS) LINKS)
+                   (KRE-START (CAR XS) ENTRY)
+                   (KC-ALIASES (KC-KEYWORD (CAR XS)) (CAR XS) AS))
+    (CONS OLD (CONS PS (CONS DEFS (CONS LINKS ENTRY))))))
+
+(defthm KBT-FLAT-RESULT
+  (IMPLIES
+    (IF (KCF-PASSED XS PS DEFS AS)
+        (IF (KBT-FLAT-LINKS LINKS) (NOT (CONSP ENTRY)) (QUOTE NIL))
+      (QUOTE NIL))
+    (IF (KBT-FLAT-LINKS (CDR (CAR (KRE-RESULT K XS OLD PS LINKS ENTRY))))
+        (NOT (CONSP (CAR (CDR (CDR (KRE-RESULT K XS OLD PS LINKS ENTRY))))))
+      (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-ENTRY-KNOWN
+  (IMPLIES (NOT (KC-FAULT S))
+           (KBT-KNOWN (KC-TARGET (KRC-ENTRY (KUK-DOCUMENT S)) (CDR (KRC-WORLD S))) (KRC-WORLD S)))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,282 @@
+(in-package "ACL2")
+
+(termination ksi-break :measure (acl2-count cs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ksi-break-cons
+  (equal (ksi-break (cons c rest)) (ksi-step c (ksi-break rest)))
+  :by (ksi-break "consp-cons" car-cons cdr-cons))
+
+(lemma ksi-break-line
+  (equal (ksi-break (cons (code-char 10) a))
+         (cons nil (ksi-break a)))
+  :by (:open ksi-step ksi-regular not :then ksi-break-cons :repeat))
+
+(proof ksi-line
+  (induct (len cs)
+    (case (not (consp cs))
+      (assume tx (ksi-text cs))
+      (have z (equal cs nil) :by (tx ksi-text))
+      (abbrev ?a (cons (code-char 10) a))
+      (calc (ksi-break (binary-append cs ?a))
+            = ksi-append-end (ksi-break ?a)
+            = ksi-break-line (cons nil (ksi-break a))
+            = z (cons cs (ksi-break a))))
+    (case (consp cs)
+      (assume ih (implies (ksi-text (cdr cs))
+                          (equal (ksi-break (binary-append (cdr cs) (cons (code-char 10) a)))
+                                 (cons (cdr cs) (ksi-break a))))
+              tx (ksi-text cs) ne (consp cs))
+      (have reg (ksi-regular (car cs)) :by (tx ksi-text))
+      (have tl (ksi-text (cdr cs)) :by (tx ksi-text))
+      (abbrev ?a (cons (code-char 10) a))
+      (calc (ksi-break (binary-append cs ?a))
+            = (kse-append-nonempty ne)
+              (ksi-break (cons (car cs) (binary-append (cdr cs) ?a)))
+            = ksi-break-cons (ksi-step (car cs) (ksi-break (binary-append (cdr cs) ?a)))
+            = (ih tl) (ksi-step (car cs) (cons (cdr cs) (ksi-break a)))
+            = (ksi-step reg car-cons cdr-cons car-cdr-elim ne)
+              (cons cs (ksi-break a))))))
+
+(lemma ksi-string-raw
+  (implies (stringp x)
+           (equal (kc-fields x a) (binary-append (coerce x 'list) a)))
+  (assume s (stringp x))
+  (have nc (not (consp x)) :by (:prop s "consp-not-stringp"))
+  (show (equal (kc-fields x a) (binary-append (coerce x 'list) a))
+        :by (kse-leaf-write nc kse-leaf-chars s)))
+
+(lemma ksi-string-line
+  (implies (stringp x)
+           (equal (kc-fields x nil) (coerce x 'list)))
+  (assume s (stringp x))
+  (have ch (character-listp (coerce x 'list)) :by character-listp-coerce)
+  (show (equal (kc-fields x nil) (coerce x 'list))
+        :by (ksi-string-raw s kse-list-right ch)))
+
+(proof ksi-row-text
+  (assume row (ksi-row x fmt))
+  (cases
+    (case fmt
+      (have ne (consp x) :by (row ksi-row))
+      (have h x :by ((:instance ksi-present (xs x)) ne))
+      (have ok (ksi-typed x fmt) :by (row ksi-row))
+      (show (ksi-text (kc-fields x nil)) :by ((:instance ksi-field-text (fmt fmt)) ok h)))
+    (case (not fmt)
+      (have s (stringp x) :by (row ksi-row))
+      (have tx (ksi-text (coerce x 'list)) :by (row ksi-row))
+      (show (ksi-text (kc-fields x nil)) :by (ksi-string-line s tx)))))
+
+(proof ksi-row-prefix
+  (assume row (ksi-row x fmt))
+  (cases
+    (case fmt
+      (have ne (consp x) :by (row ksi-row))
+      (have h x :by ((:instance ksi-present (xs x)) ne))
+      (have ok (ksi-typed x fmt) :by (row ksi-row))
+      (show (equal (kc-fields x a) (binary-append (kc-fields x nil) a))
+            :by ((:instance ksi-print (fmt fmt)) ok h)))
+    (case (not fmt)
+      (have s (stringp x) :by (row ksi-row))
+      (calc (kc-fields x a)
+            = (ksi-string-raw s) (binary-append (coerce x 'list) a)
+            = (ksi-string-line s) (binary-append (kc-fields x nil) a)))))
+
+(proof ksi-row-read
+  (assume row (ksi-row x fmt))
+  (cases
+    (case fmt
+      (have ne (consp x) :by (row ksi-row))
+      (have ok (ksi-typed x fmt) :by (row ksi-row))
+      (calc (ksi-unpack (kc-fields x nil) fmt)
+            = (ksi-unpack ksi-key-text) (ksi-parse (ksi-key-text x) fmt)
+            = (ksi-key ok ne) x))
+    (case (not fmt)
+      (have s (stringp x) :by (row ksi-row))
+      (calc (ksi-unpack (kc-fields x nil) fmt)
+            = (ksi-unpack ksi-string-line s) (coerce (coerce x 'list) 'string)
+            = (coerce-inverse-2 s) x))))
+
+(termination ksi-section :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination ksi-order :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma ksi-join-chars
+  (implies (and (character-listp xs) (character-listp a))
+           (character-listp (binary-append xs a)))
+  (induct (len xs)
+    (case (not (consp xs))
+      (assume ch (character-listp xs) ca (character-listp a))
+      (show (character-listp (binary-append xs a)) :by (ksi-append-end ca)))
+    (case (consp xs)
+      (assume ih (implies (and (character-listp (cdr xs)) (character-listp a))
+                          (character-listp (binary-append (cdr xs) a)))
+              ch (character-listp xs) ca (character-listp a) ne (consp xs))
+      (have at (equal (atom xs) nil) :by (:open atom not))
+      (have h (characterp (car xs)) :by (at ch character-listp))
+      (have d (character-listp (cdr xs)) :by (at ch character-listp))
+      (have tl (character-listp (binary-append (cdr xs) a)) :by (ih d ca))
+      (have ok (character-listp (cons (car xs) (binary-append (cdr xs) a)))
+            :by (kse-character-cons h tl))
+      (show (character-listp (binary-append xs a)) :by (kse-append-nonempty ne ok)))))
+
+(lemma ksi-prepend
+  (implies (and (ksi-row x fmt) (character-listp acc))
+           (character-listp (kc-fields x (cons (code-char 10) acc))))
+  (assume row (ksi-row x fmt) ca (character-listp acc))
+  (have tx (ksi-text (kc-fields x nil)) :by ((:instance ksi-row-text (fmt fmt)) row))
+  (have ch (character-listp (kc-fields x nil)) :by (ksi-text-chars tx))
+  (have lf (characterp (code-char 10)) :by code-char-type)
+  (abbrev ?a (cons (code-char 10) acc))
+  (have tl (character-listp ?a) :by (kse-character-cons lf ca))
+  (have cat (character-listp (binary-append (kc-fields x nil) ?a)) :by (ksi-join-chars ch tl))
+  (have eq (equal (kc-fields x ?a) (binary-append (kc-fields x nil) ?a))
+        :by ((:instance ksi-row-prefix (fmt fmt)) row))
+  (have ce (equal (character-listp (kc-fields x ?a)) (character-listp (binary-append (kc-fields x nil) ?a))) :by eq)
+  (show (character-listp (kc-fields x ?a)) :by ((:instance ksd-equal-true
+    (x (character-listp (kc-fields x ?a))) (y (character-listp (binary-append (kc-fields x nil) ?a)))) ce cat)))
+
+(lemma ksi-row-step
+  (implies (consp xs)
+           (equal (kc-rows xs acc)
+                  (kc-rows (cdr xs) (kc-fields (car xs) (cons (code-char 10) acc)))))
+  (assume ne (consp xs))
+  (calc (kc-rows xs acc)
+        = (car-cdr-elim ne) (kc-rows (cons (car xs) (cdr xs)) acc)
+        = kse-rows-cons (kc-rows (cdr xs) (kc-fields (car xs) (cons (code-char 10) acc)))))
+
+(lemma ksi-row-empty
+  (implies (not (consp xs)) (equal (kc-rows xs acc) acc))
+  (assume nc (not (consp xs)))
+  (show (equal (kc-rows xs acc) acc) :by (:open endp atom not :then kc-rows :repeat)))
+
+(proof ksi-chars
+  (induct (kse-scan xs acc)
+    (case (not (consp xs))
+      (assume ok (ksi-section xs fmt) ch (character-listp acc))
+      (show (character-listp (kc-rows xs acc)) :by (ksi-row-empty ch)))
+    (case (consp xs)
+      (assume ih
+        (implies
+         (and (ksi-section (cdr xs) fmt) (character-listp (kc-fields (car xs) (cons (code-char 10) acc))))
+         (character-listp (kc-rows (cdr xs) (kc-fields (car xs) (cons (code-char 10) acc)))))
+        ok (ksi-section xs fmt) ch (character-listp acc) ne (consp xs))
+      (have h (ksi-row (car xs) fmt) :by (ok ksi-section))
+      (have d (ksi-section (cdr xs) fmt) :by (ok ksi-section))
+      (abbrev ?a (kc-fields (car xs) (cons (code-char 10) acc)))
+      (have ca (character-listp ?a) :by ((:instance ksi-prepend (fmt fmt)) h ch))
+      (have full (character-listp (kc-rows (cdr xs) ?a)) :by (ih d ca))
+      (have eq (equal (kc-rows xs acc) (kc-rows (cdr xs) ?a)) :by (ksi-row-step ne))
+      (show (character-listp (kc-rows xs acc)) :by (eq full)))))
+
+(lemma ksi-row-break
+  (implies (ksi-row x fmt)
+           (equal (ksi-break (kc-fields x (cons (code-char 10) acc)))
+                  (cons (kc-fields x nil) (ksi-break acc))))
+  (assume row (ksi-row x fmt))
+  (have tx (ksi-text (kc-fields x nil)) :by ((:instance ksi-row-text (fmt fmt)) row))
+  (calc (ksi-break (kc-fields x (cons (code-char 10) acc)))
+        = ((:instance ksi-row-prefix (fmt fmt)) row)
+          (ksi-break (binary-append (kc-fields x nil) (cons (code-char 10) acc)))
+        = (ksi-line tx) (cons (kc-fields x nil) (ksi-break acc))))
+
+(proof ksi-lines
+  (induct (kse-scan xs acc)
+    (case (not (consp xs))
+      (assume ok (ksi-section xs fmt))
+      (show (equal (ksi-break (kc-rows xs acc)) (ksi-order xs (ksi-break acc)))
+            :by (ksi-row-empty ksi-order)))
+    (case (consp xs)
+      (assume ih
+        (implies
+         (ksi-section (cdr xs) fmt)
+         (equal
+          (ksi-break (kc-rows (cdr xs) (kc-fields (car xs) (cons (code-char 10) acc))))
+          (ksi-order (cdr xs) (ksi-break (kc-fields (car xs) (cons (code-char 10) acc))))))
+        ok (ksi-section xs fmt) ne (consp xs))
+      (have h (ksi-row (car xs) fmt) :by (ok ksi-section))
+      (have d (ksi-section (cdr xs) fmt) :by (ok ksi-section))
+      (abbrev ?a (kc-fields (car xs) (cons (code-char 10) acc)))
+      (calc (ksi-break (kc-rows xs acc))
+            = (ksi-row-step ne) (ksi-break (kc-rows (cdr xs) ?a))
+            = (ih d) (ksi-order (cdr xs) (ksi-break ?a))
+            = ((:instance ksi-row-break (fmt fmt)) h)
+              (ksi-order (cdr xs) (cons (kc-fields (car xs) nil) (ksi-break acc)))
+            = ksi-order (ksi-order xs (ksi-break acc))))))
+
+(termination ksi-take :measure (acl2-count n)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+
+(lemma ksi-take-one
+  (implies (and (integerp i) (not (< i 0)))
+           (equal (ksi-take lines (+ 1 i) fmt)
+                  (ksi-next (ksi-take lines i fmt) fmt)))
+  (assume hi (integerp i) hn (not (< i 0)))
+  (have pos (< 0 (+ 1 i)) :by (kse-succ-pos hi hn))
+  (have si (integerp (+ 1 i)) :by (kse-succ-int hi))
+  (have nz (equal (zp (+ 1 i)) nil) :by (:open zp not :then si pos))
+  (show (equal (ksi-take lines (+ 1 i) fmt) (ksi-next (ksi-take lines i fmt) fmt))
+        :by (ksi-take nz kse-prev hi)))
+
+(lemma ksi-next-row
+  (implies (ksi-row x fmt)
+           (equal (ksi-next (cons t1 (cons (kc-fields x nil) a)) fmt)
+                  (cons (cons x t1) a)))
+  (assume row (ksi-row x fmt))
+  (show (equal (ksi-next (cons t1 (cons (kc-fields x nil) a)) fmt)
+               (cons (cons x t1) a))
+        :by (:open ksi-next :then car-cons cdr-cons ksi-row-read row)))
+
+(proof ksi-cut
+  (induct (ksi-order xs a)
+    (case (not (consp xs))
+      (assume ok (ksi-section xs fmt))
+      (have z (equal xs nil) :by (ok ksi-section))
+      (show (equal (ksi-take (ksi-order xs a) (len xs) fmt) (cons xs a))
+            :by (:open ksi-order len zp not :then ksi-take z :repeat)))
+    (case (consp xs)
+      (assume ih
+        (implies
+         (ksi-section (cdr xs) fmt)
+         (equal
+          (ksi-take (ksi-order (cdr xs) (cons (kc-fields (car xs) nil) a)) (len (cdr xs)) fmt)
+          (cons (cdr xs) (cons (kc-fields (car xs) nil) a))))
+        ok (ksi-section xs fmt) ne (consp xs))
+      (have h (ksi-row (car xs) fmt) :by (ok ksi-section))
+      (have d (ksi-section (cdr xs) fmt) :by (ok ksi-section))
+      (abbrev ?a (cons (kc-fields (car xs) nil) a)
+              ?lines (ksi-order (cdr xs) ?a) ?i (len (cdr xs)))
+      (have facts (and (integerp ?i) (not (< ?i 0))) :by kse-length)
+      (calc (ksi-take (ksi-order xs a) (len xs) fmt)
+            = (ksi-order len ne) (ksi-take ?lines (+ 1 ?i) fmt)
+            = (ksi-take-one facts) (ksi-next (ksi-take ?lines ?i fmt) fmt)
+            = (ih d) (ksi-next (cons (cdr xs) ?a) fmt)
+            = (ksi-next-row h) (cons (cons (car xs) (cdr xs)) a)
+            = (car-cdr-elim ne) (cons xs a)))))
+
+(lemma ksi-len-cons
+  (equal (len (cons h tl)) (+ 1 (len tl)))
+  :by (len "consp-cons" cdr-cons))
+
+(proof ksi-size
+  (induct (ksi-order xs a)
+    (case (not (consp xs))
+      (have i (integerp (len a)) :by ((:instance kse-length (l a))))
+      (calc (len (ksi-order xs a))
+            = ksi-order (len a)
+            = (krv-add-zero i) (+ (len a) 0)
+            = commutativity-of-+ (+ 0 (len a))
+            = len (+ (len xs) (len a))))
+    (case (consp xs)
+      (assume ih (equal (len (ksi-order (cdr xs) (cons (kc-fields (car xs) nil) a)))
+                        (+ (len (cdr xs)) (len (cons (kc-fields (car xs) nil) a))))
+              ne (consp xs))
+      (abbrev ?a (cons (kc-fields (car xs) nil) a) ?i (len (cdr xs)))
+      (calc (len (ksi-order xs a))
+            = ksi-order (len (ksi-order (cdr xs) ?a))
+            = ih (+ ?i (len ?a))
+            = ksi-len-cons (+ ?i (+ 1 (len a)))
+            = associativity-of-+ (+ (+ ?i 1) (len a))
+            = commutativity-of-+ (+ (+ 1 ?i) (len a))
+            = (len ne) (+ (len xs) (len a))))))

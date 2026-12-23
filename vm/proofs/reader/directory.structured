@@ -1,0 +1,65 @@
+(in-package "ACL2")
+
+(termination kc-defs :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(termination kre-find :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+
+(lemma kre-binding-present
+  (kre-binding f)
+  (have cons-cell (consp (cons (kc-elements (caddr f)) (car (last f)))) :by "consp-cons")
+  (have cell (consp (kre-binding f)) :by (kre-binding cons-cell))
+  (cases
+    (case (kre-binding f)
+      (assume ok (kre-binding f))
+      (show (kre-binding f) :by ok))
+    (case (not (kre-binding f))
+      (assume absent (not (kre-binding f)))
+      (have z (equal (kre-binding f) nil) :by (:prop absent (:instance "non-nil-true" (x (kre-binding f)))))
+      (have bad (consp nil) :by (cell z))
+      (have no (not (consp nil)) :by (calc (not (consp nil)) = (:eval) t))
+      (show (kre-binding f) :by (:prop bad no)))))
+
+(lemma kre-install
+  (equal (kc-get k (kc-put j (kre-binding f) defs))
+         (if (equal k j) (kre-binding f) (kc-get k defs)))
+  :by (kx-lookup kre-binding-present))
+
+(lemma kre-head
+  (implies (not (endp xs))
+           (equal (kc-defs xs defs)
+                  (kc-defs (cdr xs) (kc-put (cadar xs) (kre-binding (car xs)) defs))))
+  (assume step (not (endp xs)))
+  (show (equal (kc-defs xs defs)
+               (kc-defs (cdr xs) (kc-put (cadar xs) (kre-binding (car xs)) defs)))
+        :by (:open kc-defs :then step kre-binding)))
+
+(proof kre-defs
+  (induct (kc-defs xs defs) :measure (acl2-count xs) :by ("built-in-clause-7")
+    (case (endp xs)
+      (abbrev ?g (equal (kc-get k (kc-defs xs defs))
+                    (if (kre-find k xs) (kre-find k xs) (kc-get k defs))))
+      (show ?g :by (kc-defs kre-find)))
+    (case (not (endp xs))
+      (assume ih
+        (equal (kc-get k (kc-defs (cdr xs) (kc-put (cadar xs)
+                (cons (kc-elements (caddr (car xs))) (car (last (car xs)))) defs)))
+               (if (kre-find k (cdr xs)) (kre-find k (cdr xs))
+                 (kc-get k (kc-put (cadar xs)
+                   (cons (kc-elements (caddr (car xs))) (car (last (car xs)))) defs)))))
+      (abbrev ?g (equal (kc-get k (kc-defs xs defs))
+                         (if (kre-find k xs) (kre-find k xs) (kc-get k defs)))
+              ?tail (kre-find k (cdr xs))
+              ?f (car xs))
+      (have use (equal (kc-get k (kc-defs (cdr xs) (kc-put (cadr ?f) (kre-binding ?f) defs)))
+                       (if ?tail ?tail (kc-get k (kc-put (cadr ?f) (kre-binding ?f) defs))))
+        :by (kre-binding ih))
+      (cases
+        (case ?tail (show ?g :by (kre-head use kre-find)))
+        (case (not ?tail)
+          (cases
+            (case (equal k (cadr ?f))
+              (show ?g :by (kre-head use kre-install kre-find kre-binding-present)))
+            (case (not (equal k (cadr ?f)))
+              (show ?g :by (kre-head use kre-install kre-find)))))))))

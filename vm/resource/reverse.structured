@@ -1,0 +1,156 @@
+(in-package "ACL2")
+
+(termination k-size
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination k-block
+  :measure (acl2-count code)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination k-walk
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof k-step-block :by (:eval))
+
+(lemma k-zero-right
+  (equal (+ x 0) (fix x))
+  (calc (+ x 0) = commutativity-of-+ (+ 0 x) = unicity-of-0 (fix x)))
+
+(lemma k-fixed
+  (equal (fix (fix x)) (fix x))
+  (cases
+    (case (acl2-numberp x) (show (equal (fix (fix x)) (fix x)) :by fix))
+    (case (not (acl2-numberp x)) (show (equal (fix (fix x)) (fix x)) :by fix))))
+
+(proof k-exit-block
+  :by (:open k-exit-code k-block k-bytes k-join
+             :then car-cons cdr-cons unicity-of-0 k-zero-right k-fixed :repeat))
+
+(proof k-entry-block
+  :by (:open k-entry-code k-block k-bytes k-join k-frame
+             :then car-cons cdr-cons :repeat))
+
+(proof k-walk-exact
+  (induct (k-walk x a b)
+    (case (not (consp x))
+      (calc (k-walk x a b)
+            = k-walk (k-block (k-exit-code) 0 b)
+            = k-exit-block (cons 4 (fix b))
+            = (k-size unicity-of-0 k-fixed)
+            (cons (+ (* 6 (k-size x)) 4) (+ (* 16 (k-size x)) (fix b)))))
+    (case (consp x)
+      (assume ih
+        (equal (k-walk (cdr x) (cons (car x) a) b)
+               (cons (+ (* 6 (k-size (cdr x))) 4) (+ (* 16 (k-size (cdr x))) (fix b)))))
+      (abbrev ?n (k-size (cdr x)))
+      (calc (k-walk x a b)
+            = k-walk
+            (k-join (k-block (k-step-code) 0 0)
+                    (k-walk (cdr x) (cons (car x) a) b))
+            = (k-step-block ih)
+            (k-join (cons 6 16) (cons (+ (* 6 ?n) 4) (+ (* 16 ?n) (fix b))))
+            = (k-join car-cons cdr-cons)
+            (cons (+ 6 (+ (* 6 ?n) 4)) (+ 16 (+ (* 16 ?n) (fix b))))
+            = associativity-of-+
+            (cons (+ (+ 6 (* 6 ?n)) 4) (+ (+ 16 (* 16 ?n)) (fix b)))
+            = distributivity
+            (cons (+ (* 6 (+ 1 ?n)) 4) (+ (* 16 (+ 1 ?n)) (fix b)))
+            = k-size
+            (cons (+ (* 6 (k-size x)) 4) (+ (* 16 (k-size x)) (fix b)))))))
+
+(lemma k-interchange
+  (equal (+ (+ a b) (+ c d)) (+ (+ a c) (+ b d)))
+  (calc (+ (+ a b) (+ c d))
+        = associativity-of-+ (+ a (+ b (+ c d)))
+        = associativity-of-+ (+ a (+ (+ b c) d))
+        = commutativity-of-+ (+ a (+ (+ c b) d))
+        = associativity-of-+ (+ a (+ c (+ b d)))
+        = associativity-of-+ (+ (+ a c) (+ b d))))
+
+(lemma k-instructions
+  (equal (+ 0 (+ 3 (+ x 4))) (+ 7 x))
+  (calc (+ 0 (+ 3 (+ x 4)))
+        = unicity-of-0 (fix (+ 3 (+ x 4)))
+        = (fix closure) (+ 3 (+ x 4))
+        = commutativity-of-+ (+ 3 (+ 4 x))
+        = associativity-of-+ (+ (+ 3 4) x)
+        = (:eval) (+ 7 x)))
+
+(lemma k-heap
+  (equal (+ (+ 40 b) (+ (+ (* 16 n) 48) (+ (* 16 n) b)))
+         (+ (+ 88 (+ b b)) (* 32 n)))
+  (abbrev ?x (* 16 n))
+  (calc (+ (+ 40 b) (+ (+ ?x 48) (+ ?x b)))
+        = k-interchange (+ (+ 40 b) (+ (+ ?x ?x) (+ 48 b)))
+        = commutativity-of-+ (+ (+ 40 b) (+ (+ 48 b) (+ ?x ?x)))
+        = associativity-of-+ (+ (+ (+ 40 b) (+ 48 b)) (+ ?x ?x))
+        = k-interchange (+ (+ (+ 40 48) (+ b b)) (+ ?x ?x))
+        = (:eval) (+ (+ 88 (+ b b)) (+ ?x ?x))
+        = (commutativity-of-*) (+ (+ 88 (+ b b)) (+ (* n 16) (* n 16)))
+        = distributivity (+ (+ 88 (+ b b)) (* n (+ 16 16)))
+        = (:eval) (+ (+ 88 (+ b b)) (* n 32))
+        = commutativity-of-* (+ (+ 88 (+ b b)) (* 32 n))))
+
+(proof k-reverse-exact
+  (assume num (acl2-numberp b))
+  (abbrev ?n (k-size x))
+  (calc (k-reverse-cost x b)
+        = k-reverse-cost
+        (k-join (cons 0 (+ (k-frame 3) b))
+                (k-join (k-block (k-entry-code) ?n b)
+                        (k-walk x nil b)))
+        = (k-frame k-entry-block k-walk-exact)
+        (k-join (cons 0 (+ 40 b))
+                (k-join (cons 3 (+ (* 16 ?n) 48))
+                        (cons (+ (* 6 ?n) 4) (+ (* 16 ?n) (fix b)))))
+        = (k-join car-cons cdr-cons fix)
+        (cons (+ 0 (+ 3 (+ (* 6 ?n) 4)))
+              (+ (+ 40 b) (+ (+ (* 16 ?n) 48) (+ (* 16 ?n) b))))
+        = (k-instructions k-heap)
+        (cons (+ 7 (* 6 ?n)) (+ (+ 88 (+ b b)) (* 32 ?n)))))
+
+(termination k-finish
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination k-payload
+  :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma k-size-fixed
+  (equal (fix (k-size x)) (k-size x))
+  (cases
+    (case (consp x)
+      (show (equal (fix (k-size x)) (k-size x)) :by (k-size fix closure)))
+    (case (not (consp x))
+      (show (equal (fix (k-size x)) (k-size x)) :by (k-size fix)))))
+
+(proof k-output-length
+  (induct (k-finish x a)
+    (case (not (consp x))
+      (calc (k-size (k-finish x a))
+            = k-finish (k-size a)
+            = k-size-fixed (fix (k-size a))
+            = unicity-of-0 (+ 0 (k-size a))
+            = k-size (+ (k-size x) (k-size a))))
+    (case (consp x)
+      (assume ih
+        (equal (k-size (k-finish (cdr x) (cons (car x) a)))
+               (+ (k-size (cdr x)) (k-size (cons (car x) a)))))
+      (abbrev ?n (k-size (cdr x)))
+      (calc (k-size (k-finish x a))
+            = k-finish (k-size (k-finish (cdr x) (cons (car x) a)))
+            = ih (+ ?n (k-size (cons (car x) a)))
+            = (k-size "consp-cons" cdr-cons) (+ ?n (+ 1 (k-size a)))
+            = associativity-of-+ (+ (+ ?n 1) (k-size a))
+            = commutativity-of-+ (+ (+ 1 ?n) (k-size a))
+            = k-size (+ (k-size x) (k-size a))))))
+
+(proof k-program-exact
+  (abbrev ?n (k-size (k-chars s)) ?b (k-storage s))
+  (have sum (acl2-numberp (+ 8 (k-payload (k-chars s) 0)))
+    :by (:instance closure (x 8) (y (k-payload (k-chars s) 0))))
+  (hence num (acl2-numberp ?b) :by k-storage)
+  (calc (k-program s)
+        = k-program (k-reverse-cost (k-chars s) ?b)
+        = (k-reverse-exact num)
+        (cons (+ 7 (* 6 ?n)) (+ (+ 88 (+ ?b ?b)) (* 32 ?n)))))

@@ -1,0 +1,158 @@
+(in-package "ACL2")
+
+(lemma kv-miss
+  (implies (and (kc-sub x y) (not (kh-in k y))) (not (kh-in k x)))
+  (assume sub (kc-sub x y) absent (not (kh-in k y)))
+  (cases
+    (case (kh-in k x)
+      (assume hit (kh-in k x))
+      (have bad (kh-in k y) :by (kc-element sub hit))
+      (show (not (kh-in k x)) :by (:prop bad absent)))
+    (case (not (kh-in k x))
+      (assume miss (not (kh-in k x)))
+      (show (not (kh-in k x)) :by miss))))
+
+(lemma kv-include
+  (implies (and (kh-ordered h) (kc-sub x (kh-mark h y)))
+           (kc-sub (kh-mark h x) (kh-mark h y)))
+  (assume order (kh-ordered h) sub (kc-sub x (kh-mark h y)))
+  (have closed (kc-closed h (kh-mark h y)) :by (kc-closure order))
+  (show (kc-sub (kh-mark h x) (kh-mark h y)) :by (kc-least sub closed)))
+
+(lemma kv-equal-charge
+  (implies (and (kc-sub x y) (kc-sub y x))
+           (equal (kh-charge h x) (kh-charge h y)))
+  (induct (kh-join h n)
+    (case (not (consp h))
+      (show (equal (kh-charge h x) (kh-charge h y)) :by kh-charge))
+    (case (consp h)
+      (assume a (kc-sub x y) b (kc-sub y x)
+              ih (implies (and (kc-sub x y) (kc-sub y x))
+                          (equal (kh-charge (cdr h) x) (kh-charge (cdr h) y))))
+      (have rest (equal (kh-charge (cdr h) x) (kh-charge (cdr h) y)) :by (ih a b))
+      (abbrev ?i (kh-id (car h)))
+      (cases
+        (case (kh-in ?i x)
+          (assume hit (kh-in ?i x))
+          (have marked (kh-in ?i y) :by (kc-element a hit))
+          (calc (kh-charge h x)
+                = kh-charge (kh-pay (car h) (kh-in ?i x) (kh-charge (cdr h) x))
+                = (kh-pay hit) (+ (car (cdr (car h))) (kh-charge (cdr h) x))
+                = rest (+ (car (cdr (car h))) (kh-charge (cdr h) y))
+                = (kh-pay marked) (kh-pay (car h) (kh-in ?i y) (kh-charge (cdr h) y))
+                = kh-charge (kh-charge h y)))
+        (case (not (kh-in ?i x))
+          (assume no (not (kh-in ?i x)))
+          (have absent (not (kh-in ?i y)) :by (kv-miss b no))
+          (calc (kh-charge h x)
+                = kh-charge (kh-pay (car h) (kh-in ?i x) (kh-charge (cdr h) x))
+                = (kh-pay no) (kh-charge (cdr h) x)
+                = rest (kh-charge (cdr h) y)
+                = (kh-pay absent) (kh-pay (car h) (kh-in ?i y) (kh-charge (cdr h) y))
+                = kh-charge (kh-charge h y)))))))
+
+(lemma kv-equal-retained
+  (implies (and (kc-sub x y) (kc-sub y x))
+           (equal (kx-retain h x) (kx-retain h y)))
+  (induct (kh-join h n)
+    (case (not (consp h))
+      (show (equal (kx-retain h x) (kx-retain h y)) :by kx-retain))
+    (case (consp h)
+      (assume a (kc-sub x y) b (kc-sub y x)
+              ih (implies (and (kc-sub x y) (kc-sub y x))
+                          (equal (kx-retain (cdr h) x) (kx-retain (cdr h) y))))
+      (have rest (equal (kx-retain (cdr h) x) (kx-retain (cdr h) y)) :by (ih a b))
+      (abbrev ?i (kh-id (car h)))
+      (cases
+        (case (kh-in ?i x)
+          (assume hit (kh-in ?i x))
+          (have marked (kh-in ?i y) :by (kc-element a hit))
+          (show (equal (kx-retain h x) (kx-retain h y)) :by (kx-retain marked rest)))
+        (case (not (kh-in ?i x))
+          (assume no (not (kh-in ?i x)))
+          (have absent (not (kh-in ?i y)) :by (kv-miss b no))
+          (show (equal (kx-retain h x) (kx-retain h y)) :by (kx-retain absent rest)))))))
+
+(proof kv-root-independent
+  (assume mutual (kv-cover h x y))
+  (abbrev ?x (kh-mark h x) ?y (kh-mark h y))
+  (have order (kh-ordered h) :by (mutual kv-cover))
+  (have xs (kc-sub x ?y) :by (mutual kv-cover))
+  (have ys (kc-sub y ?x) :by (mutual kv-cover))
+  (have a (kc-sub ?x ?y) :by (kv-include xs order))
+  (have b (kc-sub ?y ?x) :by (kv-include ys order))
+  (have charge (equal (kh-charge h ?x) (kh-charge h ?y)) :by (kv-equal-charge a b))
+  (have objects (equal (kx-retain h ?x) (kx-retain h ?y)) :by (kv-equal-retained a b))
+  (show (equal (kx-collect h x) (kx-collect h y))
+        :by (kx-collect kh-scan-exact order objects charge)))
+
+(lemma kv-input
+  (implies (kv-match x y s) (equal (kv-before x s) (kv-before y s)))
+  (assume match (kv-match x y s))
+  (have alloc (equal (car (cdr x)) (car (cdr y))) :by (kv-match match))
+  (show (equal (kv-before x s) (kv-before y s)) :by (kv-before alloc)))
+
+(proof kv-root-step
+  (assume match (kv-match x y s))
+  (have same (equal (kv-before x s) (kv-before y s)) :by (match kv-input))
+  (have due (equal (kv-due x s) (kv-due y s)) :by (same kv-due))
+  (abbrev ?u (cdr (cdr x)) ?v (cdr (cdr y)) ?h (kv-before x s))
+  (cases
+    (case (kv-due x s)
+      (assume now (kv-due x s))
+      (have yes (kv-due y s) :by (now due))
+      (have both (kv-cover ?h ?u ?v) :by (kv-match match now))
+      (calc (kv-next x s)
+            = kv-next (kx-collect ?h ?u)
+            = (kv-root-independent both) (kx-collect ?h ?v)
+            = (same yes kv-next) (kv-next y s)))
+    (case (not (kv-due x s))
+      (assume later (not (kv-due x s)))
+      (have no (not (kv-due y s)) :by (later due))
+      (show (equal (kv-next x s) (kv-next y s)) :by (kv-next same no)))))
+
+(proof kv-root-report
+  (assume match (kv-match x y s))
+  (have same (equal (kv-before x s) (kv-before y s)) :by (match kv-input))
+  (have stack (equal (car x) (car y)) :by (kv-match match))
+  (have next (equal (kv-next x s) (kv-next y s)) :by (match kv-root-step))
+  (show (equal (kv-sample x s) (kv-sample y s)) :by (kv-sample kv-due same stack next)))
+
+(termination kv-adapt :measure (acl2-count rows)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kv-adapt-step
+  (equal (kv-next (kv-choose x y s) s) (kv-next x s))
+  (cases
+    (case (kv-match x y s)
+      (assume same (kv-match x y s))
+      (have e (equal (kv-next x s) (kv-next y s)) :by (kv-root-step same))
+      (show (equal (kv-next (kv-choose x y s) s) (kv-next x s)) :by (kv-choose e)))
+    (case (not (kv-match x y s))
+      (show (equal (kv-next (kv-choose x y s) s) (kv-next x s)) :by kv-choose))))
+
+(lemma kv-adapt-sample
+  (equal (kv-sample (kv-choose x y s) s) (kv-sample x s))
+  (cases
+    (case (kv-match x y s)
+      (assume same (kv-match x y s))
+      (have e (equal (kv-sample x s) (kv-sample y s)) :by (kv-root-report same))
+      (show (equal (kv-sample (kv-choose x y s) s) (kv-sample x s)) :by (kv-choose e)))
+    (case (not (kv-match x y s))
+      (show (equal (kv-sample (kv-choose x y s) s) (kv-sample x s)) :by kv-choose))))
+
+(proof kv-root-history
+  (induct (kv-adapt rows options s)
+    (case (not (consp rows))
+      (show (equal (kv-account (kv-adapt rows options s) s) (kv-account rows s))
+            :by (kv-adapt kv-account)))
+    (case (consp rows)
+      (assume ih
+        (equal (kv-account (kv-adapt (cdr rows) (cdr options) (kv-next (car rows) s))
+                           (kv-next (car rows) s))
+               (kv-account (cdr rows) (kv-next (car rows) s))))
+      (show (equal (kv-account (kv-adapt rows options s) s) (kv-account rows s))
+        :by (kv-adapt kv-account "consp-cons" car-cons cdr-cons kv-adapt-step kv-adapt-sample ih)))))
+
+(proof kv-shared-root :by (:eval))
+(proof kv-shared-peak :by (:eval))

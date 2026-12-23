@@ -1,0 +1,84 @@
+(in-package "ACL2")
+
+(lemma kfe-stopped
+  (equal (ksg-run n nil d) nil)
+  (induct (len n)
+    (case (not (consp n)) (show (equal (ksg-run n nil d) nil) :by ksg-run))
+    (case (consp n)
+      (assume ih (equal (ksg-run (cdr n) nil d) nil))
+      (have z (equal (ksg-advance nil d) nil) :by (:open ksg-advance))
+      (calc (ksg-run n nil d)
+            = ksg-run (ksg-run (cdr n) (ksg-advance nil d) d)
+            = z (ksg-run (cdr n) nil d)
+            = ih nil))))
+
+(lemma kfe-step
+  (implies (not (equal (kfi-arity j w) 1))
+           (equal (ksg-step (list j) c w ps nil nil d nil) nil))
+  (assume no (not (equal (kfi-arity j w) 1)))
+  (have ne (ksg-ne (kfi-arity j w) 1) :by (no ksg-ne))
+  (show (equal (ksg-step (list j) c w ps nil nil d nil) nil)
+        :by (:open :then kfi-invocation "consp-cons" car-cons not ne :repeat)))
+
+(lemma kfe-refuses
+  (implies (not (equal (kfi-arity j w) 1))
+           (equal (ksg-advance (ksg-start j w ps) d) nil))
+  (assume no (not (equal (kfi-arity j w) 1)))
+  (show (equal (ksg-advance (ksg-start j w ps) d) nil)
+        :by (:open ksg-advance ksg-start ksg-call
+                   :then "consp-cons" car-cons cdr-cons kfe-step no :repeat)))
+
+(lemma kfe-run
+  (implies (and (consp n) (not (equal (kfi-arity j w) 1)))
+           (equal (ksg-run n (ksg-start j w ps) d) nil))
+  (assume pair (consp n) no (not (equal (kfi-arity j w) 1)))
+  (abbrev ?s (ksg-start j w ps))
+  (have stop (equal (ksg-advance ?s d) nil) :by (kfe-refuses no))
+  (calc (ksg-run n ?s d)
+        = (ksg-run pair) (ksg-run (cdr n) (ksg-advance ?s d) d)
+        = stop (ksg-run (cdr n) nil d)
+        = kfe-stopped nil))
+
+(lemma kfe-present
+  (implies (equal x (cons a b)) (consp x))
+  (assume eq (equal x (cons a b)))
+  (have ok (consp (cons a b)) :by "consp-cons")
+  (show (consp x) :by (eq ok)))
+
+(lemma kfe-begin
+  (consp (car (ksg-call xs c w ps needed acc p)))
+  (have eq (equal (car (ksg-call xs c w ps needed acc p)) (cons xs c)) :by (ksg-call car-cons))
+  (show (consp (car (ksg-call xs c w ps needed acc p)))
+        :by ((:instance kfe-present (a xs) (b c)) eq)))
+
+(lemma kfe-finish
+  (consp (ksg-image pool packages count acc u p))
+  (abbrev ?x (ksg-image pool packages count acc u p)
+          ?y (cons u (cons p (cons count (cons pool (cons packages acc))))))
+  (have eq (equal ?x (cons nil ?y)) :by ksg-image)
+  (show (consp ?x) :by ((:instance kfe-present (a nil) (b ?y)) eq)))
+
+(proof kfe-first
+  (assume exit (equal (ksg-run n (ksg-start j w ps) d)
+                      (ksg-image pool packages count acc u p)))
+  (abbrev ?s (ksg-start j w ps) ?z (ksg-image pool packages count acc u p))
+  (assume no (not (equal (kfi-arity j w) 1)))
+  (cases
+    (case (not (consp n))
+      (have base (equal (ksg-run n ?s d) ?s) :by ksg-run)
+      (have eq (equal ?s ?z) :by (calc ?s = base (ksg-run n ?s d) = exit ?z))
+      (abbrev ?c (cons '(2 nil ("t" "nil")) (cons 1 (cons (kc-put j 0 nil) (cons nil nil)))))
+      (have init (consp (car (ksg-call (list j) ?c w ps nil nil nil))) :by kfe-begin)
+      (have yes (consp (car ?s)) :by (ksg-start init))
+      (have empty (equal (car ?z) nil) :by (ksg-image car-cons))
+      (have bad (not (consp (car ?s)))
+            :by (calc (not (consp (car ?s))) = eq (not (consp (car ?z)))
+                      = empty (not (consp nil)) = (:eval) t))
+      (show nil :by (:prop yes bad)))
+    (case (consp n)
+      (have stop (equal (ksg-run n ?s d) nil) :by (kfe-run no))
+      (have eq (equal ?z nil) :by (calc ?z = exit (ksg-run n ?s d) = stop nil))
+      (have yes (consp ?z) :by kfe-finish)
+      (have bad (not (consp ?z)) :by (calc (not (consp ?z))
+                    = eq (not (consp nil)) = (:eval) t))
+      (show nil :by (:prop yes bad)))))

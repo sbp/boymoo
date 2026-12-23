@@ -1,0 +1,94 @@
+(in-package "ACL2")
+
+(termination kfc-hit :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfc-links :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kfc-closed :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kfc-here
+  (implies (kfc-entry k tail) (kfc-hit k pc pc tail))
+  (assume ok (kfc-entry k tail))
+  (cases
+    (case (consp k)
+      (show (kfc-hit k pc pc tail) :by (calc (kfc-hit k pc pc tail) = (:open kfc-hit) t)))
+    (case (not (consp k))
+      (cases
+        (case tail
+          (have pair (consp k) :by (ok kfc-entry))
+          (show (kfc-hit k pc pc tail) :by (:prop pair)))
+        (case (not tail)
+          (show (kfc-hit k pc pc tail) :by (calc (kfc-hit k pc pc tail) = (:open kfc-hit) t)))))))
+
+(lemma kfc-cons-hit
+  (implies (kfc-hit c (+ 1 pc) j tail)
+           (kfc-hit (cons row c) pc j tail))
+  (assume h (kfc-hit c (+ 1 pc) j tail))
+  (abbrev ?g (kfc-hit (cons row c) pc j tail))
+  (cases
+    (case (equal pc j)
+      (show ?g :by (calc ?g = (:open kfc-hit :then "consp-cons") t)))
+    (case (not (equal pc j))
+      (have eq (equal ?g (kfc-hit c (+ 1 pc) j tail))
+            :by (:open kfc-hit :then "consp-cons" cdr-cons))
+      (show ?g :by ((:instance ksd-equal-true (x ?g) (y (kfc-hit c (+ 1 pc) j tail))) eq h)))))
+
+(proof kfc-address
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume num (acl2-numberp pc) ok (kfc-entry k tail))
+      (have zero (equal (kli-end pc c) pc)
+        :by (calc (kli-end pc c) = (kli-end len) (kli-end pc nil) = (kli-zero num) pc))
+      (have here (kfc-hit k pc pc tail) :by (kfc-here ok))
+      (show (kfc-hit (kz-append c k) pc (kli-end pc c) tail)
+            :by (kli-append-empty zero here)))
+    (case (consp c)
+      (assume ih (implies (and (acl2-numberp (+ 1 pc)) (kfc-entry k tail))
+                          (kfc-hit (kz-append (cdr c) k) (+ 1 pc) (kli-end (+ 1 pc) (cdr c)) tail))
+              num (acl2-numberp pc) ok (kfc-entry k tail))
+      (abbrev ?i (+ 1 pc) ?rest (kz-append (cdr c) k) ?j (kli-end ?i (cdr c)))
+      (have next (acl2-numberp ?i) :by closure)
+      (have rest (kfc-hit ?rest ?i ?j tail) :by (ih next ok))
+      (have more (kfc-hit (cons (car c) ?rest) pc ?j tail) :by (kfc-cons-hit rest))
+      (show (kfc-hit (kz-append c k) pc (kli-end pc c) tail)
+            :by (kli-append-more kli-advance more)))))
+
+(lemma kfc-not
+  (implies (equal x nil) (not x))
+  (assume eq (equal x nil))
+  (show (not x) :by (calc (not x) = eq (not nil) = (:eval) t)))
+
+(lemma kfc-empty-hit
+  (implies (and (not (consp c)) (kfc-hit c pc j old)) (equal pc j))
+  (assume end (not (consp c)) hit (kfc-hit c pc j old))
+  (cases
+    (case old
+      (have eq (equal (kfc-hit c pc j old) nil) :by (kfc-hit end))
+      (have bad (not (kfc-hit c pc j old)) :by (kfc-not eq))
+      (show (equal pc j) :by (:prop hit bad)))
+    (case (not old)
+      (show (equal pc j) :by (hit kfc-hit end)))))
+
+(proof kfc-preserve
+  (induct (kli-walk c pc)
+    (case (not (consp c))
+      (assume hit (kfc-hit c pc j old) ok (kfc-entry k tail))
+      (have eq (equal pc j) :by ((:instance kfc-empty-hit (c c) (old old)) hit))
+      (have here (kfc-hit k pc pc tail) :by (kfc-here ok))
+      (show (kfc-hit (kz-append c k) pc j tail) :by (kli-append-empty eq here)))
+    (case (consp c)
+      (assume ih (implies (and (kfc-hit (cdr c) (+ 1 pc) j old) (kfc-entry k tail))
+                          (kfc-hit (kz-append (cdr c) k) (+ 1 pc) j tail))
+              hit (kfc-hit c pc j old) ok (kfc-entry k tail))
+      (abbrev ?i (+ 1 pc) ?rest (kz-append (cdr c) k) ?all (cons (car c) ?rest))
+      (cases
+        (case (equal pc j)
+          (have here (kfc-hit ?all pc j tail)
+            :by (calc (kfc-hit ?all pc j tail) = (:open kfc-hit :then "consp-cons") t))
+          (show (kfc-hit (kz-append c k) pc j tail) :by (kli-append-more here)))
+        (case (not (equal pc j))
+          (have later (kfc-hit (cdr c) ?i j old) :by (hit kfc-hit))
+          (have rest (kfc-hit ?rest ?i j tail) :by (ih later ok))
+          (have more (kfc-hit ?all pc j tail) :by (kfc-cons-hit rest))
+          (show (kfc-hit (kz-append c k) pc j tail) :by (kli-append-more more)))))))

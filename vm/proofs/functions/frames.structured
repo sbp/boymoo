@@ -1,0 +1,138 @@
+(in-package "ACL2")
+
+(lemma kfw-arity
+  (equal (len (khb-h (kfd-record name c w depth map))) (kfi-arity name w))
+  :by (:open khb-h kfd-record kfi-arity :then car-cons cdr-cons))
+
+(lemma kfw-body
+  (implies (and (khb-fit (kfd-record name c w depth map)) (kft-body (kfd-record name c w depth map)))
+           (kfw-record
+             (kfi-function (kfi-arity name w)
+                           (mv-nth 0 (kfi-shape name c w used depth))
+                           (kfi-body name c w depth))))
+  (assume ok (khb-fit (kfd-record name c w depth map))
+          body (kft-body (kfd-record name c w depth map)))
+  (abbrev ?r (kfd-record name c w depth map) ?h (len (khb-h ?r)) ?code (khb-code ?r)
+          ?s (kc-shape ?code ?h used) ?t (kfi-shape name c w used depth))
+  (have valid (kfw-record (kfi-function ?h (mv-nth 0 ?s) ?code)) :by (kfw-function ok body))
+  (have eq (equal ?s ?t) :by (kfd-code kfw-arity kfi-shape))
+  (show (kfw-record (kfi-function (kfi-arity name w) (mv-nth 0 ?t) (kfi-body name c w depth)))
+        :by (valid kfd-code kfw-arity kfi-shape)))
+
+(lemma kfw-table-cons
+  (implies (and (kfw-record r) (kfw-table table))
+           (kfw-table (cons r table)))
+  (assume row (kfw-record r) tl (kfw-table table))
+  (have eq (equal (kfw-table (cons r table)) (kfw-table table))
+        :by (calc (kfw-table (cons r table))
+                  = (:rewrite kfw-table)
+                    (if (consp (cons r table))
+                        (if (kfw-record (car (cons r table))) (kfw-table (cdr (cons r table))) nil)
+                      (equal (cons r table) nil))
+                  = ("consp-cons" car-cons cdr-cons row) (kfw-table table)))
+  (show (kfw-table (cons r table))
+        :by ((:instance ksd-equal-true
+               (x (kfw-table (cons r table))) (y (kfw-table table))) eq tl)))
+
+(lemma kfw-sync-intro
+  (implies (kfw-table (kfi-table h)) (kfw-sync a h))
+  (assume good (kfw-table (kfi-table h)))
+  (have eq (equal (kfw-sync a h) (if (kft-ready a) (kfw-table (kfi-table h)) t))
+        :by kfw-sync)
+  (have pass (if (kft-ready a) (kfw-table (kfi-table h)) t) :by (:prop good))
+  (show (kfw-sync a h) :by ((:instance ksd-equal-true
+    (x (kfw-sync a h)) (y (if (kft-ready a) (kfw-table (kfi-table h)) t))) eq pass)))
+
+(lemma kfw-ready-program
+  (implies (and (khb-all a) (kft-program a)) (kft-ready a))
+  (assume all (khb-all a) typed (kft-program a))
+  (have eq (equal (kft-ready a) (kft-program a)) :by (kft-ready all))
+  (show (kft-ready a)
+        :by ((:instance ksd-equal-true (x (kft-ready a)) (y (kft-program a))) eq typed)))
+
+(lemma kfw-extend
+  (implies (kfw-sync a h)
+           (kfw-sync (cons (cons (len a) (kfd-record name c w depth map)) a)
+                     (kfi-record name (kfi-arity name w)
+                                 (mv-nth 0 (kfi-shape name c w used depth))
+                                 (kfi-body name c w depth) h)))
+  (assume sync (kfw-sync a h))
+  (abbrev ?r (kfd-record name c w depth map) ?b (cons (cons (len a) ?r) a)
+          ?n (kfi-arity name w) ?width (mv-nth 0 (kfi-shape name c w used depth))
+          ?code (kfi-body name c w depth)
+          ?f (kfi-function ?n ?width ?code) ?h (kfi-record name ?n ?width ?code h))
+  (cases
+    (case (not (kft-ready ?b))
+      (show (kfw-sync ?b ?h) :by (calc (kfw-sync ?b ?h) = (:open kfw-sync) t)))
+    (case (kft-ready ?b)
+      (assume valid (kft-ready ?b))
+      (have all (khb-all ?b) :by (valid kft-ready))
+      (have program (kft-program ?b) :by (valid kft-ready all))
+      (have typed (and (kft-body ?r) (kft-program a)) :by (program kft-program-cons))
+      (have body (kft-body ?r) :by typed)
+      (have rest (kft-program a) :by typed)
+      (have both (and (acl2-numberp (len a)) (khb-fit ?r) (khb-all a)) :by (all kft-all-cons))
+      (have fit (khb-fit ?r) :by both)
+      (have before (khb-all a) :by both)
+      (have prior (kft-ready a) :by (kfw-ready-program before rest))
+      (have old (kfw-table (kfi-table h)) :by (sync kfw-sync prior))
+      (have good (kfw-record ?f) :by ((:instance kfw-body (map map)) fit body))
+      (have more (kfw-table (cons ?f (kfi-table h))) :by (kfw-table-cons good old))
+      (have end (kfw-table (kfi-table ?h)) :by (kfi-more-functions more))
+      (show (kfw-sync ?b ?h) :by (kfw-sync-intro end)))))
+
+(proof kfw-add
+  (assume ok (kfw-sync a h))
+  (abbrev ?g (kfw-sync (kfd-add xs c w depth map a) (kfi-add xs c w used depth h)))
+  (cases
+    (case (not (consp xs)) (show ?g :by (kfd-add kfi-add ok)))
+    (case (consp xs)
+      (have step (kfw-sync (cons (cons (len a) (kfd-record (car xs) c w depth map)) a)
+                           (kfi-record (car xs) (kfi-arity (car xs) w)
+                                       (mv-nth 0 (kfi-shape (car xs) c w used depth))
+                                       (kfi-body (car xs) c w depth) h))
+            :by (kfw-extend ok))
+      (show ?g :by (kfd-add kfi-add step)))))
+
+(proof kfw-step
+  (assume ok (kfw-sync a h))
+  (abbrev ?g (kfw-sync (kfd-next s depth map a) (kfi-next s depth h)))
+  (cases
+    (case (not (consp (car s))) (show ?g :by (kfd-next kfi-next ok)))
+    (case (consp (car s))
+      (have step (kfw-sync (kfd-add (caar s) (cdar s) (caddr s) depth map a)
+                           (kfi-add (caar s) (cdar s) (caddr s) (car (cddddr s)) depth h))
+            :by (kfw-add ok))
+      (show ?g :by (kfd-next kfi-next step)))))
+
+(proof kfw-scan
+  (induct (kfd-scan n s depth a h)
+    (case (not (consp n))
+      (assume ok (kfw-sync a h))
+      (show (kfw-sync (kfd-run n s depth a) (kfi-history n s depth h))
+            :by (kfd-run kfi-history ok)))
+    (case (consp n)
+      (assume ih
+        (implies (kfw-sync (kfd-next s depth (car n) a) (kfi-next s depth h))
+                 (kfw-sync (kfd-run (cdr n) (ksg-advance s depth) depth (kfd-next s depth (car n) a))
+                           (kfi-history (cdr n) (ksg-advance s depth) depth (kfi-next s depth h))))
+        ok (kfw-sync a h))
+      (abbrev ?a (kfd-next s depth (car n) a) ?h (kfi-next s depth h) ?s (ksg-advance s depth))
+      (have step (kfw-sync ?a ?h) :by (kfw-step ok))
+      (have rest (kfw-sync (kfd-run (cdr n) ?s depth ?a) (kfi-history (cdr n) ?s depth ?h))
+            :by (ih step))
+      (show (kfw-sync (kfd-run n s depth a) (kfi-history n s depth h))
+            :by (kfd-run kfi-history rest)))))
+
+(proof kfw-log
+  (assume fit (khb-all (kfd-directory n j w ps depth)))
+  (abbrev ?s (ksg-start j w ps) ?a (kfd-run n ?s depth nil) ?h (kfi-history n ?s depth nil))
+  (have base (kfw-sync nil nil)
+        :by (calc (kfw-sync nil nil) = (:open kfw-sync kfw-table kfi-table kft-ready khb-all kft-program :repeat) t))
+  (have valid (kfw-sync ?a ?h) :by (kfw-scan base))
+  (have all (khb-all ?a) :by (fit kfd-directory))
+  (have prog (kft-program (kfd-directory n j w ps depth)) :by kfx-program)
+  (have typed (kft-program ?a) :by (prog kfd-directory))
+  (have ready (kft-ready ?a) :by (kfw-ready-program all typed))
+  (have table (kfw-table (kfi-table ?h)) :by (valid kfw-sync ready))
+  (show (kfw-table (kfi-table (kfi-log n j w ps depth))) :by (kfi-log table)))

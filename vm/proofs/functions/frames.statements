@@ -1,0 +1,30 @@
+(in-package "ACL2")
+
+; As the scheduler extends A and H together, well-formed directory
+; entries imply that every frame in the accumulated table is safe.
+(defun KFW-SYNC (A H)
+  (IF (KFT-READY A) (KFW-TABLE (KFI-TABLE H)) (QUOTE T)))
+
+(defthm KFW-ADD
+  (IMPLIES
+   (KFW-SYNC A H)
+   (KFW-SYNC (KFD-ADD XS C W DEPTH MAP A) (KFI-ADD XS C W USED DEPTH H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-STEP
+  (IMPLIES
+   (KFW-SYNC A H)
+   (KFW-SYNC (KFD-NEXT S DEPTH MAP A) (KFI-NEXT S DEPTH H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-SCAN
+  (IMPLIES
+   (KFW-SYNC A H)
+   (KFW-SYNC (KFD-RUN N S DEPTH A) (KFI-HISTORY N S DEPTH H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KFW-LOG
+  (IMPLIES
+   (KHB-ALL (KFD-DIRECTORY N J W PS DEPTH))
+   (KFW-TABLE (KFI-TABLE (KFI-LOG N J W PS DEPTH))))
+  KEYWORD::RULE-CLASSES NIL)

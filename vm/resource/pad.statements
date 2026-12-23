@@ -1,0 +1,24 @@
+(in-package "ACL2")
+
+; Advance both lists while tracking the unused bytes of the last word.
+; Return the second list's remaining tail and the final amount of slack.
+(defun KZ-SKIP (X Y FREE)
+  (IF (CONSP X)
+      (KZ-SKIP (CDR X) (CDR Y)
+               (IF (EQUAL FREE (QUOTE 0)) (QUOTE 7)
+                 (BINARY-+ (QUOTE -1) FREE)))
+    (CONS Y FREE)))
+
+(defthm KZ-EQUAL-PAYLOAD
+  (IMPLIES (EQUAL (K-SIZE X) (K-SIZE Y))
+           (EQUAL (K-PAYLOAD X FREE) (K-PAYLOAD Y FREE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Compute the output charge from the actual accumulator after the loop.
+(defun KZ-STRING (X)
+  (BINARY-+ (QUOTE 8) (K-PAYLOAD X (QUOTE 0))))
+
+(defthm KZ-OUTPUT
+  (EQUAL (KZ-STRING (K-FINISH (K-CHARS S) (QUOTE NIL)))
+         (K-STORAGE S))
+  KEYWORD::RULE-CLASSES NIL)

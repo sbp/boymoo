@@ -1,0 +1,43 @@
+(in-package "ACL2")
+
+; P is an enumeration, with the first function at the end of the list.
+; W contains the source forms and positions. The definitions and
+; attachments are obtained by querying those forms directly.
+(defun KUT-DEF (NAME W)
+  (IF (IF (NOT (KC-OP NAME)) (KRC-BODY NAME W) (QUOTE NIL))
+      (KRC-BODY NAME W)
+      (CONS (QUOTE ("input")) (CONS NAME (CONS (QUOTE "input") (QUOTE NIL))))))
+
+(defun KUT-RESOLVE (NAME A W P)
+  (IF (KC-OP NAME)
+      (KRX-OP (KC-OP NAME) A)
+      (IF (KRC-BODY NAME W)
+          (KRX-APPLY (KQ-SLOT NAME P) A)
+          (KRX-APPLY (QUOTE NIL) A))))
+
+(defun KUT-TARGET (F W)
+  (KRC-TARGET (KRC-LINKS W) F W))
+
+(defun KUT-OK (N B S W)
+  (IF (KRH-VALID S W) (KRD-MAIN N B S) (QUOTE NIL)))
+
+(defthm KUT-LOOKUP
+  (IMPLIES
+    (KUT-OK N B S W)
+    (EQUAL (KX-FIND F (KRD-U (KRD-STATE N B S)))
+           (KQ-SLOT F (KRD-P (KRD-STATE N B S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-BODY
+  (IMPLIES
+    (KRC-VALID S W)
+    (EQUAL (KFI-DEF F (KRC-WORLD S)) (KUT-DEF F W)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KUT-SITE
+  (IMPLIES
+    (KUT-OK N B S W)
+    (EQUAL
+      (KRX-RESOLVE (KC-TARGET F (CDR (KRC-WORLD S))) A (KRC-WORLD S) (KRD-U (KRD-STATE N B S)))
+      (KUT-RESOLVE (KUT-TARGET F W) A W (KRD-P (KRD-STATE N B S)))))
+  KEYWORD::RULE-CLASSES NIL)

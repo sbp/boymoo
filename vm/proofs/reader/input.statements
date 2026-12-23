@@ -1,0 +1,23 @@
+(in-package "ACL2")
+
+; P is the reverse list of reachable names, without body records.
+(defthm KRI-MATCH
+  (IMPLIES
+    (IF (KRH-VALID S W) (KRD-MAIN N D S) (QUOTE NIL))
+    (KFN-MATCH (KRH-TERMS N D S W V) (KRD-P (KRD-STATE N D S)) (KRC-WORLD S) D))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KRI-CHECKS (N D S W V Q)
+  (IF (KFP-LEXICAL (KRC-PACKAGES W))
+      (IF (KCS-CHECKS N (KRC-MAIN S) D)
+          (KHM-PRIMS (KRH-TERMS N D S W V) Q)
+          (QUOTE NIL))
+      (QUOTE NIL)))
+
+(defthm KRI-SCOPE
+  (IMPLIES
+    (IF (KRH-VALID S W)
+        (IF (KRD-MAIN N D S) (KRI-CHECKS N D S W V Q) (QUOTE NIL))
+        (QUOTE NIL))
+    (KRH-SCOPE N D S W V Q))
+  KEYWORD::RULE-CLASSES NIL)

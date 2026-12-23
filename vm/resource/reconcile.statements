@@ -1,0 +1,87 @@
+(in-package "ACL2")
+
+; FILES provides a snapshot for each row whose collection is due.
+; Only the counters are passed from one row to the next.
+(defun KRV-NEXT (D ROW W)
+  (KRV-AFTER D (KRV-ALLOCATE ROW W)))
+
+(defun KRV-REPORT (D ROW W)
+  (KRV-SAMPLE D (CAR ROW) (KRV-ALLOCATE ROW W)))
+
+(defun KRV-ACCOUNT (FILES ROWS W)
+  (IF (CONSP ROWS)
+      (KV-ADD (KRV-REPORT (CAR FILES) (CAR ROWS) W)
+              (KRV-ACCOUNT (CDR FILES) (CDR ROWS)
+                           (KRV-NEXT (CAR FILES) (CAR ROWS) W)))
+    (QUOTE (0 0))))
+
+; Check the snapshots against the allocation history. This condition
+; does not use either the counters or the observed peaks.
+(defun KRV-VALID (FILES ROWS S)
+  (IF (CONSP ROWS)
+      (IF (KRV-ROW (CAR FILES) (CAR ROWS) S)
+          (KRV-VALID (CDR FILES) (CDR ROWS) (KV-NEXT (CAR ROWS) S))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Advance the two states to the end of the history.
+(defun KRV-END (FILES ROWS W S)
+  (IF (CONSP ROWS)
+      (KRV-END (CDR FILES) (CDR ROWS)
+               (KRV-NEXT (CAR FILES) (CAR ROWS) W)
+               (KV-NEXT (CAR ROWS) S))
+    (CONS (KRV-VIEW W) (KRV-GAUGE S))))
+
+(defthm KRV-ORDERED
+  (IMPLIES (KRV-VALID FILES ROWS S) (KAC-VALID ROWS S))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRV-BALANCE
+  (IMPLIES
+   (IF (KRV-ROW D ROW S) (EQUAL (KRV-VIEW W) (KRV-GAUGE S)) (QUOTE NIL))
+   (EQUAL (KRV-VIEW (KRV-NEXT D ROW W)) (KRV-GAUGE (KV-NEXT ROW S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRV-FINAL
+  (IMPLIES
+   (IF (KRV-VALID FILES ROWS S) (EQUAL (KRV-VIEW W) (KRV-GAUGE S)) (QUOTE NIL))
+   (EQUAL (CAR (KRV-END FILES ROWS W S)) (CDR (KRV-END FILES ROWS W S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRV-HISTORY
+  (IMPLIES
+   (IF (KRV-VALID FILES ROWS S) (EQUAL (KRV-VIEW W) (KRV-GAUGE S)) (QUOTE NIL))
+   (EQUAL (KRV-ACCOUNT FILES ROWS W) (KV-ACCOUNT ROWS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The copying traversal can choose any physical layouts, any finite
+; permutation of identities and any root changes accepted by KV-ADAPT.
+(defun KRV-PLAN (P ROWS OPTIONS S)
+  (KV-ADAPT (KV-HISTORY P ROWS) OPTIONS (KV-STATE P S)))
+
+(defun KRV-COPY (LAYOUTS P ROWS OPTIONS S)
+  (KAC-ACCOUNT LAYOUTS (KRV-PLAN P ROWS OPTIONS S) (KAC-START (KV-STATE P S))))
+
+(defthm KRV-PHYSICAL
+  (IMPLIES
+   (IF (KRV-VALID FILES ROWS S) (EQUAL (KRV-VIEW W) (KRV-GAUGE S)) (QUOTE NIL))
+   (EQUAL (KRV-ACCOUNT FILES ROWS W)
+          (KRV-COPY LAYOUTS P ROWS OPTIONS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Begin with no allocated bytes. The fast peak uses sparse sampling.
+(defun KRV-START NIL (QUOTE (NIL . 8388608)))
+(defun KRV-ZERO NIL (QUOTE (0 0 . 8388608)))
+
+(defun KRV-SPARSE (LAYOUTS P ROWS OPTIONS EXTRAS)
+  (KAS-PEAK LAYOUTS (KRV-PLAN P ROWS OPTIONS (KRV-START))
+            (KAC-START (KV-STATE P (KRV-START))) EXTRAS))
+
+(defthm KRV-EXACT
+  (IMPLIES
+   (IF (KRV-VALID FILES ROWS (KRV-START)) (KAS-WIDTHS ROWS) (QUOTE NIL))
+   (EQUAL (CONS (CAR (KRV-ACCOUNT FILES ROWS (KRV-ZERO)))
+                (CAR (CDR (KRV-ACCOUNT FILES ROWS (KRV-ZERO)))))
+          (CONS (CAR (KRV-COPY LAYOUTS P ROWS OPTIONS (KRV-START)))
+                (KRV-SPARSE LAYOUTS P ROWS OPTIONS EXTRAS))))
+  KEYWORD::RULE-CLASSES NIL)

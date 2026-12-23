@@ -1,0 +1,4 @@
+(in-package "ACL2")
+
+; Proved by the compiled prover.
+(defthm KCF-MADE (CHARACTER-LISTP (MAKE-CHARACTER-LIST X)) KEYWORD::RULE-CLASSES NIL)

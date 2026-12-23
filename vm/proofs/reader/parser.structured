@@ -1,0 +1,33 @@
+(in-package "ACL2")
+
+(lemma kre-less
+  (implies (not (if (zp fuel) (zp fuel) test))
+           (o< (acl2-count (+ -1 fuel)) (acl2-count fuel)))
+  (assume step (not (if (zp fuel) (zp fuel) test)))
+  (show (o< (acl2-count (+ -1 fuel)) (acl2-count fuel))
+    :by (:prop step (:instance "built-in-clause-9" (x fuel)))))
+
+(termination kc-unquote :measure (acl2-count fuel)
+  :by ("built-in-clause-1" kre-less))
+(termination kc-bars :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+(termination kc-span :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-space :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-items :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))
+(termination kc-imports :measure (acl2-count xs)
+  :by ("built-in-clause-1" "built-in-clause-7"))
+(lemma kre-package-cdr
+  (implies (if (consp ps) test nil)
+           (o< (acl2-count (cdr ps)) (acl2-count ps)))
+  (assume step (if (consp ps) test nil))
+  (have present (consp ps) :by (:prop step))
+  (show (o< (acl2-count (cdr ps)) (acl2-count ps))
+    :by ("built-in-clause-3" present)))
+
+(termination kc-package :measure (acl2-count ps)
+  :by ("built-in-clause-1" (:instance kre-package-cdr (test (not (equal (cadr x) (caar ps)))))))
+(termination kc-scan :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-9"))

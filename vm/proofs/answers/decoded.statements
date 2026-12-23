@@ -1,0 +1,35 @@
+(in-package "ACL2")
+
+; The package argument on the left comes from the actual output
+; text. On the right it comes from the source document.
+(defthm KQB-SOURCE
+  (IMPLIES
+    (KUT-GIVEN N D S W P (QUOTE NIL))
+    (EQUAL (KQA-EVAL H (KUT-CALL W P X) (KUT-PROGRAM W P V)
+                     (KFP-PACKAGES (KC-MAIN S) V))
+           (KQA-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-STOP
+  (IMPLIES
+    (KUT-GIVEN N D S W P (QUOTE NIL))
+    (EQUAL (KQA-PATH H (KUT-CALL W P X) (KUT-PROGRAM W P V)
+                     (KFP-PACKAGES (KC-MAIN S) V))
+           (KQA-STOP H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-RESULT
+  (IMPLIES
+    (KUT-GIVEN N D S W P (QUOTE NIL))
+    (EQUAL (KJO-RESULT H X W P V (KFP-PACKAGES (KC-MAIN S) V))
+           (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQB-IR
+  (IMPLIES
+    (IF (KUT-GIVEN N D S W P (QUOTE NIL))
+        (CONSP (KJO-SOURCE H X W P V))
+      (QUOTE NIL))
+    (EQUAL (KJO-IR (KC-MAIN S) X V (KFP-PACKAGES (KC-MAIN S) V))
+           (KJO-SOURCE H X W P V)))
+  KEYWORD::RULE-CLASSES NIL)

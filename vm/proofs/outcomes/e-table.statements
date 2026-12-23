@@ -1,0 +1,37 @@
+(in-package "ACL2")
+
+; Extract a result only when the scan has stopped with a return.
+(defun KJO-VALUE (STAGE)
+  (IF (CAR STAGE) (QUOTE NIL)
+    (IF (CONSP (CDR STAGE)) (CONS (QUOTE T) (CDR (CDR STAGE))) (QUOTE NIL))))
+
+(defun KJO-RUN (K CODE P O) (KJO-VALUE (KHC-EXEC K CODE P O)))
+(defun KJO-PUT (K V O) (KS-JOIN O (CONS (CONS K V) (QUOTE NIL))))
+
+; Every primitive answer stays present. Every additional answer
+; is the return value of its body under the same table.
+(defun KJO-FACT (K O CODE P Q)
+  (IF (KTO-HIT K Q)
+      (IF (KTO-HIT K O) (EQUAL (KS-FIND K O) (KS-FIND K Q)) (QUOTE NIL))
+    (IF (KTO-HIT K O)
+        (IF (ACL2-NUMBERP (CAR K))
+            (EQUAL (KJO-RUN K CODE P O) (CONS (QUOTE T) (KS-FIND K O)))
+          (QUOTE NIL))
+      (QUOTE T))))
+
+(defchoose KJO-FAULT (K) (O CODE P Q) (NOT (KJO-FACT K O CODE P Q)))
+(defun KJO-VALID (O CODE P Q) (KJO-FACT (KJO-FAULT O CODE P Q) O CODE P Q))
+
+(defthm KJO-AT
+  (IMPLIES (KJO-VALID O CODE P Q) (KJO-FACT K O CODE P Q))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-EXTEND
+  (KJO-COVER (QUOTE T) O (KJO-PUT I V O))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KJO-STABLE
+  (IMPLIES
+   (IF (KJO-CODE CODE) (CONSP (KJO-RUN K CODE P O)) (QUOTE NIL))
+   (EQUAL (KJO-RUN K CODE P (KJO-PUT I V O)) (KJO-RUN K CODE P O)))
+  KEYWORD::RULE-CLASSES NIL)

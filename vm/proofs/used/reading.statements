@@ -1,0 +1,363 @@
+(in-package "ACL2")
+
+; If KC-FAULT finds nothing in a text, the document that KUK-DOCUMENT builds
+; from it is a true reading of it by KRC-VALID, and its events pass the check
+; of events in turn. The check of the text and the reader walk over the same
+; characters. The proofs follow both, first over blanks and comments, then
+; over every kind of atom, over the items of a list, and over the events. The
+; functions below name characters, state what holds at a position, or give
+; the shape of an induction. Some restate one step of a function of the
+; check, since a structured proof cannot write the characters that the step
+; tests: KCR-STEP, KCR-PART-END, KCR-NUMBER, KCR-COMPLEX, KCR-ATOM and
+; KCR-TURN with their parts. The proofs show that each agrees with the
+; function where the check uses it, at positions that are natural numbers
+; and, for KCR-TURN, where another event follows. No theorem mentions them.
+
+; Induction schemes over a list with its index, and over a span.
+(defun KCR-DOWN (I XS)
+  (IF (CONSP XS) (KCR-DOWN (BINARY-+ (QUOTE -1) I) (CDR XS)) I))
+(defun KCR-HOPS (FUEL S I D)
+  (IF (ZP FUEL) (CONS S (CONS I D))
+    (KCR-HOPS (BINARY-+ (QUOTE -1) FUEL) S (KRS-HOP S I D) D)))
+
+; What may follow the text of an atom inside a list: the end of the
+; text, a space, a line feed, a closing parenthesis or a semicolon.
+(defun KCR-ENDS NIL (QUOTE (NIL #\  #\
+ #\) #\;)))
+(defun KCR-END (C) (MEMBER-EQL-EXEC C (KCR-ENDS)))
+(defun KCR-SPACE NIL (QUOTE #\ ))
+(defun KCR-SEMI NIL (QUOTE #\;))
+(defun KCR-NOUGHT NIL (QUOTE #\0))
+
+; The next position from a blank or a comment at I.
+(defun KCR-NEXT (S I)
+  (IF (KRW-COMMENT (CHAR S I))
+      (KC-THROUGH S (BINARY-+ (QUOTE 1) I) (KRW-LF))
+    (BINARY-+ (QUOTE 1) I)))
+(defun KCR-SKIPS (FUEL S I)
+  (IF (ZP FUEL) (CONS S I)
+    (KCR-SKIPS (BINARY-+ (QUOTE -1) FUEL) S (KCR-NEXT S I))))
+(defun KCR-UP (FUEL I)
+  (IF (ZP FUEL) I (KCR-UP (BINARY-+ (QUOTE -1) FUEL) (BINARY-+ (QUOTE 1) I))))
+
+; The characters of a part of a symbol that is not between bars.
+(defun KCR-CODE (N)
+  (IF (IF (NOT (< N (QUOTE 45))) (NOT (< (QUOTE 57) N)) (QUOTE NIL))
+      (IF (NOT (< N (QUOTE 45))) (NOT (< (QUOTE 57) N)) (QUOTE NIL))
+    (IF (IF (NOT (< N (QUOTE 60))) (NOT (< (QUOTE 90) N)) (QUOTE NIL))
+        (IF (NOT (< N (QUOTE 60))) (NOT (< (QUOTE 90) N)) (QUOTE NIL))
+      (MEMBER-EQL-EXEC N (QUOTE (33 36 37 38 42 43 94 95 126))))))
+(defun KCR-PLAIN (C)
+  (IF C (KCR-CODE (CHAR-CODE C)) (QUOTE NIL)))
+
+; One step of the check of the text at I.
+(defun KCR-STEP (S I DEPTH START)
+  (IF (NOT (CHAR S I))
+      (IF (ZP DEPTH) (QUOTE NIL) (KC-AT (QUOTE "an event is not finished") S START))
+    (IF (KRW-BLANK (CHAR S I)) (KC-TEXT-FAULT S (BINARY-+ (QUOTE 1) I) DEPTH START)
+      (IF (KRW-COMMENT (CHAR S I)) (KC-TEXT-FAULT S (KC-THROUGH S I (KRW-LF)) DEPTH START)
+        (IF (EQUAL (CHAR S I) (KRT-OPEN))
+            (IF (ZP DEPTH)
+                (KC-TEXT-FAULT S (KC-WORD-END S (BINARY-+ (QUOTE 1) I)) (QUOTE 1) I)
+              (KC-TEXT-FAULT S (BINARY-+ (QUOTE 1) I) (BINARY-+ (QUOTE 1) DEPTH) START))
+          (IF (ZP DEPTH) (KC-AT (QUOTE "not an event") S I)
+            (IF (EQUAL (CHAR S I) (KRT-CLOSE))
+                (KC-TEXT-FAULT S (BINARY-+ (QUOTE 1) I) (BINARY-+ (QUOTE -1) DEPTH) START)
+              (IF (IF (KC-ATOM-END S I) (KCR-END (CHAR S (KC-ATOM-END S I))) (QUOTE NIL))
+                  (KC-TEXT-FAULT S (KC-ATOM-END S I) DEPTH START)
+                (KC-AT (QUOTE "not the text of a datum") S I)))))))))
+
+; No number in XS is the code of a character that ends a plain word.
+(defun KCR-FREES (XS)
+  (IF (CONSP XS)
+      (IF (KRN-BREAK (CAR XS)) (QUOTE NIL) (KCR-FREES (CDR XS)))
+    (QUOTE T)))
+
+; A search for D from I passes J, which is not before I.
+(defun KCR-RUN (S I J D)
+  (IF (NATP J)
+      (IF (KRB-AHEAD I J) (EQUAL (KC-THROUGH S J D) (KC-THROUGH S I D)) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCR-SHARP NIL (QUOTE #\#))
+(defun KCR-SLASH NIL (QUOTE #\/))
+
+; Where the digits of the number at I begin.
+(defun KCR-SIGN (S I)
+  (IF (EQUAL (CHAR S I) (KRL-MINUS)) (BINARY-+ (QUOTE 1) I) I))
+
+; The end of the number at I, from the end J of its first digits,
+; which begin at K.
+(defun KCR-RATIO (S K J E)
+  ((LAMBDA (D E J K S)
+     (IF (< (QUOTE 1) D)
+         (IF (EQUAL (DENOMINATOR (BINARY-* (KC-VALUE S K J (QUOTE 0)) (UNARY-/ D))) D) E (QUOTE NIL))
+       (QUOTE NIL)))
+   (KC-VALUE S (BINARY-+ (QUOTE 1) J) E (QUOTE 0)) E J K S))
+(defun KCR-NUMBER (S I K J E)
+  (IF (IF (EQUAL J K) (EQUAL J K)
+        (IF (EQUAL (CHAR S K) (KCR-NOUGHT)) (IF (< I K) (< I K) (< (BINARY-+ (QUOTE 1) K) J)) (QUOTE NIL)))
+      (QUOTE NIL)
+    (IF (NOT (EQUAL (CHAR S J) (KCR-SLASH))) J
+      (IF (IF (EQUAL (CHAR S K) (KCR-NOUGHT)) (EQUAL (CHAR S K) (KCR-NOUGHT))
+            (IF (EQUAL E (BINARY-+ (QUOTE 1) J)) (EQUAL E (BINARY-+ (QUOTE 1) J))
+              (EQUAL (CHAR S (BINARY-+ (QUOTE 1) J)) (KCR-NOUGHT))))
+          (QUOTE NIL)
+        (KCR-RATIO S K J E)))))
+
+; The end of the token at I as the reader finds it.
+(defun KCR-TOKEN-END (S I)
+  (IF (EQUAL (CHAR S (KRL-END S I)) (KRL-COLON)) (KRL-SECOND S I) (KRL-END S I)))
+(defun KCR-READ (S I E)
+  (IF (NATP E)
+      (IF (KRB-AHEAD (BINARY-+ (QUOTE 1) I) E) (EQUAL (KCR-TOKEN-END S I) E) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCR-HASH-C NIL (QUOTE "#C("))
+
+; The end of the part of a symbol at I between bars, from its end J,
+; and of one that is not.
+(defun KCR-BAR-END (S I J)
+  (IF (NOT (< (LENGTH S) J))
+      (IF (EQUAL (SUBSEQ S I J) (KC-SPELL (KC-DECODE (SUBSEQ S I J)))) J (QUOTE NIL))
+    (QUOTE NIL)))
+(defun KCR-NAME-END (I J)
+  (IF (< I J) J (QUOTE NIL)))
+(defun KCR-PART-END (S I)
+  (IF (EQUAL (CHAR S I) (KRQ-BAR))
+      (KCR-BAR-END S I (KC-THROUGH S (BINARY-+ (QUOTE 1) I) (KRQ-BAR)))
+    (KCR-NAME-END I (KC-PLAIN-END S I))))
+
+; The end of a complex number, from the ends J and K of its parts.
+(defun KCR-COMPLEX (S J K)
+  (IF J
+      (IF (EQUAL (CHAR S J) (KCR-SPACE))
+          (IF (NOT (EQUAL (CHAR S (BINARY-+ (QUOTE 1) J)) (KCR-NOUGHT)))
+              (IF K (IF (EQUAL (CHAR S K) (KRT-CLOSE)) (BINARY-+ (QUOTE 1) K) (QUOTE NIL)) (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+(defun KCR-REAL-END (S I)
+  (IF (EQUAL (SUBSEQ S I (BINARY-+ I (QUOTE 3))) (KCR-HASH-C))
+      (KC-NUMBER-END S (BINARY-+ I (QUOTE 3))) (QUOTE NIL)))
+
+; The end of a symbol or a number, from the end J of its first part.
+(defun KCR-WORD (S I J)
+  (IF (NOT J) (QUOTE NIL)
+    (IF (EQUAL (CHAR S J) (KRL-COLON))
+        (IF (EQUAL (CHAR S (BINARY-+ (QUOTE 1) J)) (KRL-COLON))
+            (KC-PART-END S (BINARY-+ J (QUOTE 2))) (QUOTE NIL))
+      (IF (EQUAL (CHAR S I) (KRQ-BAR)) J (KC-RUN-END S I J)))))
+(defun KCR-WITHIN (S J)
+  (IF (NOT (< (LENGTH S) J)) J (QUOTE NIL)))
+(defun KCR-ATOM (S I)
+  (IF (EQUAL (CHAR S I) (KRQ-DOUBLE))
+      (KCF-QUOTED S I (KC-THROUGH S (BINARY-+ (QUOTE 1) I) (CHAR S I)))
+    (IF (IF (EQUAL (CHAR S I) (KCR-SHARP))
+            (EQUAL (CHAR S (BINARY-+ (QUOTE 1) I)) (KRQ-SLASH)) (QUOTE NIL))
+        (KCR-WITHIN S (BINARY-+ I (QUOTE 3)))
+      (IF (EQUAL (CHAR S I) (KCR-SHARP))
+          (IF (NOT (< (LENGTH S) (BINARY-+ I (QUOTE 3)))) (KC-COMPLEX-END S I) (QUOTE NIL))
+        (KCR-WORD S I (KC-PART-END S I))))))
+
+; Whether the run from I to J looks too much like a number.
+(defun KCR-SIGNS NIL (QUOTE (#\+ #\- #\. #\^ #\_)))
+(defun KCR-ODD (S I J)
+  (IF (IF (KC-DIGIT (CHAR S I)) (KC-DIGIT (CHAR S I)) (MEMBER-EQL-EXEC (CHAR S I) (KCR-SIGNS)))
+      (KC-HAS-DIGIT S I J) (QUOTE NIL)))
+
+; The item at POS, and the document builder's list with it in front.
+(defun KCR-ITEM (FUEL S POS PKG EVENT)
+  (IF (EQUAL (KRT-CHAR S POS) (KRT-OPEN))
+      (KUK-ITEMS (BINARY-+ (QUOTE -1) FUEL) S (KRT-AFTER S POS) PKG (QUOTE NIL) (QUOTE NIL))
+    (KC-ATOM S (KC-SKIP S POS) (IF EVENT (QUOTE NIL) PKG))))
+(defun KCR-WITH (ACC A)
+  (CONS (KRT-NODES (REVAPPEND ACC (CAR (CDR (CDR A)))))
+        (CONS (CAR (CDR A)) (CONS (REVAPPEND ACC (CAR (CDR (CDR A)))) (QUOTE NIL)))))
+(defun KCR-FRONT (A R)
+  (CONS (CONS (CAR A) (KRT-NODES (CAR (CDR (CDR R)))))
+        (CONS (CAR (CDR R)) (CONS (CONS A (CAR (CDR (CDR R)))) (QUOTE NIL)))))
+
+; Induction schemes.
+(defun KCR-SPLIT (FUEL S POS PKG EVENT ACC)
+  (IF (ZP FUEL) (CONS EVENT ACC)
+    (CONS (KCR-SPLIT (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (KCR-ITEM FUEL S POS PKG EVENT)))
+                     PKG (QUOTE NIL) (CONS (KCR-ITEM FUEL S POS PKG EVENT) ACC))
+          (KCR-SPLIT (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (KCR-ITEM FUEL S POS PKG EVENT)))
+                     PKG (QUOTE NIL) (CONS (KCR-ITEM FUEL S POS PKG EVENT) (QUOTE NIL))))))
+(defun KCR-DEEP (FUEL S POS PKG EVENT D)
+  (IF (ZP FUEL) (CONS S (CONS POS (CONS PKG (CONS EVENT D))))
+    (CONS (KCR-DEEP (BINARY-+ (QUOTE -1) FUEL) S (KRT-AFTER S POS) PKG (QUOTE NIL)
+                    (BINARY-+ (QUOTE 1) D))
+          (KCR-DEEP (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (KCR-ITEM FUEL S POS PKG EVENT)))
+                    PKG (QUOTE NIL) D))))
+
+; A list that begins at POS, inside D lists, was read into the node A.
+; The text after it has no fault.
+(defun KCR-LISTED (A S POS PKG EVENT D START)
+  (IF (EQUAL (CAR A) (KRT-NODES (CAR (CDR (CDR A)))))
+      (IF (NATP (CAR (CDR A)))
+          (IF (KRG-HERE S (CAR (CDR A)))
+              (IF (KRB-AHEAD (BINARY-+ (QUOTE 1) POS) (CAR (CDR A)))
+                  (IF (KRG-CHECK (CAR A) S POS PKG EVENT (CAR (CDR (CDR A))) (CAR (CDR A)))
+                      (NOT (KC-TEXT-FAULT S (CAR (CDR A)) (BINARY-+ (QUOTE -1) D) START))
+                    (QUOTE NIL))
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCR-BOTH-DOWN (K N L)
+  (IF (ZP K) (CONS N L)
+    (KCR-BOTH-DOWN (BINARY-+ (QUOTE -1) K) (BINARY-+ (QUOTE -1) N) (CDR L))))
+(defun KCR-DROP (I L)
+  (IF (ZP I) L (KCR-DROP (BINARY-+ (QUOTE -1) I) (CDR L))))
+
+; The words of the events that the check knows.
+(defun KCR-OTHERS NIL
+  (QUOTE ("defthm" "defaxiom" "defmacro" "defconst" "local" "in-theory"
+          "defchoose" "verify-termination" "set-ignore-ok"
+          "set-irrelevant-formals-ok" "set-bogus-mutual-recursion-ok")))
+(defun KCR-KNOWN-LAST (OP)
+  (IF (EQUAL OP (QUOTE "defattach")) (QUOTE T)
+    (IF (EQUAL OP (QUOTE "defstobj")) (QUOTE T)
+      (IF (EQUAL OP (QUOTE "table")) (QUOTE T)
+        (IF (EQUAL OP (QUOTE "encapsulate")) (QUOTE T)
+          (IF (MEMBER-EQUAL OP (KCR-OTHERS)) (QUOTE T) (QUOTE NIL)))))))
+(defun KCR-KNOWN (OP)
+  (IF (MEMBER-EQUAL OP (QUOTE ("defun" "defund"))) (QUOTE T)
+    (IF (EQUAL OP (QUOTE "mutual-recursion")) (QUOTE T)
+      (IF (EQUAL OP (QUOTE "defpkg")) (QUOTE T)
+        (IF (EQUAL OP (QUOTE "in-package")) (QUOTE T)
+          (KCR-KNOWN-LAST OP))))))
+
+; No name in XS begins with the sharp sign.
+(defun KCR-WORDS (XS)
+  (IF (CONSP XS)
+      (IF (EQUAL (CHAR (CAR XS) (QUOTE 0)) (KCR-SHARP)) (QUOTE NIL) (KCR-WORDS (CDR XS)))
+    (QUOTE T)))
+
+; The word of an event as the check takes it.
+(defun KCR-OP (X)
+  (IF (IF (CONSP X) (STRINGP (CAR X)) (QUOTE NIL)) (KC-KEYWORD X) (QUOTE "without a name")))
+
+; The definitions of the event X, in front of FORMS.
+(defun KCR-ADD (OP X FORMS)
+  (IF (MEMBER-EQUAL OP (QUOTE ("defun" "defund"))) (KC-FORMS (CONS X (QUOTE NIL)) FORMS)
+    (IF (EQUAL OP (QUOTE "mutual-recursion")) (KC-FORMS (CDR X) FORMS) FORMS)))
+
+; The fault of one event. The word that begins it must mean ACL2's event in
+; the current package. Then the event itself is checked.
+(defun KCR-FAULT (OP X PKG PS DEFS LINKS)
+  (IF (IF (CONSP X) (IF (STRINGP (CAR X)) (NOT (KC-OWN (CAR X) PKG)) (QUOTE NIL)) (QUOTE NIL))
+      (QUOTE "the current package has another symbol of this name")
+    (KC-EVENT-FAULT OP X PS DEFS LINKS)))
+
+; One turn of the check of the events.
+(defun KCR-TURN (OP X J S PKG PS DEFS LINKS ENTRY FORMS NAMES SIGS)
+  (IF (KCR-FAULT OP X PKG PS DEFS LINKS) (KC-IN (KCR-FAULT OP X PKG PS DEFS LINKS) OP X)
+    (KC-EVENTS-FAULT S J
+      (IF (EQUAL OP (QUOTE "in-package")) (ASSOC-EQUAL (CAR (CDR X)) PS) PKG)
+      (IF (EQUAL OP (QUOTE "defpkg")) (KC-PACKAGE X PS) PS)
+      (KC-BODIES OP X DEFS) (KC-ALIASES OP X LINKS) (KC-ENTRY OP X ENTRY) (KCR-ADD OP X FORMS)
+      (KC-NAMES OP X NAMES)
+      (KC-INTRODUCED OP X SIGS))))
+
+; Induction along the accumulator of the list reader.
+(defun KCR-TAILS (FUEL S POS PKG EVENT ACC)
+  (IF (ZP FUEL) (CONS EVENT ACC)
+    (KCR-TAILS (BINARY-+ (QUOTE -1) FUEL) S
+      (MAX (KRT-AFTER S POS) (MV-NTH (QUOTE 1) (KRT-HEAD FUEL S POS PKG EVENT))) PKG (QUOTE NIL)
+      (CONS (MV-NTH (QUOTE 0) (KRT-HEAD FUEL S POS PKG EVENT)) ACC))))
+
+; KC-EVENT-FAULT finds nothing in any event of XS, taken in order. PS holds
+; the packages before the first, DEFS the definitions and LINKS the
+; attachments. Each event updates these for the next. The test KC-OWN of
+; the word of an event is separate.
+(defun KCF-PASSED (XS PS DEFS LINKS)
+  (IF (CONSP XS)
+      (IF (KC-EVENT-FAULT (KC-KEYWORD (CAR XS)) (CAR XS) PS DEFS LINKS) (QUOTE NIL)
+        (KCF-PASSED (CDR XS) (KRE-PACKAGES (CAR XS) PS)
+                    (KC-BODIES (KC-KEYWORD (CAR XS)) (CAR XS) DEFS)
+                    (KC-ALIASES (KC-KEYWORD (CAR XS)) (CAR XS) LINKS)))
+    (QUOTE T)))
+
+; The definitions among the events XS in order, each (NAME FORMALS . BODY).
+(defun KCF-GATHER (XS FORMS)
+  (IF (CONSP XS)
+      (KCF-GATHER (CDR XS) (KCR-ADD (KC-KEYWORD (CAR XS)) (CAR XS) FORMS))
+    FORMS))
+(defun KCF-FORMS (XS) (REVERSE (KCF-GATHER XS (QUOTE NIL))))
+
+; The names that ACL2 begins with, if one of the events XS gives them in the
+; constant of the library, and NAMES otherwise. A list that is already there
+; stays.
+(defun KCF-OCCUPIED (XS NAMES)
+  (IF (CONSP XS)
+      (KCF-OCCUPIED (CDR XS) (KC-NAMES (KC-KEYWORD (CAR XS)) (CAR XS) NAMES))
+    NAMES))
+
+; The functions that the events XS introduce without a definition, each with
+; its number of arguments, in front of SIGS.
+(defun KCF-SIGNED (XS SIGS)
+  (IF (CONSP XS)
+      (KCF-SIGNED (CDR XS) (KC-INTRODUCED (KC-KEYWORD (CAR XS)) (CAR XS) SIGS))
+    SIGS))
+
+(defun KCR-EVENT (S POS PKG)
+  (KUK-ITEMS (KC-BUDGET S) S (KRT-AFTER S POS) PKG (QUOTE T) (QUOTE NIL)))
+
+; Induction schemes.
+(defun KCR-HALVES (FUEL S POS PKG PS ACC)
+  (IF (ZP FUEL) ACC
+    (CONS (KCR-HALVES (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (KCR-EVENT S POS PKG)))
+                      (KRE-CURRENT (CAR (KCR-EVENT S POS PKG)) PKG PS)
+                      (KRE-PACKAGES (CAR (KCR-EVENT S POS PKG)) PS) (CONS (KCR-EVENT S POS PKG) ACC))
+          (KCR-HALVES (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (KCR-EVENT S POS PKG)))
+                      (KRE-CURRENT (CAR (KCR-EVENT S POS PKG)) PKG PS)
+                      (KRE-PACKAGES (CAR (KCR-EVENT S POS PKG)) PS) (CONS (KCR-EVENT S POS PKG) (QUOTE NIL))))))
+(defun KCR-RUNS (FUEL S POS PKG PS DEFS LINKS ENTRY FORMS START NAMES SIGS)
+  (IF (ZP FUEL) (CONS DEFS (CONS LINKS (CONS ENTRY (CONS FORMS (CONS START (CONS NAMES SIGS))))))
+    (KCR-RUNS (BINARY-+ (QUOTE -1) FUEL) S (CAR (CDR (KCR-EVENT S POS PKG)))
+      (KRE-CURRENT (CAR (KCR-EVENT S POS PKG)) PKG PS)
+      (KRE-PACKAGES (CAR (KCR-EVENT S POS PKG)) PS)
+      (KC-BODIES (KC-KEYWORD (CAR (KCR-EVENT S POS PKG))) (CAR (KCR-EVENT S POS PKG)) DEFS)
+      (KC-ALIASES (KC-KEYWORD (CAR (KCR-EVENT S POS PKG))) (CAR (KCR-EVENT S POS PKG)) LINKS)
+      (KC-ENTRY (KC-KEYWORD (CAR (KCR-EVENT S POS PKG))) (CAR (KCR-EVENT S POS PKG)) ENTRY)
+      (KCR-ADD (KC-KEYWORD (CAR (KCR-EVENT S POS PKG))) (CAR (KCR-EVENT S POS PKG)) FORMS)
+      (KC-SKIP S POS)
+      (KC-NAMES (KC-KEYWORD (CAR (KCR-EVENT S POS PKG))) (CAR (KCR-EVENT S POS PKG)) NAMES)
+      (KC-INTRODUCED (KC-KEYWORD (CAR (KCR-EVENT S POS PKG))) (CAR (KCR-EVENT S POS PKG)) SIGS))))
+
+; What one passage over the events W gives, from POS on, where R is the
+; reader's own result.
+(defun KCR-GOOD (W R S POS PKG PS DEFS LINKS FORMS NAMES SIGS)
+  (IF (KRG-DOCUMENT W S POS PKG PS)
+      (IF (KCF-PASSED (KRT-NODES W) PS DEFS LINKS)
+          (NOT (KC-PROGRAM-FAULT (CAR R) (CAR (CDR (CDR R))) (REVERSE (KCF-GATHER (KRT-NODES W) FORMS))
+                                 (KCF-OCCUPIED (KRT-NODES W) NAMES)
+                                 (KCF-SIGNED (KRT-NODES W) SIGS)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; The check guarantees that the document the builder makes is a true reading.
+(defthm KCF-DOCUMENT
+  (IMPLIES (NOT (KC-FAULT S)) (KRC-VALID S (KUK-DOCUMENT S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The events of that document pass in this sense, beginning with no package,
+; definition or attachment.
+(defthm KCF-EVENTS
+  (IMPLIES (NOT (KC-FAULT S)) (KCF-PASSED (KRT-NODES (KUK-DOCUMENT S)) (QUOTE NIL) (QUOTE NIL) (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The last check, of the program as a whole, finds nothing in the definitions
+; and attachments of the reader's world, the entry, the definitions in order,
+; and the names and signatures that the events of the document give.
+(defthm KCF-PROGRAM
+  (IMPLIES (NOT (KC-FAULT S))
+           (NOT (KC-PROGRAM-FAULT (KRC-WORLD S) (KRC-ENTRY (KUK-DOCUMENT S))
+                                  (KCF-FORMS (KRT-NODES (KUK-DOCUMENT S)))
+                                  (KCF-OCCUPIED (KRT-NODES (KUK-DOCUMENT S)) (QUOTE NIL))
+                                  (KCF-SIGNED (KRT-NODES (KUK-DOCUMENT S)) (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)

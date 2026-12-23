@@ -1,0 +1,10 @@
+
+; If the attachment check finds no cycle, every chain of attachments ends.
+
+(defthm KCF-LINKS-CHAINS
+  (IMPLIES (NOT (KC-LINKS-FAULT XS LINKS)) (KUK-CHAINS XS LINKS))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCF-CHAINS
+  (IMPLIES (NOT (KC-LINKS-FAULT LINKS LINKS)) (KUK-CHAINS LINKS LINKS))
+  KEYWORD::RULE-CLASSES NIL)

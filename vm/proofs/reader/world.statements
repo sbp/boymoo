@@ -1,0 +1,41 @@
+(in-package "ACL2")
+
+; A stobj declaration gives the predicate and constructor the reader
+; uses for its empty representation. The spellings include the package.
+(defun KRE-PREFIX (S)
+  (SUBSEQ S (QUOTE 0) (BINARY-+ (QUOTE 2) (KC-PART S (QUOTE 0)))))
+(defun KRE-TEST-NAME (S)
+  (STRING-APPEND (KRE-PREFIX S)
+                 (KC-SPELL (STRING-APPEND (KC-DECODE (KC-NAME S)) (QUOTE "P")))))
+(defun KRE-MAKE-NAME (S)
+  (STRING-APPEND (KRE-PREFIX S)
+                 (KC-SPELL (STRING-APPEND (QUOTE "CREATE-") (KC-DECODE (KC-NAME S))))))
+(defun KRE-TEST-DEF (S)
+  (CONS (CONS S (QUOTE NIL))
+        (CONS (QUOTE "COMMON-LISP::EQUAL")
+              (CONS S (QUOTE (("COMMON-LISP::QUOTE" "COMMON-LISP::NIL")))))))
+(defun KRE-MAKE-DEF NIL
+  (CONS (QUOTE NIL) (QUOTE ("COMMON-LISP::QUOTE" "COMMON-LISP::NIL"))))
+
+(defun KRE-STOBJ (K S OLD)
+  (IF (EQUAL K (KRE-TEST-NAME S)) (KRE-TEST-DEF S)
+      (IF (EQUAL K (KRE-MAKE-NAME S)) (KRE-MAKE-DEF) OLD)))
+
+(defthm KRE-STOBJ-EFFECT
+  (EQUAL (KC-GET K (KC-STOBJ S DEFS)) (KRE-STOBJ K S (KC-GET K DEFS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; One query passes through each definition group. No tree is needed.
+(defun KRE-UPDATE (K OP X OLD)
+  (IF (MEMBER-EQUAL OP (QUOTE ("defun" "defund")))
+      (IF (EQUAL K (CAR (CDR X))) (KRE-BINDING X) OLD)
+    (IF (EQUAL OP (QUOTE "mutual-recursion"))
+        (IF (KRE-FIND K (CDR X)) (KRE-FIND K (CDR X)) OLD)
+      (IF (EQUAL OP (QUOTE "defstobj"))
+          (KRE-STOBJ K (CAR (CDR X)) OLD)
+        OLD))))
+
+(defthm KRE-BODIES
+  (EQUAL (KC-GET K (KC-BODIES OP X DEFS))
+         (KRE-UPDATE K OP X (KC-GET K DEFS)))
+  KEYWORD::RULE-CLASSES NIL)

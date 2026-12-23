@@ -1,0 +1,43 @@
+(in-package "ACL2")
+
+; A scope is a list of lambda applications surrounding a final
+; application. Each entry pairs its formals with its argument list.
+; A body may use bindings at any enclosing depth.
+(defun KN-DIRECT (L D V X Y E O)
+  (IF (CONSP L)
+      (KN-DIRECT (CDR L) D V X Y
+                 (KL-BIND (CAR (CAR L)) (KB-DIRECT D (QUOTE ARGS) (CDR (CAR L)) E O) E)
+                 O)
+    (KL-EVAL D V X Y E O)))
+
+(defun KN-LEAVE (R H P)
+  (KL-FINISH (CAR R) H (CDR R) P))
+
+; Execute the argument code in the outer environment. Each nested
+; body starts above its arguments. Each return may move its result
+; once to the enclosing scope's first free slot.
+(defun KN-RUN (L D V X Y H B N P O)
+  (IF (CONSP L)
+      (KN-LEAVE (KN-RUN (CDR L) D V X Y (KS-TOP (CDR (CAR L)) H)
+                        (KL-RUN D (QUOTE ARGS) (CDR (CAR L)) H B N P O)
+                        (KL-NAMES (CAR (CAR L)) (CDR (CAR L)) H N) P O)
+                H P)
+    (KL-APPLY D V X Y H B N P O)))
+
+(defthm KN-NESTED
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KL-OBS (KN-RUN L D V X Y H B N P O) H P)
+          (CONS (KN-DIRECT L D V X Y (KT-ENV N B P) O) (KS-VIEW H B))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-ALLOWED
+  (KT-ALLOWED (CAR (KN-RUN L D V X Y H B N P O)) (CONS (QUOTE NIL) H))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KN-OUTER
+  (IMPLIES
+   (KT-PROTECTED H N)
+   (EQUAL (KT-ENV N (CDR (KN-RUN L D V X Y H B N P O)) P)
+          (KT-ENV N B P)))
+  KEYWORD::RULE-CLASSES NIL)

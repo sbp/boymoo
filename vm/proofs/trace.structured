@@ -1,0 +1,110 @@
+(in-package "ACL2")
+
+(termination kj-source :measure (acl2-count x)
+  :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
+(termination kj-log :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kj-join
+  (equal (kj-log (ks-join c k) b e o)
+         (ks-join (kj-log c b e o)
+                  (kj-log k (ks-engine c b e o) e o)))
+  (induct (ks-engine c b e o)
+    (case (not (consp c))
+      (show (equal (kj-log (ks-join c k) b e o)
+                   (ks-join (kj-log c b e o)
+                            (kj-log k (ks-engine c b e o) e o)))
+        :by (ks-join kj-log ks-engine)))
+    (case (consp c)
+      (assume ih
+        (equal (kj-log (ks-join (cdr c) k) (ks-exec (car c) b e o) e o)
+               (ks-join (kj-log (cdr c) (ks-exec (car c) b e o) e o)
+                        (kj-log k (ks-engine (cdr c) (ks-exec (car c) b e o)
+                                             e o) e o))))
+      (show (equal (kj-log (ks-join c k) b e o)
+                   (ks-join (kj-log c b e o)
+                     (kj-log k (ks-engine c b e o) e o)))
+        :by (kj-log ks-join "consp-cons" car-cons cdr-cons ih ks-engine)))))
+
+(lemma kj-last
+  (equal (kj-log (cons (ks-insn x h) nil)
+                 (ks-after t (cdr x) h b e o) e o)
+         (cons (cons (car x) (ks-eval t (cdr x) e o)) nil))
+  (abbrev ?b (ks-after t (cdr x) h b e o))
+  (calc (kj-log (cons (ks-insn x h) nil) ?b e o)
+        = (:open kj-log kj-key ks-insn :then "consp-cons" car-cons cdr-cons :repeat)
+        (cons (cons (car x) (ks-fetch (ks-slots (cdr x) h) ?b e)) nil)
+        = ks-actuals
+        (cons (cons (car x) (ks-eval t (cdr x) e o)) nil)))
+
+(proof kj-trace-correct
+  (induct (ks-route m x h b e o) :measure (acl2-count x)
+    (case (not (consp x))
+      (show (equal (kj-log (ks-assemble m x h) b e o) (kj-source m x e o))
+        :by (ks-assemble kj-log kj-source)))
+    (case (consp x)
+      (assume first
+        (equal (kj-log (ks-assemble nil (car x) h) b e o)
+               (kj-source nil (car x) e o)))
+      (assume rest
+        (equal (kj-log (ks-assemble t (cdr x) (if m (ks-bump (car x) h) h))
+                       (if m (ks-engine (ks-assemble nil (car x) h) b e o) b)
+                       e o)
+               (kj-source t (cdr x) e o)))
+      (abbrev ?head (ks-assemble nil (car x) h)
+              ?tail (ks-assemble t (cdr x) (if m (ks-bump (car x) h) h))
+              ?b (if m (ks-engine ?head b e o) b)
+              ?s (kj-source t (cdr x) e o)
+              ?i (cons (ks-insn x h) nil))
+      (cases
+        (case m
+          (calc (kj-log (ks-assemble m x h) b e o)
+                = ks-assemble (kj-log (ks-join ?head ?tail) b e o)
+                = kj-join
+                (ks-join (kj-log ?head b e o) (kj-log ?tail ?b e o))
+                = (first rest)
+                (ks-join (kj-source nil (car x) e o) ?s)
+                = kj-source (kj-source m x e o)))
+        (case (not m)
+          (calc (kj-log (ks-assemble m x h) b e o)
+                = ks-assemble (kj-log (ks-join ?tail ?i) b e o)
+                = kj-join
+                (ks-join (kj-log ?tail ?b e o)
+                         (kj-log ?i (ks-engine ?tail b e o) e o))
+                = rest
+                (ks-join ?s (kj-log ?i (ks-engine ?tail b e o) e o))
+                = ks-after
+                (ks-join ?s (kj-log ?i (ks-after t (cdr x) h b e o) e o))
+                = kj-last
+                (ks-join ?s (cons (cons (car x) (ks-eval t (cdr x) e o)) nil))
+                = kj-source (kj-source m x e o)))))))
+
+(termination kj-first :measure (acl2-count trace)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(termination kj-stop :measure (acl2-count c)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kj-stop-log
+  (equal (kj-stop c b e o bad)
+         (kj-first (kj-log c b e o) bad))
+  (induct (ks-engine c b e o)
+    (case (not (consp c))
+      (show (equal (kj-stop c b e o bad) (kj-first (kj-log c b e o) bad))
+        :by (kj-stop kj-log kj-first)))
+    (case (consp c)
+      (assume ih
+        (equal (kj-stop (cdr c) (ks-exec (car c) b e o) e o bad)
+               (kj-first (kj-log (cdr c) (ks-exec (car c) b e o) e o) bad)))
+      (abbrev ?key (kj-key (car c) b e))
+      (cases
+        (case (ks-find ?key bad)
+          (calc (kj-stop c b e o bad)
+                = (kj-stop kj-log kj-first "consp-cons" car-cons)
+                (kj-first (kj-log c b e o) bad)))
+        (case (not (ks-find ?key bad))
+          (show (equal (kj-stop c b e o bad)
+                       (kj-first (kj-log c b e o) bad))
+            :by (kj-stop ih kj-log kj-first "consp-cons" car-cons cdr-cons)))))))
+
+(proof kj-refusal :by (kj-stop-log kj-trace-correct))

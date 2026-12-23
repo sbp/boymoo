@@ -1,0 +1,119 @@
+(in-package "ACL2")
+
+(lemma kfa-return
+  (equal (kfa-code (kc-return s tail)) nil)
+  (cases
+    (case tail
+      (show (equal (kfa-code (kc-return s tail)) nil) :by (:open kc-return kfa-gen klc-c klc-result kfa-code kfa-row member-equal endp atom not :then kfa-code-cons kfa-code-nil "consp-cons" car-cons cdr-cons :repeat)))
+    (case (not tail)
+      (show (equal (kfa-code (kc-return s tail)) nil) :by (kc-return kfa-code-nil)))))
+
+(lemma kfa-numeric
+  (implies (acl2-numberp f)
+           (equal (kfa-gen (klg-call f ss h tail)) (kfa-site f ss)))
+  (assume num (acl2-numberp f))
+  (abbrev ?g (equal (kfa-gen (klg-call f ss h tail)) (kfa-site f ss)))
+  (cases
+    (case tail (show ?g :by (:open klg-call kfa-site klg-op kz-row kfa-gen klc-c klc-result kfa-code kfa-row member-equal endp atom not :then kfa-code-cons kfa-code-nil "consp-cons" car-cons cdr-cons :repeat)))
+    (case (not tail) (show ?g :by (:open klg-call kfa-site klg-op kz-row kfa-gen klc-c klc-result kfa-code kfa-row member-equal endp atom not :then kfa-code-cons kfa-code-nil "consp-cons" car-cons cdr-cons :repeat)))))
+
+(lemma kfa-primitive
+  (implies (kli-primitive f)
+           (equal (kfa-row (cons f (cons h ss))) (cons nil (cons f (len ss)))))
+  (assume ok (kli-primitive f))
+  (have no-call (not (kli-primitive "call")) :by (calc (not (kli-primitive "call")) = (:eval) t))
+  (have diff-call (not (equal f "call")) :by (kfw-distinct ok no-call))
+  (have no-tail (not (kli-primitive "tail")) :by (calc (not (kli-primitive "tail")) = (:eval) t))
+  (have diff-tail (not (equal f "tail")) :by (kfw-distinct ok no-tail))
+  (have no-mov (not (kli-primitive "mov")) :by (calc (not (kli-primitive "mov")) = (:eval) t))
+  (have diff-mov (not (equal f "mov")) :by (kfw-distinct ok no-mov))
+  (have no-ret (not (kli-primitive "ret")) :by (calc (not (kli-primitive "ret")) = (:eval) t))
+  (have diff-ret (not (equal f "ret")) :by (kfw-distinct ok no-ret))
+  (have no-jmp (not (kli-primitive "jmp")) :by (calc (not (kli-primitive "jmp")) = (:eval) t))
+  (have diff-jmp (not (equal f "jmp")) :by (kfw-distinct ok no-jmp))
+  (have no-brnil (not (kli-primitive "brnil")) :by (calc (not (kli-primitive "brnil")) = (:eval) t))
+  (have diff-brnil (not (equal f "brnil")) :by (kfw-distinct ok no-brnil))
+  (have no-trap (not (kli-primitive "trap")) :by (calc (not (kli-primitive "trap")) = (:eval) t))
+  (have diff-trap (not (equal f "trap")) :by (kfw-distinct ok no-trap))
+  (show (equal (kfa-row (cons f (cons h ss))) (cons nil (cons f (len ss))))
+        :by (:open kfa-row member-equal endp atom not :then car-cons cdr-cons
+                   diff-call diff-tail diff-mov diff-ret diff-jmp diff-brnil diff-trap :repeat)))
+
+(proof kfa-call
+  (abbrev ?g (equal (kfa-gen (klg-call f ss h tail)) (kfa-site f ss)))
+  (cases
+    (case (acl2-numberp f) (show ?g :by kfa-numeric))
+    (case (not (acl2-numberp f))
+      (cases
+        (case (klg-op f)
+          (assume yes (klg-op f))
+          (have op (kli-primitive f) :by (yes klg-op))
+          (abbrev ?r (cons f (cons h ss)) ?site (cons nil (cons f (len ss))))
+          (have tag (equal (kfa-row ?r) ?site) :by (kfa-primitive op))
+          (have active (consp ?site) :by "consp-cons")
+          (show ?g :by (klg-call kfa-gen klc-c-result kfa-code-cons tag kfa-return kfa-site
+                                yes active)))
+        (case (not (klg-op f))
+          (have empty (equal (kfa-code '(("trap"))) nil) :by (:eval))
+          (show ?g :by (klg-call kfa-gen klc-c-result empty kfa-site)))))))
+
+(lemma kfa-move
+  (equal (kfa-code (kc-move h s)) nil)
+  (cases
+    (case (equal h s)
+      (show (equal (kfa-code (kc-move h s)) nil) :by (:open kc-move kfa-gen klc-c klc-result kfa-code kfa-row member-equal endp atom not :then kfa-code-cons kfa-code-nil "consp-cons" car-cons cdr-cons :repeat)))
+    (case (not (equal h s))
+      (show (equal (kfa-code (kc-move h s)) nil) :by (:open kc-move kfa-gen klc-c klc-result kfa-code kfa-row member-equal endp atom not :then kfa-code-cons kfa-code-nil "consp-cons" car-cons cdr-cons :repeat)))))
+
+(lemma kfa-no-move
+  (equal (kfa-gen (klg-move r h)) (kfa-gen r))
+  (calc (kfa-gen (klg-move r h))
+        = (klg-move kfa-prefix) (kz-append (kfa-gen r) (kfa-gen (klc-result h (kc-move h (klc-s r)) nil)))
+        = (kfa-gen klc-c-result kfa-move) (kz-append (kfa-code (klc-c r)) nil)
+        = (kfa-empty kfa-gen) (kfa-gen r)))
+
+(lemma kfa-arm
+  (equal (kfa-gen (klg-arm r h tail)) (kfa-gen r))
+  (abbrev ?g (equal (kfa-gen (klg-arm r h tail)) (kfa-gen r)))
+  (cases
+    (case tail (show ?g :by klg-arm))
+    (case (not tail) (show ?g :by (klg-arm kfa-no-move)))))
+
+(lemma kfa-leave
+  (equal (kfa-gen (klg-leave r h tail)) (kfa-gen r))
+  (abbrev ?g (equal (kfa-gen (klg-leave r h tail)) (kfa-gen r)))
+  (cases
+    (case tail (show ?g :by klg-leave))
+    (case (not tail)
+      (cases
+        (case (< h (klc-s r)) (show ?g :by (klg-leave kfa-no-move)))
+        (case (not (< h (klc-s r))) (show ?g :by klg-leave))))))
+
+(lemma kfa-jump
+  (equal (kfa-code (klg-jump j z tail)) nil)
+  (cases
+    (case tail (show (equal (kfa-code (klg-jump j z tail)) nil) :by (klg-jump kfa-code-nil)))
+    (case (not tail)
+      (show (equal (kfa-code (klg-jump j z tail)) nil) :by (:open klg-jump kfa-gen klc-c klc-result kfa-code kfa-row member-equal endp atom not :then kfa-code-cons kfa-code-nil "consp-cons" car-cons cdr-cons :repeat)))))
+
+(lemma kfa-branch
+  (equal (kfa-row (list "brnil" s j)) nil)
+  :by (:open kfa-row member-equal endp atom not :then car-cons cdr-cons :repeat))
+
+(lemma kfa-choice
+  (equal (kfa-gen (klg-choice s h tail i y z))
+         (kz-append (kfa-gen y) (kfa-gen z)))
+  (abbrev ?j (klg-other i y tail) ?x (klg-jump ?j z tail)
+          ?c (klc-c y) ?k (klc-c z) ?tail (kz-append ?x ?k) ?all (kz-append ?c ?tail))
+  (have omit (equal (kfa-code ?tail) (kfa-code ?k))
+        :by (calc (kfa-code ?tail)
+                  = (:rewrite kfa-append) (kz-append (kfa-code ?x) (kfa-code ?k))
+                  = (kfa-jump kfa-nil) (kfa-code ?k)))
+  (calc (kfa-gen (klg-choice s h tail i y z))
+        = (kfa-gen klg-choice klc-c-result) (kfa-code (cons (list "brnil" s ?j) ?all))
+        = (kfa-code-cons kfa-branch) (kfa-code ?all)
+        = (:rewrite kfa-append) (kz-append (kfa-code ?c) (kfa-code ?tail))
+        = (omit kfa-gen) (kz-append (kfa-gen y) (kfa-gen z))))
+
+(proof kfa-if
+  :by (klg-if kfa-prefix kfa-choice kfa-arm))

@@ -1,0 +1,54 @@
+# The test modules fit below stepbase. The region up to the arithmetic
+# workspace holds 48-byte records. The preceding word gives the offset
+# of the next record.
+const stepbase = 0x01800000
+const stepcursor = 0x017ffff8
+
+proc beginsteps unused
+    if endinput > stepcursor
+        stop 2
+    end
+    store stepcursor, stepbase
+end
+
+# At an instruction boundary only scratch registers and flags can
+# be changed. The probe uses RAX, RCX and RDX. It runs after any
+# block charge and before the instruction reads its operands.
+proc record row, f
+    index = (row - word(f + 24)) >> 6
+    offset = f - functions
+    if (offset > 32767) | (index > 65535)
+        stop 2
+    end
+    # RAX holds the record offset. Check the bound and add R15.
+    e = emit(0x498b87)
+    e = field(stepcursor)
+    e = emit(0x3d)
+    e = field(nstart - 48)
+    e = on(7, exhausted)
+    e = emit(0x4c01f8)
+    # Pack the function table offset and local instruction number.
+    # R13 and R14 hold the actual instruction and peak counters.
+    e = emit(0x48c700)
+    e = field((offset << 16) | index)
+    e = emit(0x4c8968084c897010)
+    # Save the frame as an arena offset and the two heap registers
+    # relative to the current space base.
+    e = emit(0x4889d94c29f9)
+    e = emit(0x48894818498b4f40)
+    e = emit(0x4c89e24829ca)
+    e = emit(0x48895020)
+    e = emit(0x4c89d24829ca)
+    e = emit(0x48895028)
+    # Restore the relative offset and move to the next record.
+    e = emit(0x4c29f84883c030)
+    e = emit(0x498987)
+    return field(stepcursor)
+end
+
+proc endsteps result
+    n = word(stepcursor) - stepbase
+    store stepcursor, (n << 8) | 6
+    done = output(stepcursor)
+    return output(result)
+end

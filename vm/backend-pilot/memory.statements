@@ -1,0 +1,9 @@
+(in-package "ACL2")
+(set-ignore-ok T)
+
+; These operations have no axioms. Premises state the required memory
+; access permissions and contents. Effects include a MEM-WRITE term.
+(defchoose BOYMOO-ISA::MEM-ALLOWED-P (Z) (ADDR COUNT FLAGS MEM) (QUOTE T))
+(defchoose BOYMOO-ISA::MEM-READ (Z) (ADDR COUNT MEM) (QUOTE T))
+(defchoose BOYMOO-ISA::MEM-WRITE (Z) (ADDR COUNT V MEM) (QUOTE T))
+(defchoose BOYMOO-ISA::RV64-ECALL (Z) (ST) (QUOTE T))

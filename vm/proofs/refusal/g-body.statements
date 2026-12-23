@@ -1,0 +1,36 @@
+(in-package "ACL2")
+
+; Resolve the failed user request at entry to one function.
+(defun KHF-ROW (CODE B S O)
+  (KHE-FIND CODE (QUOTE 0) (KLI-GO (QUOTE 0) (KHA-LOAD B (QUOTE 0) S)) O))
+
+(defun KHF-KEY (F B P O)
+  (KUD-SOURCE (QUOTE NIL) (KTO-X F) (KT-ENV (KTO-N F) B P) O))
+
+(defun KHF-NEXT (K CODE S O)
+  (KHF-ROW (KS-FIND (CAR K) CODE) (CDR K) S O))
+
+(defthm KHF-BODY
+  (IMPLIES
+   (IF (KHB-ALL A)
+       (IF (KHA-POOL P S)
+           (IF (KLG-TABLE O) (CONSP (KS-FIND I (KHB-SOURCE A))) (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHF-ROW (KS-FIND I (KHB-EMIT A)) B S O)
+          (KHE-SELECT (KHF-KEY (KS-FIND I (KHB-SOURCE A)) B P O))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KHF-FAILURE
+  (IMPLIES
+   (IF (KHB-ALL A)
+       (IF (KHA-POOL P S)
+           (IF (KLG-TABLE O)
+               (IF (CONSP (KS-FIND (CAR K) (KHB-SOURCE A)))
+                   (CONSP (KUF-NEXT K (KHB-SOURCE A) P O))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KHC-EXEC K (KHB-EMIT A) S O) (KLI-HALT (QUOTE NIL))))
+  KEYWORD::RULE-CLASSES NIL)

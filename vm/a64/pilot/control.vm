@@ -1,0 +1,8 @@
+kestrel 1 2 0 1
+nil
+t
+fn 1 1 4
+brnil 0 2
+jmp 3
+trap
+ret 0

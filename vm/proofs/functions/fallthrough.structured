@@ -1,0 +1,122 @@
+(in-package "ACL2")
+
+(proof kfc-cons
+  (assume row (kfc-row r c (+ 1 pc) tail) ok (kfc-legal c (+ 1 pc) tail))
+  (abbrev ?i (+ 1 pc) ?all (cons r c))
+  (have rest (kfc-links c ?i tail) :by (ok kfc-legal))
+  (have links (kfc-links ?all pc tail) :by (kfc-cons-links row rest))
+  (cases
+    (case tail
+      (have closed (kfc-closed c) :by (ok kfc-legal))
+      (have last (kfc-closed ?all) :by (kfc-closed-cons closed))
+      (have end (if tail (kfc-closed ?all) t) :by (:prop last))
+      (show (kfc-legal ?all pc tail) :by (kfc-legal-intro links end)))
+    (case (not tail)
+      (have end (if tail (kfc-closed ?all) t) :by (:prop))
+      (show (kfc-legal ?all pc tail) :by (kfc-legal-intro links end)))))
+
+(lemma kfc-result
+  (implies (kfc-legal c pc tail) (kfc-ok (klc-result s c u) pc tail))
+  (assume ok (kfc-legal c pc tail))
+  (abbrev ?x (kfc-ok (klc-result s c u) pc tail) ?y (kfc-legal c pc tail))
+  (have eq (equal ?x ?y) :by (kfc-ok klc-c-result))
+  (show ?x :by ((:instance ksd-equal-true (x ?x) (y ?y)) eq ok)))
+
+(lemma kfc-return
+  (kfc-legal (kc-return s tail) pc tail)
+  (abbrev ?g (kfc-legal (kc-return s tail) pc tail))
+  (cases
+    (case tail (show ?g :by (calc ?g = (:open kc-return kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t)))
+    (case (not tail) (show ?g :by (calc ?g = (:open kc-return kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t)))))
+
+(lemma kfc-leaf
+  (kfc-ok (klg-leaf x n tail) pc tail)
+  (abbrev ?s (klr-leaf x n))
+  (have code (kfc-legal (kc-return ?s tail) pc tail) :by kfc-return)
+  (have ok (kfc-ok (klc-result ?s (kc-return ?s tail) nil) pc tail) :by (kfc-result code))
+  (show (kfc-ok (klg-leaf x n tail) pc tail) :by (klg-leaf ok)))
+
+(lemma kfc-numeric
+  (kfc-ok (klc-result h (list (kz-row f h tail ss)) nil) pc tail)
+  (abbrev ?g (kfc-ok (klc-result h (list (kz-row f h tail ss)) nil) pc tail))
+  (cases
+    (case tail (show ?g :by (calc ?g = (:open kz-row kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t)))
+    (case (not tail) (show ?g :by (calc ?g = (:open kz-row kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t)))))
+
+(lemma kfc-trap
+  (kfc-ok (klc-result -1 '(("trap")) nil) pc tail)
+  (abbrev ?g (kfc-ok (klc-result -1 '(("trap")) nil) pc tail))
+  (show ?g :by (calc ?g = (:open kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t)))
+
+(lemma kfc-primitive
+  (implies (kli-primitive f)
+           (kfc-row (cons f xs) c pc tail))
+  (assume op (kli-primitive f))
+  (have no-br (not (kli-primitive "brnil")) :by (calc (not (kli-primitive "brnil")) = (:eval) t))
+  (have no-jump (not (kli-primitive "jmp")) :by (calc (not (kli-primitive "jmp")) = (:eval) t))
+  (have br (not (equal f "brnil")) :by (kfw-distinct op no-br))
+  (have jump (not (equal f "jmp")) :by (kfw-distinct op no-jump))
+  (show (kfc-row (cons f xs) c pc tail)
+        :by (calc (kfc-row (cons f xs) c pc tail)
+                  = (:open kfc-row :then car-cons br jump) t)))
+
+(proof kfc-call
+  (abbrev ?g (kfc-ok (klg-call f ss h tail) pc tail))
+  (cases
+    (case (acl2-numberp f)
+      (have call (kfc-ok (klc-result h (list (kz-row f h tail ss)) nil) pc tail) :by kfc-numeric)
+      (show ?g :by (klg-call call)))
+    (case (not (acl2-numberp f))
+      (cases
+        (case (not (klg-op f))
+          (have trap (kfc-ok (klc-result -1 '(("trap")) nil) pc tail) :by kfc-trap)
+          (show ?g :by (klg-call trap)))
+        (case (klg-op f)
+          (assume yes (klg-op f))
+          (abbrev ?r (cons f (cons h ss)) ?c (kc-return h tail) ?i (+ 1 pc))
+          (have op (kli-primitive f) :by (yes klg-op))
+          (have row (kfc-row ?r ?c ?i tail) :by (kfc-primitive op))
+          (have end (kfc-legal ?c ?i tail) :by kfc-return)
+          (have more (kfc-legal (cons ?r ?c) pc tail) :by (kfc-cons row end))
+          (have ok (kfc-ok (klc-result h (cons ?r ?c) nil) pc tail) :by (kfc-result more))
+          (show ?g :by (klg-call ok)))))))
+
+(lemma kfc-move
+  (implies (and (acl2-numberp pc) (kfc-ok r pc nil))
+           (kfc-ok (klg-move r h) pc nil))
+  (assume num (acl2-numberp pc) ok (kfc-ok r pc nil))
+  (abbrev ?m (klc-result h (kc-move h (klc-s r)) nil)
+          ?g (kfc-ok ?m (klc-end r pc) nil))
+  (cases
+    (case (equal h (klc-s r))
+      (have good ?g :by (calc ?g = (:open kc-move kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t))
+      (have both (kfc-ok (klc-prepend r ?m) pc nil) :by (kfc-prefix num ok good))
+      (show (kfc-ok (klg-move r h) pc nil) :by (klg-move both)))
+    (case (not (equal h (klc-s r)))
+      (have good ?g :by (calc ?g = (:open kc-move kfc-ok klc-c klc-result kfc-legal kfc-links kfc-row kfc-closed member-equal endp atom not :then "consp-cons" car-cons cdr-cons :repeat) t))
+      (have both (kfc-ok (klc-prepend r ?m) pc nil) :by (kfc-prefix num ok good))
+      (show (kfc-ok (klg-move r h) pc nil) :by (klg-move both)))))
+
+(proof kfc-arm
+  (assume num (acl2-numberp pc) ok (kfc-ok r pc tail))
+  (cases
+    (case tail (show (kfc-ok (klg-arm r h tail) pc tail) :by (klg-arm ok)))
+    (case (not tail)
+      (assume no (not tail))
+      (have eq (equal tail nil) :by (no kp-not))
+      (have source (kfc-ok r pc nil) :by (ok eq))
+      (have good (kfc-ok (klg-move r h) pc nil) :by (kfc-move num source))
+      (show (kfc-ok (klg-arm r h tail) pc tail) :by (klg-arm eq good)))))
+
+(proof kfc-leave
+  (assume num (acl2-numberp pc) ok (kfc-ok r pc tail))
+  (cases
+    (case tail (show (kfc-ok (klg-leave r h tail) pc tail) :by (klg-leave ok)))
+    (case (not tail)
+      (assume no (not tail))
+      (have eq (equal tail nil) :by (no kp-not))
+      (have source (kfc-ok r pc nil) :by (ok eq))
+      (have good (kfc-ok (klg-move r h) pc nil) :by (kfc-move num source))
+      (cases
+        (case (< h (klc-s r)) (show (kfc-ok (klg-leave r h tail) pc tail) :by (klg-leave eq good)))
+        (case (not (< h (klc-s r))) (show (kfc-ok (klg-leave r h tail) pc tail) :by (klg-leave ok)))))))

@@ -1,0 +1,95 @@
+(in-package "ACL2")
+(set-irrelevant-formals-ok T)
+
+; Resolve source vectors to register addresses, reserving one slot
+; exactly when a subexpression returns a temporary.
+(defun KS-BUMP (X H)
+  (IF (CONSP X) (CONS (QUOTE NIL) H) H))
+
+(defun KS-TOP (X H)
+  (IF (CONSP X)
+      (KS-TOP (CDR X) (KS-BUMP (CAR X) H))
+    H))
+
+; An address is tagged T for an explicit local register and NIL for
+; a resolved leaf. The latter has a binding in the protected environment.
+(defun KS-LOC (X H)
+  (IF (CONSP X) (CONS (QUOTE T) H) (CONS (QUOTE NIL) X)))
+
+(defun KS-READ (S B E)
+  (IF (CAR S) (KS-GET (CDR S) B) (KS-FIND (CDR S) E)))
+
+(defun KS-SLOTS (X H)
+  (IF (CONSP X)
+      (CONS (KS-LOC (CAR X) H) (KS-SLOTS (CDR X) (KS-BUMP (CAR X) H)))
+    (QUOTE NIL)))
+
+(defun KS-FETCH (S B E)
+  (IF (CONSP S)
+      (CONS (KS-READ (CAR S) B E) (KS-FETCH (CDR S) B E))
+    (QUOTE NIL)))
+
+; Execute an instruction with an explicit destination. Both the
+; function name and the operand vector are read before any write.
+(defun KS-INSN (X H)
+  (CONS H (CONS (CAR X) (KS-SLOTS (CDR X) H))))
+
+(defun KS-EXEC (I B E O)
+  (KS-SET (CAR I)
+          (KS-FIND (CONS (CAR (CDR I)) (KS-FETCH (CDR (CDR I)) B E)) O)
+          B))
+
+; The compiler and executor below use explicit addresses throughout.
+(defun KS-ASSEMBLE (M X H)
+  (IF (CONSP X)
+      (IF M
+          (KS-JOIN (KS-ASSEMBLE (QUOTE NIL) (CAR X) H)
+                   (KS-ASSEMBLE (QUOTE T) (CDR X) (KS-BUMP (CAR X) H)))
+        (KS-JOIN (KS-ASSEMBLE (QUOTE T) (CDR X) H)
+                 (CONS (KS-INSN X H) (QUOTE NIL))))
+    (QUOTE NIL)))
+
+(defun KS-ENGINE (C B E O)
+  (IF (CONSP C)
+      (KS-ENGINE (CDR C) (KS-EXEC (CAR C) B E O) E O)
+    B))
+
+(defun KS-EXIT (M X H)
+  (IF M (KS-TOP X H) (KS-BUMP X H)))
+
+; The induction visits a child at the address and register contents
+; that the compiled code supplies on entry to that child.
+(defun KS-ROUTE (M X H B E O)
+  (IF (CONSP X)
+      (CONS (KS-ROUTE (QUOTE NIL) (CAR X) H B E O)
+            (KS-ROUTE (QUOTE T) (CDR X)
+                      (IF M (KS-BUMP (CAR X) H) H)
+                      (IF M (KS-ENGINE (KS-ASSEMBLE (QUOTE NIL) (CAR X) H) B E O) B)
+                      E O))
+    (QUOTE NIL)))
+
+(defthm KS-ASSEMBLE-CORRECT
+  (EQUAL (KS-VIEW (KS-EXIT M X H)
+                  (KS-ENGINE (KS-ASSEMBLE M X H) B E O))
+         (KS-RESULT M X (KS-VIEW H B) E O))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The operand returned by lowering denotes the direct value. The
+; protected prefix is unchanged, including when a leaf emits no code.
+(defun KS-AFTER (M X H B E O)
+  (KS-ENGINE (KS-ASSEMBLE M X H) B E O))
+
+(defthm KS-VALUE
+  (EQUAL (KS-READ (KS-LOC X H) (KS-AFTER (QUOTE NIL) X H B E O) E)
+         (KS-EVAL (QUOTE NIL) X E O))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KS-PRESERVE
+  (EQUAL (KS-VIEW H (KS-AFTER (QUOTE NIL) X H B E O))
+         (KS-VIEW H B))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KS-ACTUALS
+  (EQUAL (KS-FETCH (KS-SLOTS X H) (KS-AFTER (QUOTE T) X H B E O) E)
+         (KS-EVAL (QUOTE T) X E O))
+  KEYWORD::RULE-CLASSES NIL)

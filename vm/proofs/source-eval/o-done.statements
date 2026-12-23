@@ -1,0 +1,33 @@
+(in-package "ACL2")
+
+; On a failed evaluation retain only the calls completed before the
+; first unanswered primitive. Search the second child exactly when
+; the first succeeded, bringing its completed keys along.
+(defun KRX-BEFORE (D T0 R Q L)
+  (IF (CONSP (KRX-FIRST D T0 R Q))
+      (KRX-KEYS D (KUE-LEFT T0) R Q L)
+    L))
+
+(defun KRX-DONE (D T0 R Q L)
+  (IF (CONSP D)
+      (IF (KRX-SPLIT T0)
+          (KRX-DONE (CDR D) (KRX-CHILD (CDR D) T0 R Q) R Q
+                    (KRX-BEFORE (CDR D) T0 R Q L))
+        (IF (KUE-USER T0 R)
+            (KRX-DONE (CDR D) (KRX-ENTER T0 R) R Q L)
+          L))
+    L))
+
+(defthm KRX-PREFIX
+  (IMPLIES
+   (IF (KRX-WORLD R M P S) (KRX-WELL Z) (QUOTE NIL))
+   (EQUAL (KRX-DONE D (KRX-VIEW Z S) R Q L)
+          (KUF-KEYS D (KRX-LOAD Z S) M P Q L)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KRX-COMPLETED
+  (IMPLIES
+   (KRX-WORLD R M P S)
+   (EQUAL (KRX-DONE D (KUE-CALL F B) R Q L)
+          (KUF-KEYS D (KUE-CALL F B) M P Q L)))
+  KEYWORD::RULE-CLASSES NIL)

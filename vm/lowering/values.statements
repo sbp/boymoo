@@ -1,0 +1,11 @@
+(in-package "ACL2")
+
+; If P contains all earlier results, the zero-based index of V is LEN P.
+; No condition is needed on the results after V.
+(defthm KM-PROJECTION
+  (EQUAL (MV-NTH (LEN P) (KS-JOIN P (CONS V TAIL))) V)
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KM-SELECT
+  (EQUAL (KP-SELECT (LEN P) (KS-JOIN P (CONS V TAIL))) V)
+  KEYWORD::RULE-CLASSES NIL)

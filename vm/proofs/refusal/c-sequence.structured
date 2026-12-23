@@ -1,0 +1,89 @@
+(in-package "ACL2")
+
+(lemma khe-follow
+  (implies (acl2-numberp pc)
+           (equal (khe-run (klc-prepend r s) pc b o)
+                  (kud-or (khe-run r pc b o)
+                          (khe-find (klc-c s) (klc-end r pc) (klc-run r pc b o) o))))
+  (assume num (acl2-numberp pc))
+  (show (equal (khe-run (klc-prepend r s) pc b o)
+               (kud-or (khe-run r pc b o)
+                       (khe-find (klc-c s) (klc-end r pc) (klc-run r pc b o) o)))
+    :by (khe-run klc-c-prepend khe-join num klc-end klc-run)))
+
+(lemma khe-pair
+  (equal (khe-run (klg-pair r s) pc b o) (khe-run (klc-prepend r s) pc b o))
+  :by (khe-run klp-code))
+
+(lemma khe-move
+  (implies (acl2-numberp pc)
+           (equal (khe-run (klg-move r h) pc b o) (khe-run r pc b o)))
+  (assume num (acl2-numberp pc))
+  (show (equal (khe-run (klg-move r h) pc b o) (khe-run r pc b o))
+    :by (klg-move khe-follow num klc-c-result khe-mov khe-tail)))
+
+(lemma khe-arm
+  (implies (acl2-numberp pc)
+           (equal (khe-run (klg-arm r h tail) pc b o) (khe-run r pc b o)))
+  (assume num (acl2-numberp pc))
+  (abbrev ?g (equal (khe-run (klg-arm r h tail) pc b o) (khe-run r pc b o)))
+  (cases
+    (case tail (show ?g :by klg-arm))
+    (case (not tail) (show ?g :by (klg-arm khe-move num)))))
+
+(lemma khe-leave
+  (implies (acl2-numberp pc)
+           (equal (khe-run (klg-leave r h tail) pc b o) (khe-run r pc b o)))
+  (assume num (acl2-numberp pc))
+  (abbrev ?g (equal (khe-run (klg-leave r h tail) pc b o) (khe-run r pc b o)))
+  (cases
+    (case tail (show ?g :by klg-leave))
+    (case (not tail)
+      (cases
+        (case (< h (klc-s r)) (show ?g :by (klg-leave khe-move num)))
+        (case (not (< h (klc-s r))) (show ?g :by klg-leave))))))
+
+(lemma khe-null (equal (khe-select nil) nil) :by khe-select)
+
+(lemma khe-ok
+  (implies (not (kud-source m x e o)) (consp (kue-check m x e o)))
+  (assume clear (not (kud-source m x e o)))
+  (have pair (consp (cons t (kdf-direct m x e o))) :by "consp-cons")
+  (show (consp (kue-check m x e o)) :by (kue-check clear pair)))
+
+(lemma khe-direct
+  (implies (not (kud-source m x e o))
+           (equal (cdr (kue-check m x e o)) (kdf-direct m x e o)))
+  (assume clear (not (kud-source m x e o)))
+  (show (equal (cdr (kue-check m x e o)) (kdf-direct m x e o))
+    :by (kue-check clear cdr-cons)))
+
+(proof khe-sequence
+  (assume num (acl2-numberp pc) good (klc-good m nil r h pc b o (kue-check m x e o))
+          first (equal (khe-run r pc b o) (khe-select (kud-source m x e o)))
+          second (if (kud-source m x e o) t
+                   (equal (khe-run s (klc-end r pc) (klc-out r pc b o) o) (khe-select v))))
+  (abbrev ?a (kue-check m x e o) ?k (kud-source m x e o)
+          ?i (klc-end r pc) ?b (klc-out r pc b o)
+          ?g (equal (khe-run (klc-prepend r s) pc b o) (khe-select (kud-or ?k v))))
+  (cases
+    (case ?k
+      (have bad (not (consp ?a))
+        :by (calc (not (consp ?a)) = kue-check (not (consp nil)) = (:eval) t))
+      (have halt (equal (klc-run r pc b o) (kli-halt nil))
+        :by ((:instance klc-failed (m m) (tail nil) (h h) (a ?a)) good bad))
+      (show ?g :by (khe-follow num halt khe-inactive khe-tail first kud-or)))
+    (case (not ?k)
+      (assume clear (not ?k))
+      (have none (equal ?k nil) :by (ktf-off clear))
+      (have yes (consp ?a) :by (khe-ok clear))
+      (have live (klc-live m r h pc b o (cdr ?a)) :by (klc-success good yes))
+      (have go (equal (klc-run r pc b o) (kli-go ?i ?b))
+        :by ((:instance klc-progress (m m) (h h) (v (cdr ?a))) live))
+      (have rest (equal (khe-run s ?i ?b o) (khe-select v)) :by (second clear))
+      (calc (khe-run (klc-prepend r s) pc b o)
+            = (khe-follow num first go) (kud-or (khe-select ?k)
+                                                   (khe-find (klc-c s) ?i (kli-go ?i ?b) o))
+            = (none khe-null khe-nil khe-run) (khe-run s ?i ?b o)
+            = rest (khe-select v)
+            = (none khe-nil) (khe-select (kud-or ?k v))))))

@@ -1,0 +1,19 @@
+(in-package "ACL2")
+(lemma kf-actual
+  (equal (ks-get q (kt-args (ks-join q (cons x b)) r d)) (kt-read x r d))
+  (induct (len q)
+    (case (not (consp q))
+      (show (equal (ks-get q (kt-args (ks-join q (cons x b)) r d)) (kt-read x r d))
+        :by (ks-get kt-args ks-join "consp-cons" car-cons)))
+    (case (consp q)
+      (assume ih (equal (ks-get (cdr q) (kt-args (ks-join (cdr q) (cons x b)) r d))
+                        (kt-read x r d)))
+      (show (equal (ks-get q (kt-args (ks-join q (cons x b)) r d)) (kt-read x r d))
+        :by (ks-get kt-args ks-join "consp-cons" cdr-cons ih)))))
+
+(proof kf-entry
+  (assume h (not (consp (kp-search v p))) e (equal (len p) (len q)))
+  (show (equal (kd-read (ks-find v (kc-formals (ks-join p (cons v a)) 0))
+                        (kd-args (kd-sources (ks-join q (cons x b)) d) r))
+               (kt-read x r d))
+    :by (kf-index h e kd-args-exact kd-read-exact kf-actual)))

@@ -1,0 +1,257 @@
+(in-package "ACL2")
+
+(termination ksc-run :measure (acl2-count fuel)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(proof ksc-term-use
+  (abbrev ?w (ksc-bad-term fuel d p) ?v (mv-nth 2 (ksc-run fuel nil x e h tail w c pc)))
+  (assume ok (ksc-terms fuel d p) base (equal (ksc-good d p c) t))
+  (have nothing (not (ksc-fail d p (mv-nth 5 ?w)
+                      (mv-nth 2 (ksc-run fuel nil (mv-nth 0 ?w) (mv-nth 1 ?w) (mv-nth 2 ?w)
+                                   (mv-nth 3 ?w) (mv-nth 4 ?w) (mv-nth 5 ?w) (mv-nth 6 ?w)))))
+    :by (ok ksc-terms))
+  (have good (not (ksc-fail d p c ?v)) :by (:prop nothing ksc-bad-term))
+  (have eq (equal (ksc-fail d p c ?v) (not (equal (ksc-good d p ?v) t)))
+    :by (ksc-fail base "equal-same"))
+  (have yes (not (not (equal (ksc-good d p ?v) t))) :by (good eq))
+  (show (equal (ksc-good d p ?v) t) :by (:prop yes)))
+
+(proof ksc-args-use
+  (abbrev ?w (ksc-bad-args fuel d p) ?v (mv-nth 3 (ksc-run fuel t xs e h nil w c pc)))
+  (assume ok (ksc-arguments fuel d p) base (equal (ksc-good d p c) t))
+  (have nothing (not (ksc-fail d p (mv-nth 4 ?w)
+                      (mv-nth 3 (ksc-run fuel t (mv-nth 0 ?w) (mv-nth 1 ?w)
+                                   (mv-nth 2 ?w) nil
+                                   (mv-nth 3 ?w) (mv-nth 4 ?w) (mv-nth 5 ?w)))))
+    :by (ok ksc-arguments))
+  (have good (not (ksc-fail d p c ?v)) :by (:prop nothing ksc-bad-args))
+  (have eq (equal (ksc-fail d p c ?v) (not (equal (ksc-good d p ?v) t)))
+    :by (ksc-fail base "equal-same"))
+  (have yes (not (not (equal (ksc-good d p ?v) t))) :by (good eq))
+  (show (equal (ksc-good d p ?v) t) :by (:prop yes)))
+
+(lemma ksc-one
+  (equal (mv-nth 1 (list a b)) b)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma ksc-two
+  (equal (mv-nth 2 (list a b c)) c)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma ksc-three
+  (equal (mv-nth 3 (list a b c d)) d)
+  :by (:open mv-nth :then zp endp atom not "consp-cons" car-cons cdr-cons :repeat))
+
+(lemma ksc-id
+  (equal (mv-nth 1 (kc-id j u)) (cadr (kc-id j u)))
+  (abbrev ?g (equal (mv-nth 1 (kc-id j u)) (cadr (kc-id j u))))
+  (cases
+    (case (kc-get j (cadr u))
+      (show ?g :by (kc-id ksc-one car-cons cdr-cons)))
+    (case (not (kc-get j (cadr u)))
+      (show ?g :by (kc-id ksc-one car-cons cdr-cons)))))
+
+(lemma ksc-input
+  (implies (equal (ksc-good d p c) t) (kxs-plan d (cdr c) p))
+  (assume ok (equal (ksc-good d p c) t))
+  (cases
+    (case (kxs-plan d (cdr c) p) (show (kxs-plan d (cdr c) p) :by (:prop)))
+    (case (not (kxs-plan d (cdr c) p))
+      (have no (not (equal (ksc-good d p c) t))
+        :by (calc (not (equal (ksc-good d p c) t)) = (ksc-good not) t))
+      (show (kxs-plan d (cdr c) p) :by (:prop ok no)))))
+
+(lemma ksc-request
+  (implies (equal (ksc-good d p c) t)
+           (equal (ksc-good d p (cons a (mv-nth 1 (kc-id j (cdr c))))) t))
+  (assume ok (equal (ksc-good d p c) t))
+  (have ready (kxs-plan d (cdr c) p) :by (ok ksc-input))
+  (have stable (kxs-plan d (cadr (kc-id j (cdr c))) p) :by (ready kxs-request))
+  (show (equal (ksc-good d p (cons a (mv-nth 1 (kc-id j (cdr c))))) t)
+    :by (ksc-good cdr-cons ksc-id stable)))
+
+(proof ksc-call
+  (abbrev ?f (kc-target name (cdr w))
+          ?g (equal (ksc-good d p (mv-nth 2 (kc-call name xs h tail w c))) t))
+  (assume ok (equal (ksc-good d p c) t))
+  (cases
+    (case (kc-op ?f)
+      (show ?g :by (:open kc-call :then ksc-two ok)))
+    (case (not (kc-op ?f))
+      (cases
+        (case (not (kc-get ?f (car w)))
+          (show ?g :by (:open kc-call :then ksc-two ok)))
+        (case (kc-get ?f (car w))
+          (show ?g :by (:open kc-call :then ksc-two ksc-request ok not)))))))
+
+(proof ksc-list
+  (abbrev ?g (equal (ksc-good d p (mv-nth 3 (ksc-run fuel t xs e h nil w c pc))) t))
+  (assume depth (consp fuel)
+          one (ksc-terms (cdr fuel) d p) two (ksc-arguments (cdr fuel) d p)
+          ok (equal (ksc-good d p c) t))
+  (cases
+    (case (endp xs) (show ?g :by (:open ksc-run :then ksc-three ok)))
+    (case (not (endp xs))
+      (show ?g :by (:open ksc-run
+                     :then ksc-three ksc-args-use ksc-term-use one two ok)))))
+
+(lemma ksc-pool
+  (equal (ksc-good d p (cons a (cdr c))) (ksc-good d p c))
+  :by (ksc-good cdr-cons))
+
+(lemma ksc-either
+  (equal (mv-nth 2 (if b (list i u c) (list j v c))) c)
+  (abbrev ?g (equal (mv-nth 2 (if b (list i u c) (list j v c))) c))
+  (cases
+    (case b (show ?g :by ksc-two))
+    (case (not b) (show ?g :by ksc-two))))
+
+(proof ksc-expression
+  (abbrev ?f (car x)
+          ?g (equal (ksc-good d p (mv-nth 2 (ksc-run fuel nil x e h tail w c pc))) t)
+          ?mbe (if (equal ?f "ACL2::RETURN-LAST")
+                   (equal (cadr x) (quote ("COMMON-LISP::QUOTE" "ACL2::MBE1-RAW")))
+                 nil)
+          ?binding (member-equal ?f (quote ("ACL2::MV-LET" "COMMON-LISP::LET"))))
+  (assume depth (consp fuel)
+          one (ksc-terms (cdr fuel) d p) two (ksc-arguments (cdr fuel) d p)
+          ok (equal (ksc-good d p c) t))
+  (cases
+    (case (atom x) (show ?g :by (:open ksc-run :then ksc-two ok)))
+    (case (not (atom x))
+      (cases
+        (case (equal ?f "COMMON-LISP::QUOTE")
+          (show ?g :by (:open ksc-run :then ksc-two ksc-pool ok)))
+        (case (not (equal ?f "COMMON-LISP::QUOTE"))
+          (cases
+            (case (equal ?f "COMMON-LISP::IF")
+              (abbrev ?t1 (ksc-run (cdr fuel) nil (cadr x) e h nil w c pc)
+                      ?c1 (mv-nth 2 ?t1)
+                      ?start (+ pc (+ (len (mv-nth 1 ?t1)) 1))
+                      ?c2 (mv-nth 2 (ksc-run (cdr fuel) nil (caddr x) e h tail w ?c1 ?start)))
+              (have test (equal (ksc-good d p ?c1) t) :by (ksc-term-use one ok))
+              (have left (equal (ksc-good d p ?c2) t) :by (ksc-term-use one test))
+              (show ?g :by (:open ksc-run :then ksc-two ksc-term-use one left)))
+            (case (not (equal ?f "COMMON-LISP::IF"))
+              (cases
+                (case ?mbe
+                  (show ?g :by (:open ksc-run :then ksc-term-use one ok)))
+                (case (not ?mbe)
+                  (cases
+                    (case (equal ?f "ACL2::MV")
+                      (show ?g :by (:open ksc-run :then ksc-term-use one ok)))
+                    (case (not (equal ?f "ACL2::MV"))
+                      (cases
+                        (case ?binding
+                          (show ?g :by (:open ksc-run :then ksc-term-use one ok)))
+                        (case (not ?binding)
+                          (cases
+                            (case (consp ?f)
+                              (show ?g :by (:open ksc-run :then ksc-either ksc-two
+                                               ksc-term-use ksc-args-use one two ok)))
+                            (case (not (consp ?f))
+                              (show ?g :by (:open ksc-run :then ksc-two ksc-call
+                                               ksc-args-use two ok)))))))))))))))))
+
+(define ksc-prior (fuel d p)
+  (if (ksc-terms fuel d p) (ksc-arguments fuel d p) nil))
+
+(lemma ksc-close-term
+  (implies (if (consp fuel) (ksc-prior (cdr fuel) d p) t)
+           (not (ksc-fail d p c (mv-nth 2 (ksc-run fuel nil x e h tail w c pc)))))
+  (abbrev ?r (mv-nth 2 (ksc-run fuel nil x e h tail w c pc))
+          ?g (not (ksc-fail d p c ?r)))
+  (assume ok (if (consp fuel) (ksc-prior (cdr fuel) d p) t))
+  (cases
+    (case (equal (ksc-good d p c) t)
+      (assume base (equal (ksc-good d p c) t))
+      (cases
+        (case (consp fuel)
+          (assume more (consp fuel))
+          (have before (ksc-prior (cdr fuel) d p) :by (:prop ok more))
+          (have one (ksc-terms (cdr fuel) d p) :by (before ksc-prior))
+          (have two (ksc-arguments (cdr fuel) d p) :by (before ksc-prior))
+          (have yes (equal (ksc-good d p ?r) t) :by (ksc-expression more one two base))
+          (show ?g :by (calc ?g = (ksc-fail base yes not "equal-same") t)))
+        (case (not (consp fuel))
+          (have same (equal ?r c) :by (:open ksc-run :then ksc-two))
+          (show ?g :by (calc ?g = (ksc-fail same base not "equal-same") t)))))
+    (case (not (equal (ksc-good d p c) t))
+      (show ?g :by (calc ?g = (ksc-fail not) t)))))
+
+(lemma ksc-lift-term
+  (implies (if (consp fuel) (ksc-prior (cdr fuel) d p) t)
+           (ksc-terms fuel d p))
+  (assume ok (if (consp fuel) (ksc-prior (cdr fuel) d p) t))
+  (abbrev ?w (ksc-bad-term fuel d p) ?c (mv-nth 5 ?w)
+          ?r (mv-nth 2 (ksc-run fuel nil (mv-nth 0 ?w) (mv-nth 1 ?w) (mv-nth 2 ?w)
+                                   (mv-nth 3 ?w) (mv-nth 4 ?w) ?c (mv-nth 6 ?w))))
+  (have yes (not (ksc-fail d p ?c ?r)) :by (ksc-close-term ok))
+  (have no (equal (ksc-fail d p ?c ?r) nil) :by (yes kp-not))
+  (show (ksc-terms fuel d p)
+    :by (calc (ksc-terms fuel d p) = (ksc-terms no not) t)))
+
+(lemma ksc-close-args
+  (implies (if (consp fuel) (ksc-prior (cdr fuel) d p) t)
+           (not (ksc-fail d p c (mv-nth 3 (ksc-run fuel t xs e h nil w c pc)))))
+  (abbrev ?r (mv-nth 3 (ksc-run fuel t xs e h nil w c pc))
+          ?g (not (ksc-fail d p c ?r)))
+  (assume ok (if (consp fuel) (ksc-prior (cdr fuel) d p) t))
+  (cases
+    (case (equal (ksc-good d p c) t)
+      (assume base (equal (ksc-good d p c) t))
+      (cases
+        (case (consp fuel)
+          (assume more (consp fuel))
+          (have before (ksc-prior (cdr fuel) d p) :by (:prop ok more))
+          (have one (ksc-terms (cdr fuel) d p) :by (before ksc-prior))
+          (have two (ksc-arguments (cdr fuel) d p) :by (before ksc-prior))
+          (have yes (equal (ksc-good d p ?r) t) :by (ksc-list more one two base))
+          (show ?g :by (calc ?g = (ksc-fail base yes not "equal-same") t)))
+        (case (not (consp fuel))
+          (have same (equal ?r c) :by (:open ksc-run :then ksc-three))
+          (show ?g :by (calc ?g = (ksc-fail same base not "equal-same") t)))))
+    (case (not (equal (ksc-good d p c) t))
+      (show ?g :by (calc ?g = (ksc-fail not) t)))))
+
+(lemma ksc-lift-args
+  (implies (if (consp fuel) (ksc-prior (cdr fuel) d p) t)
+           (ksc-arguments fuel d p))
+  (assume ok (if (consp fuel) (ksc-prior (cdr fuel) d p) t))
+  (abbrev ?w (ksc-bad-args fuel d p) ?c (mv-nth 4 ?w)
+          ?r (mv-nth 3 (ksc-run fuel t (mv-nth 0 ?w) (mv-nth 1 ?w)
+                                   (mv-nth 2 ?w) nil (mv-nth 3 ?w) ?c (mv-nth 5 ?w))))
+  (have yes (not (ksc-fail d p ?c ?r)) :by (ksc-close-args ok))
+  (have no (equal (ksc-fail d p ?c ?r) nil) :by (yes kp-not))
+  (show (ksc-arguments fuel d p)
+    :by (calc (ksc-arguments fuel d p) = (ksc-arguments no not) t)))
+
+(proof ksc-preserve
+  (induct (len fuel) :measure (acl2-count fuel) :by ("built-in-clause-3")
+    (case (not (consp fuel))
+      (have ok (if (consp fuel) (ksc-prior (cdr fuel) d p) t) :by (:prop))
+      (have one (ksc-terms fuel d p) :by (ok ksc-lift-term))
+      (have two (ksc-arguments fuel d p) :by (ok ksc-lift-args))
+      (show (if (ksc-terms fuel d p) (ksc-arguments fuel d p) nil) :by (:prop one two)))
+    (case (consp fuel)
+      (assume ih (if (ksc-terms (cdr fuel) d p) (ksc-arguments (cdr fuel) d p) nil))
+      (have before (ksc-prior (cdr fuel) d p) :by (ih ksc-prior))
+      (have ok (if (consp fuel) (ksc-prior (cdr fuel) d p) t) :by (:prop before))
+      (have one (ksc-terms fuel d p) :by (ok ksc-lift-term))
+      (have two (ksc-arguments fuel d p) :by (ok ksc-lift-args))
+      (show (if (ksc-terms fuel d p) (ksc-arguments fuel d p) nil) :by (:prop one two)))))
+
+(proof ksc-context
+  (assume ok (kxs-plan d (cdr c) p))
+  (abbrev ?out (mv-nth 2 (ksc-run fuel nil x e h tail w c pc)))
+  (have ready (equal (ksc-good d p c) t) :by (ksc-good ok))
+  (have all (ksc-terms fuel d p) :by ksc-preserve)
+  (have done (equal (ksc-good d p ?out) t) :by (ready all ksc-term-use))
+  (show (kxs-plan d (cdr ?out) p) :by (done ksc-input)))
+
+(proof ksc-slot
+  (assume ok (kxs-plan (cons j d) (cdr c) p))
+  (abbrev ?out (mv-nth 2 (ksc-run fuel nil x e h tail w c pc)))
+  (have done (kxs-plan (cons j d) (cdr ?out) p) :by (ok ksc-context))
+  (show (equal (kx-find j (cdr ?out)) (len p))
+    :by (:prop done (:instance kxs-slot (x d) (u (cdr ?out))))))

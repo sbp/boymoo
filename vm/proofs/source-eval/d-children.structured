@@ -1,0 +1,283 @@
+(in-package "ACL2")
+
+(lemma krx-term-ask
+  (not (kue-ask (kue-term x e)))
+  :by (calc (not (kue-ask (kue-term x e)))
+            = (kue-term kue-ask car-cons "equal-same" not) t))
+
+(lemma krx-term-x (equal (kue-x (kue-term x e)) x) :by (kue-term krx-task-x))
+(lemma krx-term-e (equal (kue-e (kue-term x e)) e) :by (kue-term krx-task-e))
+
+(lemma krx-view-term
+  (equal (krx-view (kue-term x e) s) (kue-term (krx-lift nil x s) e))
+  :by (:open krx-view kue-term kue-ask kue-x kue-e
+        :then car-cons cdr-cons "equal-same" :repeat))
+
+(lemma krx-load-term
+  (equal (krx-load (kue-term x e) s) (kue-term x (ks-join e (kcv-map s))))
+  :by (:open krx-load kue-term kue-ask kue-x kue-e
+        :then car-cons cdr-cons "equal-same" :repeat))
+
+(lemma krx-well-term
+  (implies (and (krx-clean e) (krx-fresh nil x)) (krx-well (kue-term x e)))
+  (assume clean (krx-clean e) good (krx-fresh nil x))
+  (have ok (krx-and (krx-clean e) (krx-fresh nil x)) :by (krx-both clean good))
+  (abbrev ?g (krx-well (kue-term x e)) ?q (krx-and (krx-clean e) (krx-fresh nil x)))
+  (have eq (equal ?g ?q)
+    :by (:open krx-well kue-term kue-ask kue-x kue-e :then car-cons cdr-cons :repeat))
+  (show ?g :by ((:instance kdf-equal (x ?g) (y ?q)) eq ok)))
+
+(lemma krx-list-ask
+  (not (kue-ask (kue-list x e)))
+  :by (calc (not (kue-ask (kue-list x e)))
+            = (kue-list kue-ask car-cons "equal-same" not) t))
+
+(lemma krx-list-x (equal (kue-x (kue-list x e)) x) :by (kue-list krx-task-x))
+(lemma krx-list-e (equal (kue-e (kue-list x e)) e) :by (kue-list krx-task-e))
+
+(lemma krx-view-list
+  (equal (krx-view (kue-list x e) s) (kue-list (krx-lift t x s) e))
+  :by (:open krx-view kue-list kue-ask kue-x kue-e
+        :then car-cons cdr-cons "equal-same" :repeat))
+
+(lemma krx-load-list
+  (equal (krx-load (kue-list x e) s) (kue-list x (ks-join e (kcv-map s))))
+  :by (:open krx-load kue-list kue-ask kue-x kue-e
+        :then car-cons cdr-cons "equal-same" :repeat))
+
+(lemma krx-well-list
+  (implies (and (krx-clean e) (krx-fresh t x)) (krx-well (kue-list x e)))
+  (assume clean (krx-clean e) good (krx-fresh t x))
+  (have ok (krx-and (krx-clean e) (krx-fresh t x)) :by (krx-both clean good))
+  (abbrev ?g (krx-well (kue-list x e)) ?q (krx-and (krx-clean e) (krx-fresh t x)))
+  (have eq (equal ?g ?q)
+    :by (:open krx-well kue-list kue-ask kue-x kue-e :then car-cons cdr-cons :repeat))
+  (show ?g :by ((:instance kdf-equal (x ?g) (y ?q)) eq ok)))
+
+(lemma krx-call-ask
+  (kue-ask (kue-call x e))
+  :by (calc (kue-ask (kue-call x e))
+            = (kue-call kue-ask car-cons "equal-same" not) t))
+
+(lemma krx-call-x (equal (kue-x (kue-call x e)) x) :by (kue-call krx-task-x))
+(lemma krx-call-e (equal (kue-e (kue-call x e)) e) :by (kue-call krx-task-e))
+
+(lemma krx-view-call
+  (equal (krx-view (kue-call x e) s) (kue-call x e))
+  :by (krx-view krx-call-ask))
+
+(lemma krx-load-call
+  (equal (krx-load (kue-call x e) s) (kue-call x e))
+  :by (krx-load krx-call-ask))
+
+(lemma krx-well-call
+  (krx-well (kue-call x e))
+  :by (calc (krx-well (kue-call x e)) = (krx-well krx-call-ask) t))
+
+(lemma krx-apply-args (equal (cdr (krx-apply f a)) a) :by (krx-apply cdr-cons))
+(lemma krx-apply-head (equal (car (krx-apply f a)) (cons 'call f)) :by (krx-apply car-cons))
+
+(lemma krx-unpack
+  (equal (if (kue-ask (kue-call (cons 'call f) v))
+             (kue-call (cdr (kue-x (kue-call (cons 'call f) v))) v)
+           (kue-call (cons 'call f) v))
+         (kue-call f v))
+  :by (krx-call-ask krx-call-x cdr-cons))
+
+(proof krx-load-left
+  (assume split (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape split))
+  (abbrev ?g (equal (kue-left (krx-load z s)) (krx-load (kue-left z) s)))
+  (cases
+    (case (car z)
+      (show ?g :by (kue-left krx-load-tag krx-load-x krx-load-e plain krx-load-term)))
+    (case (not (car z))
+      (cases
+        (case (kdf-testp (kue-x z))
+          (show ?g :by (kue-left krx-load-tag krx-load-x krx-load-e plain krx-load-term)))
+        (case (not (kdf-testp (kue-x z)))
+          (show ?g :by (kue-left krx-load-tag krx-load-x krx-load-e plain krx-load-list)))))))
+
+(proof krx-load-right
+  (assume split (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape split))
+  (abbrev ?g (equal (kue-right (krx-load z s) v) (krx-load (kue-right z v) s)))
+  (cases
+    (case (car z)
+      (show ?g :by (kue-right krx-load-tag krx-load-x krx-load-e plain krx-load-list)))
+    (case (not (car z))
+      (cases
+        (case (kdf-testp (kue-x z))
+          (show ?g :by (kue-right krx-load-tag krx-load-x krx-load-e plain krx-load-term)))
+        (case (not (kdf-testp (kue-x z)))
+          (cases
+            (case (kdf-lambdap (kue-x z))
+              (show ?g :by (kue-right krx-load-tag krx-load-x krx-load-e plain krx-load-term krx-bind)))
+            (case (not (kdf-lambdap (kue-x z)))
+              (show ?g :by (kue-right krx-load-tag krx-load-x krx-load-call)))))))))
+
+(proof krx-view-left
+  (assume split (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape split))
+  (have pair (consp (kue-x z)) :by (krx-pair split))
+  (abbrev ?m (car z) ?x (kue-x z) ?e (kue-e z) ?u (krx-view z s)
+          ?g (equal (kue-left ?u) (krx-view (kue-left z) s)))
+  (have lifted (equal (kue-x ?u) (krx-lift ?m ?x s)) :by (krx-view-x plain))
+  (cases
+    (case ?m
+      (abbrev ?form (cons (krx-lift nil (car ?x) s) (krx-lift t (cdr ?x) s)))
+      (have shape (equal (kue-x ?u) ?form)
+        :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                  = (krx-lift pair) ?form))
+      (show ?g :by (kue-left krx-view-tag krx-view-e shape car-cons krx-view-term)))
+    (case (not ?m)
+      (cases
+        (case (kdf-testp ?x)
+          (abbrev ?form (klw-test (krx-lift nil (kb-test ?x) s) (krx-lift nil (kb-yes ?x) s)
+                           (krx-lift nil (kb-no ?x) s)))
+          (have shape (equal (kue-x ?u) ?form)
+            :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                      = (krx-lift pair) ?form))
+          (show ?g :by (kue-left krx-view-tag krx-view-e shape klw-is-test klw-test-input krx-view-term)))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (abbrev ?form (klw-bind (kb-test (car ?x)) (krx-lift nil (kb-yes (car ?x)) s)
+                               (krx-lift t (cdr ?x) s)))
+              (have shape (equal (kue-x ?u) ?form)
+                :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                          = (krx-lift pair) ?form))
+              (show ?g :by (kue-left krx-view-tag krx-view-e shape klw-no-test klw-bind-args krx-view-list)))
+            (case (not (kdf-lambdap ?x))
+              (abbrev ?form (krx-apply (car ?x) (krx-lift t (cdr ?x) s)))
+              (have shape (equal (kue-x ?u) ?form)
+                :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                          = (krx-lift pair) ?form))
+              (show ?g :by (kue-left krx-view-tag krx-view-e shape krx-apply-not-test krx-apply-args krx-view-list)))))))))
+
+(proof krx-view-right
+  (assume split (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape split))
+  (have pair (consp (kue-x z)) :by (krx-pair split))
+  (abbrev ?m (car z) ?x (kue-x z) ?e (kue-e z) ?u (krx-view z s)
+          ?g (equal (krx-right ?u v) (krx-view (kue-right z v) s)))
+  (have lifted (equal (kue-x ?u) (krx-lift ?m ?x s)) :by (krx-view-x plain))
+  (cases
+    (case ?m
+      (abbrev ?form (cons (krx-lift nil (car ?x) s) (krx-lift t (cdr ?x) s)))
+      (have shape (equal (kue-x ?u) ?form)
+        :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                  = (krx-lift pair) ?form))
+      (show ?g :by (krx-right kue-right krx-view-tag krx-view-e shape cdr-cons krx-list-ask krx-view-list)))
+    (case (not ?m)
+      (cases
+        (case (kdf-testp ?x)
+          (abbrev ?form (klw-test (krx-lift nil (kb-test ?x) s) (krx-lift nil (kb-yes ?x) s)
+                           (krx-lift nil (kb-no ?x) s)))
+          (have shape (equal (kue-x ?u) ?form)
+            :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                      = (krx-lift pair) ?form))
+          (cases
+            (case v (show ?g :by (krx-right kue-right krx-view-tag krx-view-e shape klw-is-test klw-test-yes klw-test-no krx-term-ask krx-view-term)))
+            (case (not v) (show ?g :by (krx-right kue-right krx-view-tag krx-view-e shape klw-is-test klw-test-yes klw-test-no krx-term-ask krx-view-term)))))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (abbrev ?form (klw-bind (kb-test (car ?x)) (krx-lift nil (kb-yes (car ?x)) s)
+                               (krx-lift t (cdr ?x) s)))
+              (have shape (equal (kue-x ?u) ?form)
+                :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                          = (krx-lift pair) ?form))
+              (show ?g :by (krx-right kue-right krx-view-tag krx-view-e shape klw-no-test klw-is-bind klw-bind-head klw-bind-body krx-term-ask krx-view-term)))
+            (case (not (kdf-lambdap ?x))
+              (abbrev ?form (krx-apply (car ?x) (krx-lift t (cdr ?x) s)))
+              (have shape (equal (kue-x ?u) ?form)
+                :by (calc (kue-x ?u) = lifted (krx-lift ?m ?x s)
+                          = (krx-lift pair) ?form))
+              (abbrev ?ask (kue-call (cons 'call (car ?x)) v))
+              (have right (equal (kue-right ?u v) ?ask)
+                :by (kue-right krx-view-tag shape krx-apply-not-test krx-apply-not-lambda krx-apply-head))
+              (calc (krx-right ?u v)
+                    = (krx-right right) (if (kue-ask ?ask) (kue-call (cdr (kue-x ?ask)) v) ?ask)
+                    = krx-unpack (kue-call (car ?x) v)
+                    = (kue-right krx-view-call) (krx-view (kue-right z v) s)))))))))
+
+(proof krx-well-left
+  (assume ok (krx-well z) split (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape split))
+  (abbrev ?m (car z) ?x (kue-x z) ?e (kue-e z) ?g (krx-well (kue-left z))
+          ?head (krx-fresh nil (car ?x)) ?args (krx-fresh t (cdr ?x))
+          ?test (krx-fresh nil (kb-test ?x)) ?yes (krx-fresh nil (kb-yes ?x))
+          ?no (krx-fresh nil (kb-no ?x)) ?vars (kb-test (car ?x))
+          ?form (kcp-formals ?vars) ?body (krx-fresh nil (kb-yes (car ?x))))
+  (have clean (krx-clean ?e) :by (krx-well-clean ok plain))
+  (have pair (consp ?x) :by (krx-pair split))
+  (have safe (krx-fresh ?m ?x) :by (krx-well-fresh ok plain))
+  (cases
+    (case ?m
+      (have first ?head :by (safe krx-fresh pair krx-and))
+      (have use (krx-well (kue-term (car ?x) ?e)) :by (krx-well-term clean first))
+              (show ?g :by (kue-left use)))
+    (case (not ?m)
+      (cases
+        (case (kdf-testp ?x)
+          (have test ?test :by (safe krx-fresh pair krx-and))
+          (have use (krx-well (kue-term (kb-test ?x) ?e)) :by (krx-well-term clean test))
+              (show ?g :by (kue-left use)))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (have form ?form :by (safe krx-fresh pair krx-and))
+              (have args ?args :by (safe krx-fresh pair krx-and form))
+              (have use (krx-well (kue-list (cdr ?x) ?e)) :by (krx-well-list clean args))
+              (show ?g :by (kue-left use)))
+            (case (not (kdf-lambdap ?x))
+              (have args ?args :by (safe krx-fresh pair))
+              (have use (krx-well (kue-list (cdr ?x) ?e)) :by (krx-well-list clean args))
+              (show ?g :by (kue-left use)))))))))
+
+(proof krx-well-right
+  (assume ok (krx-well z) split (kue-split z))
+  (have plain (not (kue-ask z)) :by (krx-shape split))
+  (abbrev ?m (car z) ?x (kue-x z) ?e (kue-e z) ?g (krx-well (kue-right z v))
+          ?head (krx-fresh nil (car ?x)) ?args (krx-fresh t (cdr ?x))
+          ?test (krx-fresh nil (kb-test ?x)) ?yes (krx-fresh nil (kb-yes ?x))
+          ?no (krx-fresh nil (kb-no ?x)) ?vars (kb-test (car ?x))
+          ?form (kcp-formals ?vars) ?body (krx-fresh nil (kb-yes (car ?x))))
+  (have clean (krx-clean ?e) :by (krx-well-clean ok plain))
+  (have pair (consp ?x) :by (krx-pair split))
+  (have safe (krx-fresh ?m ?x) :by (krx-well-fresh ok plain))
+  (cases
+    (case ?m
+      (have first ?head :by (safe krx-fresh pair krx-and))
+      (have both (krx-and ?head ?args) :by (safe krx-fresh pair))
+      (have args ?args :by ((:instance krx-second-half (a ?head) (b ?args)) both))
+      (have use (krx-well (kue-list (cdr ?x) ?e)) :by (krx-well-list clean args))
+              (show ?g :by (kue-right use)))
+    (case (not ?m)
+      (cases
+        (case (kdf-testp ?x)
+          (have test ?test :by (safe krx-fresh pair krx-and))
+          (have yes ?yes :by (safe krx-fresh pair krx-and test))
+          (have all (krx-and ?test (krx-and ?yes ?no)) :by (safe krx-fresh pair))
+          (have rest (krx-and ?yes ?no) :by ((:instance krx-second-half (a ?test)) all))
+          (have no ?no :by ((:instance krx-second-half (a ?yes)) rest))
+          (cases
+            (case v (have use (krx-well (kue-term (kb-yes ?x) ?e)) :by (krx-well-term clean yes))
+              (show ?g :by (kue-right use)))
+            (case (not v) (have use (krx-well (kue-term (kb-no ?x) ?e)) :by (krx-well-term clean no))
+              (show ?g :by (kue-right use)))))
+        (case (not (kdf-testp ?x))
+          (cases
+            (case (kdf-lambdap ?x)
+              (have form ?form :by (safe krx-fresh pair krx-and))
+              (have args ?args :by (safe krx-fresh pair krx-and form))
+              (have all (krx-and ?form (krx-and ?args ?body)) :by (safe krx-fresh pair))
+              (have rest (krx-and ?args ?body) :by ((:instance krx-second-half (a ?form)) all))
+              (have body ?body :by ((:instance krx-second-half (a ?args)) rest))
+              (have entry (krx-clean (kl-bind ?vars v ?e)) :by (krx-extend form clean))
+              (have use (krx-well (kue-term (kb-yes (car ?x)) (kl-bind ?vars v ?e))) :by (krx-well-term entry body))
+              (show ?g :by (kue-right use)))
+            (case (not (kdf-lambdap ?x))
+              (have use (krx-well (kue-call (car ?x) v)) :by (krx-well-call))
+              (show ?g :by (kue-right use)))))))))

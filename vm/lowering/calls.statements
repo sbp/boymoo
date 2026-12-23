@@ -1,0 +1,53 @@
+(in-package "ACL2")
+
+; Calls in a row's trace must already have justified values.
+(defun KU-PRIOR (TRACE DONE)
+  (IF (CONSP TRACE)
+      (IF (MEMBER-EQUAL (CAR TRACE) DONE) (KU-PRIOR (CDR TRACE) DONE)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Observe both the result and all calls made in computing it.
+(defun KU-BODY (VM X H B ENV OPS)
+  (IF VM
+      (CONS (KS-READ (KS-LOC X H) (KS-AFTER (QUOTE NIL) X H B ENV OPS) ENV)
+            (KJ-LOG (KS-ASSEMBLE (QUOTE NIL) X H) B ENV OPS))
+    (CONS (KS-EVAL (QUOTE NIL) X ENV OPS)
+          (KJ-SOURCE (QUOTE NIL) X ENV OPS))))
+
+; A definition contains formals, a body and an environment of literals.
+; A primitive key maps to the singleton list of its result.
+(defun KU-ROW (VM K F OPS PRIM)
+  (IF (CONSP F)
+      (KU-BODY VM (CAR (CDR F)) (CAR F) (CDR K)
+               (KL-BIND (CAR F) (CDR K) (CDR (CDR F))) OPS)
+    (KS-FIND K PRIM)))
+
+(defun KU-CHECK (R VALUE DONE)
+  (IF (CONSP R)
+      (IF (EQUAL (CAR R) VALUE) (KU-PRIOR (CDR R) DONE) (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KU-VALID (VM KEYS DEFS OPS PRIM)
+  (IF (CONSP KEYS)
+      (IF (KU-CHECK (KU-ROW VM (CAR KEYS) (KS-FIND (CAR (CAR KEYS)) DEFS) OPS PRIM)
+                    (KS-FIND (CAR KEYS) OPS) (CDR KEYS))
+          (KU-VALID VM (CDR KEYS) DEFS OPS PRIM)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KU-CERTIFICATE
+  (EQUAL (KU-VALID (QUOTE T) KEYS DEFS OPS PRIM)
+         (KU-VALID (QUOTE NIL) KEYS DEFS OPS PRIM))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The root is checked last. V is the claimed result of that call.
+(defun KU-RETURNS (VM K V KEYS DEFS OPS PRIM)
+  (IF (EQUAL V (KS-FIND K OPS))
+      (KU-VALID VM (CONS K KEYS) DEFS OPS PRIM)
+    (QUOTE NIL)))
+
+(defthm KU-RETURNS-CORRECT
+  (EQUAL (KU-RETURNS (QUOTE T) K V KEYS DEFS OPS PRIM)
+         (KU-RETURNS (QUOTE NIL) K V KEYS DEFS OPS PRIM))
+  KEYWORD::RULE-CLASSES NIL)

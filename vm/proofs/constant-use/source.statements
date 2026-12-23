@@ -1,0 +1,59 @@
+(in-package "ACL2")
+
+; Check the source text of a function using only its formal names,
+; the attachment links and the depth bound. Calls to user functions
+; need no numeric identifiers here.
+(defun KCU-NAMES (D M X L W)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X) (QUOTE T)
+            (KLV-BOTH
+             (KCU-NAMES (CDR D) (QUOTE NIL) (CAR X) L W)
+             (KCU-NAMES (CDR D) (QUOTE T) (CDR X) L W)))
+        (IF (ATOM X) (KCS-VISIBLE X L)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE")) (QUOTE T)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLV-BOTH
+                 (KCU-NAMES (CDR D) (QUOTE NIL) (KB-TEST X) L W)
+                 (KLV-BOTH
+                  (KCU-NAMES (CDR D) (QUOTE NIL) (KB-YES X) L W)
+                  (KCU-NAMES (CDR D) (QUOTE NIL) (KB-NO X) L W)))
+              (IF (KLN-SUGAR X)
+                  (KCU-NAMES (CDR D) (QUOTE NIL) (KLN-EXPAND X) L W)
+                (IF (CONSP (CAR X))
+                    (KLV-BOTH
+                     (KCP-FORMALS (KB-TEST (CAR X)))
+                     (KLV-BOTH
+                      (KCU-NAMES (CDR D) (QUOTE T) (CDR X) L W)
+                      (KCU-NAMES (CDR D) (QUOTE NIL) (KB-YES (CAR X))
+                                 (KCS-STACK (KB-TEST (CAR X)) (CDR X) L) W)))
+                  (KLV-BOTH
+                   (KCU-NAMES (CDR D) (QUOTE T) (CDR X) L W)
+                   (KCU-ARITY (KC-TARGET (CAR X) (CDR W)) (CDR X)))))))))
+    (QUOTE NIL)))
+
+(defun KCU-FUNCTION (NAME W DEPTH)
+  (IF (KCP-FORMALS (CAR (KFI-DEF NAME W)))
+      (IF (KCS-VARS DEPTH (QUOTE NIL) (CDR (KFI-DEF NAME W)))
+          (KCU-NAMES DEPTH (QUOTE NIL) (CDR (KFI-DEF NAME W)) (CAR (KFI-DEF NAME W)) W)
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KCU-DEFS (P W DEPTH)
+  (IF (CONSP P)
+      (IF (KCU-FUNCTION (CAR P) W DEPTH) (KCU-DEFS (CDR P) W DEPTH) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KCU-SCOPE
+  (IMPLIES
+    (IF (KCU-NAMES D M X L W)
+        (IF (KCP-INPUT D M X) (KXS-ALL (CDR C) P) (QUOTE NIL))
+      (QUOTE NIL))
+    (KCS-NAMES D M X L W C))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KCU-RECORD
+  (IMPLIES
+    (IF (KCU-FUNCTION NAME W DEPTH) (KXS-ALL (CDR C) P) (QUOTE NIL))
+    (KCS-FUNCTION NAME C W DEPTH))
+  KEYWORD::RULE-CLASSES NIL)

@@ -1,0 +1,88 @@
+(in-package "ACL2")
+
+(proof kqb-site
+  (assume ok (kqb-simple (kfa-site f xs)))
+  (cases
+    (case (not (klg-op f))
+      (show (kqb-local f) :by (calc (kqb-local f) = kqb-local t)))
+    (case (klg-op f)
+      (cases
+        (case (acl2-numberp f)
+          (show (kqb-local f) :by (calc (kqb-local f) = kqb-local t)))
+        (case (not (acl2-numberp f))
+          (cases
+            (case (kqb-needs f)
+              (show (not (kqb-simple (kfa-site f xs)))
+                :by (calc (not (kqb-simple (kfa-site f xs)))
+                    = (:open not kqb-simple kfa-site :then car-cons cdr-cons "consp-cons" :repeat) t)))
+            (case (not (kqb-needs f))
+              (show (kqb-local f) :by (calc (kqb-local f) = (kqb-local not) t)))))))))
+
+(lemma kqb-name-0
+  (implies (not (kqb-needs f)) (not (equal f "imports")))
+  (assume eq (equal f "imports"))
+  (have yes (not (not (kqb-needs f)))
+    :by (calc (not (not (kqb-needs f))) = (:open kqb-needs member-equal endp atom not :then eq :repeat) t))
+  (show (kqb-needs f) :by (:prop yes)))
+
+(lemma kqb-name-1
+  (implies (not (kqb-needs f)) (not (equal f "witness")))
+  (assume eq (equal f "witness"))
+  (have yes (not (not (kqb-needs f)))
+    :by (calc (not (not (kqb-needs f))) = (:open kqb-needs member-equal endp atom not :then eq :repeat) t))
+  (show (kqb-needs f) :by (:prop yes)))
+
+(lemma kqb-name-2
+  (implies (not (kqb-needs f)) (not (equal f "symbolpackage")))
+  (assume eq (equal f "symbolpackage"))
+  (have yes (not (not (kqb-needs f)))
+    :by (calc (not (not (kqb-needs f))) = (:open kqb-needs member-equal endp atom not :then eq :repeat) t))
+  (show (kqb-needs f) :by (:prop yes)))
+
+(lemma kqb-one
+  (implies (not (kqb-needs f)) (equal (kqa-one f x p) (kqa-one f x b)))
+  (assume ok (not (kqb-needs f)))
+  (have i (not (equal f "imports")) :by (kqb-name-0 ok))
+  (have w (not (equal f "witness")) :by (kqb-name-1 ok))
+  (have s (not (equal f "symbolpackage")) :by (kqb-name-2 ok))
+  (show (equal (kqa-one f x p) (kqa-one f x b)) :by (:open kqa-one :then i w s)))
+
+(lemma kqb-op
+  (implies (not (kqb-needs f)) (equal (kqa-op f xs p) (kqa-op f xs b)))
+  (assume ok (not (kqb-needs f)))
+  (have one (equal (kqa-one f (car xs) p) (kqa-one f (car xs) b)) :by (kqb-one ok))
+  (show (equal (kqa-op f xs p) (kqa-op f xs b)) :by (:open kqa-op :then one)))
+
+(proof kqb-answer
+  (assume local (kqb-local (car k)))
+  (cases
+    (case (not (kqa-allowed k))
+      (show (equal (kqa-answer k p) (kqa-answer k b)) :by kqa-answer))
+    (case (kqa-allowed k)
+      (assume valid (kqa-allowed k))
+      (have op (klg-op (car k)) :by (valid kqa-allowed))
+      (have prim (not (acl2-numberp (car k))) :by (valid kqa-allowed))
+      (have ok (not (kqb-needs (car k))) :by (local kqb-local op prim))
+      (have same (equal (kqa-op (car k) (cdr k) p) (kqa-op (car k) (cdr k) b))
+            :by (kqb-op ok))
+      (show (equal (kqa-answer k p) (kqa-answer k b)) :by (:open kqa-answer :then same)))))
+
+(proof kqb-read
+  (assume ok (kqb-task s))
+  (cases
+    (case (not (kue-ask s))
+      (show (equal (kqa-read s p) (kqa-read s b)) :by kqa-read))
+    (case (kue-ask s)
+      (have local (kqb-local (car (cdr s))) :by (ok kqb-task kue-x))
+      (have same (equal (kqa-answer (cdr s) p) (kqa-answer (cdr s) b)) :by (kqb-answer local))
+      (show (equal (kqa-read s p) (kqa-read s b)) :by (:open kqa-read :then same)))))
+
+(proof kqb-fail
+  (assume ok (kqb-task s))
+  (cases
+    (case (not (kue-ask s))
+      (show (equal (kqa-fail s p) (kqa-fail s b)) :by kqa-fail))
+    (case (kue-ask s)
+      (have local (kqb-local (car (cdr s))) :by (ok kqb-task kue-x))
+      (have same (equal (kqa-answer (cdr s) p) (kqa-answer (cdr s) b)) :by (kqb-answer local))
+      (show (equal (kqa-fail s p) (kqa-fail s b)) :by (:open kqa-fail :then same)))))

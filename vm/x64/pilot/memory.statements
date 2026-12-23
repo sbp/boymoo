@@ -1,0 +1,7 @@
+(in-package "BOYMOO-ISA")
+(set-ignore-ok T)
+
+; No constraints are imposed on these functions.
+(defchoose MEM-READ-BYTE (Z) (ADDR MEM) (QUOTE T))
+(defchoose MEM-WRITE-BYTE (Z) (ADDR V MEM) (QUOTE T))
+(defchoose X64-SYSCALL (Z) (NEXT-RIP S) (QUOTE T))

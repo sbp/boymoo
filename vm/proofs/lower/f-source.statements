@@ -1,0 +1,107 @@
+(in-package "ACL2")
+
+; Resolve source names, literal keys and the sugared Core forms.
+; This pass has no register, instruction, address or tail arguments.
+(defun KLN-LITERAL (X C)
+  (CONS (BINARY-+ (QUOTE -1) (UNARY-- (MV-NTH (QUOTE 0) (KC-CONSTANT X (CAR C)))))
+        (CONS (MV-NTH (QUOTE 1) (KC-CONSTANT X (CAR C))) (CDR C))))
+
+(defun KLN-MBE (X)
+  (IF (EQUAL (CAR X) (QUOTE "ACL2::RETURN-LAST"))
+      (EQUAL (CAR (CDR X)) (QUOTE ("COMMON-LISP::QUOTE" "ACL2::MBE1-RAW")))
+    (QUOTE NIL)))
+
+(defun KLN-LET (X)
+  (MEMBER-EQUAL (CAR X) (QUOTE ("ACL2::MV-LET" "COMMON-LISP::LET"))))
+
+(defun KLN-EXPAND (X)
+  (IF (KLN-MBE X) (KB-NO X)
+    (IF (EQUAL (CAR X) (QUOTE "ACL2::MV")) (KC-VALUES (CDR X))
+      (KC-LET X (EQUAL (CAR X) (QUOTE "ACL2::MV-LET"))))))
+
+(defun KLN-SUGAR (X)
+  (IF (KLN-MBE X) (QUOTE T)
+    (IF (EQUAL (CAR X) (QUOTE "ACL2::MV")) (QUOTE T)
+      (KLN-LET X))))
+
+(defun KLN-EACH (P Q) (CONS (CONS (CAR P) (CAR Q)) (CDR Q)))
+
+(defun KLN-BRANCH (P Q R)
+  (CONS (KLW-TEST (CAR P) (CAR Q) (CAR R)) (CDR R)))
+
+(defun KLN-SCOPE (V P Q)
+  (CONS (KLW-BIND V (CAR Q) (CAR P)) (CDR Q)))
+
+(defun KLN-TARGET (X W P)
+  (KLN-RESOLVE (KC-TARGET (CAR X) (CDR W)) (CAR P) W (CDR P)))
+
+(defun KLN-PLAN (D M X W C)
+  (IF (CONSP D)
+      (IF M
+          (IF (ENDP X)
+              (CONS (QUOTE NIL) C)
+            (KLN-EACH
+             (KLN-PLAN (CDR D) (QUOTE NIL) (CAR X) W C)
+             (KLN-PLAN (CDR D) (QUOTE T) (CDR X) W
+                       (CDR (KLN-PLAN (CDR D) (QUOTE NIL) (CAR X) W C)))))
+        (IF (ATOM X)
+            (CONS X C)
+          (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::QUOTE"))
+              (KLN-LITERAL (KB-TEST X) C)
+            (IF (EQUAL (CAR X) (QUOTE "COMMON-LISP::IF"))
+                (KLN-BRANCH
+                 (KLN-PLAN (CDR D) (QUOTE NIL) (KB-TEST X) W C)
+                 (KLN-PLAN (CDR D) (QUOTE NIL) (KB-YES X) W
+                           (CDR (KLN-PLAN (CDR D) (QUOTE NIL) (KB-TEST X) W C)))
+                 (KLN-PLAN (CDR D) (QUOTE NIL) (KB-NO X) W
+                           (CDR (KLN-PLAN
+                                 (CDR D) (QUOTE NIL) (KB-YES X) W
+                                 (CDR (KLN-PLAN (CDR D) (QUOTE NIL) (KB-TEST X) W C))))))
+              (IF (KLN-SUGAR X)
+                  (KLN-PLAN (CDR D) (QUOTE NIL) (KLN-EXPAND X) W C)
+                (IF (CONSP (CAR X))
+                    (KLN-SCOPE
+                     (KB-TEST (CAR X))
+                     (KLN-PLAN (CDR D) (QUOTE T) (CDR X) W C)
+                     (KLN-PLAN (CDR D) (QUOTE NIL) (KB-YES (CAR X)) W
+                               (CDR (KLN-PLAN (CDR D) (QUOTE T) (CDR X) W C))))
+                  (KLN-TARGET X W (KLN-PLAN (CDR D) (QUOTE T) (CDR X) W C))))))))
+    (CONS (QUOTE NIL) C)))
+
+; These selectors concern register allocation, outside KLN-PLAN.
+(defun KLN-VALUE (P N H PC) (KLG-GEN (QUOTE NIL) (CAR P) N H (QUOTE NIL) PC))
+(defun KLN-ARGS (P N H PC) (KLG-GEN (QUOTE T) (CAR P) N H (QUOTE NIL) PC))
+(defun KLN-START (P N H PC) (KLG-START (KLN-VALUE P N H PC) PC))
+(defun KLN-OTHER (P Q N H TAIL PC)
+  (KLG-OTHER (KLN-START P N H PC)
+             (KLG-ARM (KLG-GEN (QUOTE NIL) (CAR Q) N H TAIL (KLN-START P N H PC)) H TAIL)
+             TAIL))
+
+(defthm KLN-PAIR
+  (EQUAL
+   (KLW-JOIN
+    (KLN-EXPECT (QUOTE NIL) P N H (QUOTE NIL) PC)
+    (KLN-EXPECT (QUOTE T) Q N (KLG-NEXT (KLN-VALUE P N H PC) H)
+                (QUOTE NIL) (KLC-END (KLN-VALUE P N H PC) PC)))
+   (KLN-EXPECT (QUOTE T) (KLN-EACH P Q) N H (QUOTE NIL) PC))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLN-LAMBDA
+  (EQUAL
+   (KLW-SCOPE
+    (KLN-EXPECT (QUOTE T) P N H (QUOTE NIL) PC)
+    (KLN-EXPECT (QUOTE NIL) Q (KC-BIND V (KLC-S (KLN-ARGS P N H PC)) N)
+                (KLC-U (KLN-ARGS P N H PC)) TAIL (KLC-END (KLN-ARGS P N H PC) PC))
+    H TAIL)
+   (KLN-EXPECT (QUOTE NIL) (KLN-SCOPE V P Q) N H TAIL PC))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KLN-CHOICE
+  (EQUAL
+   (KLW-BRANCH
+    (KLN-EXPECT (QUOTE NIL) P N H (QUOTE NIL) PC) H TAIL
+    (KLN-OTHER P Q N H TAIL PC)
+    (KLN-EXPECT (QUOTE NIL) Q N H TAIL (KLN-START P N H PC))
+    (KLN-EXPECT (QUOTE NIL) R N H TAIL (KLN-OTHER P Q N H TAIL PC)))
+   (KLN-EXPECT (QUOTE NIL) (KLN-BRANCH P Q R) N H TAIL PC))
+  KEYWORD::RULE-CLASSES NIL)
