@@ -8,6 +8,6 @@ global free
 global ticks
 global peak
 global threshold
-global base
+global quota
 global ceiling
 global answer

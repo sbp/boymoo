@@ -18,9 +18,10 @@
 (defconst *a64-darwin-user-limit* #x7ffffe000000)
 
 ; A Darwin process has unread input, two reversed output streams, an
-; exit status and the first candidate address for a new mapping.
+; exit status, the first candidate address for a new mapping and a
+; physical memory size in bytes (or NIL to refuse the query).
 (defun a64-darwin-environment (input mmap-base)
-  (list input nil nil nil mmap-base))
+  (list input nil nil nil mmap-base #x200000000))
 
 ; The unread bytes of standard input.
 (defun a64-darwin-stdin (environment)
@@ -137,6 +138,24 @@
            (mv :unsupported-syscall-arguments 0 memory environment))
           (t (mv nil 0 (mem-unmap address size memory) environment)))))
 
+; Only the read of sysctl({CTL_HW, HW_MEMSIZE}, 2, out, &size, NULL, 0)
+; into an eight-byte buffer. The returned size is also eight.
+(defun a64-darwin-memsize (args memory environment)
+  (let ((name (nth 0 args)) (out (nth 2 args)) (size (nth 3 args))
+        (ram (nth 5 environment)))
+    (cond ((not (and (equal (nth 1 args) 2)
+                     (equal (nth 4 args) 0) (equal (nth 5 args) 0)
+                     (mem-allowed-p name 8 1 memory)
+                     (equal (mem-read name 4 memory) 6)
+                     (equal (mem-read (+ name 4) 4 memory) 24)
+                     (mem-allowed-p size 8 3 memory)
+                     (equal (mem-read size 8 memory) 8)
+                     (mem-allowed-p out 8 2 memory)))
+           (mv :unsupported-syscall-arguments 0 memory environment))
+          ((not (integerp ram)) (mv nil -1 memory environment))
+          (t (mv nil 0 (mem-write size 8 8 (mem-write out 8 ram memory))
+                 environment)))))
+
 ; Dispatch the XNU system call numbers used by the supported executables.
 ; A returning call gives a nonnegative result or a negated errno.
 (defun a64-darwin-call (number args memory environment)
@@ -149,6 +168,7 @@
                          memory environment))
     (73 (a64-darwin-munmap (car args) (cadr args) memory environment))
     (197 (a64-darwin-mmap args memory environment))
+    (202 (a64-darwin-memsize args memory environment))
     (otherwise (mv :unsupported-syscall 0 memory environment))))
 
 ; A Darwin Unix call returns a value or positive errno in X0, zero in X1,
@@ -233,6 +253,24 @@
                     (mv nil 0 (mem-unmap address size memory) environment))))
   :hints (("Goal" :in-theory (disable a64-darwin-round-pages mem-unmap
                                      bits-u))))
+
+; A query of hw.memsize with valid buffers writes the size in bytes
+; and the length of the result, or reports a refusal without a write.
+(defthmd a64-darwin-memsize-effect
+  (let ((ram (nth 5 environment)))
+    (implies (and (mem-allowed-p name 8 1 memory)
+                  (equal (mem-read name 4 memory) 6)
+                  (equal (mem-read (+ name 4) 4 memory) 24)
+                  (mem-allowed-p size 8 3 memory)
+                  (equal (mem-read size 8 memory) 8)
+                  (mem-allowed-p out 8 2 memory))
+             (equal (a64-darwin-call 202 (list name 2 out size 0 0)
+                                     memory environment)
+                    (if (integerp ram)
+                        (mv nil 0 (mem-write size 8 8 (mem-write out 8 ram memory))
+                            environment)
+                      (mv nil -1 memory environment)))))
+  :hints (("Goal" :in-theory (disable mem-allowed-p mem-read mem-write))))
 
 ; A carry update preserves general register and stack pointer reads.
 (local

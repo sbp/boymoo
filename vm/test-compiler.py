@@ -30,8 +30,8 @@ if options.c:
 unary = set("""mov numberp neg recip car cdr charcode characterp codechar
                complexp consp denominator imagpart integerp numerator imports
                witness rationalp realpart stringp symbolname symbolpackage
-               symbolp length zp""".split())
-binary = set("badatom mul add lt complex coerce cons equal intern ash xor char nth".split())
+               symbolp length zp join""".split())
+binary = set("badatom mul add lt complex coerce cons equal intern ash xor char nth append stringlt".split())
 
 CL, ACL = "COMMON-LISP::", "ACL2::"
 # The functions with an instruction, and its name. First those of Common Lisp
@@ -45,12 +45,12 @@ ops.update({CL + op: "equal" for op in "EQ EQL =".split()})
 ops.update({CL + op: "atom" for op in ("ATOM", "ENDP")})
 ops.update({CL + op: "not" for op in ("NOT", "NULL")})
 for prefix, group in [
-    (CL, "CHAR-CODE charcode CODE-CHAR codechar SYMBOL-NAME symbolname < lt"),
+    (CL, "CHAR-CODE charcode CODE-CHAR codechar SYMBOL-NAME symbolname < lt STRING< stringlt"),
     (ACL, "ACL2-NUMBERP numberp BAD-ATOM<= badatom BINARY-* mul BINARY-+ add "
           "UNARY-- neg UNARY-/ recip COMPLEX-RATIONALP complexp "
           "INTERN-IN-PACKAGE-OF-SYMBOL intern PKG-IMPORTS imports "
           "PKG-WITNESS witness SYMBOL-PACKAGE-NAME symbolpackage "
-          "BINARY-LOGXOR xor ZP zp MV-NTH nth")
+          "BINARY-LOGXOR xor ZP zp MV-NTH nth STRING-APPEND append STRING-APPEND-LST join")
 ]:
     words = iter(group.split())
     for name in words:
@@ -331,6 +331,40 @@ def mixed_bindings():
     compare("bindings", source, expected, arg, extra=cases[1:], costs=costs)
 
 
+def string_functions():
+    """Join and compare every pair of strings and other values, X first."""
+    values = [('""', b""), ('"a"', b"a"), ('"ab"', b"ab"), ('"' + literal + '"', octets),
+              ('"abcdefgh"', b"abcdefgh"), ('"abcdefg\xff"', b"abcdefg\xff"), ('"\0"', b"\0")]
+    values += [(x, b"") for x in ("NIL", "T", "K-ENTRY", "7", "-1/2", "#C(1 2)", str(2**70), "#\\a",
+                                  '("a" 5 ("b") "c" . "d")')]
+    source = main("(K-ALL (CONS X (QUOTE (" + " ".join(x for x, _ in values) + "))))", """
+(defun K-PLACE (I) (IF I (COERCE (CONS (CODE-CHAR I) (QUOTE NIL)) (QUOTE STRING)) (QUOTE "-")))
+(defun K-PAIRS (A BS)
+  (IF (CONSP BS)
+      (CONS (STRING-APPEND A (CAR BS))
+            (CONS (K-PLACE (STRING< A (CAR BS))) (K-PAIRS A (CDR BS))))
+    (QUOTE NIL)))
+(defun K-ROWS (AS BS)
+  (IF (CONSP AS)
+      (CONS (STRING-APPEND-LST (CAR AS))
+            (CONS (STRING-APPEND-LST (K-PAIRS (CAR AS) BS)) (K-ROWS (CDR AS) BS)))
+    (QUOTE "an atom ends the list")))
+(defun K-ALL (XS) (STRING-APPEND (STRING-APPEND-LST XS) (STRING-APPEND-LST (K-ROWS XS XS))))""")
+
+    def answer(data):
+        texts = [data] + [s for _, s in values]
+        rows = []
+        for i, a in enumerate(texts):
+            rows.append(b"ac" if i == len(values) else b"")
+            for b in texts:
+                place = next((k for k in range(len(b)) if a[k:k+1] != b[k:k+1]), None) if a < b else None
+                rows += [a + b, b"-" if place is None else bytes([place])]
+        return b"".join(texts + rows)
+
+    compare("strings", source, answer(b"abcdefgh"), b"abcdefgh",
+            extra=[(data, answer(data)) for data in (b"", b"ab")])
+
+
 if options.modules:
     for path in options.modules:
         check(path.read_bytes())
@@ -396,6 +430,7 @@ compare("all-bytes", main('(CAR (CONS (QUOTE "' + literal + '") X))'), octets)
 reader_bytes()
 compare("projections", *projections())
 mixed_bindings()
+string_functions()
 compare("special-name", '(in-package "ACL2")\n(defun MAIN (QUOTE) QUOTE)\n'
         '(table BOYMOO-PROGRAM KEYWORD::ENTRY (QUOTE MAIN))', b"Q", b"Q")
 compare("entry", '(table ACL2::BOYMOO-PROGRAM KEYWORD::ENTRY '
@@ -410,7 +445,7 @@ compare("symbols", symbols, b"symbols agree", b"I" + names,
         extra=((b"P", b"packages agree"), (b"H", None), (b"W", None)))
 
 check_ops()
-assert (len(set(programs)), cases) == (COUNT, 36), (len(programs), cases)
+assert (len(set(programs)), cases) == (COUNT, 39), (len(programs), cases)
 (out / "names").write_text("\n".join(programs) + "\n")
 print(len(programs), "programs,", cases, "inputs")
 if options.run:

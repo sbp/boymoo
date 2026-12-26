@@ -7,14 +7,14 @@ sh vm/proofs/lower/check.sh
 sh vm/proofs/lower/check.sh --constants
 ```
 
-On 2026-12-15 both commands returned `check: accepted`. The first
+On 2026-12-24 both commands returned `check: accepted`. The first
 checked the complete book against an empty library. It measured
 70,247 canonical bytes in this directory's nine statement and proof
-pairs and 235,059 with dependencies. Its certificate occupied
+pairs and 235,169 with dependencies. Its certificate occupied
 188,730 canonical bytes. The second checked the same conclusions
 with the concrete pool implementation in `vm/proofs/constants`
-and startup audit. It measured 458,169 source bytes including
-dependencies and 446,648 certificate bytes including startup.
+and startup audit. It measured 474,169 source bytes including
+dependencies and 468,006 certificate bytes including startup.
 
 ## What is compared
 

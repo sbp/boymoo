@@ -1,0 +1,175 @@
+(in-package "ACL2")
+
+; Numbers here are the unsigned values of words. For a power of two M, a
+; mask leaves the remainder of N by M and a shift the quotient, which says
+; how often M can be taken from N.
+(defun KAH-REST (N M)
+  (IF (IF (NATP N) (IF (POSP M) (NOT (< N M)) (QUOTE NIL)) (QUOTE NIL))
+      (KAH-REST (BINARY-+ N (UNARY-- M)) M)
+    N))
+
+(defun KAH-TIMES (N M)
+  (IF (IF (NATP N) (IF (POSP M) (NOT (< N M)) (QUOTE NIL)) (QUOTE NIL))
+      (BINARY-+ (QUOTE 1) (KAH-TIMES (BINARY-+ N (UNARY-- M)) M))
+    (QUOTE 0)))
+
+; Adding a multiple of M changes the quotient alone. KAH-DOWN gives the
+; induction on K.
+(defun KAH-DOWN (K)
+  (IF (ZP K) (QUOTE 0) (KAH-DOWN (BINARY-+ (QUOTE -1) K))))
+
+(defthm KAH-ADD
+  (IMPLIES (IF (NATP X) (IF (POSP M) (NATP K) (QUOTE NIL)) (QUOTE NIL))
+           (IF (EQUAL (KAH-REST (BINARY-+ X (BINARY-* M K)) M) (KAH-REST X M))
+               (EQUAL (KAH-TIMES (BINARY-+ X (BINARY-* M K)) M)
+                      (BINARY-+ K (KAH-TIMES X M)))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAH-DIVIDE
+  (IMPLIES (IF (NATP N) (POSP M) (QUOTE NIL))
+           (IF (EQUAL (BINARY-+ (KAH-REST N M) (BINARY-* M (KAH-TIMES N M))) N)
+               (IF (NATP (KAH-REST N M)) (< (KAH-REST N M) M) (QUOTE NIL))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Only words whose low bits differ from 6 can go in a half.
+; A whole reference to a near pair can end in 6.
+(defun KAH-VALUE (X)
+  (IF (NATP X)
+      (IF (< X (QUOTE 18446744073709551616))
+          (NOT (EQUAL (KAH-REST X (QUOTE 8)) (QUOTE 6)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+; These are the words for an immediate integer, a character, a
+; reference to a box and a reference to a pair with tag 2.
+(defthm KAH-VALUES
+  (IMPLIES
+   (NATP N)
+   (IF (NOT (EQUAL (KAH-REST (BINARY-+ (QUOTE 1) (BINARY-* (QUOTE 2) N)) (QUOTE 8)) (QUOTE 6)))
+       (IF (EQUAL (KAH-REST (BINARY-+ (QUOTE 4) (BINARY-* (QUOTE 8) N)) (QUOTE 8)) (QUOTE 4))
+           (IF (EQUAL (KAH-REST (BINARY-+ (QUOTE 0) (BINARY-* (QUOTE 8) N)) (QUOTE 8)) (QUOTE 0))
+               (EQUAL (KAH-REST (BINARY-+ (QUOTE 2) (BINARY-* (QUOTE 8) N)) (QUOTE 8)) (QUOTE 2))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A pair occupies one word when both arguments fit in halves.
+; For a near pair the arguments here are the encoded fields.
+; The mark of a wide pair has 54 in both halves.
+(defun KAH-FITS (X Y)
+  (IF (< X (QUOTE 4294967296)) (< Y (QUOTE 4294967296)) (QUOTE NIL)))
+
+(defun KAH-PAIR (X Y)
+  (IF (KAH-FITS X Y)
+      (CONS (BINARY-+ X (BINARY-* (QUOTE 4294967296) Y)) (QUOTE NIL))
+    (CONS (QUOTE 231928234038) (CONS X (CONS Y (QUOTE NIL))))))
+
+; The runtime compares the whole first word with the mark.
+(defun KAH-HEAD (P)
+  (IF (EQUAL (CAR P) (QUOTE 231928234038))
+      (CAR (CDR P))
+    (KAH-REST (CAR P) (QUOTE 4294967296))))
+
+(defun KAH-TAIL (P)
+  (IF (EQUAL (CAR P) (QUOTE 231928234038))
+      (CAR (CDR (CDR P)))
+    (KAH-TIMES (CAR P) (QUOTE 4294967296))))
+
+(defthm KAH-READ
+  (IMPLIES (IF (KAH-VALUE X) (KAH-VALUE Y) (QUOTE NIL))
+           (IF (EQUAL (KAH-HEAD (KAH-PAIR X Y)) X)
+               (EQUAL (KAH-TAIL (KAH-PAIR X Y)) Y)
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Generated code reads only the half that it needs.
+(defun KAH-CAR (P)
+  (IF (EQUAL (KAH-REST (CAR P) (QUOTE 4294967296)) (QUOTE 54))
+      (CAR (CDR P))
+    (KAH-REST (CAR P) (QUOTE 4294967296))))
+
+(defun KAH-CDR (P)
+  (IF (EQUAL (KAH-TIMES (CAR P) (QUOTE 4294967296)) (QUOTE 54))
+      (CAR (CDR (CDR P)))
+    (KAH-TIMES (CAR P) (QUOTE 4294967296))))
+
+(defthm KAH-READ-HALF
+  (IMPLIES (IF (KAH-VALUE X) (KAH-VALUE Y) (QUOTE NIL))
+           (IF (EQUAL (KAH-CAR (KAH-PAIR X Y)) X)
+               (EQUAL (KAH-CDR (KAH-PAIR X Y)) Y)
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The header of a box with N bytes or words behind it, and what a header
+; or the first word of a pair says about the bytes that its object takes.
+(defun KAH-BOX (N B)
+  (BINARY-+ B (BINARY-* (QUOTE 256) N)))
+
+(defun KAH-WIDTH (H)
+  (IF (EQUAL (KAH-REST H (QUOTE 8)) (QUOTE 6))
+      (IF (< (KAH-REST H (QUOTE 256)) (QUOTE 30))
+          (IF (EQUAL (KAH-REST H (QUOTE 256)) (QUOTE 6))
+              (BINARY-* (QUOTE 8)
+                        (KAH-TIMES (BINARY-+ (KAH-TIMES H (QUOTE 256)) (QUOTE 15)) (QUOTE 8)))
+            (BINARY-* (QUOTE 8) (BINARY-+ (KAH-TIMES H (QUOTE 256)) (QUOTE 1))))
+        (QUOTE 24))
+    (QUOTE 8)))
+
+(defthm KAH-WIDTH-PAIR
+  (IMPLIES (IF (KAH-VALUE X) (KAH-VALUE Y) (QUOTE NIL))
+           (EQUAL (KAH-WIDTH (CAR (KAH-PAIR X Y)))
+                  (IF (KAH-FITS X Y) (QUOTE 8) (QUOTE 24))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAH-WIDTH-BOX
+  (IMPLIES (IF (NATP N) (MEMBER-EQUAL B (QUOTE (6 14 22 30 38 46))) (QUOTE NIL))
+           (EQUAL (KAH-WIDTH (KAH-BOX N B))
+                  (IF (EQUAL B (QUOTE 6))
+                      (BINARY-* (QUOTE 8) (KAH-TIMES (BINARY-+ N (QUOTE 15)) (QUOTE 8)))
+                    (IF (< B (QUOTE 30))
+                        (BINARY-* (QUOTE 8) (BINARY-+ N (QUOTE 1)))
+                      (QUOTE 24)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; No header of a box is the mark, and the first word of a packed pair is
+; neither a header nor the mark.
+(defthm KAH-APART
+  (IMPLIES
+   (IF (NATP N) (MEMBER-EQUAL B (QUOTE (6 14 22 30 38 46))) (QUOTE NIL))
+   (IF (EQUAL (KAH-REST (KAH-BOX N B) (QUOTE 8)) (QUOTE 6))
+       (NOT (EQUAL (KAH-BOX N B) (QUOTE 231928234038)))
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAH-PACKED
+  (IMPLIES (IF (KAH-VALUE X) (IF (KAH-VALUE Y) (KAH-FITS X Y) (QUOTE NIL)) (QUOTE NIL))
+           (NOT (EQUAL (KAH-REST (CAR (KAH-PAIR X Y)) (QUOTE 8)) (QUOTE 6))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Wide pairs use a header separate from both fields and read
+; directly, even when a whole field has tag 6 or both fields
+; would now fit in halves.
+(defun KAH-FULL (X Y)
+  (CONS (QUOTE 231928234038) (CONS X (CONS Y (QUOTE NIL)))))
+
+(defthm KAH-WHOLE
+  (IF (EQUAL (KAH-WIDTH (CAR (KAH-FULL X Y))) (QUOTE 24))
+      (IF (EQUAL (KAH-HEAD (KAH-FULL X Y)) X)
+          (IF (EQUAL (KAH-TAIL (KAH-FULL X Y)) Y)
+              (IF (EQUAL (KAH-CAR (KAH-FULL X Y)) X)
+                  (EQUAL (KAH-CDR (KAH-FULL X Y)) Y)
+                (QUOTE NIL))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The x64 reader compares just the low byte of a half with 54.
+; A half holding a field cannot have this byte.
+(defthm KAH-BYTE
+  (IMPLIES (KAH-VALUE X)
+           (NOT (EQUAL (KAH-REST X (QUOTE 256)) (QUOTE 54))))
+  KEYWORD::RULE-CLASSES NIL)

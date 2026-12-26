@@ -51,6 +51,12 @@ proc list2 x, y
     return pair(x, pair(y, 0))
 end
 
+# Give the pair x the second field y in place of NIL. All that this program
+# makes lies below 4 GiB, so every pair is packed.
+proc settail x, y
+    store x - 2, word(x - 2) | (y << 32)
+end
+
 proc arg1 x
     return head(tail(x))
 end
@@ -329,11 +335,11 @@ proc form unused
     while space(0) != 41
         if (byte(cursor) == 46) & isspace(byte(cursor + 1))
             cursor = cursor + 1
-            store final + 6, form(0)
+            e = settail(final, form(0))
         else
             x = pair(form(0), 0)
             if first
-                store final + 6, x
+                e = settail(final, x)
             else
                 first = x
             end
@@ -1301,7 +1307,7 @@ end
 # --- The module.
 
 # Each line begins with an operation. The names of functions follow.
-const operations = "numberp ACL2::ACL2-NUMBERP;badatom ACL2::BAD-ATOM<=;mul ACL2::BINARY-*;add ACL2::BINARY-+;neg ACL2::UNARY--;recip ACL2::UNARY-/;complexp ACL2::COMPLEX-RATIONALP;intern ACL2::INTERN-IN-PACKAGE-OF-SYMBOL;imports ACL2::PKG-IMPORTS;witness ACL2::PKG-WITNESS;symbolpackage ACL2::SYMBOL-PACKAGE-NAME;xor ACL2::BINARY-LOGXOR;zp ACL2::ZP;nth ACL2::MV-NTH COMMON-LISP::NTH;lt COMMON-LISP::<;car COMMON-LISP::CAR;cdr COMMON-LISP::CDR;charcode COMMON-LISP::CHAR-CODE;characterp COMMON-LISP::CHARACTERP;codechar COMMON-LISP::CODE-CHAR;complex COMMON-LISP::COMPLEX;coerce COMMON-LISP::COERCE;cons COMMON-LISP::CONS;consp COMMON-LISP::CONSP;denominator COMMON-LISP::DENOMINATOR;equal COMMON-LISP::EQUAL COMMON-LISP::EQ COMMON-LISP::EQL COMMON-LISP::=;imagpart COMMON-LISP::IMAGPART;integerp COMMON-LISP::INTEGERP;numerator COMMON-LISP::NUMERATOR;rationalp COMMON-LISP::RATIONALP;realpart COMMON-LISP::REALPART;stringp COMMON-LISP::STRINGP;symbolname COMMON-LISP::SYMBOL-NAME;symbolp COMMON-LISP::SYMBOLP;ash COMMON-LISP::ASH;length COMMON-LISP::LENGTH;char COMMON-LISP::CHAR;subseq COMMON-LISP::SUBSEQ;not COMMON-LISP::NOT COMMON-LISP::NULL;atom COMMON-LISP::ATOM COMMON-LISP::ENDP;"
+const operations = "numberp ACL2::ACL2-NUMBERP;badatom ACL2::BAD-ATOM<=;mul ACL2::BINARY-*;add ACL2::BINARY-+;neg ACL2::UNARY--;recip ACL2::UNARY-/;complexp ACL2::COMPLEX-RATIONALP;intern ACL2::INTERN-IN-PACKAGE-OF-SYMBOL;imports ACL2::PKG-IMPORTS;witness ACL2::PKG-WITNESS;symbolpackage ACL2::SYMBOL-PACKAGE-NAME;xor ACL2::BINARY-LOGXOR;zp ACL2::ZP;nth ACL2::MV-NTH COMMON-LISP::NTH;lt COMMON-LISP::<;car COMMON-LISP::CAR;cdr COMMON-LISP::CDR;charcode COMMON-LISP::CHAR-CODE;characterp COMMON-LISP::CHARACTERP;codechar COMMON-LISP::CODE-CHAR;complex COMMON-LISP::COMPLEX;coerce COMMON-LISP::COERCE;cons COMMON-LISP::CONS;consp COMMON-LISP::CONSP;denominator COMMON-LISP::DENOMINATOR;equal COMMON-LISP::EQUAL COMMON-LISP::EQ COMMON-LISP::EQL COMMON-LISP::=;imagpart COMMON-LISP::IMAGPART;integerp COMMON-LISP::INTEGERP;numerator COMMON-LISP::NUMERATOR;rationalp COMMON-LISP::RATIONALP;realpart COMMON-LISP::REALPART;stringp COMMON-LISP::STRINGP;symbolname COMMON-LISP::SYMBOL-NAME;symbolp COMMON-LISP::SYMBOLP;ash COMMON-LISP::ASH;length COMMON-LISP::LENGTH;char COMMON-LISP::CHAR;subseq COMMON-LISP::SUBSEQ;join ACL2::STRING-APPEND-LST;append ACL2::STRING-APPEND;stringlt COMMON-LISP::STRING<;not COMMON-LISP::NOT COMMON-LISP::NULL;atom COMMON-LISP::ATOM COMMON-LISP::ENDP;"
 
 proc primitives unused
     p = operations
@@ -1407,8 +1413,8 @@ proc module unused
         store pack + 32, constantof(word(pack + 32))
         i = i + 1
     end
-    free = second
-    ceiling = stack
+    free = stack
+    ceiling = topmost
     out = free
     e = puttext("kestrel 1 ")
     e = putnumber(poolcount)
@@ -1449,10 +1455,10 @@ proc module unused
 end
 
 proc main unused
-    e = input(0)
+    e = input(source, sourcetop)
     cursor = source
     free = table
-    ceiling = text
+    ceiling = source
     atoms = alloc(32768)
     records = alloc(32768)
     packs = alloc(8000)
@@ -1490,8 +1496,8 @@ proc main unused
         i = i + 1
     end
     e = module(0)
-    address = second
-    extent = out - second
+    address = stack
+    extent = out - stack
     while extent
         n = gate(1)
         if n <= 0

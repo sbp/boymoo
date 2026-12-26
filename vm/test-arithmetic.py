@@ -18,6 +18,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, "vm/tools")
+from altered import altered  # noqa: E402
 from host import MACHINE, RUNNERS, executable  # noqa: E402
 
 from arithmetic import cases as C, modules as M  # noqa: E402
@@ -32,7 +33,7 @@ parser.add_argument("--seed", type=int, default=1, help="another seed gives othe
 choice = parser.add_mutually_exclusive_group()
 choice.add_argument("--only", choices=PARTS, action="append", help="run this part, and others so named")
 choice.add_argument("--skip", choices=PARTS, action="append", default=[],
-                    help="run every part but this, and others so named; ceiling takes 2 GB of memory")
+                    help="run every part but this, and others so named; ceiling takes about 2.4 GiB of memory")
 args = parser.parse_args()
 out = Path("build/vm/arithmetic-tests") / args.target
 failed = out / "failed"
@@ -43,10 +44,15 @@ SMALL = 256 << 10                   # bytes of a small stack
 
 def run(command, data, seconds, limit=None):
     """The status, the output and the report of a command, or what there is of them in time."""
+    stream = data.open("rb") if isinstance(data, Path) else None
     try:
-        p = subprocess.run(command, input=data, capture_output=True, timeout=seconds, preexec_fn=limit)
+        p = subprocess.run(command, stdin=stream, input=None if stream else data,
+                           capture_output=True, timeout=seconds, preexec_fn=limit)
     except subprocess.TimeoutExpired as late:
         return f"unknown after {seconds} seconds", late.stdout or b"", late.stderr or b""
+    finally:
+        if stream:
+            stream.close()
     return p.returncode, p.stdout, p.stderr
 
 
@@ -60,6 +66,17 @@ def execute(program, data, small_stack, seconds):
     return run(command, data, seconds, limit)
 
 
+def kestrel():
+    """The Kestrel that builds the programs of a part. The parts on limits need the smallest heap,
+    2,304 MiB, whatever memory this machine has. Otherwise they would fill half of it."""
+    if part not in ("limits", "ceiling") or args.target == "wasm":
+        return "."
+    root = out / "smallest"
+    if root not in built:
+        built[root] = altered(root, memory=0)
+    return root
+
+
 def build(module, image, program):
     """Write the executable of a module. The text says what is wrong with it, if anything is."""
     text = module.text()
@@ -68,7 +85,7 @@ def build(module, image, program):
     built[program] = None
     image.write_bytes(text)
     try:
-        executable(args.target, image, program)
+        executable(args.target, image, program, kestrel())
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return "There is no executable."
     code = program.read_bytes()
@@ -120,8 +137,14 @@ def trouble(name, label, module, small_stack=False, seconds=60):
     if text:
         files = {"vm": module.text(), "input": module.input, "output": output, "report": report}
         for suffix, data in files.items():
-            (failed / f"{label}.{suffix}").write_bytes(data)
+            path = failed / f"{label}.{suffix}"
+            if isinstance(data, Path):
+                data.replace(path)
+            else:
+                path.write_bytes(data)
         text += f"\nThe files are {failed / label}.*"
+    elif isinstance(module.input, Path):
+        module.input.unlink()
     return text
 
 
@@ -278,10 +301,9 @@ def types():
     straight("equal", list(C.equalities(randomly("equal"), 1500, 4)), keep=True)
     straight("bounds", C.bounds())
 
-    # NIL is 0 and T is 8. The word at address 0 is what the input leaves of the space for it,
-    # and the word at address 8 is where the input ends. The length of an input can give the
-    # first the header of an integer of one limb, 270, or of an empty string, 6, and the
-    # second the low byte of that of a large integer, 14 or 22.
+    # T is 8. The word at address 8 is where the input ends. The input
+    # starts eight bytes into the heap, so lengths 6 and 14 give this word
+    # the low byte of an integer header, 14 or 22. For NIL see ceiling.
     cases = []
     for odd in NIL, T:
         for x in 5, -3, W, -(1 << 100), Q(1, 3), odd:
@@ -291,8 +313,7 @@ def types():
         for x in NIL, T, b"", b"12345678", 1 << 62, -(1 << 90), Q(1, 3):
             cases += [case("equal", odd, x), case("equal", x, odd),
                       case("equal", ("cons", odd, 1), ("cons", x, 1))]
-    space = 0x08000000 - 0x00200000
-    for length in space - 270, space - 6, 14, 22:
+    for length in 6, 14:
         straight("nil", cases * 3, f"-{length}", fresh=True, input=bytes(length))
 
 
@@ -363,6 +384,13 @@ def limits():
         for length in 1 << 32, 1 << 63, W - 1, W:
             bounds = b"abc", start, C.value("add", start, length)
             straight("distance", [("subseq", bounds, b"status 3")], status=3)
+    # Repeating one MiB 4,096 times gives a length of 2^32. The list
+    # fits. JOIN must stop with status 3 before copying.
+    rows = [("subseq", 1, [b""], [0], [1 << 20]), ("mov", 2, [4096]),
+            "again", ("cons", 3, 1, 3), ("add", 2, 2, [-1]), ("zp", 4, 2),
+            ("brnil", 4, "again"), ("join", 1, 3)]
+    check("join", lambda _: M.straight([], before=rows, status=3),
+          [("joined length", (1 << 32,), "status 3")])
     for length in 1 << 24, 1 << 27:
         probe("long", "the length and the last character of a string of 8 * k bits, k =", length,
               [("subseq", 1, [b""], [-W], [length - W]), ("length", 2, 1), ("equal", 4, 2, [length]),
@@ -398,8 +426,50 @@ def limits():
 
 
 def ceiling():
-    """A list of integers leaves room in the heap for exactly the results, or for one word less.
-    Then the program must stop with status 3."""
+    """Fill the heap, frames and scratch to the limit and just beyond it."""
+    # The emitter builds a packed pair itself. The runtime builds a wide
+    # one. Give each exactly enough space, then leave it one word short.
+    for width, field in ((8, NIL), (24, -1)):
+        for short in (0, 8):
+            rows, charge = M.fill(M.HEAP - width + short)
+            rows.append(("cons", 1, [field], [NIL]))
+            status = 3 if short else 0
+            m = M.straight([], before=rows, status=status)
+            m.counts = len(rows) + 1, M.FRAME + charge + 16
+            check("pair", lambda _: m, [("bytes needed and left", (width, width-short), status)])
+
+    # NIL is 0. The word at address 0 holds the last read request. Give
+    # it the header of a one-limb integer (270) or an empty string (6).
+    # With one byte left to request the input fills the heap exactly.
+    # With none left the reader must stop with status 3.
+    for left in 270, 6, 1, 0:
+        check("input", lambda _: M.long_input(out / "input.data", left),
+              [("bytes left to request", (left,), 0 if left else 3)])
+
+    for extra in (0, 1):
+        status = 3 if extra else 0
+        # Five frames with their two control words apiece fill 640 MiB.
+        m = M.Module(status=status)
+        width = (1 << 24) - 2
+        for i in range(1, 5):
+            m.function(1, width, [("call", 0, i, 0), ("ret", 0)])
+        m.function(1, width+extra, [("ret", 0)])
+        m.counts = 9, (640 << 20) + M.string_bytes(0)
+        check("frames", lambda _: m, [("extra registers", (extra,), status)])
+
+        # The input and result each need a header. Keep both live.
+        n = M.HEAP - 16 + extra
+        probe("string", "string bytes", n,
+              [("subseq", 1, [b""], [0], [n]), ("length", 2, 1),
+               ("equal", 4, 2, [n]), ("brnil", 4, "wrong")], M.string_bytes(n), status)
+
+    # The largest left shift of a one-limb integer that fits the numeric
+    # scratch space. The top bit of the operand makes the carry limb live.
+    k = (1 << 30) - 385
+    probe("carry", "shift and reverse, k =", k,
+          [("ash", 1, [1 << 63], [k]), ("ash", 1, 1, [-k]),
+           ("equal", 4, 1, [1 << 63]), ("brnil", 4, "wrong")], (1 << 27) - 32 + 16)
+    probe("carry", "one bit beyond, k =", k+1, [("ash", 1, [1 << 63], [k+1])], 0, status=3)
     for i, final in enumerate((case("ash", 5, 62), case("neg", -(1 << 62)), case("add", Q(1, W), Q(1, 3)))):
         rng = randomly("ceiling", i)
         cases = list(C.integers(rng, 60, 12))

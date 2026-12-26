@@ -68,7 +68,7 @@
    :hints (("Goal" :in-theory
             (union-theories (theory 'minimal-theory)
                             '(mv-nth linux-call linux-exit linux-read linux-write
-                              linux-mmap linux-install-mapping linux-munmap linux-madvise))))))
+                              linux-sysinfo linux-mmap linux-install-mapping linux-munmap linux-madvise))))))
 
 (local
  (defthm a64-darwin-call-reason-is-not-limit
@@ -76,7 +76,7 @@
    :hints (("Goal" :in-theory
             (union-theories (theory 'minimal-theory)
                             '(mv-nth a64-darwin-call a64-darwin-read a64-darwin-write
-                              a64-darwin-mmap a64-darwin-munmap
+                              a64-darwin-mmap a64-darwin-munmap a64-darwin-memsize
                               a64-darwin-inaccessible-io))))))
 
 ; A syscall can return, exit or report a refusal. The execution budget is

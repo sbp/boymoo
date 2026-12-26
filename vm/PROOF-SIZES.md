@@ -21,15 +21,15 @@ the library. These rows overlap with the individual books below.
 
 | Integrated proofs | Source | Certificate |
 |---|---:|---:|
-| Event reader | 123,778 | 136,682 |
-| Reader, pool and lowering | 605,003 | 590,729 |
-| Scheduling and module delivery | 768,176 | 758,867 |
-| Execution of serialized code and constants | 1,201,733 | 1,176,478 |
-| Translator within limits, derived maps and refusal | 1,396,214 | 1,555,308 |
-| Source checks, resolved entry and imports | 1,549,447 | 1,728,612 |
-| Source forms, emitted bytes and frame safety | 1,845,906 | 1,989,682 |
-| Core to direct IR execution and finite replay | 2,122,269 | 2,825,810 |
-| The compiler's check and the theorem about the compiler | 3,816,179 | 6,552,287 |
+| Event reader | 123,778 | 136,891 |
+| Reader, pool and lowering | 605,113 | 590,938 |
+| Scheduling and module delivery | 768,286 | 759,076 |
+| Execution of serialized code and constants | 1,201,843 | 1,176,687 |
+| Translator within limits, derived maps and refusal | 1,396,434 | 1,568,315 |
+| Source checks, resolved entry and imports | 1,549,667 | 1,744,388 |
+| Source forms, emitted bytes and frame safety | 1,846,126 | 2,005,458 |
+| Core to direct IR execution and finite replay | 2,124,707 | 2,909,313 |
+| The compiler's check and the theorem about the compiler | 3,828,196 | 6,835,963 |
 | AArch64 CPU steps | 263,190 | 406,926 |
 
 ## Individual compiler and resource books
@@ -40,7 +40,7 @@ the library. These rows overlap with the individual books below.
 | Directory refinement | 13,924 | 41,589 |
 | Nested lambda bodies and operand resolution | 19,252 | 90,184 |
 | Frame width | 10,813 | 62,344 |
-| Call dispatch | 10,492 | 89,896 |
+| Call dispatch | 10,602 | 89,896 |
 | Function scheduling | 14,740 | 55,053 |
 | Scheduling through term and argument recursion | 18,396 | 125,334 |
 | Function numbering at image construction | 11,944 | 138,515 |
@@ -63,31 +63,31 @@ the library. These rows overlap with the individual books below.
 | Fast instruction accounting | 5,100 | 5,247 |
 | Partial block accounting | 1,897 | 8,282 |
 | Instruction flow | 14,657 | 18,286 |
-| Block counts for a compiled expression | 16,305 | 204,008 |
+| Early compaction | 33,442 | 281,207 |
+| Block counts for a compiled expression | 16,313 | 204,016 |
 | Reversal block counting | 8,266 | 281,720 |
-| Forwarding collector | 30,578 | 53,455 |
-| Scanning copied words | 12,283 | 62,457 |
-| Physical heap order | 11,454 | 63,388 |
-| Incremental collector | 11,687 | 240,300 |
-| Sparse peak sampling | 12,514 | 252,407 |
-| Space for copying at each traversal prefix | 2,672 | 254,294 |
-| Two collections with sharing | 5,450 | 401,329 |
-| Stack execution and every block prefix | 6,381 | 265,651 |
-| Reversal freshness and combined accounting | 21,203 | 588,781 |
-| Reversal translation and sparse sampling including source and listing | 13,641 | 687,287 |
+| Incremental collector | 16,851 | 200,631 |
+| Sparse peak sampling | 12,514 | 212,738 |
+| The account from the registers | 43,332 | 249,513 |
+| Packed and wide pairs | 45,046 | 90,505 |
+| Space for each move of an object | 2,289 | 214,431 |
+| Two collections with sharing | 5,450 | 361,660 |
+| New places and the references to them | 27,864 | 247,771 |
+| Collector tables and distances | 247,630 | 584,323 |
+| Stack execution and every block prefix | 6,381 | 265,659 |
+| Reversal freshness and combined accounting | 21,203 | 549,112 |
+| Reversal translation and sparse sampling including source and listing | 14,724 | 684,827 |
 | Reference collector, registers and jumps | 118,646 | 215,156 |
 | Reference equality | 49,217 | 58,697 |
-| Joint counter proof | 19,357 | 371,348 |
-| Joint example with two collections | 5,400 | 667,181 |
+| Joint counter proof | 19,378 | 331,685 |
+| Joint example with two collections | 5,415 | 627,521 |
 
-The compiler rows in this table sum to 404,501 bytes. The
+The compiler rows in this table sum to 404,611 bytes. The
 [composition proof](proofs/README.md) is measured separately.
 
 ## Reproducing the sizes
 
-The checks below ran from the repository root on 2026-12-15, and
-`sh vm/proofs/reader/used.sh`, which makes the last two compiler rows of
-the first table, on 2026-12-23. The last
+The checks below ran from the repository root on 2026-12-25. The last
 command measures source and generated certificate files, checks all
 tables and verifies the compiler proof sum. Certificates are checked by
 the compiled Boymoo checker in each book's script.
@@ -121,10 +121,12 @@ sh vm/check.sh --translation
 sh vm/resource/check-rename.sh
 sh vm/resource/check-cycle.sh
 sh vm/account/check.sh
+sh vm/account/check.sh --early
 sh vm/account/check.sh --prefix
-sh vm/account/check.sh --words
 sh vm/account/check.sh --sparse
 sh vm/account/check.sh --space
+sh vm/account/check.sh --address
+sh vm/account/check.sh --distance
 sh vm/account/check.sh --twice
 sh vm/account/check-reversal.sh
 sh vm/account/check-branch.sh

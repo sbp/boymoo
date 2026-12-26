@@ -13,33 +13,23 @@ at a time.
 
 ## Guest numbers in the fixed machine
 
+The fixed machine and every executable calculate with the same Gamma
+procedures, those of [`vm/runtime/numbers.gamma`](../runtime/numbers.gamma).
+The [runtime's guide](../runtime/README.md#values-and-storage) describes how
+they work.
+
 A signed 63-bit immediate x occupies the word 2x + 1. The bottom bit
 is 1 even when x is negative. Larger integers occupy a header and
 as many 64-bit limbs as are needed to hold the magnitude, least
-significant limb first. A sign tag distinguishes the two kinds of
-header. Rationals with a denominator greater than one and numbers
-with nonzero imaginary part each require a further box with two fields.
-The fields are recursively canonical values.
+significant limb first. The low byte of the header is 14 for a positive
+and 22 for a negative integer. Rationals with a denominator greater than
+one and numbers with nonzero imaginary part each require a further box
+with two fields. The fields are recursively canonical values. Only the
+canonical result takes room in the guest's heap.
 
-The Gamma procedures in `vm/fast/numbers.gamma` calculate in a
-separate scratch region. They unpack each integer into base 2^32 digits,
-one per 64-bit word. For base B = 2^32 a product of digits plus a
-destination digit and a carry fits exactly, since
-(B − 1)^2 + (B − 1) + (B − 1) = B^2 − 1. Addition and subtraction
-use the larger magnitude first. A right shift of a negative number
-increases the shifted magnitude by one if it dropped any set bit.
-Exclusive-or extends the operands by a digit, converts to two's
-complement, combines digits and converts back.
-
-Intermediate ratios have positive denominators. The exported ratio
-uses Euclid's algorithm to remove common factors. Division processes
-one bit at a time. If the remainder is below the positive divisor d,
-doubling it and adding a bit gives at most 2d − 1, so at most one
-subtraction is required. A zero imaginary part or unit denominator
-eliminates the enclosing box. Only the canonical result is written
-to guest memory. A nonzero integer shifted left too far to fit, an
-exhausted scratch area or a positive subsequence length exceeding
-the arena capacity causes host failure. None is a guest refusal.
+A nonzero integer shifted left too far to fit, an exhausted scratch area
+or a positive subsequence length exceeding the arena capacity causes host
+failure. None is a guest refusal.
 
 ## Tests
 
@@ -50,7 +40,7 @@ python3 -B vm/machine/test.py
 python3 -B vm/machine/test.py --wide
 ```
 
-On 2026-12-15 the packed representations and charges matched on all
+On 2026-12-24 the packed representations and charges matched on all
 2,425 direct cases. Each complete machine also passed all 2,425 guest
 operations. These include integers up to 4,096 bits as inputs.
 On the same date the second command passed another 2,069 cases both

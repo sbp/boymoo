@@ -1,0 +1,46 @@
+(in-package "ACL2")
+
+; Read the characters of each string in order. COERCE to LIST gives
+; NIL for a nonstring. A final atom contributes no characters.
+(defun KQX-LETTERS (XS)
+  (IF (CONSP XS)
+      (BINARY-APPEND (COERCE (CAR XS) (QUOTE LIST)) (KQX-LETTERS (CDR XS)))
+    (QUOTE NIL)))
+
+(defthm KQX-APPEND
+  (EQUAL (KQA-ANSWER (CONS (KC-OP (QUOTE "ACL2::STRING-APPEND"))
+                           (CONS X (CONS Y (QUOTE NIL)))) P)
+         (KQA-RETURN (COERCE (BINARY-APPEND (COERCE X (QUOTE LIST)) (COERCE Y (QUOTE LIST)))
+                             (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQX-JOIN
+  (EQUAL (KQA-ANSWER (CONS (KC-OP (QUOTE "ACL2::STRING-APPEND-LST"))
+                           (CONS XS (QUOTE NIL))) P)
+         (KQA-RETURN (COERCE (KQX-LETTERS XS) (QUOTE STRING))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Compare from index I. Each step reads the two characters at I.
+; A missing character ends the comparison, as does a difference.
+(defun KQX-FROM (X Y I)
+  (STRING<-L (NTHCDR I (COERCE X (QUOTE LIST)))
+             (NTHCDR I (COERCE Y (QUOTE LIST))) I))
+
+(defthm KQX-START
+  (EQUAL (KQA-ANSWER (CONS (KC-OP (QUOTE "COMMON-LISP::STRING<"))
+                           (CONS X (CONS Y (QUOTE NIL)))) P)
+         (KQA-RETURN (KQX-FROM X Y (QUOTE 0))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQX-STEP
+  (IMPLIES
+    (NATP I)
+    (EQUAL (KQX-FROM X Y I)
+           (IF (CHAR X I)
+               (IF (CHAR Y I)
+                   (IF (EQUAL (CHAR X I) (CHAR Y I))
+                       (KQX-FROM X Y (BINARY-+ (QUOTE 1) I))
+                     (IF (< (CHAR-CODE (CHAR X I)) (CHAR-CODE (CHAR Y I))) I (QUOTE NIL)))
+                 (QUOTE NIL))
+             (IF (CHAR Y I) I (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)

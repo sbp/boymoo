@@ -1,6 +1,6 @@
 # Loading constants at a call
 
-From the repository root, run the two commands below. On 2026-12-15
+From the repository root, run the two commands below. On 2026-12-24
 both checks returned `check: accepted`. The first checks the expression results through `KCP-FIT`. The second also loads
 the function scheduler, the reader and the body simulation. Both use
 the compiled Boymoo checker with the startup audit. The scripts report

@@ -5,7 +5,6 @@
 # emitter defines the constants prologue, the first four bytes of every
 # procedure, and filler, the byte of which traps are made. The list of
 # procedures lies at the address stack, which only a program needs.
-const starts = 0xd0000000
 global procedures
 
 # The code from FIRST, a procedure, to LAST is that of the runtime. List
@@ -22,11 +21,11 @@ proc scan first, last, sum
         w = (w >> 8) | (byte(p) << 24)
         p = p + 1
         if w == prologue
-            store starts + 8 * procedures, p - 4
+            store stack + 8 * procedures, p - 4
             procedures = procedures + 1
         end
     end
-    store starts + 8 * procedures, last
+    store stack + 8 * procedures, last
     if h != sum
         e = message("The runtime differs from the one that the machine code of the emitter stands for. See vm/FAST.md.")
         err 10
@@ -42,7 +41,7 @@ proc procedure k
     if k < 0
         k = k + procedures
     end
-    return word(starts + 8 * k)
+    return word(stack + 8 * k)
 end
 
 # Write the machine code that the hexadecimal digits of S give at P.

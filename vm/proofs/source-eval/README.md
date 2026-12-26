@@ -6,10 +6,10 @@ Run the following command at the repository root.
 sh vm/proofs/source-eval/check.sh
 ```
 
-On 2026-12-15 the compiled checker accepted the combined book,
+On 2026-12-24 the compiled checker accepted the combined book,
 including the reader and compiler. The command
-reported 1,665,295 canonical bytes for statements and structured proofs
-and 1,831,860 for the certificate including startup. The generated
+reported 1,665,515 canonical bytes for statements and structured proofs
+and 1,847,636 for the certificate including startup. The generated
 files are in `build/vm/source-eval/verified`. The script accepts
 additional book stems and an alternative directory in `KRX_CONTEXT`.
 

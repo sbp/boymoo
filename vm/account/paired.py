@@ -39,10 +39,6 @@ def prepare():
                ("(:trap (kd-finish ", "(:trap (kdt-finish "),
                ("(eq v :refuse) (kd-finish ", "(eq v :refuse) (kdt-finish "),
                ("0 (car input) 0 8388608", "(cons 0 nil) (car input) 0 8388608"))
-    # Flush on refusal too. The diagnostic log is the only output in that case.
-    instrument("fast/runtime.gamma",
-               ("proc report status", "proc report status\n    if status == 1\n"
-                "        done = endsteps(empty)\n    end"))
     instrument("fast/emit.gamma",
                ("    if op >= call\n        return transfer",
                 "    e = record(row, f)\n    if op >= call\n        return transfer"))
@@ -54,11 +50,15 @@ def prepare():
                 "e = field(stepcursor)\n    e = emit(0x3d)\n"
                 f"    e = field(stepbase + {limit+1} * 48)\n"
                 "    return emit(0x7506b802000000c3)"))
+    # Flush on refusal too. The diagnostic log is the only output in that case.
+    instrument("runtime/execute.gamma",
+               ("proc report status", "proc report status\n    if status == 1\n"
+                "        done = endsteps(empty)\n    end"))
     instrument("fast/run.gamma",
                ("    while row\n",
                 "    while row\n        if row == 2\n"
                 "            done = endsteps(empty)\n            stop 0\n        end\n"),
-               ("done = input(0)", "done = input(0)\n    done = beginsteps(0)"),
+               ("done = input(source, sourcetop)", "done = input(source, sourcetop)\n    done = beginsteps(0)"),
                ("done = output(answer)", "done = endsteps(answer)"))
 
 
@@ -109,13 +109,13 @@ def compare(name, module, data, result, steps, peak):
     paid = 0
     successor = None
     for index in range(entries):
-        packed, ticks, saved, base, heap, threshold_fast = a.unpack_from(fast.stdout, a.size*index)
-        location, stack, occupied, threshold, high = b.unpack_from(light.stdout, b.size*index)
+        packed, ticks, saved, base, heap, quota_fast = a.unpack_from(fast.stdout, a.size*index)
+        location, stack, occupied, quota, high = b.unpack_from(light.stdout, b.size*index)
         fn, pc = divmod(location, 65536)
         require(packed == (fn*40 << 16 | pc), "different instructions")
         height = base - 0xd0000000 + widths[fn]
         require(height == stack, "different stack charges")
-        require((heap, threshold_fast) == (occupied, threshold), "different heap or threshold")
+        require((heap, quota_fast) == (occupied, quota), "different heap charge or quota")
         # A peak can be pending while the occupancy is nondecreasing.
         require(max(saved, height + heap) == high, "different prefix peaks")
         cost = charges[fn].get(pc, 0)

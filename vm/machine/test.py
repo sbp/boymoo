@@ -167,7 +167,8 @@ def direct(cases):
     subprocess.run(["sh", "-ec", ". vm/native/tools.sh; need_tools"], check=True)
     tools = Path("build/vm/tools") / MACHINE
     code = (tools / "gamma").read_bytes() + f"\0{MACHINE}\n".encode()
-    for path in ("fast/runtime.gamma", "fast/numbers.gamma", "machine/numbers-test.gamma"):
+    for path in ("runtime/globals.gamma", "runtime/gate.gamma", "runtime/base.gamma",
+                 "runtime/numbers.gamma", "machine/numbers-test.gamma"):
         code += (source / path).read_bytes()
     target = out / "test"
     with target.open("wb") as executable:

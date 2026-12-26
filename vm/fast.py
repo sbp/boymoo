@@ -4,9 +4,10 @@ import sys
 operations = set("""numberp neg recip car cdr charcode characterp codechar
     complexp consp denominator imagpart integerp numerator imports witness
     rationalp realpart stringp symbolname symbolpackage symbolp length zp
-    badatom mul add lt complex coerce cons equal intern ash xor char nth subseq""".split())
+    badatom mul add lt complex coerce cons equal intern ash xor char nth subseq
+    append join stringlt""".split())
 numeric = set("mul add neg recip complex ash xor".split())
-allocating = set("cons coerce intern witness subseq".split())
+allocating = set("cons coerce intern witness subseq append join".split())
 partial = set("imports witness symbolpackage intern trap".split())
 transfer = set("jmp brnil ret trap call tail".split())
 

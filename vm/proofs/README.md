@@ -27,18 +27,23 @@ The theorem about the compiler that `vm/compile.sh` runs has a
 including instruction counts, see the
 [complete emitted function](#a-complete-emitted-function).
 
-On 2026-12-23 the following command at the repository root checked all of
+On 2026-12-24 the following command at the repository root checked all of
 them, from the reader to the theorem.
 
 ```sh
 sh vm/proofs/reader/used.sh
 ```
 
+The [string theorems](used/strings.statements) connect the source names
+`STRING-APPEND`, `STRING-APPEND-LST` and `STRING<` to the answers for
+`append`, `join` and `stringlt`. They give the characters of a concatenation
+and the comparison at each index, including on arguments outside the guards.
+
 The component results below include smaller models used to study
 individual compiler operations. The general proof uses the physical
 row semantics and finite call derivations described in the composition.
 
-From the repository root on 2026-12-15, the following commands checked
+From the repository root on 2026-12-24, the following commands checked
 the books at this directory level with the transfer, predicate,
 delivery and lambda books. The size command measured the files in
 the two patterns at 51,979 canonical bytes. The last command checked
@@ -289,7 +294,7 @@ that every register below the initial frontier retains its contents.
 environment when reading the final register file. A lambda inside
 an argument or conditional arm is outside this chain model.
 The expression tree book in `vm/reference/absolute/tree.statements` covers these positions.
-From the repository root on 2026-12-15,
+From the repository root on 2026-12-24,
 `sh vm/reference/check.sh --tree` checked `KDF-CORRECT`,
 `KDF-NUMERIC` and `KDF-ARGUMENTS` for arbitrary non-tail expression
 trees with a protected operand map and an operation table.
@@ -324,14 +329,14 @@ the model's unary addresses.
 
 The reference implementation proofs extend this result to a single
 instruction list with numeric operands and absolute control flow.
-From the repository root on 2026-12-15,
+From the repository root on 2026-12-24,
 `sh vm/reference/check.sh --flat` checked `KDL-WHOLE` and
 `KDL-CHECK`. They give the direct value, the preserved prefix and the
 unique sequence of positions executed. The general theorem uses [physical instruction
 rows](ir/README.md) decoded directly from the module. It needs no
 conversion to the list used by `KDL-WHOLE`.
 
-From the repository root on 2026-12-15 these commands checked the
+From the repository root on 2026-12-24 these commands checked the
 two nested lambda books and measured their sizes.
 
 ```sh
@@ -341,8 +346,8 @@ sh vm/test-checker.sh --fast --nested-proofs
 
 The chain book adds 4,701 canonical source bytes and the resolution book
 adds 14,551. The combined files including dependencies have 90,888
-source bytes and 90,184 certificate bytes. The native checker and both
-guest checkers accepted the certificate. On 2026-12-22 each guest
+source bytes and 90,184 certificate bytes. The native checker and all three
+guest checkers accepted the certificate. On 2026-12-24 each guest
 reported 46,802,449 instructions and 8,389,368 peak bytes.
 
 ### Shared interfaces
@@ -398,7 +403,7 @@ bits and its value convention to this model is a separate step.
 
 The following test compares the actual compiler functions with
 `KI-GET`, `KI-PUT` and `KS-FIND` extracted from the proof statements.
-From the repository root with both machines built, on 2026-12-15
+From the repository root with both machines built, on 2026-12-24
 the native executable and both VMs agreed on 8,192 updates and
 8,192 lookups per directory. The VMs each counted 9,637,901
 instructions and 5,291,288 peak bytes.
@@ -455,7 +460,7 @@ in the list and allows repeated parameters.
 
 ### Checking emitted fragments
 
-From the repository root on 2026-12-15 these commands produced twelve
+From the repository root on 2026-12-24 these commands produced twelve
 accepted test theorems.
 
 ```sh
@@ -494,7 +499,7 @@ arguments P, Q, X and Y. Its lambda binds fresh P, Q and X. Each
 actual argument contains a conditional that must still see the
 outer values. The conditional in the body must use the new values.
 
-From the repository root on 2026-12-15 these commands checked the
+From the repository root on 2026-12-24 these commands checked the
 translation and measured 3,547 canonical bytes for this generated
 test and 157,476 for the certificate including its dependencies.
 
@@ -540,27 +545,27 @@ rules to the interpreters remain outside the checked result.
 
 ## How to compose the proof
 
-On 2026-12-15 `sh vm/proofs/source-eval/check.sh` checked the
+On 2026-12-24 `sh vm/proofs/source-eval/check.sh` checked the
 [combined source-to-IR book](source-eval/README.md) from the root.
 `KRX-EXECUTE` and `KRX-REFUSE` use the Core definitions under the
 final assignment of names. They derive call orders from recursive
 source evaluation and execute the decoded compiler output. They
 require `KRI-GIVEN`, primitive answers and a symbol interpretation.
-On 2026-12-15 `sh vm/proofs/outcomes/check.sh` checked
+On 2026-12-24 `sh vm/proofs/outcomes/check.sh` checked
 [determinacy and observation](outcomes/README.md). `KJO-DIRECT`
 takes the text returned by `KC-MAIN` and an evaluation in terms of
 the source document. The IR observation takes neither a list of
 calls nor a primitive table. It returns the exact string or a
 refusal, including refusal on a nonstring return. It uses the
 source package records and a common symbol interpretation.
-On 2026-12-15 `sh vm/proofs/derivations/decoded.sh` checked
+On 2026-12-24 `sh vm/proofs/derivations/decoded.sh` checked
 [fixed finite derivations](derivations/README.md). `KJD-COMPILER`
 constructs one sufficient order and one refusal bound, valid for
 every correct extension of the primitive facts. `KJD-DECODED`
 uses package records decoded from the image. `KJD-IR` is the
 observation in `KUM-RUN`.
 
-On 2026-12-15 `sh vm/proofs/direct-ir/check.sh` checked
+On 2026-12-24 `sh vm/proofs/direct-ir/check.sh` checked
 [direct primitive execution](direct-ir/README.md).
 `KJE-TRIAL` starts with an empty set of completed calls, reads
 the code and constants from the module and computes primitive
@@ -595,14 +600,14 @@ The following steps describe the composition and its boundaries.
    `KRX-DIRECTORY-WORLD` establish agreement between source bodies
    resolved under the final map and linked terms using the final
    constant values, including quoted trees.
-3. **Compile expressions.** On 2026-12-15 the compiled checker
+3. **Compile expressions.** On 2026-12-24 the compiled checker
    accepted `KLG-SLOTS` and `KLG-CORRECT` with
    `sh vm/proofs/ir/check.sh`. These [physical instruction
    results](ir/README.md) cover protected lower registers, signed
    constants, argument aliasing, absolute addresses and tail
    contexts. The [Light correspondence](lower/README.md) was
    checked with `sh vm/proofs/lower/check.sh` and
-   `sh vm/proofs/lower/check.sh --constants` on 2026-12-15.
+   `sh vm/proofs/lower/check.sh --constants` on 2026-12-24.
    `KLV-CORRESPOND` proves that every result of the bounded
    compiler equations satisfying the input checks is exactly the
    result of name and literal resolution followed by physical row
@@ -613,10 +618,10 @@ The following steps describe the composition and its boundaries.
    the compiler. Their independent semantics remains a boundary.
 4. **Compile calls and returns.** The compiled checker verified
    `KTS-APPLY`, `KTS-TAIL`, `KTO-AGREE`, `KTO-GRAPH` and
-   `KTF-UNIQUE` on 2026-12-15 from the root with
+   `KTF-UNIQUE` on 2026-12-24 from the root with
    `sh vm/transfers/check.sh --unique`. These results cover
    normal and tail entry to the modeled body and consistency of
-   successful finite lists. On 2026-12-15
+   successful finite lists. On 2026-12-24
    `sh vm/proofs/compose/check.sh` checked the
    [construction of the list](compose/README.md) from any successful
    finite recursive evaluation of a normalized expression.
@@ -627,20 +632,20 @@ The following steps describe the composition and its boundaries.
    call in a body, including conditional and lambda expressions.
    `KUF-REFUSAL` derives the same path of unanswered calls across
    functions, using a table built from earlier successful fragments.
-   On 2026-12-15 `sh vm/proofs/bodies/check.sh` and
+   On 2026-12-24 `sh vm/proofs/bodies/check.sh` and
    `sh vm/proofs/bodies/context.sh` verified the
    [physical call theorem](bodies/README.md). `KHD-EXECUTE`
    constructs the table by running the physical rows that
    `KSC-RUN` produces at every call. This covers successful
    source calls under `KHD-READY`, including recursive bodies.
-   On 2026-12-15 `sh vm/proofs/refusal/check.sh` checked
+   On 2026-12-24 `sh vm/proofs/refusal/check.sh` checked
    [KHF-SOURCE](refusal/README.md), which reconstructs the path
    on decoded rows, starting at the compiled entry. It recovers
    the numeric labels and a terminal marker for a trap or
    primitive failure. The direct evaluator computes primitive answers.
    `KJO-ACTUAL` proves that every graph of correct primitive facts
    covering the successful applications gives its observation.
-5. **Connect the artifacts.** On 2026-12-15
+5. **Connect the artifacts.** On 2026-12-24
    `sh vm/proofs/module/check.sh` checked the
    [module execution theorem](module/README.md).
    `KHM-EXECUTE` uses the resolved source evaluation to derive

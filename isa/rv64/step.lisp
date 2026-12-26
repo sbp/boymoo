@@ -489,6 +489,8 @@
   (case name
     (:read (and (posp result)
                 (list (linux-low-bits 64 (second args)) result)))
+    (:sysinfo (and (equal result 0)
+                   (list (linux-low-bits 64 (first args)) 112)))
     ((:mmap :munmap :madvise)
      (let* ((page-size (linux-env-page-size env))
             (page-bits (linux-page-bits page-size))
@@ -606,7 +608,7 @@
                       linux-take-input linux-choose-mapping linux-page-bits
                       linux-page-start linux-page-end linux-low-bits ash
                       mem-ordered-p mem-read-byte mem-allowed-p mem-overlap-p
-                      mem-write-bytes mem-map mem-unmap mem-zero
+                      mem-write mem-write-bytes mem-map mem-unmap mem-zero
                       acl2::nfix-equal-to-zero acl2::inequality-with-nfix-hyp-2
                       (:definition nfix)))))))
 
@@ -666,7 +668,7 @@
                          linux-env-exit-status linux-env-stdin linux-transfer-limit
                          linux-take-input linux-choose-mapping linux-page-bits
                          linux-page-start linux-page-end linux-low-bits ash
-                         mem-allowed-p mem-overlap-p mem-write-bytes mem-read-bytes
+                         mem-allowed-p mem-overlap-p mem-write mem-write-bytes mem-read-bytes
                          mem-map mem-unmap mem-zero)))))
 
 (local

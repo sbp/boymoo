@@ -114,13 +114,13 @@
   (calc (krv-account files rows w)
         = (krv-history ok same) (kv-account rows s)
         = (kac-physical order) (kac-account layouts ?a ?z)
-        = (krv-copy krv-plan) (krv-copy layouts p rows options s)))
+        = (krv-runtime krv-plan) (krv-runtime layouts p rows options s)))
 
 (proof krv-exact
   (assume ok (krv-valid files rows (krv-start)) widths (kas-widths rows))
   (abbrev ?s (krv-start) ?w (krv-zero) ?a (krv-plan p rows options ?s)
           ?z (kac-start (kv-state p ?s)) ?q (krv-account files rows ?w)
-          ?c (krv-copy layouts p rows options ?s))
+          ?c (krv-runtime layouts p rows options ?s))
   (have start (equal (krv-view ?w) (krv-gauge ?s)) :by (:eval))
   (have equal-reports (equal ?q ?c) :by (krv-physical ok start))
   (have fit (kas-widths (kv-adapt (kv-history p rows) options (kv-state p ?s)))
@@ -128,6 +128,6 @@
   (have valid (kas-widths ?a) :by (krv-plan fit))
   (calc (cons (car ?q) (car (cdr ?q)))
         = equal-reports (cons (car ?c) (car (cdr ?c)))
-        = krv-copy (cons (car ?c) (car (cdr (kac-account layouts ?a ?z))))
+        = krv-runtime (cons (car ?c) (car (cdr (kac-account layouts ?a ?z))))
         = (kas-reduced valid) (cons (car ?c) (kas-peak layouts ?a ?z extras))
         = krv-sparse (cons (car ?c) (krv-sparse layouts p rows options extras))))

@@ -6,8 +6,8 @@ From the repository root, run
 sh vm/proofs/module/check.sh
 ```
 
-On 2026-12-15 the compiled checker accepted 1,201,733 canonical
-source bytes and 1,176,478 certificate bytes including startup.
+On 2026-12-24 the compiled checker accepted 1,201,843 canonical
+source bytes and 1,176,687 certificate bytes including startup.
 The command checks all the dependencies in one logical context.
 Further arguments are paths to additional book stems.
 

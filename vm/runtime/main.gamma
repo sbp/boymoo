@@ -1,0 +1,45 @@
+# The gate installs the data segment before any input is read.
+# Restore its header, read the input to where the bytes of its string
+# belong, behind a header, and prepare the entry frame. The input can fill
+# the heap, and only a byte more would lie at the address stack.
+proc main unused
+    if gate(2) != 0
+        stop 3
+    end
+    i = 16
+    while i < 232
+        store i, word(payload + i)
+        i = i + 8
+    end
+    # The start-up code has left in the first global how much larger the arena
+    # is than the one that the constants describe. The frames follow the heap.
+    ceiling = stack + extent
+    bound = ceiling
+    if bound > pairline
+        bound = pairline
+    end
+    done = input(heap + 8, ceiling + 1)
+    free = heap
+    due = floorbytes
+    quota = due
+    threshold = heap + quota
+    frame = ceiling + 16
+    store ceiling, finish
+    store frame, string(endinput - cursor)
+    if free >= threshold
+        done = collect(frame + 8 * word(functions + 16))
+    end
+    row = gate(text)
+    while row
+        if row == 1
+            stop 3
+        end
+        done = slow(row)
+        row = gate(text)
+    end
+    if kind(answer) != 6
+        return report(1)
+    end
+    done = output(answer)
+    return report(0)
+end

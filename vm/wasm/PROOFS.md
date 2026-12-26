@@ -64,9 +64,31 @@ The following names refer to `isa/wasm/`.
 * For `wasm-execute-memory-access` prove effective addresses fit after
   adding the arena displacement. The dynamic i32 additions used for
   large register clears must separately avoid wraparound.
-  `wasm-execute-bulk-memory` handles those clears. The pair templates
-  must leave both fields and the destination in memory before the
-  collecting helper runs.
+  `wasm-execute-bulk-memory` handles those clears. For a packed pair
+  prove that the two fields fit, the store places each in the right
+  half and the threshold adjustment makes the charge 16 bytes. The
+  call to `pair` for a wide pair must check for 24 bytes of space,
+  store the header and both fields and raise the threshold by eight.
+  Either path must leave the reference above the frame offset and
+  write the destination before the collecting helper runs. For
+  `stringlt` the call to `earlier` must produce NIL or an immediate
+  integer without changing the heap or the counters.
+  Show that projections extend either half with zeros or recognize
+  the header of a wide pair and load the full word.
+* Relate the bodies of `compact` and `nrow` to their Gamma definitions.
+  For the [collector](README.md#the-collector) show that every reference
+  fits in a half, the only wide fields are immediate integers and
+  widths cannot change. Show that the full 64-bit test excludes
+  control words and that counting zeros visits exactly the marked
+  objects in each pass. Relate the shifts of masks to the marks of
+  the first block, the two table indices to the arena offsets and
+  `i64.popcnt` to the count of earlier marks. Prove that a store of
+  the low half preserves the other half of a packed pair or the
+  high zeros of a whole word. The 64-bit charge counts either kind of
+  pair as 16 bytes.
+  Apply `wasm-execute-bulk-memory` to the clearing of the marks and the
+  move of each object. Even when the ranges overlap, adjusting references
+  after the move must give the same heap as adjusting them during it.
 * For `wasm-execute-integer` include signed overflow, masked shift counts
   and signed division traps. In particular, the product check branches
   away from division by zero and from division of the signed minimum by
@@ -80,7 +102,7 @@ The following names refer to `isa/wasm/`.
 
 ## Scale and evidence
 
-On 2026-12-23 the emitter contained 710 lines and 42 procedures, and
+On 2026-12-25 the emitter contained 740 lines and 43 procedures, and
 `enter.gamma`, which belongs to the runtime, 154 lines and two procedures. Six
 books on call, control, instruction and runtime typing and writer layout
 totaled 6,196 lines. This gives a scale for the execution and layout
@@ -105,7 +127,7 @@ checks with the compiled theory.
 ## Checked branch pilot
 
 Run `sh vm/wasm/pilot/check.sh` from the repository root. On
-2026-12-15 the compiled checker returned `check: accepted`. The two
+2026-12-25 the compiled checker returned `check: accepted`. The two
 maintained proof files occupied 11,779 canonical bytes. The generated
 branch and startup certificates occupied 32,163 and 81,990 bytes.
 The script projects 36 definitions from the compiled Light reader's
@@ -145,11 +167,11 @@ sh vm/build.sh wasm vm/resource/reverse.vm build/vm/wasm/pilot/reverse.wasm
 wasm-objdump -d build/vm/wasm/pilot/reverse.wasm | grep -B2 -A1 'select'
 ```
 
-On 2026-12-23 both proof checks printed `check: accepted`.
+On 2026-12-25 both proof checks printed `check: accepted`.
 The fetch book adds 253 lines or 8,794 canonical bytes. The combined
 certificate has 215,346 canonical bytes and its startup audit has
-82,199. The disassembly shows the branch suffix at offsets 0x42c5
-through 0x42c7. Inspection is independent of the proof check.
+82,199. The disassembly shows the branch suffix at offsets 0x5854
+through 0x5856. Inspection is independent of the proof check.
 
 `KW-DECODE-BRNIL` applies the actual `WASM-READ-EXPRESSION` to the
 three bytes 0x50, 0x1b and 0x0b. It proves success, the instruction

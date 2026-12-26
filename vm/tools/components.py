@@ -33,7 +33,8 @@ def tables():
     load = count("runtime/loader.gamma")
     digest = count("native/sha256.gamma")
     access = count("bootstrap/gate.gamma", "bootstrap/shim.gamma")
-    run = count("runtime/gate.gamma", "runtime/primitives.gamma", "runtime/execute.gamma")
+    run = count("runtime/gate.gamma", "runtime/primitives.gamma",
+                "runtime/execute.gamma", "runtime/main.gamma")
     lines = ["| Component | Canonical bytes |", "|---|---:|"]
     for title, size in [
         ("Core compiler in Light", core),

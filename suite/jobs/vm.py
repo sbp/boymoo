@@ -20,7 +20,11 @@
 #   check the pilots of the back-end proofs, and run executables in the
 #   theories of isa/. vm.targets.arithmetic-TARGET compares arithmetic on
 #   integers of any size, fractions and complex numbers with Python's, and
-#   vm.targets.ceiling-TARGET does so where the heap is full. The checks of
+#   vm.targets.ceiling-TARGET does so where the heap is full.
+#   vm.targets.heap-TARGET compares random programs with a model of the heap,
+#   also in Kestrels that collect at nearly every allocation.
+#   vm.targets.large-TARGET tests the heap above 4 GiB on the native targets,
+#   with heaps of a few MiB. The checks of
 #   Kestrel's fixed machine and the comparison with C++ need x86-64 Linux,
 #   and are left out elsewhere, and so is the inspection of the signed macOS
 #   images, which needs only llvm-objdump;
@@ -111,11 +115,14 @@ PROOFS = {
         'sh vm/account/path/check.sh', 'python3 -B vm/reference/absolute/negative.py',
         'sh vm/transfers/check.sh', 'sh vm/transfers/check.sh --numeric',
         'sh vm/transfers/check.sh --unique', 'sh vm/transfers/check.sh --price']),
-    'resources': (50, [
+    'resources': (60, [
         'sh vm/check.sh --history', 'sh vm/check.sh --physical', 'sh vm/check.sh --translation',
         'sh vm/account/check.sh', 'sh vm/account/check.sh --prefix',
-        'sh vm/account/check.sh --words', 'sh vm/account/check.sh --sparse',
-        'sh vm/account/check.sh --space', 'sh vm/account/check.sh --twice',
+        'sh vm/account/check.sh --sparse',
+        'sh vm/account/check.sh --space', 'sh vm/account/check.sh --address',
+        'sh vm/account/check.sh --distance', 'python3 -B vm/account/negative.py',
+        'sh vm/account/check.sh --early',
+        'sh vm/account/check.sh --twice',
         'sh vm/account/check-reversal.sh', 'sh vm/resource/check.sh',
         'sh vm/resource/check-rename.sh', 'sh vm/resource/check-cycle.sh',
         'sh vm/resource/check-counters.sh', 'sh vm/resource/check-counters.sh --twice']),
@@ -140,7 +147,7 @@ X64_TARGETS = {
     'oracles': (40, [PROGRAMS + ' --run --c', 'python3 -B vm/a64/check.py']),
     'accounting': (120, [PROGRAMS, 'sh vm/account/image.sh', 'sh vm/account/marks.sh',
                          'sh vm/account/steps.sh',
-                         'sh vm/account/trace.sh', 'sh vm/account/limits.sh',
+                         'sh vm/account/trace.sh', 'sh vm/account/places.sh', 'sh vm/account/limits.sh',
                          'sh vm/account/twice.sh', 'python3 -B vm/account/input.py',
                          'sh vm/account/paired.sh', 'sh vm/reference/check.sh --flat',
                          'python3 -B vm/reference/absolute/ladder.py',
@@ -164,15 +171,16 @@ ADMITTED = {
     'books': (600, ['sh vm/resource/check-counters.sh --twice', 'sh vm/resource/check-cycle.sh',
                     'sh vm/reference/check.sh', 'sh vm/reference/check.sh --equality',
                     'sh vm/reference/check.sh --slots', 'sh vm/lowering/progress/check.sh',
-                    'sh vm/account/check.sh --words', 'sh vm/account/check.sh --space',
+                    'sh vm/account/check.sh', 'sh vm/account/check.sh --address',
+                    'sh vm/account/check.sh --distance', 'sh vm/account/check.sh --early',
                     'sh vm/reference/check.sh --flat', 'python3 -B vm/reference/absolute/ladder.py',
                     'sh vm/account/check-branch.sh', 'sh vm/account/path/check.sh', 'sh vm/transfers/check.sh --price',
                     'sh vm/proofs/lower/check.sh'],
               ['counters/twice/joint', 'cycle/book', 'reference-proofs/queue',
                'reference-proofs/registers', 'lower/lower',
                'reference-equality/equality', 'reference-slots/slots',
-               'lowering/progress/progress', 'account/words', 'account/space',
-               'account/path/check', 'transfers/price']),
+               'lowering/progress/progress', 'account/address', 'account/early', 'account/pairs',
+               'account/distance', 'account/path/check', 'transfers/price']),
     'theorem': (900, PROOFS['theorem'][1][:1], ['reader/used/integrated']),
     'keys': (600, PROOFS['keys'][1], ['direct-ir/keys/integrated']),
     'pilots': (300, PILOTS, ['x64-pilot/pilot', 'a64-pilot/pilot', 'backend-pilot/pilot',
@@ -250,14 +258,21 @@ def jobs(ctx):
         groups.update(X64_TARGETS)
     for name, (est, commands) in groups.items():
         check('vm.targets.' + name, est, commands, tools=['cc'] if name == 'oracles' else [])
+    assembling = {'tools': ['cc'] if mac else [], 'env': {**runners, 'VM_ASSEMBLERS': identities(ASSEMBLERS)}}
     check('vm.targets.routines', 5, ['sh vm/native/routines.sh ' + target
-                                     for target in ('x64', 'a64', 'rv64', 'wasm')],
-          tools=['cc'] if mac else [], env={**runners, 'VM_ASSEMBLERS': identities(ASSEMBLERS)})
+                                     for target in ('x64', 'a64', 'rv64', 'wasm')], **assembling)
     for target in hosts:
+        test = 'python3 -B vm/test-heap.py --target ' + target
+        check('vm.targets.heap-' + target, 40, [test] + [test + ' --faults'] * (target in machine))
         test = 'python3 -B vm/test-arithmetic.py --target ' + target
         check('vm.targets.arithmetic-' + target, 60, [test + ' --skip ceiling'], mem=900)
-        # One process fills a heap of 1.1 GiB and works on numbers of that size.
-        check('vm.targets.ceiling-' + target, 20, [test + ' --only ceiling'], mem=2400)
+        if target != 'wasm':
+            check('vm.targets.large-' + target, 25, [
+                'python3 -B vm/test-large.py --target ' + target,
+                'python3 -B vm/test-heap.py --target %s --heap fffffe00 --programs 10' % target], **assembling)
+        # One process fills the smallest heap, 2,304 MiB, and the marks for it.
+        # On every machine the test makes Kestrel choose that size.
+        check('vm.targets.ceiling-' + target, 60, [test + ' --only ceiling'], mem=2900)
 
     def admit(name, est, commands, arguments):
         check('vm.acl2.' + name, est, commands + ['python3 -B vm/acl2.py ' + ' '.join(arguments)],

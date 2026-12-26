@@ -163,7 +163,7 @@ enum Op {
     Complexp, Coerce, Cons, Consp, Denominator, Equal, Imagpart, Integerp,
     Intern, Numerator, Imports, Witness, Rationalp, Realpart, Stringp,
     Symbolname, Symbolpackage, Symbolp, Ash, Xor, Length, Char, Subseq,
-    Zp, Nth
+    Zp, Nth, Append, Join, Stringlt
 };
 
 struct Instruction {
@@ -438,6 +438,9 @@ struct Machine : Heap {
         return make_text(std::move(out));
     }
 
+    // A value that is no string counts as the empty one.
+    string chars(Value x) { return kind(x) == Text ? text(x) : string(); }
+
     Value primitive(Op op, Value x, Value y, Value z) {
         switch (op) {
         case Numberp: return boolean(rational(x) || kind(x) == Complex);
@@ -484,6 +487,20 @@ struct Machine : Heap {
             if (kind(x) != Text || index(y) >= text(x).size()) return nil;
             return character(text(x)[index(y)]);
         case Subseq: return subseq(x, y, z);
+        case Append: return make_text(chars(x) + chars(y));
+        case Join: {
+            string out;
+            for (; kind(x) == Pair; x = cdr(x)) out += chars(car(x));
+            return make_text(std::move(out));
+        }
+        case Stringlt: {
+            const string a = chars(x), b = chars(y);
+            size_t i = 0;
+            while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
+            bool before = i < b.size() &&
+                (i == a.size() || uint8_t(a[i]) < uint8_t(b[i]));
+            return before ? small(i) : nil;
+        }
         case Zp: return boolean(index(x) == 0);
         case Nth: return car(skip(y, index(x)));
         default: throw std::logic_error("unknown primitive");
@@ -606,7 +623,8 @@ static const std::map<string, std::pair<Op, int>> primitives = {
     {"stringp",{Stringp,1}}, {"symbolname",{Symbolname,1}},
     {"symbolpackage",{Symbolpackage,1}}, {"symbolp",{Symbolp,1}},
     {"ash",{Ash,2}}, {"xor",{Xor,2}}, {"length",{Length,1}},
-    {"char",{Char,2}}, {"subseq",{Subseq,3}}, {"zp",{Zp,1}}, {"nth",{Nth,2}}
+    {"char",{Char,2}}, {"subseq",{Subseq,3}}, {"zp",{Zp,1}}, {"nth",{Nth,2}},
+    {"append",{Append,2}}, {"join",{Join,1}}, {"stringlt",{Stringlt,2}}
 };
 
 void Machine::load(std::istream &module) {

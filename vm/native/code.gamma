@@ -9,7 +9,7 @@ global locals
 
 proc field x
     p = pc + bias
-    if p + 4 > work
+    if p + 4 > heap
         stop 3
     end
     e = put32(p, x)

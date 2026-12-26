@@ -104,8 +104,10 @@ do
   printf 'const banner = "%s instructions "\n' "$target" > "$out/banner"
   set -- "$out/banner"
   [ "$target" != wasm ] || set -- vm/wasm/enter.gamma "$out/banner"
-  gamma "$target" "$r/globals.gamma" "$r/gate.gamma" "$r/base.gamma" "$r/numbers.gamma" \
-    "$r/layout.gamma" "$r/primitives.gamma" "$@" "$r/execute.gamma" > "$out/runtime.$target"
+  architecture=$target
+  [ "$target" = wasm ] || architecture=$target+
+  gamma "$architecture" "$r/globals.gamma" "$r/gate.gamma" "$r/base.gamma" "$r/numbers.gamma" \
+    "$r/layout.gamma" "$r/primitives.gamma" "$@" "$r/execute.gamma" "$r/main.gamma" > "$out/runtime.$target"
   echo "  runtime.$target"
 done
 rm "$out/banner"

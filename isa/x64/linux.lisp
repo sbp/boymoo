@@ -15,6 +15,7 @@
     (11 :munmap)
     (28 :madvise)
     (60 :exit)
+    (99 :sysinfo)
     (231 :exit-group)
     (otherwise nil)))
 
@@ -31,6 +32,7 @@
         (rdx (x64-reg 2 s)))
     (case name
       ((:read :write) (list (bits-u 32 rdi) rsi rdx))
+      (:sysinfo (list rdi))
       (:mmap (list rdi rsi rdx (x64-reg 10 s)
                    (x64-reg 8 s) (x64-reg 9 s)))
       (:munmap (list rdi rsi))
@@ -181,6 +183,18 @@
            (equal (x64-syscall next-rip s)
                   (mv-let (stop result mem env)
                     (linux-call :munmap (list (x64-reg 7 s) (x64-reg 6 s))
+                                (x64-mem s) (x64-env s))
+                    (x64-syscall-finish stop result mem env
+                                        (x64-syscall-entry next-rip s)))))
+  :hints (("Goal" :in-theory (disable linux-call x64-syscall-finish
+                                     x64-syscall-entry x64-linux-call-number))))
+
+; The native sysinfo call takes the result buffer in RDI.
+(defthm x64-syscall-sysinfo
+  (implies (equal (x64-linux-call-number s) 99)
+           (equal (x64-syscall next-rip s)
+                  (mv-let (stop result mem env)
+                    (linux-call :sysinfo (list (x64-reg 7 s))
                                 (x64-mem s) (x64-env s))
                     (x64-syscall-finish stop result mem env
                                         (x64-syscall-entry next-rip s)))))

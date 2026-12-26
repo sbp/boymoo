@@ -2,15 +2,15 @@
 
 The [joint theorem](reconcile.statements) compares two ways of accounting
 for an entire run. The reference counter keeps the number of bytes
-allocated so far and the number reclaimed so far. The copying collector
-keeps the number of bytes occupied in its current space. They can
-enumerate roots in different orders, use different names for heap objects
-and visit the objects in different orders.
+allocated so far and the number reclaimed so far. The collector of the
+runtime keeps the charge of its heap. The two can enumerate roots in
+different orders, use different names for heap objects and visit the
+objects in different orders.
 
 Run `sh vm/resource/check-counters.sh` from the repository root.
-On 2026-12-15 the compiled checker accepted the book. Its additional
-statements and structured proofs measured 19,357 canonical bytes. The
-whole book measured 242,460 bytes and its certificate measured 371,348.
+On 2026-12-24 the compiled checker accepted the book. Its additional
+statements and structured proofs measured 19,378 canonical bytes. The
+whole book measured 205,609 bytes and its certificate measured 331,685.
 
 ## What the theorem compares
 
@@ -69,9 +69,9 @@ between the two counters, collectors or sample sequences.
    pre-collection occupancy, the collection decision, the final heap
    charge and the next threshold.
 5. `KRV-PHYSICAL` uses `KAC-PHYSICAL` to replace the general account
-   with the forwarding collector. The comparison allows the same address,
-   layout and root choices as that theorem. With empty initial heaps,
-   `KRV-EXACT` also applies `KAS-REDUCED` to the copying collector.
+   with the collector of the runtime. The comparison allows the same names,
+   layouts of pairs and roots as that theorem. With empty initial heaps,
+   `KRV-EXACT` also applies `KAS-REDUCED` to that collector.
    Observations at collections, before stack decreases and at the last
    instruction give the same peak as observing every instruction.
 
@@ -105,11 +105,11 @@ collection plus the frame.
 cumulative byte offsets used in the reference machine. The two
 snapshots include the complete records and the register identities.
 The [proof](twice.structured) discharges the validity conditions and
-uses the general theorems to obtain the reference and fast reports.
+uses the general theorems to obtain the reports of both machines.
 
-On 2026-12-15 `sh vm/resource/check-counters.sh --twice` checked
-`KRT-REFERENCE`, `KRT-COPY` and `KRT-SPARSE` at the repository root.
+On 2026-12-24 `sh vm/resource/check-counters.sh --twice` checked
+`KRT-REFERENCE`, `KRT-RUNTIME` and `KRT-SPARSE` at the repository root.
 Both full reports give four steps, 16,777,248 peak bytes and identical
-samples. The sparse peak is also 16,777,248. The example adds 5,400
+samples. The sparse peak is also 16,777,248. The example adds 5,415
 canonical bytes beyond the joint and two-collection books. The full
-source measured 253,314 and the certificate 667,181.
+source measured 216,478 and the certificate 627,521.

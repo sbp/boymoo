@@ -1,47 +1,81 @@
 # Traverse pairs without recursion on the host stack.
-# When the cars are identical, the cdr comparison replaces the
-# current comparison. Otherwise save the two cdrs and visit the
-# cars first. The same rule handles boxes containing two fields.
+# When the first fields are identical, the comparison of the second
+# replaces the current one. Otherwise save the two second fields and
+# visit the first ones. The same rule handles boxes of two fields.
 proc same x, y
     sp = work
     while 1
         done = x == y
         if done == 0
             if ((x | y) & 5) | (x <= 8) | (y <= 8) | ((x ^ y) & 2)
-                return 0
-            end
-            p = x & -8
-            q = y & -8
-            if (x & 2) == 0
-                if word(p) != word(q)
+                if ((x | y) & 1) | (x < 2048) | (y < 2048) | ((x ^ y) & 2)
                     return 0
                 end
-                p = p + 8
-                q = q + 8
-                if byte(x) < 30
-                    n = size(x)
-                    if byte(x) != 6
-                        n = n * 8
+                # One is a near pair, the other any pair. Its first word cannot
+                # be compared. This goes the way of a packed and a wide pair.
+                v = 0
+                w = widepair
+            else
+                p = x & -8
+                q = y & -8
+                v = word(p)
+                w = word(q)
+            end
+            if v == w
+                if (v & 7) != 6
+                    done = 1
+                else
+                    if (v & 255) < 30
+                        n = v >> 8
+                        if (v & 255) != 6
+                            n = n * 8
+                        end
+                        if samebytes(p + 8, q + 8, n) == 0
+                            return 0
+                        end
+                        done = 1
+                    else
+                        x = word(p + 8)
+                        y = word(q + 8)
+                        v = word(p + 16)
+                        w = word(q + 16)
                     end
-                    if samebytes(p, q, n) == 0
+                end
+            else
+                if ((v & 7) == 6) | ((w & 7) == 6)
+                    if (x & 2) == 0
                         return 0
                     end
-                    done = 1
+                    # Equal pairs may have different forms.
+                    v = tail(x)
+                    w = tail(y)
+                    x = head(x)
+                    y = head(y)
+                    # An immediate equals nothing but itself.
+                    if (v != w) & (((v | w) & 1) | (v < 2048) | (w < 2048))
+                        return 0
+                    end
+                    if (x != y) & (((x | y) & 1) | (x < 2048) | (y < 2048))
+                        return 0
+                    end
+                else
+                    x = v & mask
+                    y = w & mask
+                    v = v >> 32
+                    w = w >> 32
                 end
             end
             if done == 0
-                if word(p) == word(q)
-                    x = word(p + 8)
-                    y = word(q + 8)
+                if x == y
+                    x = v
+                    y = w
                 else
                     if sp >= heap
                         stop 3
                     end
-                    store sp, word(p + 8)
-                    store sp + 8, word(q + 8)
+                    store sp, v
+                    store sp + 8, w
                     sp = sp + 16
-                    x = word(p)
-                    y = word(q)
                 end
             end
         end
@@ -140,16 +174,16 @@ proc len x
         return size(x)
     end
     n = 0
-    while (x & 7) == 2
+    while (x & 3) == 2
         n = n + 1
-        x = word(x + 6)
+        x = tail(x)
     end
     return n
 end
 
 proc skip n, x
-    while (n > 0) & ((x & 7) == 2)
-        x = word(x + 6)
+    while (n > 0) & ((x & 3) == 2)
+        x = tail(x)
         n = n - 1
     end
     return x
@@ -162,31 +196,123 @@ proc charnumber x
     return 0
 end
 
-# Construct the whole list in allocation order. Each nonempty
-# suffix points to the preceding pair, or to NIL at the base.
+# What an instruction returns that has no room for its string or list. It is
+# no value. Nothing has been made then, and SLOW repeats the instruction after a
+# compaction.
+const full = 6
+proc fresh n
+    p = free
+    q = p + ((n + 15) & -8)
+    if (q > ceiling) | (q < p)
+        return full
+    end
+    free = q
+    store p, (n << 8) | 6
+    return p
+end
+
+# A list of the N bytes at x or, if BYTES is zero, of the first N elements
+# of the list x. The last pair has the lowest address, since the collector
+# needs every reference to point down.
 proc spine x, n, bytes
-    if n > 0x10000000
-        stop 3
+    if n > (ceiling - free) >> 3
+        return full
     end
-    p = alloc(n * 16)
-    q = p + n * 16
-    if q == p
-        return 0
+    if bytes
+        # A character fits a half. The first M bytes come to lie above PAIRLINE.
+        threshold = threshold - 8 * n
+        p = alloc(8 * n)
+        m = 0
+        if free > pairline
+            m = (free - pairline) >> 3
+            if m > n
+                m = n
+            end
+            x = x + m
+            n = n - m
+        end
+        y = 0
+        while n
+            n = n - 1
+            store p, (byte(x + n) * 8 + 4) | (y << 32)
+            y = p + 2
+            p = p + 8
+        end
+        if m
+            # The first of these has the tail y as it is. The tail of any
+            # later one is the near pair 8 bytes below it.
+            x = x - m
+            while m
+                m = m - 1
+                store p, (byte(x + m) * 8 + 4) | (y << 32)
+                y = 4 * 8 + 2052
+                p = p + 8
+            end
+            y = p - 2
+        end
+        return y
     end
-    r = q - 14
-    while q > p
-        q = q - 16
-        if bytes
-            store q, byte(x) * 8 + 4
-            x = x + 1
-        else
-            store q, head(x)
+    # The size of the list if all of it comes to lie below PAIRLINE.
+    span = 0
+    if free < pairline
+        p = x
+        i = n
+        while i
+            span = span + pairbytes(head(p))
+            p = tail(p)
+            i = i - 1
+        end
+    end
+    if free + span >= pairline
+        y = 0
+        # Store the heads in reverse order in the space of the result.
+        # Measure the pairs, then move the heads to the high end. Each
+        # remaining pair takes at least the word that holds its head.
+        p = free + n * 8
+        while p > free
+            p = p - 8
+            store p, head(x)
             x = tail(x)
         end
-        store q + 8, q - 14
+        q = free
+        while p < free + n * 8
+            k = bytesat(q, word(p), y)
+            y = refer(q, k)
+            q = q + k
+            p = p + 8
+        end
+        if q > ceiling
+            return full
+        end
+        while p > free
+            p = p - 8
+            q = q - 8
+            store q, word(p)
+        end
+        y = 0
+        while n
+            y = pair(word(q), y)
+            q = q + 8
+            n = n - 1
+        end
+        return y
     end
-    store p + 8, 0
-    return r
+    if span > ceiling - free
+        return full
+    end
+    # Write the pairs of the list from the top down.
+    threshold = threshold + span - 16 * n
+    p = alloc(span) + span - pairbytes(head(x))
+    y = (n != 0) * (p + 2)
+    while n
+        n = n - 1
+        v = head(x)
+        x = tail(x)
+        q = p - pairbytes(head(x))
+        done = putpair(p, v, (n != 0) * (q + 2))
+        p = q
+    end
+    return y
 end
 
 proc characters x, y
@@ -199,14 +325,17 @@ proc characters x, y
             return 0
         end
     end
-    if (x & 7) != 2
-        return string(0)
+    if (x & 3) != 2
+        return fresh(0)
     end
-    r = string(len(x))
+    r = fresh(len(x))
+    if r == full
+        return r
+    end
     i = r + 8
-    while (x & 7) == 2
-        poke i, charnumber(word(x - 2))
-        x = word(x + 6)
+    while (x & 3) == 2
+        poke i, charnumber(head(x))
+        x = tail(x)
         i = i + 1
     end
     return r
@@ -226,7 +355,10 @@ proc subsequence x, y, z
         n = arithmetic(9, z, y)
     end
     if kind(x) == 6
-        r = string(n)
+        r = fresh(n)
+        if r == full
+            return r
+        end
         k = size(x) - start
         if k < 0
             k = 0
@@ -244,12 +376,116 @@ proc subsequence x, y, z
     return spine(skip(start, x), n, 0)
 end
 
+# In a join and in STRING< anything that is no string counts as the empty
+# string.
+proc stringof x
+    if kind(x) == 6
+        return x
+    end
+    return empty
+end
+
+proc jointwo x, y
+    x = stringof(x)
+    y = stringof(y)
+    n = size(x)
+    r = fresh(n + size(y))
+    if r == full
+        return r
+    end
+    done = copybytes(r + 8, x + 8, n)
+    done = copybytes(r + 8 + n, y + 8, size(y))
+    return r
+end
+
+# The strings of a list as one. The first loop finds the length, the second
+# one copies. A list can name one long string many times, so the first loop
+# ends when the length is more than any heap holds.
+proc joinlist x
+    n = 0
+    p = x
+    while ((p & 3) == 2) & (n < ceiling)
+        n = n + size(stringof(head(p)))
+        p = tail(p)
+    end
+    r = fresh(n)
+    if r == full
+        return r
+    end
+    p = r + 8
+    while (x & 3) == 2
+        s = stringof(head(x))
+        done = copybytes(p, s + 8, size(s))
+        p = p + size(s)
+        x = tail(x)
+    end
+    return r
+end
+
+# The index at which the string x comes before y, as an integer: the first
+# at which they differ, if x ends there or has the smaller byte. NIL if y
+# comes first or they are equal.
+proc earlier x, y
+    x = stringof(x)
+    y = stringof(y)
+    n = size(x)
+    m = size(y)
+    i = 0
+    while (i < n) & (i < m)
+        v = byte(x + 8 + i)
+        w = byte(y + 8 + i)
+        if v != w
+            return (v < w) * (i * 2 + 1)
+        end
+        i = i + 1
+    end
+    return (n < m) * (i * 2 + 1)
+end
+
+# The operations on strings and lists, from length on.
+proc sequences op, x, y, z
+    if op == length
+        return len(x) * 2 + 1
+    end
+    if op == atchar
+        n = count(y)
+        if kind(x) == 6
+            if n < size(x)
+                return byte(x + n + 8) * 8 + 4
+            end
+        end
+        return 0
+    end
+    if op == nth
+        return head(skip(count(x), y))
+    end
+    if op == slice
+        return subsequence(x, y, z)
+    end
+    if op == coerce
+        return characters(x, y)
+    end
+    if op == join
+        return joinlist(x)
+    end
+    if op == append
+        return jointwo(x, y)
+    end
+    if op == before
+        return earlier(x, y)
+    end
+    stop 2
+end
+
 proc primitive op, x, y, z
     if op <= less
         return arithmetic(op, x, y)
     end
     if op == equal
         return boolean(same(x, y))
+    end
+    if op >= length
+        return sequences(op, x, y, z)
     end
     k = kind(x)
     integer = (x & 1) | (k == 14) | (k == 22)
@@ -264,7 +500,7 @@ proc primitive op, x, y, z
         return tail(x)
     end
     if op == ispair
-        return boolean((x & 7) == 2)
+        return boolean((x & 3) == 2)
     end
     if op == zero
         if x & 1
@@ -337,27 +573,6 @@ proc primitive op, x, y, z
     end
     if op <= intern
         return symbols(op, x, y)
-    end
-    if op == length
-        return len(x) * 2 + 1
-    end
-    if op == atchar
-        n = count(y)
-        if k == 6
-            if n < size(x)
-                return byte(x + n + 8) * 8 + 4
-            end
-        end
-        return 0
-    end
-    if op == nth
-        return head(skip(count(x), y))
-    end
-    if op == slice
-        return subsequence(x, y, z)
-    end
-    if op == coerce
-        return characters(x, y)
     end
     stop 2
 end

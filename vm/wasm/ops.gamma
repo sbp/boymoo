@@ -26,7 +26,7 @@ proc otherwise row, op, d, x, y
         else
             e = fetch(y)
         end
-        e = invoke(firstblock - 5)
+        e = invoke(firstblock - 8)
     end
     return octet(11)
 end
@@ -98,42 +98,65 @@ proc comparewords unused
     return seq("0d01 4200 0b")
 end
 
-# Two sequential words hold a pair. Commit both fields and the
-# destination before asking the collector to follow the roots.
+# One word holds a pair whose fields fit 32 bits, the first in its low
+# half. The account charges 8 bytes more, so the threshold falls by 8.
+# For a wide pair call the runtime procedure pair with the fields in
+# locals 1 and 2. Both paths leave the tagged reference above the frame
+# offset. Store it before asking for collection.
 proc construct row, d, x, y
+    e = seq("2000")
+    e = fetch(x)
+    e = seq("2201")
+    e = fetch(y)
+    e = seq("2202 84 4220 88 50 047e")
     e = field(32)
-    e = seq("2201 4210 7c 2202")
+    e = seq("2203 4208 7c")
     e = field(72)
     e = octet(86)
     e = requirezero(0)
-    e = seq("2001 a7")
-    e = fetch(x)
+    e = seq("2003 a7 2001 2002 4220 86 84")
     e = writeword(0)
-    e = seq("2001 a7")
-    e = fetch(y)
-    e = writeword(8)
-    e = seq("2000 2001 4202 7c")
-    e = writeword(d * 8)
-    e = seq("4100 2002")
+    e = seq("4100 2003 4208 7c")
     e = writeword(32)
-    e = seq("2002")
+    e = seq("4100")
+    e = field(56)
+    e = seq("4278 7c")
+    e = writeword(56)
+    e = seq("2003 4202 7c 05 2001 2002")
+    e = apply(21)
+    e = octet(11)
+    e = writeword(d * 8)
+    e = field(32)
     e = field(56)
     e = seq("5a 0440")
     e = fallback(row + 1)
     return octet(11)
 end
 
+# A half of a packed pair is a field, the low one the car. If the half is
+# 54, which is no value, the field is a whole word behind this one.
 proc project op
     e = seq("2001 4207 83 4202 51")
     if op == ispair
         return truth(0)
     end
-    e = seq("047e 2001 a7")
-    e = readword(8 * (op == gettail) - 2)
-    return seq("05 4200 0b")
+    n = op == gettail
+    e = seq("047e 2001 a7 3502")
+    e = unsigned(arena + 4 * n - 2)
+    e = seq("2202 4236 51 047e 2001 a7")
+    e = readword(8 * n + 6)
+    return seq("05 2002 0b 05 4200 0b")
 end
 
 proc operation row, op, d, x, y
+    if op == before
+        # The result of earlier is an immediate. It needs no collection.
+        e = seq("2000")
+        e = fetch(x)
+        e = fetch(y)
+        e = apply(firstblock - 12)
+        return writeword(d * 8)
+    end
     if op == makepair
         return construct(row, d, x, y)
     end

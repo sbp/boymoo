@@ -3,7 +3,7 @@
 # The first word gives the overflow exit. Each record then holds the
 # opcode, span, code offset and first sixteen bytes at that offset.
 proc main unused
-    done = input(0)
+    done = input(source, sourcetop)
     done = load(0)
     n = translate(0)
     if n != translate(0)

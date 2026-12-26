@@ -7,7 +7,7 @@ the bytes supplied to the guest. The output begins with one line
 `status instructions peak` of unsigned decimal fields. The remaining
 bytes are the guest result.
 
-From the repository root on 2026-12-15 these commands gave `cba` on
+From the repository root on 2026-12-24 these commands gave `cba` on
 standard output and `reference instructions 25 peak-bytes 216` on
 standard error.
 
@@ -87,7 +87,7 @@ refinement proof of the executable is open.
 
 ## Implementation proofs
 
-The following commands from the repository root on 2026-12-15 checked
+The following commands from the repository root on 2026-12-24 checked
 nine books with their dependencies. The queue, priority, drain,
 direct and roots books measure 96,464 canonical bytes together.
 The components book measures 6,026 and the registers, jumps and
@@ -104,9 +104,11 @@ python3 -B vm/tools/size.py build/vm/reference-proofs/*.proofs
 ```
 
 After the checks above, `sh vm/test-checker.sh --fast --reference-proofs`
-from the repository root on 2026-12-22 ran the checker natively and
-as a guest of each VM. All three accepted both groups. Both guests
-reported the following exact counts for checking the certificates.
+from the repository root on 2026-12-24 ran the native checker, and the
+checker that Kestrel compiles as a guest of the reference machine, of the
+fixed machine and as an executable for this computer. All four accepted
+both groups. The three guests reported the following exact counts for
+checking the certificates.
 
 | Group | Instructions | Peak bytes |
 |---|---:|---:|
@@ -202,7 +204,7 @@ an OP row for abstract calls. It does not check the bytes of a
 serialized module or the execution of the complete dispatch loop.
 
 These commands from the repository root checked this book and
-measured its size on 2026-12-15.
+measured its size on 2026-12-24.
 
 ```sh
 sh vm/reference/check.sh --absolute
@@ -212,7 +214,7 @@ sh vm/test-checker.sh --fast --absolute-proofs
 
 The book adds 21,418 canonical source bytes. Its dependencies bring the
 total to 149,898 source bytes and 148,138 certificate bytes. The native
-checker and both guest checkers accepted the certificate. On 2026-12-22
+checker and all three guests accepted the certificate. On 2026-12-24
 each guest reported 61,862,592 instructions and 8,389,752 peak bytes.
 
 ### A single instruction stream
@@ -245,7 +247,7 @@ number of positions skipped by transfers equals the length of the
 numbered code. It counts every executed move, branch and jump. OP
 still counts just the application instruction in this expression.
 
-From the repository root on 2026-12-15 these commands checked the
+From the repository root on 2026-12-24 these commands checked the
 single-stream proof and measured its size.
 
 ```sh
@@ -255,8 +257,8 @@ sh vm/test-checker.sh --fast --flat-proofs
 
 This book adds 23,785 canonical source bytes. The combined files
 including dependencies have 173,685 source bytes and 172,215 certificate
-bytes. The native checker and both guest checkers accepted the
-certificate. On 2026-12-22 each guest reported 68,030,551 instructions
+bytes. The native checker and all three guests accepted the
+certificate. On 2026-12-24 each guest reported 68,030,551 instructions
 and 8,390,184 peak bytes.
 
 ### A compiled function with two nested applications
@@ -267,7 +269,7 @@ conditional expressions. The inner body has a third conditional.
 A move on leaving each scope delivers the result to the enclosing
 expression. A final branch selects the register to return.
 
-From the repository root on 2026-12-15, after checking the flat book
+From the repository root on 2026-12-24, after checking the flat book
 and building the VMs, these commands checked the example.
 
 ```sh
@@ -293,10 +295,10 @@ Native execution and both VMs agreed on the outputs for input strings
 instructions respectively including the wrapper, with 88 peak bytes
 each. These resource counts are execution checks.
 
-From the repository root on 2026-12-22,
+From the repository root on 2026-12-24,
 `sh vm/test-checker.sh --fast --ladder-proofs` checked the combined
-certificate on the native checker and both guest checkers. All
-three accepted. Each guest reported 122,631,685 instructions and
+certificate on the native checker and all three guests. All
+four accepted. Each guest reported 122,631,685 instructions and
 8,389,840 peak bytes.
 
 ### Arbitrary expression trees
@@ -345,7 +347,7 @@ connection from the full Core reader, literal insertion, primitive
 expansion and tail position handling in `KC-TERM` to this normalized
 model remains a proof obligation.
 
-On 2026-12-15 these commands from the repository root checked both
+On 2026-12-24 these commands from the repository root checked both
 the combined certificate and a subset selected by the two numeric
 theorem names.
 
@@ -356,11 +358,11 @@ python3 -B vm/lowering/image/audit.py build/vm/reference-tree/tree KDF-NUMERIC K
 
 The tree book adds 43,934 canonical source bytes. The combined
 book has 217,621 source bytes and a 207,730-byte certificate.
-The subset contains 99 of the 284 statement events and 183 of
+The subset contains 102 of the 287 statement events and 183 of
 the 413 structured proof events. It has 95,485 source bytes and
 an 88,867-byte certificate. Both passed the compiled checker.
 
-The following commands from the repository root on 2026-12-15,
+The following commands from the repository root on 2026-12-24,
 after the tree check and the VM build, exercised the correspondence
 on compiled programs.
 
@@ -384,10 +386,10 @@ Both VMs reported 872 peak bytes. Both and the native executable
 agreed on all 512 Boolean results. These tests use `EQUAL` as
 the ordinary operation.
 
-From the repository root on 2026-12-22,
+From the repository root on 2026-12-24,
 `sh vm/test-checker.sh --fast --tree-proofs` checked the combined
-certificate on the native checker and both guest checkers. All
-three accepted. Each guest reported 77,266,718 instructions and
+certificate on the native checker and all three guests. All
+four accepted. Each guest reported 77,266,718 instructions and
 8,389,824 peak bytes.
 
 ### The numeric argument frontier
@@ -413,7 +415,7 @@ and registers below H. This is a result about the allocation rule.
 The relation between the model and the complete compiler output
 remains open.
 
-From the repository root on 2026-12-15 these checks measured the
+From the repository root on 2026-12-24 these checks measured the
 combined book and an independent subset with both numeric execution
 theorems and the argument allocation theorem.
 
@@ -430,14 +432,14 @@ The compiled checker accepted both. The definition comparison
 translated the compiler to Core and found the body of `KDG-NEXT`
 as the third argument of the recursive call to `KC-ARGS`.
 
-From the repository root on 2026-12-22,
+From the repository root on 2026-12-24,
 `sh vm/test-checker.sh --fast --slots-proofs` checked the combined
-certificate on the native checker and both guest checkers. All
-three accepted. Each guest reported 79,953,575 instructions and
+certificate on the native checker and all three guests. All
+four accepted. Each guest reported 79,953,575 instructions and
 8,389,560 peak bytes.
 
 The [negative test](absolute/negative.py) holds that combined
-certificate fixed. From the repository root on 2026-12-15,
+certificate fixed. From the repository root on 2026-12-24,
 `python3 -B vm/reference/absolute/negative.py` confirmed
 acceptance, then changed one conclusion at a time. The checker
 rejected all seven changes at proof checking. They changed the
@@ -530,7 +532,7 @@ result to no pending work. The result is exactly equality of the two
 interpretations and cannot be EXHAUSTED. `KE-PRIMITIVE` covers the
 whole equality arm, including direct comparison of two unwrapped atoms.
 
-From the repository root on 2026-12-15 these commands checked the
+From the repository root on 2026-12-24 these commands checked the
 book and compared seven observers, three constructors, the guarded
 body and four primitive arms against the translated Light source.
 The book has 49,217 canonical bytes of source. Including the
@@ -546,8 +548,8 @@ python3 -B vm/tools/size.py build/vm/reference-equality/equality.proofs
 sh vm/test-checker.sh --fast --equality-proofs
 ```
 
-The native checker and the checker on both VMs accepted the book. On
-2026-12-22 each guest reported 35,620,211 instructions and 8,389,992
+The native checker and all three guests accepted the book. On
+2026-12-24 each guest reported 35,620,211 instructions and 8,389,992
 peak bytes.
 
 ### Definition comparison
@@ -682,11 +684,12 @@ this extraction agrees with the records remains open.
 
 ## Checks and trust
 
-On 2026-12-15 the following command, from the repository root and both
+On 2026-12-24 the following command, from the repository root and both
 implementations built, checked the native program and VMs against the
-153 values and four refusals in `checks/expected/facts.txt` and 49
+153 values and four refusals in `checks/expected/facts.txt` and 352
 additional calls. The program covers all 32 Core primitives. Extra cases
-include SUBSEQ with complex endpoints whose difference is an integer.
+include SUBSEQ with complex endpoints whose difference is an integer, and
+STRING-APPEND, STRING-APPEND-LST and STRING< on strings and other values.
 The test reads the data with `checks/reader.py` and compiles the program
 with both the Core compiler and Kestrel's compiler.
 
@@ -697,7 +700,7 @@ python3 -B vm/reference/test.py
 Both VMs reported the same instruction counts and peaks. Add
 `--reference-only` to compare just the native code and Light interpreter.
 
-From the repository root, the following command on 2026-12-15 tested the
+From the repository root, the following command on 2026-12-24 tested the
 field and width extraction used by the executable collector.
 
 ```sh

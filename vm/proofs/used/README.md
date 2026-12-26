@@ -78,13 +78,29 @@ is none.
 
 **A built-in function means what its instructions do.** `LENGTH` is one. No
 text that passes can define it otherwise: primitives cannot be defined, and a
-definition of one of the 16 library functions in `*KC-INSTRUCTIONS*` must have
+definition of one of the 19 library functions in `*KC-INSTRUCTIONS*` must have
 the variables and the body that stand there, which are ACL2's. A text without
 the library cannot define any function of the library, so not `LEN` either,
 which that body of `LENGTH` calls. But the check believes the constant
 `ACL2::*BOYMOO-INITIAL-NAMES*`, which the library gives: where a text has it,
 the library is taken to be there. So a text that gives this constant itself
 can define `LEN` in its own way, and `LENGTH` takes no notice of that.
+The same applies to the helpers `STRING<-L` and `CHAR<` of `STRING<`.
+In the input that `vm/compile.sh` gives the compiler, the library defines
+these helpers before the program, and the check refuses a second definition.
+
+[The string theorems](strings.statements) follow the names through
+`KC-OP` to the answers of the evaluator. They apply to all arguments.
+By `KQA-PRIMITIVE`, once those arguments are values, one level of
+evaluation suffices for a call without a body in the user directory.
+`KQX-APPEND` and `KQX-JOIN` give the characters of the two strings or
+of the strings along a list, in order. A nonstring contributes no
+characters and a final atom ends the list. `KQX-START` and `KQX-STEP`
+give the rule for `STRING<` from index zero. Equal characters advance
+the index. If the first string has the smaller byte or ends before
+the second does, the result is the current index, which can be zero.
+If the second string has the smaller byte or ends first, or if both
+end together, the result is `NIL`.
 
 ## The other theorems
 
@@ -188,12 +204,12 @@ python3 -B vm/proofs/reader/test-evaluation.py
 python3 -B vm/proofs/answers/test-primitives.py
 ```
 
-On 2026-12-23 both passed. The first takes 13 small Core programs, with nested
-calls, recursion, package access, lambdas, several values, traps, a result
-that is no string and a refused primitive. `KCF-EVAL` and `KCF-REPLAY`, each
-within a depth of 80, and the executables for every target that ran gave the
+On 2026-12-24 both passed. The first takes 16 small Core programs, with nested
+calls, recursion, package access, lambdas, several values, string operations,
+traps, a nonstring result and a refused primitive. `KCF-EVAL` and
+`KCF-REPLAY`, each within a depth of 80, and all targets that ran gave the
 expected bytes or refusal. The [second](../answers/README.md#which-calls-can-refuse)
-covers all 38 primitives.
+covers all 41 primitives.
 
 ## What is not covered
 
@@ -217,14 +233,22 @@ covers all 38 primitives.
 sh vm/proofs/reader/used.sh
 ```
 
-On 2026-12-23 it ended in `accepted`, after about seven minutes, the first
-book included. After the first book come 308 entries that need a proof: 193
-theorems and 115 recursive definitions, where functions that call each other
-count as one. All have a proof, and neither book has a `defaxiom`. Besides
-their definitions, the only axioms that they add are those of the 27
-`DEFCHOOSE` events. The script keeps the first book and uses it again if the
-records beside it fit. To make both books from the repository alone, name two
-new folders:
+On 2026-12-24 it ended in `accepted`. After the first book come 313 entries
+that need a proof. These comprise 197 theorems and 116 recursive definitions,
+where functions that call each other count as one. All have a proof.
+The only axioms that the two books add besides their definitions are
+those of the 27 `DEFCHOOSE` events. To check the theorem count and the
+counts of `defchoose` and `defaxiom` in the same run, use these commands.
+
+```sh
+awk '$1 == "(defthm" { n++ } END { print n+0 }' build/vm/reader/used/new.statements
+awk '$1 == "(defchoose" { c++ }
+     $1 == "(defaxiom" { a++ }
+     END { print c+0, a+0 }' build/vm/reader/used/integrated.statements
+```
+
+The script keeps the first book and uses it again if the records beside
+it fit. To make both books from the repository alone, name two new folders.
 
 ```sh
 KUM_CONTEXT=build/new/first USED_DIR=build/new/used sh vm/proofs/reader/used.sh
@@ -252,6 +276,7 @@ each other, nor for a character. So `definitions.proofs` and
 | terms, letters, tables, +arith, lists, forms, scope | variables are bound, and arguments are counted |
 | data, constants | constants meet the conditions of the compiler |
 | literals | the constants and the package records of a text meet conditions under which the first book reads them back from a module |
+| strings | the characters returned by `append` and `join`, and the comparison by index for `stringlt` |
 | own | a definition of a function in `*KC-INSTRUCTIONS*` is the one that stands there, and nothing with a definition has an attachment |
 | worlds | what the check of the events says of the definitions and attachments |
 | leads | what a name leads to, the entry above all |

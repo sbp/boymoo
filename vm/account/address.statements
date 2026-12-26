@@ -1,0 +1,151 @@
+(in-package "ACL2")
+
+; H lists live objects, newest first. KEY is the identity sought.
+; Count places from the top or from the bottom. From the top
+; each row takes its width from TOP, the end of the layout.
+(defun KAD-HAS (KEY H)
+  (IF (CONSP H)
+      (IF (EQUAL KEY (KH-ID (CAR H))) (QUOTE T) (KAD-HAS KEY (CDR H)))
+    (QUOTE NIL)))
+
+(defun KAD-LOWER (PS OBJ TOP)
+  (BINARY-+ TOP (UNARY-- (KAC-WIDTH PS OBJ))))
+
+(defun KAD-DOWN (KEY PS H TOP)
+  (IF (CONSP H)
+      (IF (EQUAL KEY (KH-ID (CAR H)))
+          (KAD-LOWER PS (CAR H) TOP)
+        (KAD-DOWN KEY PS (CDR H) (KAD-LOWER PS (CAR H) TOP)))
+    (QUOTE NIL)))
+
+(defun KAD-BOTTOM (PS H TOP)
+  (IF (CONSP H)
+      (KAD-BOTTOM PS (CDR H) (KAD-LOWER PS (CAR H) TOP))
+    TOP))
+
+; In a heap without gaps, a row begins just after the older rows.
+(defun KAD-END (PS H BASE)
+  (BINARY-+ BASE (KAC-SPAN PS H)))
+
+(defun KAD-AT (KEY PS H BASE)
+  (IF (CONSP H)
+      (IF (EQUAL KEY (KH-ID (CAR H)))
+          (KAD-END PS (CDR H) BASE)
+        (KAD-AT KEY PS (CDR H) BASE))
+    (QUOTE NIL)))
+
+(defthm KAD-SPAN
+  (IMPLIES (ACL2-NUMBERP TOP)
+           (EQUAL (KAD-END PS H (KAD-BOTTOM PS H TOP)) TOP))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAD-PACKED
+  (IMPLIES (KAD-HAS KEY H)
+           (EQUAL (KAD-DOWN KEY PS H TOP)
+                  (KAD-AT KEY PS H (KAD-BOTTOM PS H TOP))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Below the line both kinds of pair have tag 2. A reference
+; in the upper layout loses the space below it when the whole
+; layout moves down to the base.
+(defun KAD-TAG (PS KEY)
+  (IF (KH-IN KEY (CAR PS)) (QUOTE 2)
+    (IF (KH-IN KEY (CDR PS)) (QUOTE 2) (QUOTE 0))))
+
+(defun KAD-NEW (KEY PS H TOP)
+  (BINARY-+ (KAD-DOWN KEY PS H TOP) (KAD-TAG PS KEY)))
+
+(defun KAD-DEAD (PS H TOP BASE)
+  (BINARY-+ (KAD-BOTTOM PS H TOP) (UNARY-- BASE)))
+
+(defun KAD-SETTLE (X DEAD)
+  (BINARY-+ X (UNARY-- DEAD)))
+
+(defthm KAD-ADDRESS
+  (IMPLIES (KAD-HAS KEY H)
+           (EQUAL (KAD-SETTLE (KAD-NEW KEY PS H TOP) (KAD-DEAD PS H TOP BASE))
+                  (BINARY-+ (KAD-AT KEY PS H BASE) (KAD-TAG PS KEY))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A dynamic reference in a frame is a root. One in a live
+; object is an edge whose source is marked. In either case
+; its target must name an allocation in the input heap.
+(defun KAD-EDGE (SRC KEY H)
+  (IF (CONSP H)
+      (IF (EQUAL SRC (KH-ID (CAR H)))
+          (KH-IN KEY (KH-EDGES (CAR H)))
+        (KAD-EDGE SRC KEY (CDR H)))
+    (QUOTE NIL)))
+
+(defun KAD-REF (SRC KEY H R)
+  (IF (KH-IN KEY R) (QUOTE T)
+    (IF (KH-IN SRC (KH-MARK H R)) (KAD-EDGE SRC KEY H) (QUOTE NIL))))
+
+(defthm KAD-TARGET
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KAD-HAS KEY H) (KAD-REF SRC KEY H R) (QUOTE NIL))
+             (QUOTE NIL))
+           (KAD-HAS KEY (KAC-SLIDE H R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KAD-POSITIVE (PS H)
+  (IF (CONSP H)
+      (IF (< (QUOTE 0) (KAC-WIDTH PS (CAR H))) (KAD-POSITIVE PS (CDR H)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KAD-ORDER
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KAD-POSITIVE PS H)
+                   (IF (KAD-HAS KEY H) (KAD-EDGE SRC KEY H) (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (< (KAD-AT KEY PS H BASE) (KAD-AT SRC PS H BASE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAD-BELOW
+  (IMPLIES (IF (KH-ORDERED H)
+               (IF (KAD-POSITIVE PS H)
+                   (IF (KAD-HAS KEY H)
+                       (IF (KH-IN SRC (KH-MARK H R)) (KAD-EDGE SRC KEY H) (QUOTE NIL))
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (< (KAD-AT KEY PS (KAC-SLIDE H R) BASE)
+              (KAD-AT SRC PS (KAC-SLIDE H R) BASE)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each row has room for a tag of 0 or 2. If the survivors fit in
+; the occupied heap, so do their references in the upper layout.
+(defun KAD-ROOM (PS H)
+  (IF (CONSP H)
+      (IF (< (QUOTE 2) (KAC-WIDTH PS (CAR H))) (KAD-ROOM PS (CDR H)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KAD-IN-HEAP
+  (IMPLIES (IF (ACL2-NUMBERP BASE)
+               (IF (ACL2-NUMBERP TOP)
+                   (IF (KAD-ROOM PS H)
+                       (IF (KAD-HAS KEY H) (KAS-UP (KAD-END PS H BASE) TOP) (QUOTE NIL))
+                     (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (IF (KAS-UP BASE (KAD-NEW KEY PS H TOP))
+               (< (KAD-NEW KEY PS H TOP) TOP)
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The native collector assigns the address after all older survivors.
+; Only a packed pair at or above the line takes tag 6.
+(defun KAD-NATIVE (PS KEY X)
+  (BINARY-+ X (IF (KH-IN KEY (CAR PS))
+                  (IF (< X (QUOTE 4294967296)) (QUOTE 2) (QUOTE 6))
+                (KAD-TAG PS KEY))))
+
+; Each reference lies in its own row, including a reference to a
+; packed pair whose first word holds two distances.
+(defthm KAD-WITHIN
+  (IMPLIES (IF (ACL2-NUMBERP X) (< (QUOTE 6) W) (QUOTE NIL))
+           (IF (KAS-UP X (KAD-NATIVE PS KEY X))
+               (< (KAD-NATIVE PS KEY X) (BINARY-+ X W))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)

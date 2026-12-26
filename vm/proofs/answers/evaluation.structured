@@ -55,3 +55,10 @@
           ?b (kqa-answers (cdr d) (kqa-second (cdr d) s r p) r p))
   (have both (kqa-sub (binary-append ?a ?b) q) :by (sub kqa-answers))
   (show (kqa-sub ?b q) :by ((:instance kqa-right (a ?a)) both)))
+
+(proof kqa-primitive
+  (assume depth (consp d) absent (not (consp (ks-find f r))))
+  (calc (kqa-eval d (kue-call f args) r p)
+    = (:open kqa-eval krx-split kue-split kue-user kue-call kue-ask kue-x kqa-read not
+       :then depth absent car-cons cdr-cons "equal-same" :repeat)
+      (kqa-answer (cons f args) p)))

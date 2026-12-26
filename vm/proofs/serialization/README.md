@@ -6,7 +6,7 @@ Run from the repository root with the compiled Boymoo tools.
 sh vm/proofs/serialization/check.sh
 ```
 
-On 2026-12-15 this command printed `check: accepted`. The two
+On 2026-12-24 this command printed `check: accepted`. The two
 source files assembled by the script measured 173,109 canonical bytes
 including dependencies. The certificate measured 159,270 bytes and
 the startup audit certificate 22,655 bytes. The command prints both

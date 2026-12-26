@@ -1,0 +1,146 @@
+(in-package "ACL2")
+
+; When the space ends before the charge reaches the quota, the runtime
+; compacts the heap at once and leaves the charge as it is. H is the heap
+; of the specification, where the dead stay until the next collection is
+; due. P is what the space still holds of it, the objects named in G.
+(defun KAU-START (BASE PS P S)
+  (KAQ-STATE (BINARY-+ BASE (KAC-SPAN PS P))
+             (BINARY-+ (BINARY-+ (BINARY-+ BASE (KAC-SPAN PS P)) (CDR S))
+                       (UNARY-- (KX-TOTAL (CAR S))))
+             (CDR S)
+             P))
+
+(defthm KAU-CHARGE
+  (EQUAL (KAQ-USED (KAU-START BASE PS P S)) (KX-TOTAL (CAR S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAU-TEST
+  (EQUAL (KAQ-DUE (KAU-START BASE PS P S)) (NOT (< (KX-TOTAL (CAR S)) (CDR S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; An early compaction keeps what the roots R reach. FREE and THRESHOLD fall
+; by the same number of bytes.
+(defun KAU-EARLY (BASE PS R Z)
+  (KAQ-STATE (BINARY-+ BASE (KAC-SPAN PS (KAC-SLIDE (KAQ-HEAP Z) R)))
+             (BINARY-+ (KAQ-THRESHOLD Z)
+                       (BINARY-+ (BINARY-+ BASE (KAC-SPAN PS (KAC-SLIDE (KAQ-HEAP Z) R)))
+                                 (UNARY-- (KAQ-FREE Z))))
+             (KAQ-QUOTA Z)
+             (KAC-SLIDE (KAQ-HEAP Z) R)))
+
+(defthm KAU-SPACE
+  (EQUAL (KAU-EARLY BASE PS R (KAU-START BASE PS P S))
+         (KAU-START BASE PS (KAC-SLIDE P R) S))
+  KEYWORD::RULE-CLASSES NIL)
+
+; If the objects named in G refer only to one another, then what roots in
+; G reach is the same in the heap of the specification and in the space.
+(defthm KAU-SAME
+  (IMPLIES (IF (KC-CLOSED H G) (KC-SUB R G) (QUOTE NIL))
+           (EQUAL (KAC-SLIDE (KX-RETAIN H G) R) (KAC-SLIDE H R)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; An option for each instruction says whether an early compaction comes
+; before it, and with which roots.
+(defun KAU-PAUSE (BASE PS OPT Z)
+  (IF (CONSP OPT) (KAU-EARLY BASE PS (CAR OPT) Z) Z))
+
+(defun KAU-ACCOUNT (BASE PS OPTS ROWS Z)
+  (IF (CONSP ROWS)
+      (KV-ADD (KAQ-SAMPLE BASE PS (CAR ROWS) (KAU-PAUSE BASE PS (CAR OPTS) Z))
+              (KAU-ACCOUNT BASE PS (CDR OPTS) (CDR ROWS)
+                           (KAQ-NEXT BASE PS (CAR ROWS) (KAU-PAUSE BASE PS (CAR OPTS) Z))))
+    (QUOTE (0 0))))
+
+; The identities that the space holds after an early compaction, after the
+; new objects of an instruction and after its collection.
+(defun KAU-HELD (OPT H G)
+  (IF (CONSP OPT) (KH-MARK H (CAR OPT)) G))
+
+(defun KAU-IDS (H)
+  (IF (CONSP H) (CONS (KH-ID (CAR H)) (KAU-IDS (CDR H))) (QUOTE NIL)))
+
+(defun KAU-WIDER (ROW G)
+  (KH-JOIN (KAU-IDS (CAR (CDR ROW))) G))
+
+(defun KAU-AFTER (ROW S G)
+  (IF (KV-DUE ROW S) (KH-MARK (KV-BEFORE ROW S) (CDR (CDR ROW))) G))
+
+; A program gets references only from its registers and from the objects
+; that they refer to. So the roots and the fields of new objects name only
+; what the space holds, or older new objects of the same instruction.
+(defun KAU-MADE (FRESH G)
+  (IF (CONSP FRESH)
+      (IF (KC-SUB (KH-EDGES (CAR FRESH)) (KH-JOIN (KAU-IDS (CDR FRESH)) G))
+          (KAU-MADE (CDR FRESH) G)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KAU-ROW (OPT ROW H G)
+  (IF (IF (CONSP OPT) (KC-SUB (CAR OPT) G) (QUOTE T))
+      (IF (KAU-MADE (CAR (CDR ROW)) (KAU-HELD OPT H G))
+          (KC-SUB (CDR (CDR ROW)) (KAU-WIDER ROW (KAU-HELD OPT H G)))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defun KAU-VALID (OPTS ROWS S G)
+  (IF (CONSP ROWS)
+      (IF (KAU-ROW (CAR OPTS) (CAR ROWS) (CAR S) G)
+          (KAU-VALID (CDR OPTS) (CDR ROWS) (KV-NEXT (CAR ROWS) S)
+                     (KAU-AFTER (CAR ROWS) S
+                                (KAU-WIDER (CAR ROWS) (KAU-HELD (CAR OPTS) (CAR S) G))))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; The samples, collections, quotas, step count and peak are those of the
+; specification, wherever early compactions come.
+(defthm KAU-HISTORY
+  (IMPLIES (IF (KAC-VALID ROWS S)
+               (IF (KC-CLOSED (CAR S) G) (KAU-VALID OPTS ROWS S G) (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KAU-ACCOUNT BASE PS OPTS ROWS (KAU-START BASE PS (KX-RETAIN (CAR S) G) S))
+                  (KV-ACCOUNT ROWS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAU-EXACT
+  (IMPLIES (IF (ACL2-NUMBERP BASE)
+               (IF (KAC-VALID ROWS (CONS (QUOTE NIL) (QUOTE 8388608)))
+                   (KAU-VALID OPTS ROWS (CONS (QUOTE NIL) (QUOTE 8388608)) (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KAU-ACCOUNT BASE PS OPTS ROWS
+                               (KAQ-STATE BASE (BINARY-+ BASE (QUOTE 8388608))
+                                          (QUOTE 8388608) (QUOTE NIL)))
+                  (KV-RUN ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The runtime lowers QUOTA to Q, and THRESHOLD by as much, so that it looks
+; at the space before the charge reaches the limit L, the QUOTA of Z. The
+; charge read off the registers stays, also over new objects. If FREE is
+; below THRESHOLD, nothing is due. If not, the charge and L decide.
+(defun KAU-ARM (Q Z)
+  (KAQ-STATE (KAQ-FREE Z)
+             (BINARY-+ (KAQ-THRESHOLD Z) (BINARY-+ Q (UNARY-- (KAQ-QUOTA Z))))
+             Q
+             (KAQ-HEAP Z)))
+
+(defthm KAU-ARM-USED
+  (EQUAL (KAQ-USED (KAU-ARM Q Z)) (KAQ-USED Z))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAU-ARM-MAKE
+  (EQUAL (KAQ-MAKE PS FRESH (KAU-ARM Q Z)) (KAU-ARM Q (KAQ-MAKE PS FRESH Z)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAU-ARM-QUIET
+  (IMPLIES (IF (ACL2-NUMBERP (KAQ-THRESHOLD Z))
+               (IF (KAS-UP Q (KAQ-QUOTA Z)) (NOT (KAQ-DUE (KAU-ARM Q Z))) (QUOTE NIL))
+             (QUOTE NIL))
+           (NOT (KAQ-DUE Z)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAU-ARM-DUE
+  (IMPLIES (ACL2-NUMBERP (KAQ-THRESHOLD Z))
+           (EQUAL (KAQ-DUE Z) (NOT (< (KAQ-USED (KAU-ARM Q Z)) (KAQ-QUOTA Z)))))
+  KEYWORD::RULE-CLASSES NIL)

@@ -6,7 +6,7 @@ from subprocess import run
 
 out = Path("build/vm/account/limits")
 start = 2**63 - 1 - 128
-heap = 8 * 1024**2
+heap = 4 * 1024**2
 
 
 def check(name, code, steps, peak, constants=(), width=1, callee=None):
@@ -39,13 +39,20 @@ for extra in (0, 1):
     check("call" + label, ["call 0 1 0", "ret 0"], 3, 144+8*extra, callee=11+extra)
     check("tail" + label, ["tail 1 0"], 2, 144+8*extra, callee=14+extra)
 
-    # The first allocation becomes unreachable below the threshold.
-    # An early collection could wrongly hide the shortage in the
-    # diagnostic. The fixed VM can complete both instructions.
+    # The padding string occupies a register until the next allocation
+    # succeeds. The fixed machine has room for both allocations.
     code = ["subseq 1 -3 -4 -5", "mov 1 -1"]
-    for op, row in (("pair", "cons 1 0 0"), ("string", "subseq 1 0 -4 -1")):
-        constants = ["str -", "int 0", f"int {heap-40+8*extra}"]
-        check(op + label, code + [row, "ret 0"], 4, heap+32+8*extra, constants, 2)
+    # The input takes 16 bytes, the padding string a header and its bytes.
+    # Each final allocation costs 16 bytes, whatever its physical width.
+    for op, row, width in (("packed", "cons 1 0 0", 8), ("wide", "cons 1 -6 0", 24),
+                           ("string", "subseq 1 0 -4 -1", 16)):
+        n = heap - 24 - width + 8*extra
+        constants = ["str -", "int 0", f"int {n}", "int -1"]
+        check(op + label, code[:1] + [row, "ret 0"], 3, 32+16+8+n+16, constants, 2)
+        # When the padding dies before the overflow, the string instruction
+        # gets a second chance. The charge still includes the padding.
+        if extra and op == "string":
+            check("string-recovered", code + [row, "ret 0"], 4, 32+16+8+n+16, constants, 2)
 
     # At every descent through a car, the cdr comparison must wait.
     depth = 8 + extra

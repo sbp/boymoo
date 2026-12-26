@@ -172,7 +172,7 @@ end
 
 proc load unused
     free = table
-    ceiling = text
+    ceiling = source
     cl = literal(clpkg)
     staticnil = box(46, literal("NIL"), cl)
     statict = box(46, literal("T"), cl)

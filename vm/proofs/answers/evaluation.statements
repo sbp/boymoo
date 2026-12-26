@@ -82,3 +82,12 @@
       (QUOTE NIL))
     (KQA-SUB (KQA-ANSWERS (CDR D) (KQA-SECOND (CDR D) S R P) R P) Q))
   KEYWORD::RULE-CLASSES NIL)
+
+; Once the arguments are values, one cell of depth suffices for
+; a call whose name has no body in the user directory.
+(defthm KQA-PRIMITIVE
+  (IMPLIES
+    (IF (CONSP D) (NOT (CONSP (KS-FIND F R))) (QUOTE NIL))
+    (EQUAL (KQA-EVAL D (KUE-CALL F ARGS) R P)
+           (KQA-ANSWER (CONS F ARGS) P)))
+  KEYWORD::RULE-CLASSES NIL)

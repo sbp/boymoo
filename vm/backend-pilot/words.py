@@ -271,17 +271,23 @@ class Trace:
         self.book.theorem(name, statement, "\n  ".join(proof + self.steps + self.chain))
 
 
-def sample(folder):
-    exe = (folder / "select").read_bytes()
+def select(exe, alignment):
     # This module ends in the eight 64-byte instruction records.
     rows = list(struct.iter_unpack("<8q", exe[-512:]))
     starts = [row[0] for row in rows]
     if [(op, d, x, cost) for _, op, d, x, _, _, cost, _ in rows] != [
-            (34, 1, 0, 4), (14, 1, 1, 0), (39, 2, 0, 0), (40, 1, 6, 0),
-            (39, 2, -3, 2), (41, 7, 0, 0), (39, 2, 0, 1), (42, 2, 0, 1)]:
+            (34, 1, 0, 4), (14, 1, 1, 0), (42, 2, 0, 0), (43, 1, 6, 0),
+            (42, 2, -3, 2), (44, 7, 0, 0), (42, 2, 0, 1), (45, 2, 0, 1)]:
         raise ValueError("unexpected module image")
-    if not all(65536 <= p < 65536 + len(exe) - 512 and p % 4 == 0 for p in starts):
+    if not all(65536 <= p < 65536 + len(exe) - 512 and p % alignment == 0 for p in starts):
         raise ValueError("instruction outside the executable")
+
+    return starts
+
+
+def sample(folder):
+    exe = (folder / "select").read_bytes()
+    starts = select(exe, 4)
 
     def jump(i):
         upper = (starts[i] + 2048) & -4096
@@ -290,9 +296,9 @@ def sample(folder):
     plans = {
         2: ["ld 10 18 0", "sd 18 10 16"],
         3: ["ld 10 18 8", "bne 10 0 12", *jump(6)],
-        4: ["addi 20 20 2", "bge 20 0 8", "jalr 0 28 0", "ld 10 26 16", "sd 18 10 16"],
+        4: ["addi 20 20 2", "bge 20 0 8", "jalr 0 27 -132", "ld 10 26 16", "sd 18 10 16"],
         5: jump(7),
-        6: ["addi 20 20 1", "bge 20 0 8", "jalr 0 28 0", "ld 10 18 0", "sd 18 10 16"],
+        6: ["addi 20 20 1", "bge 20 0 8", "jalr 0 27 -132", "ld 10 18 0", "sd 18 10 16"],
     }
     book = Book()
     unique, words = {}, {}

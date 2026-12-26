@@ -1,0 +1,256 @@
+(in-package "ACL2")
+
+(defun KAL-JOIN (X Y)
+  (IF (CONSP X) (CONS (CAR X) (KAL-JOIN (CDR X) Y)) Y))
+
+(defthm KAL-SPAN
+  (EQUAL (KAC-SPAN PS (KAL-JOIN X Y))
+         (BINARY-+ (KAC-SPAN PS X) (KAC-SPAN PS Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; H starts just below the parent and ends with the target. TAIL
+; contains all older rows. A tag is added to each byte address.
+(defun KAN-GAP (PS H TP TR)
+  (BINARY-+ (KAC-SPAN PS H) (BINARY-+ TP (UNARY-- TR))))
+
+(defthm KAN-POSITIONS
+  (EQUAL (BINARY-+ (KAD-END PS (KAL-JOIN H TAIL) BASE) TP)
+         (BINARY-+ (BINARY-+ (KAD-END PS TAIL BASE) TR)
+                   (KAN-GAP PS H TP TR)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; With both tags fixed the difference cannot grow. Zero tags
+; give the result for byte addresses even at a line crossing.
+(defthm KAN-SLIDE
+  (IMPLIES (KAG-WIDTHS PS H)
+           (KAS-UP (KAN-GAP PS (KX-RETAIN H MARKS) TP TR)
+                   (KAN-GAP PS H TP TR)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A half can hold a tagged difference strictly below 2^30 - 512.
+(defthm KAN-REACH
+  (IMPLIES (IF (KAG-WIDTHS PS H)
+               (< (KAN-GAP PS H TP TR) (QUOTE 1073741312))
+             (QUOTE NIL))
+           (< (KAN-GAP PS (KX-RETAIN H MARKS) TP TR) (QUOTE 1073741312)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; An absolute target never needs a distance. If the high parent
+; also becomes low, every target below that parent is low.
+(defthm KAN-LOW
+  (IMPLIES (IF (KAG-WIDTHS PS TAIL)
+               (< (KAD-END PS TAIL BASE) LINE)
+             (QUOTE NIL))
+           (< (KAD-END PS (KX-RETAIN TAIL MARKS) BASE) LINE))
+  KEYWORD::RULE-CLASSES NIL)
+
+; D is the tagged difference. Each legal tag is even.
+(defun KAN-HALF (D)
+  (BINARY-+ (QUOTE 2052) (BINARY-* (QUOTE 4) D)))
+
+(defun KAN-MARK (X)
+  (IF (EQUAL (KAH-REST X (QUOTE 8)) (QUOTE 4))
+      (NOT (< X (QUOTE 2048)))
+    (QUOTE NIL)))
+
+(defthm KAN-TAG
+  (IMPLIES (NATP N)
+           (KAN-MARK (KAN-HALF (BINARY-* (QUOTE 2) N))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defun KAN-DROP (X K)
+  (BINARY-+ X (UNARY-- K)))
+
+(defun KAN-DISTANCE (X)
+  (KAH-TIMES (KAN-DROP X (QUOTE 2052)) (QUOTE 4)))
+
+(defun KAN-READ (P X)
+  (IF (KAN-MARK X) (BINARY-+ P (UNARY-- (KAN-DISTANCE X))) X))
+
+(defthm KAN-DECODE
+  (IMPLIES (IF (NATP N) (ACL2-NUMBERP R) (QUOTE NIL))
+           (EQUAL (KAN-READ (BINARY-+ R (BINARY-* (QUOTE 2) N))
+                            (KAN-HALF (BINARY-* (QUOTE 2) N)))
+                  R))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The actual field test of the allocator is a comparison with 2^32.
+; When both ends remain high, a half that passed before still passes.
+(defthm KAN-PRESERVE
+  (IMPLIES (IF (KAG-WIDTHS PS H)
+               (< (KAN-HALF (KAN-GAP PS H TP TR)) (QUOTE 4294967296))
+             (QUOTE NIL))
+           (< (KAN-HALF (KAN-GAP PS (KX-RETAIN H MARKS) TP TR))
+              (QUOTE 4294967296)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The packed word lemmas apply to the encoded halves. The tag of the
+; reference to the parent is separate from those two halves.
+(defthm KAN-VALUE
+  (IMPLIES (IF (NATP N)
+               (< (KAN-HALF (BINARY-* (QUOTE 2) N)) (QUOTE 4294967296))
+             (QUOTE NIL))
+           (KAH-VALUE (KAN-HALF (BINARY-* (QUOTE 2) N))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; TR is the target's tag when high. A high packed target (6)
+; becomes an ordinary packed target (2) if it crosses the line.
+; When the target remains high, the parent remains above it and
+; uses tag 6. H and TAIL have the same meaning as in KAN-POSITIONS.
+(defun KAN-LOWTAG (TR)
+  (IF (EQUAL TR (QUOTE 6)) (QUOTE 2) TR))
+
+(defun KAN-FIELD (PS H TAIL BASE TR)
+  (IF (< (KAD-END PS TAIL BASE) (QUOTE 4294967296))
+      (BINARY-+ (KAD-END PS TAIL BASE) (KAN-LOWTAG TR))
+    (KAN-HALF (KAN-GAP PS H (QUOTE 6) TR))))
+
+; A low address has space for its tag. This follows for actual
+; addresses from eight-byte alignment and the allowed tags.
+(defun KAN-ROOM (PS TAIL BASE TR)
+  (IF (< (KAD-END PS TAIL BASE) (QUOTE 4294967296))
+      (< (BINARY-+ (KAD-END PS TAIL BASE) (KAN-LOWTAG TR)) (QUOTE 4294967296))
+    (QUOTE T)))
+
+(defthm KAN-CROSSING
+  (IMPLIES
+   (IF (KAG-WIDTHS PS H)
+       (IF (KAG-WIDTHS PS TAIL)
+           (IF (KAN-ROOM PS (KX-RETAIN TAIL MARKS) BASE TR)
+               (< (KAN-FIELD PS H TAIL BASE TR) (QUOTE 4294967296))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (< (KAN-FIELD PS (KX-RETAIN H MARKS) (KX-RETAIN TAIL MARKS) BASE TR)
+      (QUOTE 4294967296)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; P is the tagged parent and X is the original field. If N is a
+; natural, it witnesses that the tagged difference is twice N.
+; Otherwise the half is literal. In particular a character is
+; smaller than the first marker.
+(defun KAN-STORE (X N)
+  (IF (NATP N) (KAN-HALF (BINARY-* (QUOTE 2) N)) X))
+
+(defun KAN-LEGAL (P X N)
+  (IF (< (KAN-STORE X N) (QUOTE 4294967296))
+      (IF (NATP N)
+          (IF (ACL2-NUMBERP X)
+              (EQUAL P (BINARY-+ X (BINARY-* (QUOTE 2) N)))
+            (QUOTE NIL))
+        (IF (KAH-VALUE X) (NOT (KAN-MARK X)) (QUOTE NIL)))
+    (QUOTE NIL)))
+
+(defthm KAN-STORED
+  (IMPLIES (KAN-LEGAL P X N)
+           (IF (KAH-VALUE (KAN-STORE X N))
+               (EQUAL (KAN-READ P (KAN-STORE X N)) X)
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Check both the runtime reader of whole words and the generated
+; reader of a single half. The two witnesses are independent.
+(defun KAN-READS (P PAIR X Y)
+  (IF (EQUAL (KAN-READ P (KAH-HEAD PAIR)) X)
+      (IF (EQUAL (KAN-READ P (KAH-TAIL PAIR)) Y)
+          (IF (EQUAL (KAN-READ P (KAH-CAR PAIR)) X)
+              (EQUAL (KAN-READ P (KAH-CDR PAIR)) Y)
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE NIL)))
+
+(defthm KAN-BOTH
+  (IMPLIES
+   (IF (KAN-LEGAL P X M) (KAN-LEGAL P Y N) (QUOTE NIL))
+   (IF (EQUAL (KAH-WIDTH (CAR (KAH-PAIR (KAN-STORE X M) (KAN-STORE Y N)))) (QUOTE 8))
+       (KAN-READS P (KAH-PAIR (KAN-STORE X M) (KAN-STORE Y N)) X Y)
+     (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A collector may choose a new assignment of packed identities.
+; Only the retained rows need a width in that assignment.
+(defun KAY-WIDTHS (OLD NEW H)
+  (IF (CONSP H)
+      (IF (KAS-UP (KAC-WIDTH NEW (CAR H)) (KAC-WIDTH OLD (CAR H)))
+          (KAY-WIDTHS OLD NEW (CDR H))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KAY-SPAN
+  (IMPLIES (KAY-WIDTHS OLD NEW H)
+           (KAS-UP (KAC-SPAN NEW H) (KAC-SPAN OLD H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAY-RETAIN
+  (IMPLIES (IF (KAG-WIDTHS OLD H)
+               (KAY-WIDTHS OLD NEW (KX-RETAIN H MARKS))
+             (QUOTE NIL))
+           (KAS-UP (KAC-SPAN NEW (KX-RETAIN H MARKS)) (KAC-SPAN OLD H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; If the target stays high, only a change from tag 2 to tag 6
+; is possible. The parent tests a hypothetical packed form at its
+; old place, so the parent uses 6 in both calculations.
+(defun KAY-TAG (TR SHORT)
+  (IF SHORT (IF (EQUAL TR (QUOTE 2)) (QUOTE 6) TR) TR))
+
+(defthm KAY-PRESERVE
+  (IMPLIES (IF (KAG-WIDTHS OLD H)
+               (IF (KAY-WIDTHS OLD NEW (KX-RETAIN H MARKS))
+                   (< (KAN-HALF (KAN-GAP OLD H (QUOTE 6) TR)) (QUOTE 4294967296))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (< (KAN-HALF (KAN-GAP NEW (KX-RETAIN H MARKS) (QUOTE 6) (KAY-TAG TR SHORT)))
+              (QUOTE 4294967296)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; P is the tagged address and PAIR is the list of words at that
+; address. A near pair needs two legal halves. The fields of a
+; wide pair are unrestricted. A low packed pair holds literals.
+(defun KAN-FORM (P NEAR PAIR X Y M N)
+  (IF NEAR
+      (IF (KAN-LEGAL P X M)
+          (IF (KAN-LEGAL P Y N)
+              (EQUAL PAIR (KAH-PAIR (KAN-STORE X M) (KAN-STORE Y N)))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (IF (EQUAL PAIR (KAH-FULL X Y)) (QUOTE T)
+      (IF (KAH-VALUE X)
+          (IF (KAH-VALUE Y) (EQUAL PAIR (KAH-PAIR X Y)) (QUOTE NIL))
+        (QUOTE NIL)))))
+
+(defun KAN-VIEW (P NEAR PAIR)
+  (IF NEAR
+      (CONS (KAN-READ P (KAH-HEAD PAIR)) (KAN-READ P (KAH-TAIL PAIR)))
+    (CONS (KAH-HEAD PAIR) (KAH-TAIL PAIR))))
+
+(defthm KAN-FIELDS
+  (IMPLIES (KAN-FORM P NEAR PAIR X Y M N)
+           (EQUAL (KAN-VIEW P NEAR PAIR) (CONS X Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; One step of equality gives a list of comparisons, head first.
+; Drop comparisons of identical words. A match of the first words
+; settles the step only for two ordinary packed pairs.
+(defun KAN-NEED (X Y REST)
+  (IF (EQUAL X Y) REST (CONS (CONS X Y) REST)))
+
+(defun KAN-TODO (L R)
+  (KAN-NEED (CAR L) (CAR R) (KAN-NEED (CDR L) (CDR R) (QUOTE NIL))))
+
+(defun KAN-STEP (P A LEFT Q B RIGHT)
+  (IF (IF A (QUOTE NIL)
+        (IF B (QUOTE NIL)
+          (IF (EQUAL (CAR LEFT) (CAR RIGHT))
+              (NOT (EQUAL (CAR LEFT) (QUOTE 231928234038)))
+            (QUOTE NIL))))
+      (QUOTE NIL)
+    (KAN-TODO (KAN-VIEW P A LEFT) (KAN-VIEW Q B RIGHT))))
+
+(defthm KAN-MIXED
+  (IMPLIES (IF (KAN-FORM P A LEFT X Y M N)
+               (KAN-FORM Q B RIGHT U V I J)
+             (QUOTE NIL))
+           (EQUAL (KAN-STEP P A LEFT Q B RIGHT)
+                  (KAN-TODO (CONS X Y) (CONS U V))))
+  KEYWORD::RULE-CLASSES NIL)

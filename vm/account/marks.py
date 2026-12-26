@@ -12,7 +12,7 @@ diagnostic = out / "account/marks"
 names = b"""add neg mul recip complex ash xor lt cons car cdr consp equal zp
 integerp numberp rationalp complexp numerator denominator realpart imagpart
 characterp charcode codechar stringp symbolp symbolname symbolpackage imports
-witness badatom intern length char nth subseq coerce mov brnil jmp ret trap call tail""".split()
+witness badatom intern length char nth subseq coerce join append stringlt mov brnil jmp ret trap call tail""".split()
 opcode = {name: n for n, name in enumerate(names, 1)}
 cuts = set(b"symbolpackage imports witness badatom intern brnil jmp ret trap call tail".split())
 small = bytes.fromhex("49 83 c5")

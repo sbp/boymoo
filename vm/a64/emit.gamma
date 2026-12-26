@@ -5,9 +5,10 @@
 # X28 is the arena base, X27 the address of the branch vector and X26
 # that of the register file. X25 is the free offset, X24 the step count,
 # X23 the peak and X22 the collection threshold. X21 is the stack base
-# address plus the heap base offset, X20 the heap limit and X19 the stack
-# limit. X15 is the return address. X0 to X17 without it are temporary.
-# X17 holds a displacement or an amount that does not fit its instruction.
+# address less the quota and X19 the stack limit. X20 is the end of the
+# heap or the line, 2^32, if that is lower: a cons goes aside at both. X15
+# is the return address. X0 to X17 without it are temporary. X17 holds a
+# displacement or an amount that does not fit its instruction.
 global pc
 global filesize
 global locals
@@ -21,6 +22,7 @@ global spilling
 global pending
 global computing
 global comparing
+global aside
 
 # What the shared text on routines needs to know: the first four bytes of
 # a procedure and a trap.
@@ -38,18 +40,25 @@ proc field x
     pc = pc + 4
 end
 
-# WORD reads from a multiple of eight. The 32 bits at P, a multiple of
-# four, are in its low or its high half.
-proc get32 p
-    return (word(p & -8) >> (8 * (p & 4))) & 0xffffffff
-end
-
 # Forward branches wait in a list of pairs, a label and a position. The
 # labels are local to one instruction and are small numbers.
 const atslow = 1
 const atend = 2
 const atnext = 3
 const atelse = 4
+
+# Code that is rarely wanted lies aside, behind the next instruction that
+# never goes on to its successor. The list at ASIDELIST has the branches
+# there, each with the routine to call and the place to go on at. A routine
+# is an index in the table STUBS of positions in entry.s. For a projection
+# the list also has its register and the place behind the store to it.
+const asidelist = 0xd0100000
+const stubs = 0xd00fff00
+const wide = 0
+const above = 1
+const headhigh = 2
+const tailhigh = 3
+const nthhigh = 4
 
 proc wait label, at
     p = pending
@@ -64,7 +73,7 @@ end
 # The displacement N of the branch or address instruction at AT.
 proc reach at, n
     p = text + at
-    x = get32(p)
+    x = half(p)
     k = (x >> 24) & 127
     if (k & 31) == 16
         x = x | ((n & 3) << 29) | (((n >> 2) & 0x7ffff) << 5)
@@ -110,18 +119,6 @@ proc land label
     store q, 0
 end
 
-proc go to
-    at = pc
-    e = field(0x14000000)
-    return reach(at, to - at)
-end
-
-# A branch that leaves its return address in X30.
-proc visit to
-    at = pc
-    e = field(0x94000000)
-    return reach(at, to - at)
-end
 
 proc leap label
     e = wait(label, pc)
@@ -247,6 +244,30 @@ proc fixed d, x
     end
 end
 
+# Go to TO, and leave the return address in X30 if LINK is one. A branch
+# reaches 128 MiB. Farther back X16 gets the address. The first traversal
+# does not know the places ahead, which are zero, but the second does.
+proc depart to, link
+    at = pc
+    if (to != 0) & (pc - to > 0x8000000)
+        e = fixed(16, to - vector)
+        e = rr(addr, 16, 27, 16)
+        return field(br16 | (link << 21))
+    end
+    e = field(0x14000000 | (link << 31))
+    if to
+        return reach(at, to - at)
+    end
+end
+
+proc go to
+    return depart(to, 0)
+end
+
+proc visit to
+    return depart(to, 1)
+end
+
 # A register slot or a constant slot is an index of eight-byte words.
 proc slot write, reg, baseptr, index
     if index < 0
@@ -265,6 +286,46 @@ proc slot write, reg, baseptr, index
         op = strr
     end
     return rr(op, reg, baseptr, 17)
+end
+
+proc later at, routine
+    store aside, at
+    store aside + 8, routine
+    store aside + 16, pc
+    aside = aside + 40
+end
+
+# Write the code that lies aside, with a jump over it if the code before
+# goes on.
+proc flush over
+    if aside == asidelist
+        return 0
+    end
+    if over
+        over = pc
+        e = field(0x14000000)
+    end
+    p = asidelist
+    while p < aside
+        e = reach(word(p), pc - word(p))
+        if (word(p + 8) == headhigh) | (word(p + 8) == tailhigh)
+            # Of all values that come here only a near pair has bit 1 without
+            # bit 0. The car and the cdr of all others are NIL.
+            e = field(0x36080040)
+            e = field(0x36000000)
+            at = pc
+            e = slot(1, 31, 26, word(p + 24))
+            e = go(word(p + 32))
+            e = reach(at - 4, pc + 4 - at)
+        end
+        e = visit(word(stubs + 8 * word(p + 8)))
+        e = go(word(p + 16))
+        p = p + 40
+    end
+    aside = asidelist
+    if over
+        e = reach(over, pc - over)
+    end
 end
 
 proc add d, x, n
@@ -323,6 +384,10 @@ proc gatebody count
     e = two(ldp, 2, 1, 28, 0)
     e = rr(addr, 1, 1, 28)
     if mac
+        # macOS refuses 2 GiB at a time. The rest gets another request.
+        e = lsr(3, 2, 30)
+        e = field(0xb4000043)
+        e = movz(2, 0x4000, 1)
         e = ri(addi, 16, 0, 3)
         e = field(0xd4001001)
         e = when(lo, atnext)
@@ -356,12 +421,12 @@ proc gatebody count
     e = rr(addr, 26, 26, 28)
     e = two(ldp, 25, 24, 28, 32)
     e = two(ldp, 23, 22, 28, 48)
-    e = two(ldp, 21, 20, 28, 64)
-    e = rr(addr, 21, 21, 28)
-    e = movz(19, stack >> 16, 1)
-    e = rr(addr, 21, 21, 19)
-    e = movz(19, topmost >> 16, 1)
-    e = rr(addr, 19, 19, 28)
+    e = two(ldp, 21, 19, 28, 64)
+    e = rr(addr, 19, 28, 19)
+    e = rr(subr, 21, 19, 21)
+    e = movz(20, (topmost - stack) >> 16, 1)
+    e = rr(addr, 19, 19, 20)
+    e = ri(ldr, 20, 28, 13)
     e = rr(addr, 16, 27, 16)
     e = field(br16)
     exhausted = pc
@@ -371,26 +436,33 @@ proc gatebody count
     e = ri(str, 0, 28, 10)
     e = movz(0, 0, 0)
     e = leap(atend)
-    # For an equality and for an operation of arithmetic that needs the
-    # runtime. Both can end in the code after this, with the row in X0.
+    # For an equality, a wide pair and an operation of arithmetic that needs
+    # the runtime. The first and the last can end in the code after this,
+    # with the row in X0.
     comparing = pc
-    computing = pc + 92
+    store stubs + 8 * wide, pc + 92
+    store stubs + 8 * above, pc + 288
+    store stubs + 8 * headhigh, pc + 296
+    store stubs + 8 * tailhigh, pc + 340
+    store stubs + 8 * nthhigh, pc + 372
+    computing = pc + 532
     at = text + pc
-    pc = write(at, "030001aa830208378303008b8403018b668440f8878440f8c21c40925f3800f1441856fa81010054df0007eb01010054c6fc48d3678440f8888440f8ff0008eb61000054c60400f161ffff54e2179f9ac0035fd6e00305aa9e0000148e03008bc21d40f98203028b420840f9420f028b420015cb4200198b5f0017eb5780979a991300f9835740f98303038bc18141a93f0000f124a081da45a3839aa17864f81f0000f104a080da45a3839aa07864f8c20540f95f0800f100149f9aea0300aae00301aa5b0000946b0e00b5e30306aae40307aae50308aae0030aaa55000094ab0d00b55f1800f100070054880100545f0800f1c8050054a0000054c60003abe70004ba0801059a0a000014c60003ebe70004fa080105da060000145f2000f1a0030054c60003cae70004ca080105cac9fc7f933ff986eb200147fa200148fa81000054200080d20004068b5700001409fd7f93490000942b6300917f0114eb009940fa810900548c03198b869d00a9e00319aac34180d2630c09cb670000b5630004d16b2100d1830100f98b1300f9460000147f0006eb9f0007fabf0008fae0a79f9a00f07dd340000014840005aae70008aa840007aae40600b5677cc69b667c069bdbffff176a060036090880d2290106cb3ffd02f1e8050054ff0fbda9e41701a9e51300f92bfd46d3eb6f2b8b661d40a9680940f9ffc300910b0105caab04f8b7eb0329aae3f87fd36320cb9ac624c99ac60003aa03f97fd36320cb9ae724c99ae70003aa0829c99ac1ffff1706fc419307fc7f9308fc7f930b0080d2800200372b0080d21f0840f2040848fa0d02005409001c8b269d40a9280140f909114493080d098b083904f1e703879a0bf97792080080d2c60009cae70009ca080109cac60009ebe70009fa080109dac0035fd6e0030aaae10f1ef8e20b00f900000094ff830091c20940f9407b22f8991340f9d02140f97003108bc0011ccb000400913f0316eb4200005400021fd6") # entry
-    e = link(at + 672, procedure(-21)) # arithmetic
+    pc = write(at, "030001aa830208378303008b8403018b668440f8878440f8c21c40925f3800f1441856fa81010054df0007eb01010054c6fc48d3678440f8888440f8ff0008eb61000054c60400f161ffff54e2179f9ac0035fd6e00305aa12010014226300915f0014eb480100548303198bc40680d2848004aa640000a9610800f9200b0091f90302aad6220091c0035fd606fc60d3e60100b5231f0891a1030037660001cbc7fc5ed3470300b5058806aa8c2740f9856b39f8201b0091392300913f030cebc8020054d62200d1c0035fd600020037231f0891650000cba5f47ed3a6fc60d3660100b526fc60d3e60000b401010037660001cbc7fc5ed3a70000b5a58806aaebffff17a58001aae9ffff178c2740f95f000ceba9faff54200080d2e0015fd6058001aae2ffff178303008b62a05fb8e2000037c200103643fc4bd3830000b4000842cb00040891c0035fd6e00302aac0035fd68303008b62e05fb84310207163ffff547f08007221ffff54000843cbc0035fd65f1800f1810200548303018b1f0400f1cd010054000800d162e05fb802010037e200103643fc4bd3a30000b4210842cb2104089122084092f2ffff17e10302aa22084092efffff1762a05fb8e00301aadbffff175f0800f1010200548303018b1f0400f10d010054000800d1612040b83fd800f14100005461e040f822084092e0ffff1760e05fb81fd800f141000054606040f8c0035fd6000080d2c0035fd68e03008bc21d40f98203028b420840f9420f028b420015cb420016cb4200198b5f0017eb5780979a991300f9835740f98303038bc18141a93f0000f124a081da45a3839aa17864f81f0000f104a080da45a3839aa07864f8c20540f95f0800f100149f9aea0300aae00301aa600000940b0f00b5e30306aae40307aae50308aae0030aaa5a0000944b0e00b55f1800f1a0070054880100545f0800f168060054a0000054c60003abe70004ba0801059a0a000014c60003ebe70004fa080105da060000145f2000f140040054c60003cae70004ca080105cac9fc7f933ff986eb200147fa200148fa81000054200080d20004068b5c00001409fd7f934e0000942b6300917f0114eb009940fa810100548c03198b869d00a9e00319aac34180d2630c09cb670000b5630004d16b2100d1830100f98b1300f94b000014a80800b58c2740f97f010ceb48080054f1ffff177f0006eb9f0007fabf0008fae0a79f9a00f07dd340000014840005aae70008aa840007aae40600b5677cc69b667c069bd6ffff176a060036090880d2290106cb3ffd02f1e8050054ff0fbda9e41701a9e51300f92bfd46d3eb6f2b8b661d40a9680940f9ffc300910b0105caab04f8b7eb0329aae3f87fd36320cb9ac624c99ac60003aa03f97fd36320cb9ae724c99ae70003aa0829c99abcffff1706fc419307fc7f9308fc7f930b0080d2800200372b0080d21f0840f2040848fa0d02005409001c8b269d40a9280140f909114493080d098b083904f1e703879a0bf97792080080d2c60009cae70009ca080109cac60009ebe70009fa080109dac0035fd6e0030aaae10f1ef8e20b00f900000094ff830091c20940f9407b22f8991340f9d02140f97003108bc0011ccb000400913f0316eb4200005400021fd6") # entry
+    e = link(at + 1136, procedure(-30)) # arithmetic
     pc = pc - text
     e = land(atend)
     spilling = pc
     e = rr(subr, 26, 26, 28)
     e = ri(str, 26, 28, 3)
     e = two(stp, 25, 24, 28, 32)
-    e = ri(str, 23, 28, 6)
+    e = two(stp, 23, 22, 28, 48)
     e = field(exit)
 end
 
 # Sample just before a decrease in the stack or before termination.
 proc high unused
     e = rr(subr, 2, 26, 21)
+    e = rr(subr, 2, 2, 22)
     e = rr(addr, 2, 2, 25)
     e = add(2, 2, 8 * locals)
     e = rr(subsr, 31, 2, 23)
@@ -533,13 +605,24 @@ end
 # No guard that can fail follows a write to the destination or an
 # allocation, so the slow path can reread the original operands.
 proc construct row, d
-    e = ri(addi, 2, 25, 16)
+    # A field above 32 bits or a cursor past X20 needs another form.
+    e = rr(orr, 2, 0, 1)
+    e = lsr(2, 2, 32)
+    at = pc
+    e = field(0xb5000002)
+    e = ri(addi, 2, 25, 8)
     e = rr(subsr, 31, 2, 20)
-    e = unless(ls)
-    e = rr(addr, 3, 28, 25)
-    e = two(stp, 0, 1, 3, 0)
+    other = pc
+    e = field(0x54000000 | hi)
+    # The low half is X0 and the high half X1.
+    e = rr(orr | (32 << 10), 0, 0, 1)
+    e = rr(strr, 0, 28, 25)
     e = ri(addi, 0, 25, 2)
     e = rr(orr, 25, 31, 2)
+    # The account charges 8 bytes more than the pair takes.
+    e = ri(subi, 22, 22, 8)
+    e = later(at, wide)
+    e = later(other, above)
     e = dest(d)
     e = rr(subsr, 31, 25, 22)
     e = when(lo, atend)
@@ -553,34 +636,49 @@ proc tagged tag
     return compare(2, tag)
 end
 
-proc project op
-    e = tagged(2)
+# A field of the pair in X. The low half of a packed pair is the car and
+# the high half the cdr. If the half is 54, which is no value, the field is
+# a whole word behind this one.
+proc part d, x, op
+    n = op == gettail
+    e = rr(addr, 2, 28, x)
+    e = field(0xb8400040 | d | (((4 * n - 2) & 511) << 12))
+    e = compare(d, 54)
+    e = field(0x54000040 | ne)
+    return field(0xf8400040 | d | ((8 * n + 6) << 12))
+end
+
+# The projection OP to register D. A near pair has the tag 6 and any other
+# has 2. The code aside takes the first and what is no pair.
+proc project op, d
     if op == ispair
-        return truth(eq)
+        e = bits(2, 0, 2)
+        e = compare(2, 2)
+        e = truth(eq)
+        return dest(d)
     end
-    if op == gethead
-        e = ri(subi, 2, 0, 2)
-    else
-        e = ri(addi, 2, 0, 6)
-    end
-    e = movz(0, 0, 0)
-    e = when(ne, atend)
-    e = rr(ldrr, 0, 28, 2)
-    return land(atend)
+    e = tagged(2)
+    at = pc
+    e = field(0x54000000 | ne)
+    e = part(0, 0, op)
+    e = later(at, headhigh + (op == gettail))
+    e = dest(d)
+    store aside - 16, d
+    store aside - 8, pc
 end
 
 proc same row
     e = rr(subsr, 31, 0, 1)
     e = set(2, eq)
     e = when(eq, atend)
-    e = compare(0, 8)
+    # A value up to 4095 is no reference but NIL, T, a character or an integer.
+    e = compare(0, 4095)
     e = when(ls, atend)
-    e = compare(1, 8)
+    e = compare(1, 4095)
     e = when(ls, atend)
     e = rr(orr, 3, 0, 1)
-    e = movz(4, 5, 0)
-    e = rr(0xea000000, 31, 3, 4)
-    e = when(ne, atend)
+    e = wait(atend, pc)
+    e = field(0x37000003)
     e = fixed(5, row)
     e = visit(comparing)
     e = land(atend)
@@ -733,20 +831,16 @@ proc listitem unused
     loop = pc
     e = bits(2, 1, 3)
     e = compare(2, 2)
-    e = when(ne, atelse)
+    at = pc
+    e = field(0x54000000 | ne)
     e = compare(0, 1)
     e = when(le, atnext)
     e = ri(subi, 0, 0, 2)
-    e = ri(addi, 1, 1, 6)
-    e = rr(ldrr, 1, 28, 1)
+    e = part(1, 1, gettail)
     e = go(loop)
-    e = land(atelse)
-    e = movz(0, 0, 0)
-    e = leap(atend)
     e = land(atnext)
-    e = ri(subi, 1, 1, 2)
-    e = rr(ldrr, 0, 28, 1)
-    return land(atend)
+    e = part(0, 1, gethead)
+    return later(at, nthhigh)
 end
 
 proc guarded op, x, y
@@ -807,10 +901,19 @@ proc instruction row
         e = same(row)
         return dest(d)
     end
+    if op == before
+        # Call the runtime with the first operand on the stack. Compiled
+        # Gamma code changes no register that the program holds.
+        e = fetch(1, x)
+        e = fetch(0, y)
+        e = field(0xf81f0fe1)
+        e = visit(procedure(-10) - text)
+        e = field(0x910043ff)
+        return dest(d)
+    end
     if (op >= gethead) & (op <= ispair)
         e = fetch(0, x)
-        e = project(op)
-        return dest(d)
+        return project(op, d)
     end
     if (op >= ischar) & (op <= char)
         e = fetch(0, x)
@@ -859,16 +962,6 @@ proc translate first, start, count
     e = go(finishing)
     i = 0
     while i < nf
-        row = word(function(i) + 24)
-        limit = row + 64 * word(function(i) + 32)
-        while row < limit
-            e = go(word(rowcode(row)))
-            row = row + 64
-        end
-        i = i + 1
-    end
-    i = 0
-    while i < nf
         f = function(i)
         e = place(codeof(f), first)
         locals = word(f + 16)
@@ -876,20 +969,33 @@ proc translate first, start, count
         row = word(f + 24)
         limit = row + 64 * word(f + 32)
         while row < limit
+            if (word(row + 8) >= call) & (word(row + 40) > 8192)
+                # The arguments of one call can take more than the branches reach.
+                e = flush(1)
+            end
             e = place(rowcode(row), first)
             if word(row + 48)
                 e = charge(word(row + 48))
             end
             e = instruction(row)
             row = row + 64
+            # A return, a jump and a call in tail position never go on. The
+            # branches reach 1 MiB, which leaves room for one more row and
+            # for all that lies aside.
+            op = word(row - 56)
+            on = (op != ret) & (op != jump) & (op <= call)
+            if (on == 0) | (row == limit) | (pc - word(asidelist) >= 0x40000)
+                e = flush(on)
+            end
         end
         i = i + 1
     end
     datacode = pc
 end
 
-# Each row gets one branch in the vector, after one to the entry and one
-# to the final return. A continuation is an offset in this vector.
+# The vector has one branch to the entry and one to the final return. A
+# continuation is an offset from it. Until the code has its place, the rows
+# have numbers instead: 8 and then 4 more for each.
 proc rows unused
     i = 0
     n = 8
@@ -907,24 +1013,39 @@ proc rows unused
     end
 end
 
+# Give every row its continuation.
+proc settle unused
+    i = 0
+    while i < nf
+        row = word(function(i) + 24)
+        limit = row + 64 * word(function(i) + 32)
+        while row < limit
+            store row, word(rowcode(row)) - vector
+            row = row + 64
+        end
+        i = i + 1
+    end
+end
+
 # Write the register code of vm/a64/routines over the procedures of the
 # runtime, and the addresses of the procedures that it goes to.
 proc routines unused
-    at = overwrite(20, "e903002ae00340f9e40b40f9e31340f9e23340b9e14340b9e55340b942001c8b21001c8ba5001c8bc90100b4468440f8278440f8c87c039bc67cc39be70004ca080107abc634869a080100abc034869a080104caa88400f8290500f181feff54c0035fd6") # nrow
+    at = overwrite(34, "f1031eaaf353bea9f50b00f90e0080d2060080d2300080d2030080d20300a8f2841340f9010080d20100a6f2890003cb29fd62d3a90000b4892740f9010080d20100a8f22101018b8103018b090080d20920a0f2210009cb69fc49d38a0400d14afd49d33f7829f8290500913f010aeba9ffff54882740f98a6b68f8bf000094082100911f0100eb83ffff54e70304aaff0003eb89070054e72000d1ebfc49d32a786bf8ecfc43d3ec032caa4a21cc9a6a0000b5e7d87792f6ffff174a11c0dae70c0acb8803078b0c0140f98b0940927f1900f100010054c6200091ce410091ea030c2a9f0000940a0540b99d000094e8ffff178f000094ce010a8b7fd900f140010054c6000a8b4f01078b7f7900f1030200540a0540f9980000940a0940f9960000940b000014ce2100d1d30000940a0380d289feffb5c62000910a0540f98e0000940a0940f98c000094d1ffff17ebfc49d329786bf80d008092eafc43d3ac21ca9aeafd43d3ad21ca9a8d012d8a7f254febac018c9a29010caa29782bf8c4ffff178a0003cbdf000aeba00c0054020080d202e6a2f2220002cb050088d205e0a2f2250005cbe60303aa1300809275fc49d3840400d184fc49d32f7875f8cf0300b4a9fe4ad33f0113eb80000054f30309aaf40306aaa67829f8ca0014cb4afd43d34a783578e9030fcb29010f8a2a11c0da4a1540d24719158be7f07dd38803078b0a0140b94b0940927f1900f1c0010054ef0109ca620000948a6b26b80a0540b95f0000948903068b2a0500b9c6200091affdffb5b5060091bf0204ebe9fbff542f0000140c0140f939000094e92043d3290d4a8b0d008092ad21c99aef010d8a3f0101f1ef319f9a7f7900f1430300547fd900f1a00100548c6b26f80a0540f955000094c62000918a6b26f80a0940f951000094c62000918a6b26f8c62000912ffaffb5e4ffff177300009469feffb50a0540f9400000948a6b26b80a0940f93d0000948903068b2a0500b9c6200091f4ffff1709010a8b8b03068bc6000a8b7f0108ebe0fdff540c8540f86c8500f81f0109eba3ffff54eaffff17861300f9882740f98a6b68f8330000948a6b28f8082100911f0100eb63ffff54e0030eaaf50b40f9f353c2a820025fd68b1d40920a0380d27f7900f1020100548afd48d37f1900f1610000544a1d00914afd43d34af17dd34a210091c0035fd6ca001036ca0100375f0120f183010054ea084acb4a1d08912a0100375f0103ebe30000544bfd49d34dfd43d329786bf80d22cd9a29010daa29782bf8c0035fd6ca011036ca0300375f0120f183030054ea084acb4a1d0891f0031eaa0700009449fd60d3890000b4ca000acb4a1d08914af57ed300025fd62a0200375f0103ebe30100544bfd49d329786bf8ed0f6aaae90329aa2921cd9a4a214092290100b549786b786bfd4ad34a0d098ba9786bf84a01098b7f0940f1c2010054c0035fd62cf1019229054ccb2ce5029229e5009229094c8b2911498b29cd0092ecc300b22c7d0c9b8cfd78d34a0d0ccbedffff176afe0f364af97d9249fd60d309feffb4490900d1896b69383fd900f180fdff544a110091c0035fd60a0540f949fd60d3c90000b48a010037e91c089129010acb29fd5ed3090100b50a0940f949fd60d3a90000b48a000037e91c089129010acb29fd5ed3c0035fd6") # compact
+    at = overwrite(35, "e903002ae00340f9e40b40f9e31340f9e21b40f9e12340f9e52b40f942001c8b21001c8ba5001c8bc90100b4468440f8278440f8c87c039bc67cc39be70004ca080107abc634869a080100abc034869a080104caa88400f8290500f181feff54c0035fd6") # nrow
 end
 
 proc main unused
-    e = input(0)
-    mac = get32(source) == 0xfeedfacf
+    e = input(source, nstart)
+    mac = half(source) == 0xfeedfacf
     begin = 120
     prefix = word(source + 96)
     limit = prefix
-    sum = 0xff1d3c46
+    sum = 0x21577d55
     if mac
         begin = 4096
-        sum = 0xa65028b3
-        limit = get32(source + 360)
-        prefix = limit + get32(source + 364)
+        sum = 0xfad93672
+        limit = half(source + 360)
+        prefix = limit + half(source + 364)
     end
     if (prefix < begin + 76) | (prefix >= endinput - source)
         stop 2
@@ -939,16 +1060,27 @@ proc main unused
     # The runtime keeps its place, but for the first word of the gate.
     e = copybytes(text + 4096, source + begin, limit - begin)
     limit = 4096 + limit - begin
-    e = scan(text + 4096 + 72, text + limit, sum)
+    e = scan(text + 4096 + 252, text + limit, sum)
     e = routines(0)
     start = (limit + 3) & -4
-    pending = second
+    pending = stack + 4096
+    aside = asidelist
     e = translate(1, start, n)
     e = translate(0, start, n)
-    pc = 4096 + 72
+    e = settle(0)
+    pc = 4096 + 252
     e = go(gatecode)
-    if text + datacode + n > work
+    limit = text + datacode + n
+    if limit > heap
         stop 3
+    end
+    if limit > work - 0x800000
+        # What the format puts behind the data finds zeros.
+        i = 0
+        while i < 0x800000
+            poke limit + i, 0
+            i = i + 1
+        end
     end
     e = copybytes(text + datacode, payload, n)
     filesize = datacode + n

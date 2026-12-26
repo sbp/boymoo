@@ -2,7 +2,7 @@ kestrel 1 8 1 2
 nil
 t
 sym 50 58
-int 42089961335702929347643965440
+int 19807059813179921057393410048
 int 0
 str -
 int 8388600
@@ -16,13 +16,13 @@ complex 4 1 3
 intern 5 0 -3
 cons 6 4 5
 cons 7 6 6
-length 8 -6
+codechar 8 -5
 length 8 0
 call 8 1 7 6 8
 ret 0
 fn 3 9 12
 cons 4 0 4
-cons 4 4 1
+cons 4 4 -8
 cons 5 0 0
 add 2 2 -8
 zp 3 2

@@ -1,6 +1,6 @@
 # Calls, returns and protected registers
 
-Run the following commands from the repository root. On 2026-12-15
+Run the following commands from the repository root. On 2026-12-24
 the compiled checker gave `check: accepted`. The stack model and proofs
 measured 23,019 canonical bytes. The predicate instruction model and
 proofs added 1,917 bytes. The check first includes the predicate book
@@ -188,7 +188,7 @@ The application positions describe functional behavior only. The
 time and space of a guest call also include its body and any
 suspended caller.
 
-On 2026-12-15 the following command checked the
+On 2026-12-24 the following command checked the
 [structured proof](numeric.structured) from the repository root.
 It reported 13,966 additional source bytes, 231,589 including all
 dependencies and a certificate of 222,207 canonical bytes.
@@ -199,7 +199,7 @@ sh vm/transfers/check.sh --numeric
 
 To measure the application and tail-transfer proofs alone with all
 their dependencies, run the following command after the numeric
-check. On 2026-12-15 the checker accepted the selected book with
+check. On 2026-12-24 the checker accepted the selected book with
 an empty library, at 116,181 source bytes and 108,129 certificate
 bytes.
 
@@ -230,9 +230,9 @@ stream, including inside the block whose charge has been paid.
   application contributes one position. The cost excludes execution
   inside the callees and the final return.
 
-On 2026-12-15 `sh vm/transfers/check.sh --price` from the
+On 2026-12-24 `sh vm/transfers/check.sh --price` from the
 repository root checked both theorems. The book measured 6,381
-additional source bytes, 275,939 including dependencies and 265,651
+additional source bytes, 275,947 including dependencies and 265,659
 certificate bytes.
 
 ## Deriving a finite table of calls
@@ -285,7 +285,7 @@ The [proof](graph.structured) establishes these results.
 
 This gives a finite derivation for returned values. It assumes
 the supplied primitive results and the initial operand maps.
-The coverage test is on the compiled side. On 2026-12-15
+The coverage test is on the compiled side. On 2026-12-24
 `sh vm/proofs/compose/check.sh` from the repository root
 checked `KUD-FIRST`, which identifies the first unanswered
 key on both sides, and `KUE-EXECUTE`, which constructs the
@@ -295,7 +295,7 @@ proper list of primitive facts. It does not account for the
 cost of the calls or the translation from Core text.
 
 From the repository root run `sh vm/transfers/check.sh --graph`.
-On 2026-12-15 the checker accepted the graph book with the complete
+On 2026-12-24 the checker accepted the graph book with the complete
 numeric proof as a dependency. The graph book measured 14,197
 additional source bytes, 245,788 including dependencies and 236,370
 certificate bytes.
@@ -303,7 +303,7 @@ certificate bytes.
 For a separate size check use the following command after the graph
 book. It selects the definitions, lemmas and proofs reachable by name
 from the two theorems. The checker accepted the selected book against
-an empty library on 2026-12-15. It contained 127,205 canonical source
+an empty library on 2026-12-24. It contained 127,205 canonical source
 bytes and produced a certificate of 118,827 bytes. This is a subset
 of the graph book with its dependencies.
 
@@ -345,7 +345,7 @@ and a new key is being added to the first table.
    is the same lookup order as in step 2. Thus the new result is
    the value already found in the second table.
 
-On 2026-12-15 `sh vm/transfers/check.sh --unique` from the
+On 2026-12-24 `sh vm/transfers/check.sh --unique` from the
 repository root checked the proof. It measured 21,355 additional
 source bytes, 267,145 source bytes including dependencies and
 261,210 certificate bytes.
@@ -353,9 +353,10 @@ source bytes, 267,145 source bytes including dependencies and
 ## Checking the certificates on both machines
 
 After the four book checks, run the following commands at the
-repository root with both machines built. On 2026-12-22 the native
-checker and its two guest executions accepted each certificate.
-Each VM used the following resources to check the book, including
+repository root with both machines built. On 2026-12-24 the native
+checker accepted each certificate. The guest checker also accepted
+each on the Light reference machine, the host target and the fixed
+machine. All three runs gave the same costs for each book including
 its dependencies.
 
 | Command | Instructions | Peak bytes |
@@ -363,7 +364,7 @@ its dependencies.
 | `sh vm/test-checker.sh --fast --transfer-proofs` | 81,789,707 | 8,389,648 |
 | `sh vm/test-checker.sh --fast --graph-proofs` | 85,947,762 | 8,389,536 |
 | `sh vm/test-checker.sh --fast --unique-proofs` | 92,632,515 | 8,390,016 |
-| `sh vm/test-checker.sh --fast --price-proofs` | 92,776,544 | 8,390,456 |
+| `sh vm/test-checker.sh --fast --price-proofs` | 92,777,066 | 8,390,480 |
 
 ## Executing the graph construction
 
@@ -396,9 +397,9 @@ sh vm/transfers/check.sh --graph
 python3 -B vm/transfers/test.py
 ```
 
-On 2026-12-15 the driver used 89 definitions from the proof.
+On 2026-12-24 the driver used 89 definitions from the proof.
 Native execution and both VMs agreed at all nine tested lengths
 from 0 through 34. At length 34 the full list had 105 keys.
-The test returned `5702887 1 0`. Each VM used 12,589,116 instructions
+The test returned `5702887 1 0`. Each VM used 12,588,945 instructions
 and 5,426,712 peak bytes. These counts measure the entire graph test,
 including both evaluators and the negative tests.

@@ -63,3 +63,15 @@
         = krw-exact (cons (krm-emit) ?report)
         = (krm-wire kro-exact) (cons (krm-listing) (cons ?value ?cost))
         = value (cons (krm-listing) (cons (kr-reverse s) ?cost))))
+
+(proof krm-runtime
+  (assume num (acl2-numberp base))
+  (abbrev ?run (kv-run (kk-history s)))
+  (have valid (kac-valid (kk-history s) (cons nil 8388608)) :by (kro-valid kg-initial))
+  (have same (equal (krm-registers base ps s) ?run) :by (krm-registers kaq-exact num valid))
+  (calc (cons (car (krm-registers base ps s)) (car (cdr (krm-registers base ps s))))
+        = same (cons (car ?run) (car (cdr ?run)))
+        = (kk-report cdr-cons) (cdr (kk-report s))
+        = (kn-exact cdr-cons)
+        (cons (+ 7 (* 6 (len (k-chars s))))
+              (+ (+ 104 (* 16 (len (kn-words (k-chars s) 0)))) (* 32 (len (k-chars s)))))))

@@ -1,7 +1,7 @@
 # Quoted constants and IR operands
 
 Run `sh vm/proofs/constants/check.sh` from the repository root.
-On 2026-12-15 the Boymoo checker accepted this book with its startup
+On 2026-12-24 the Boymoo checker accepted this book with its startup
 audit. The script prints canonical source and certificate sizes including
 dependencies, with startup certificates counted separately. It uses
 the compiled tools in `vm/DETAILS.md`. The [setup](setup.sh)
@@ -93,7 +93,7 @@ the pool or represents its values correctly.
 
 ## Loading with the lowering proof
 
-The following combined book was accepted on 2026-12-15. Run it from
+The following combined book was accepted on 2026-12-24. Run it from
 the repository root. Additional arguments name statement and proof
 pairs without their extensions.
 

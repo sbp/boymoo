@@ -2,27 +2,32 @@
 # link, stack and frame. The arena base in x9 is constant. x10 holds
 # the first operand and result. x11 holds a second operand. A deferred
 # primitive passes its row in x17. Temporary registers are x5 to x7,
-# x12 to x16, and x29 to x31.
+# x12 to x16, x29 and x31. Registers x28 and x3 hold the tags 2 and 6
+# of ordinary and near pairs. Register x30 is the upper bound for low
+# pairs. The executable calls no external code and uses no global
+# pointer. Gamma and the routines of this target leave x3 alone.
 const arena = 9
 const rb = 18
 const hp = 19
 const timecount = 20
 const maxbytes = 21
-const bound = 22
+const thresholdreg = 22
 const origin = 23
 const endheap = 24
 const endstack = 25
 const pool = 26
 const deferred = 27
-const abortpc = 28
+const neartag = 3
+const pairtag = 28
+const lowend = 30
 
 # What the shared text on routines needs to know: where the first
 # procedure begins in the runtime image, its first four bytes, a trap
 # and the checksum of the runtime.
-const opening = 196
+const opening = 396
 const prologue = 0xf6010113
 const filler = 0
-const checksum = 0xf26a88c8
+const checksum = 0x6013bd86
 
 # Each instruction occupies four bytes. OP contains the opcode and
 # function bits. The S and B formats split the immediate into fields.
@@ -87,15 +92,16 @@ proc go targetpc
     return ri(0x67, 0, 31, targetpc)
 end
 
-proc unless cc, x, y, reg
+proc unless cc, x, y, offset
     e = test(cc, x, y, 8)
-    return ri(0x67, 0, reg, 0)
+    return ri(0x67, 0, deferred, offset)
 end
 
-# The first procedure of numbers.gamma, nrow, in register code. The
-# source is vm/rv64/routines/nrow.s.
-proc fastnumbers unused
-    at = overwrite(20, "833501050336010483360103033701028337010103380100b385950033069600b386960013153500b388a5006384150583b2060003330600b3b3e202b382e2023343f300b382620033b36200b3836300b382020133b8020133087800b3c2f20023b05500130686009386860093858500e39015fd1305080067800000") # nrow
+# The collector and the multiplication loop, from compact.s and nrow.s in
+# vm/rv64/routines.
+proc routines unused
+    at = overwrite(34, "130101fa233011002334210123383101233c4101233051032334610323387103233c8103233091052334a1052338b105b706004003b7040283b884043303d7409b02100093922202b705003063665300b7050040b385b800b385b4001303f31f1353930013133300338365009382050023b0020093828200e3ec62fe3389140103330900636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c20193888800e3eea8fa130f60009b0a1000939a0a02130a0000130600009308070063fc1625938888ffb382d84093d2920093d3380093923200b382b20003b3020093c3f3ff331373006316030093f808e06ff01ffd6348030013131300938888ff6ff05fff3389140103630900937373006384e31113068600130a0a0163fe5807636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c20103634900636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c2016ff0dff2ef00c041636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c20103634900ef00c03d636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c2016ff0dfea9373f30f130ee00163eec309130e6003930f80016398c301ef00402b330afa41130a0a0103338900636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c20103330901636cd30293721300639802026376e302b302d34093d292009353330093923200b382b20003be0200930e1000b39e7e00336ede0123b0c20113830f006f00c00003330900ef00002d33066600330a6a0033836800b382d84093d2920093d33800130ef0ff331e7e0093e3f81f63ec63001353330093031000b39363009383f3ff337e7e0093923200b382550003b302003363c30123b062006ff0dfda3306d600630ee6223706f0173386c540370b0018338b6541930bf0ffb70d01019b8d1d10939d0d01938d1d10939d0d01938d1d10130c5005330cbc03930c3003b38cbc03130df000330dbd03938806001388060063f6e81cb382d84093d2920093d33800139332003383650083370300b3d77700638c0704638e720333c372011353a300938b020093d3a20093933300b3037b006304030023b0030183b30300330378401353330093921200b30256002390620013f31700631003026388070093d71700938888006ff0dffe93e8f81f938818006ff01ff833891401b389040103630900937373006384e30563f65803ef00801f23a0690003634900ef00c01e23a269001308880093d71700e38007fc938888006ff01ffaef00001b23a0690003634900ef00401a23a269006ff09ffd033309009373f30f130ee00163e0c305130e60036398c301ef004008938f8fff638c0f0423b0690003338900ef00c01823b4690003330901ef00001823b8690093888801130888016ff0dfedef00c00fb388680033086800e30639ed8333090023b079001309890093898900130383ffe31603fe6ff01feb03338900ef00401123a0690003330901ef00801023a2690093888801130888006ff0dfe8930f800163fe580183338900033e0901b3e3c30163f45301930f800067800000938e78209302090103be0200636c5e0193731e00e39403feb383ce4193d3e301e39e03fc938282ffe39022ff930f80006780000083b884043389140103330900ef00c00b2330690093888800e3e6a8fe23b0040313050a00833001000339810083390101033a8101833a0102033b8102833b0103033c8103833c0104033d8104833d010513010106678000009373f30f13538300930260006396530013037300135333001313330013038300678000009373730093c34300639c03009353b3006388030013532300338368401303732067800000938f00006f00c000938f0000eff01ffdef0080016368530133036840130373201313230067800f006366d30693721300639202066370e306b302d34093d2920093533300139e3200338ec501033e0e0093c3f3ff134efeff331e7e001373f31f631e0e04139e1200330ec601035e0e0093d2a20093923200b3025b0083b20200131e3e003303c30133035300637653011373b3ff678000009373730093c32300e39a03feb383640083c3e3ff93c36303e38203fe136343006780000093531e00b3f38301330e7e4093532e00b3f39301337e9e01330e7e0093534e00330e7e00337eae01330ebe0393538e0393933300330373406ff01ff7") # compact
+    at = overwrite(35, "833501050336010483360103033701028337010103380100b385950033069600b386960013153500b388a5006384150583b2060003330600b3b3e202b382e2023343f300b382620033b36200b3836300b382020133b8020133087800b3c2f20023b05500130686009386860093858500e39015fd1305080067800000") # nrow
 end
 
 # Replace the reserved first procedure. A read or write uses x10
@@ -103,7 +109,7 @@ end
 # words from the executable in the arena. All other requests enter
 # the compiled program, which returns to Gamma through x1.
 proc patch start, data, count
-    e = fastnumbers(0)
+    e = routines(0)
     pc = source + opening
     e = ri(0x3013, 5, 10, 2)
     more = pc
@@ -119,7 +125,12 @@ proc patch start, data, count
     run = pc
     e = field(0)
     e = fixed(5, data)
-    e = fixed(6, payload)
+    # Request two installs the tag once for the whole run.
+    e = small(neartag, 6)
+    if payload & 4095
+        stop 2
+    end
+    e = upper(6, payload)
     e = rr(0x33, 6, 6, arena)
     e = fixed(7, count)
     loop = pc
@@ -163,12 +174,13 @@ proc interface unused
     e = sd(hp, arena, 32)
     e = sd(timecount, arena, 40)
     e = sd(maxbytes, arena, 48)
+    e = sd(thresholdreg, arena, 56)
     e = ri(0x13, 10, 17, 0)
     e = ri(0x67, 0, 1, 0)
     operate = pc + 84
-    at = write(pc + bias, "b362b50093f22200e39e02fc33039500b383950083320300938522ff93f5750fe39205fcb38e98001305000093d25200b38262008335030003b60300639ac5001303830093838300e3f662fe130580006306002e93f21800e39602f8b38e980003b68e0093329600e38e02f683b28e03b382920083b2020193923200b3822201b3823201b382724163f45a00938a020083b28e011303090063d6020093c2f2ff13030d0093923200b382620083b5020083b20e021303090063d6020093c2f2ff13030d0093923200b382620003b502009302e6ff93f2d2ff6394020013051000930205006f0fc01b1388060093080700938f0700938205006f0f801a9302f6ff638a02049382f2ff638e02029382f2ff638c02069382d2ff638a021063ca021e9382f2ff6380020833a5f7016398f701333517016314170133b50601131535006f00c01f93c6f6ff1347f7ff93c7f7ff93021000b3865600b3b25600b386060133b30601b382620033075700b33257003307170133331701b3826200b387f701b38757006f00c002b362f700b3e21201b3e2f201639e021633b70603b38606036f000001b3c6060133471701b3c7f70193d2f743639e5714b3c656003347570013d3e6033363e300631a0300b3c6560013951600130515006f004016b386564013b31600337353003307670033e3e6006300031213f382001303e3109383090163060700130303109383830063f28311b382990023b0620023b4d20023b8e20013850900938903006f004011137315006300030e13030004330303419333030c6388030c9382070013080000930303fc63cc0300138303001388060093060700138707006ff09ffe9343f3ff93971700b3977700335f6700b3e7e701131717003317770033df66003367e70193961600b3967600335f6800b3e6e6016ff09ff113f37200630e030013f312006302030693d6124093d7f2431387070067000f0013b3920063160304b382920003b3020083b68200130323ef9317c30393d7f74313070000937303106384030003b70201137373ef631e0300638a0700b306d0401347f7ff13b316003307670067000f00130101fe233cd1012338c100233411002330b10023b034030000000083b9040283308100833e81011301010283b20e0193923200b382220123b0a20063e86901b3889e4093881800e30600c883b20e0467800200") # entry
+    at = write(pc + bias, "b362b50093f22200e39c02fc33039500b383950083320300938522ff93f5750fe39005fcb38e98001305000093d25200b38262008335030003b60300639ac5001303830093838300e3f662fe130580006306002e93f21800e39402f8b38e980003b68e0093329600e38c02f683b28e03b382920083b2020193923200b3822201b3823201b3827241b382624163f45a00938a020083b28e011303090063d6020093c2f2ff13030d0093923200b382620083b5020083b20e021303090063d6020093c2f2ff13030d0093923200b382620003b502009302e6ff93f2d2ff639402001305100093020500ef03c01b1388060093080700938f070093820500ef03801a9302f6ff638a02049382f2ff638e02029382f2ff638c02069382d2ff638a021063c8021e9382f2ff6380020833a5f7016398f701333517016314170133b50601131535006f00801f93c6f6ff1347f7ff93c7f7ff93021000b3865600b3b25600b386060133b30601b382620033075700b33257003307170133331701b3826200b387f701b38757006f00c002b362f700b3e21201b3e2f201639c021633b70603b38606036f000001b3c6060133471701b3c7f70193d2f743639c5714b3c656003347570013d3e6033363e300631a0300b3c6560013951600130515006f000016b386564013b31600337353003307670033e3e600630e031013f382001303e3109383090163060700130303109383830063f08311b382990023b0620023b4d20023b8e20013850900938903006f00001113731500630e030c13030004330303419333030c6386030c9382070013080000930303fc63cc0300138303001388060093060700138707006ff09ffe9343f3ff93971700b3977700b3586700b3e717011317170033177700b3d866003367170193961600b3967600b3586800b3e616016ff09ff113f37200630e030013f312006300030693d6124093d7f243138707006780030013b3920063140304b382920003b3020083b68200130323ef9317c30393d7f743137703106304070003b70201137373ef631e0300638a0700b306d0401347f7ff13b316003307670067800300130101fe233cd1012338c100233411002330b10023b034030000000083b9040283308100833e81011301010283b20e0193923200b382220123b0a20063e86901b3889e4093881800e30400c883b20e04678002009382c2ff9389090163743c016780cdf7130660032320c3002322c3002334a3002338b3001385a9fe130b8b0067804200e36e3cfd1386f91f93060500636ee50193731500e39e03fab306a64093d3e601e39803fa939626001387050063eee50193f31500e39e03f83307b6409353e701e39803f8131727002320d3002322e3001385e9ff130b8bff67800200b382a40083e2a2ff6f00c000b382a40083e2e2ff93f3720093c34300639e030093d3b200638a030093d2220033055540130515206700c301138502006700c30193a32500e39e03fa1303c3fc6ff01ffc") # entry
     pc = operate + 724
-    e = jal(1, procedure(-21) - source + 65536)
+    e = jal(1, procedure(-30) - source + 65536)
     pc = at - bias
     e = land(start, 0, 0, 0)
     e = ri(0x3003, rb, arena, 24)
@@ -176,30 +188,36 @@ proc interface unused
     e = ri(0x3003, hp, arena, 32)
     e = ri(0x3003, timecount, arena, 40)
     e = ri(0x3003, maxbytes, arena, 48)
-    e = ri(0x3003, bound, arena, 56)
+    e = ri(0x3003, thresholdreg, arena, 56)
     e = ri(0x3003, origin, arena, 64)
-    e = rr(0x33, origin, origin, arena)
+    e = rr(0x40000033, origin, arena, origin)
     e = ri(0x3003, endheap, arena, 72)
-    # Stack offsets have their high bit set. Build them in 64 bits.
-    e = small(5, stack >> 22)
-    e = ri(0x1013, 5, 5, 22)
-    e = rr(0x33, origin, origin, 5)
-    e = small(endstack, topmost >> 22)
+    e = ri(0x3003, lowend, arena, 104)
+    # The heap limit is the offset of the first frame.
+    e = rr(0x33, origin, origin, endheap)
+    e = small(endstack, (topmost - stack) >> 22)
     e = ri(0x1013, endstack, endstack, 22)
+    e = rr(0x33, endstack, endstack, endheap)
     e = rr(0x33, endstack, endstack, arena)
     e = ri(0x3003, pool, arena, 168)
     e = rr(0x33, pool, pool, arena)
+    # The comparisons in EQUAL use this constant as a lower bound
+    # for the offsets of boxes and pairs, including those of the module.
+    if (operate < 2048) | (operate > payload)
+        stop 2
+    end
     e = fixed(deferred, operate)
-    e = fixed(abortpc, exhausted)
+    e = small(pairtag, 2)
     e = ri(0x3003, 5, arena, 16)
     return ri(0x67, 0, 5, 0)
 end
 
-# The difference rb + hp - origin counts every word below the
-# active registers and every allocated byte in the current space.
+# The difference rb + hp - origin - thresholdreg gives the size in bytes
+# of the stack below the active registers plus the charge of the heap.
 proc high unused
     e = rr(0x33, 5, rb, hp)
     e = rr(0x40000033, 5, 5, origin)
+    e = rr(0x40000033, 5, 5, thresholdreg)
     e = adjust(5, 5, 8 * locals)
     e = test(7, maxbytes, 5, 8)
     return ri(0x13, maxbytes, 5, 0)
@@ -276,7 +294,7 @@ proc transfer row, op
     end
     if regs + offset > locals
         e = adjust(5, rb, 8 * (regs + offset))
-        e = unless(7, endstack, 5, abortpc)
+        e = unless(7, endstack, 5, exhausted - operate)
     end
     if regs + offset < locals
         e = high(0)
@@ -344,7 +362,7 @@ proc odd reg, x
         return ri(0x67, 0, deferred, 0)
     end
     e = ri(0x7013, 5, reg, 1)
-    return unless(1, 5, 0, deferred)
+    return unless(1, 5, 0, 0)
 end
 
 proc truth unused
@@ -375,7 +393,7 @@ proc shiftcode y
         e = ri(0x5013, 11, 11, 1025)
         e = ri(0x13, 5, 11, 63)
         e = ri(0x3013, 5, 5, 126)
-        e = unless(1, 5, 0, deferred)
+        e = unless(1, 5, 0, 0)
         # A negative count selects arithmetic right shift. Restore
         # the tag because it may have been shifted out.
         e = test(5, 11, 0, 20)
@@ -389,7 +407,7 @@ proc shiftcode y
     e = ri(0x13, 10, 10, -1)
     e = rr(0x1033, 5, 10, 11)
     e = rr(0x40005033, 6, 5, 11)
-    e = unless(0, 6, 10, deferred)
+    e = unless(0, 6, 10, 0)
     e = ri(0x13, 10, 5, 1)
     if y >= 0
         return land(done, 0, 0, 0)
@@ -411,7 +429,7 @@ proc numeric op, x, y
         e = small(5, 2)
         e = rr(0x40000033, 5, 5, 10)
         e = rr(0x7033, 6, 5, 10)
-        e = unless(5, 6, 0, deferred)
+        e = unless(5, 6, 0, 0)
         return ri(0x13, 10, 5, 0)
     end
     if op == shift
@@ -440,7 +458,7 @@ proc numeric op, x, y
         e = rr(0x4033, 6, 5, 10)
         e = rr(0x4033, 7, 5, 11)
         e = rr(0x7033, 6, 6, 7)
-        e = unless(5, 6, 0, deferred)
+        e = unless(5, 6, 0, 0)
         return ri(0x13, 10, 5, 0)
     end
     # The high half of twice the product must sign extend the low half.
@@ -448,7 +466,7 @@ proc numeric op, x, y
     e = rr(0x02001033, 5, 10, 11)
     e = rr(0x02000033, 10, 10, 11)
     e = ri(0x5013, 6, 10, 1087)
-    e = unless(0, 5, 6, deferred)
+    e = unless(0, 5, 6, 0)
     return ri(0x13, 10, 10, 1)
 end
 
@@ -466,12 +484,12 @@ proc compare x, y
     e = rr(0x4033, 5, 10, 11)
     if (simple(x) | simple(y)) == 0
         # Distinct conses or boxes may be structurally equal.
+        # X27 lies above all characters and below all references.
+        # A negative register can only be an immediate integer.
+        e = test(4, 10, deferred, 28)
+        e = test(4, 11, deferred, 24)
         e = rr(0x6033, 6, 10, 11)
-        e = ri(0x7013, 6, 6, 5)
-        e = test(1, 6, 0, 28)
-        e = ri(0x3013, 6, 10, 9)
-        e = test(1, 6, 0, 20)
-        e = ri(0x3013, 6, 11, 9)
+        e = ri(0x7013, 6, 6, 1)
         e = test(1, 6, 0, 12)
         e = test(0, 5, 0, 8)
         e = ri(0x67, 0, deferred, -84)
@@ -480,18 +498,40 @@ proc compare x, y
     return truth(0)
 end
 
-# Only a pair has low bits 010. Addressing its fields with offsets
-# -2 and 6 cancels the tag and gives naturally aligned loads.
+# A field of the pair in x10. The low half of a packed pair is the car
+# and the high half the cdr. If the half is 54, which is no value, the
+# field is a whole word behind this one.
+proc part op, skip
+    n = op == gettail
+    e = rr(0x33, 5, 10, arena)
+    e = ri(0x6003, 10, 5, 4 * n - 2)
+    e = ri(0x4013, 6, 10, 54)
+    e = test(1, 6, 0, skip)
+    return ri(0x3003, 10, 5, 8 * n + 6)
+end
+
+# Both tags of a pair end in 10. Only 010 goes straight to part.
+# A near pair has tag 110. Its routines in entry.s resume after NIL
+# or in the loop of NTH. All other tags belong to atoms.
 proc project op
-    e = ri(0x7013, 5, 10, 7)
-    e = ri(0x4013, 5, 5, 2)
     if op == ispair
+        e = ri(0x7013, 5, 10, 3)
+        e = ri(0x4013, 5, 5, 2)
         e = ri(0x3013, 10, 5, 1)
         return truth(0)
     end
-    e = test(1, 5, 0, 16)
-    e = rr(0x33, 10, 10, arena)
-    e = ri(0x3003, 10, 10, 8 * (op == gettail) - 2)
+    at = 924
+    if op == gettail
+        at = 936
+    end
+    if op == nth
+        at = 988
+    end
+    e = ri(0x7013, 5, 10, 7)
+    e = test(0, 5, pairtag, 12)
+    e = test(1, 5, neartag, 32)
+    e = ri(0x67, 6, deferred, at)
+    e = part(op, 16)
     e = test(0, 0, 0, 8)
     return small(10, 0)
 end
@@ -502,30 +542,36 @@ proc listitem x, y
     e = odd(11, x)
     loop = pc
     e = ri(0x2013, 5, 11, 2)
-    e = test(1, 5, 0, 32)
+    e = test(1, 5, 0, 40)
     e = ri(0x7013, 5, 10, 7)
-    e = ri(0x4013, 5, 5, 2)
-    e = test(1, 5, 0, 20)
-    e = rr(0x33, 10, 10, arena)
-    e = ri(0x3003, 10, 10, 6)
+    e = test(1, 5, pairtag, 32)
+    e = part(gettail, 8)
     e = ri(0x13, 11, 11, -2)
     e = test(0, 0, 0, loop - pc)
-    return project(gethead)
+    return project(nth)
 end
 
 proc construct row, d, x, y
     e = fetch(10, x)
     e = fetch(11, y)
-    e = ri(0x13, 5, hp, 16)
-    e = unless(7, endheap, 5, abortpc)
+    # Reserve one word. If it starts at or above the line or lies
+    # outside the heap, high checks the true bound and fits both fields.
     e = rr(0x33, 6, hp, arena)
-    e = sd(10, 6, 0)
-    e = sd(11, 6, 8)
-    e = ri(0x13, 10, hp, 2)
-    e = ri(0x13, hp, 5, 0)
+    e = ri(0x13, hp, hp, 8)
+    e = test(6, lowend, hp, 40)
+    e = rr(0x6033, 5, 10, 11)
+    e = ri(0x5013, 5, 5, 32)
+    e = test(1, 5, 0, 24)
+    e = ri(0x2023, 0, 6, 10)
+    e = ri(0x2023, 4, 6, 11)
+    e = ri(0x13, 10, hp, -6)
+    e = ri(0x13, thresholdreg, thresholdreg, -8)
+    e = test(0, 0, 0, 12)
+    e = ri(0x67, 5, deferred, 788)
+    e = ri(0x67, 5, deferred, 832)
     e = dest(d)
-    # Once the destination is installed the odd row requests collection.
-    e = test(6, hp, bound, 16)
+    # A collection sees the result in its destination.
+    e = test(6, hp, thresholdreg, 16)
     e = fixed(17, row + 1)
     return ri(0x67, 0, deferred, 0)
 end
@@ -533,9 +579,9 @@ end
 proc stringop op, x, y
     e = fetch(10, x)
     e = ri(0x7013, 5, 10, 7)
-    e = unless(0, 5, 0, deferred)
+    e = unless(0, 5, 0, 0)
     e = ri(0x3013, 5, 10, 9)
-    e = unless(0, 5, 0, deferred)
+    e = unless(0, 5, 0, 0)
     e = rr(0x33, 10, 10, arena)
     e = ri(0x3003, 5, 10, 0)
     e = ri(0x7013, 6, 5, 255)
@@ -544,7 +590,7 @@ proc stringop op, x, y
         e = ri(0x3013, 10, 6, 1)
         return truth(0)
     end
-    e = unless(0, 6, 0, deferred)
+    e = unless(0, 6, 0, 0)
     if op == length
         e = ri(0x5013, 10, 5, 7)
         return ri(0x6013, 10, 10, 1)
@@ -554,7 +600,7 @@ proc stringop op, x, y
     e = odd(11, y)
     # Unsigned comparison also sends negative indices to Gamma.
     e = ri(0x5013, 11, 11, 1)
-    e = unless(6, 11, 6, deferred)
+    e = unless(6, 11, 6, 0)
     e = rr(0x33, 10, 10, 11)
     e = ri(0x4003, 10, 10, 8)
     e = ri(0x1013, 10, 10, 3)
@@ -566,7 +612,7 @@ proc characterop op, x
     if op == char
         e = odd(10, x)
         e = ri(0x3013, 5, 10, 512)
-        e = unless(1, 5, 0, deferred)
+        e = unless(1, 5, 0, 0)
         return ri(0x1013, 10, 10, 2)
     end
     e = ri(0x7013, 5, 10, 7)
@@ -575,7 +621,7 @@ proc characterop op, x
         e = ri(0x3013, 10, 5, 1)
         return truth(0)
     end
-    e = unless(0, 5, 0, deferred)
+    e = unless(0, 5, 0, 0)
     return ri(0x5013, 10, 10, 2)
 end
 
@@ -588,7 +634,7 @@ proc instruction row
     cost = word(row + 48)
     if cost
         e = adjust(timecount, timecount, cost)
-        e = unless(5, timecount, 0, abortpc)
+        e = unless(5, timecount, 0, exhausted - operate)
     end
     if op >= call
         return transfer(row, op)
@@ -609,6 +655,21 @@ proc instruction row
     end
     if op == move
         e = fetch(10, x)
+        return dest(d)
+    end
+    if op == before
+        # Call earlier directly. Gamma takes x on the stack, y in x10
+        # and returns an immediate, without changing the heap.
+        e = fetch(11, x)
+        e = fetch(10, y)
+        e = ri(0x13, 2, 2, -16)
+        e = sd(1, 2, 8)
+        e = sd(11, 2, 0)
+        at = procedure(-10) - source + 65536
+        e = upper(1, at)
+        e = ri(0x67, 1, 1, at)
+        e = ri(0x3003, 1, 2, 8)
+        e = ri(0x13, 2, 2, 16)
         return dest(d)
     end
     if op == makepair

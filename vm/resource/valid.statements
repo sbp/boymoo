@@ -41,7 +41,7 @@
   KEYWORD::RULE-CLASSES NIL)
 
 ; The collector counts only the bytes added by each instruction.
-; When it copies live objects it may choose a new physical layout.
+; The layout of the pairs can be another one at each collection.
 (defun KRO-ACCOUNT (S P LAYOUTS OPTIONS)
   (KAC-ACCOUNT LAYOUTS
                (KV-ADAPT (KV-HISTORY P (KK-HISTORY S)) OPTIONS

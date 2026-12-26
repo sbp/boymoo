@@ -4,7 +4,7 @@ export LC_ALL=C
 p=vm/proofs/reader
 out=${READER_DIR:-build/vm/reader}
 mkdir -p "$out"
-grep -aE '^\(defun (COMMON-LISP|ACL2)::(ZIP|MEMBER-EQL-EXEC[^ ]*|NTH|CHAR|ASSOC-EQUAL|NFIX|IFIX|NONNEGATIVE-INTEGER-QUOTIENT|FLOOR|BINARY-APPEND|STRING-APPEND|SUBSETP-EQUAL|REVAPPEND|FIRST-N-AC|TAKE|ACONS|REVERSE|LAST|MAX|NTHCDR|EXPT|ASH|SUBSEQ-LIST|SUBSEQ) ' \
+grep -aE '^\(defun (COMMON-LISP|ACL2)::(ZIP|MEMBER-EQL-EXEC[^ ]*|NTH|CHAR|ASSOC-EQUAL|NFIX|IFIX|NONNEGATIVE-INTEGER-QUOTIENT|FLOOR|BINARY-APPEND|STRING-APPEND|STRING-APPEND-LST|CHAR<|STRING<-L|STRING<|SUBSETP-EQUAL|REVAPPEND|FIRST-N-AC|TAKE|ACONS|REVERSE|LAST|MAX|NTHCDR|EXPT|ASH|SUBSEQ-LIST|SUBSEQ) ' \
   bootstrap/startup-library.lisp > "$out/kernel.statements"
 if ! test -s "$out/kernel.proofs" || test bootstrap/startup-library.lisp -nt "$out/kernel.proofs" ||
    test "$p/check.sh" -nt "$out/kernel.proofs"

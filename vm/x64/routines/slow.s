@@ -6,7 +6,7 @@
 # still calls the Gamma procedures arithmetic, primitive, collect and report.
 # The emitter puts their addresses in place of the four constants below.
 # Globals at R15 + offset: resume 16,
-# frame 24, free 32, peak 48, threshold 56, base 64, ceiling 72, constants 168,
+# frame 24, free 32, peak 48, threshold 56, quota 64, ceiling 72, constants 168,
 # nc 192 (the order of the global declarations).
         .intel_syntax noprefix
         .text
@@ -48,16 +48,16 @@ slow_fast:
         test r12, r12
         jnz check
         mov rcx, r13              # sample(top)
-        mov edx, 0xd0000000
-        sub rcx, rdx
+        sub rcx, [r15 + 72]
         add rcx, [r15 + 32]
-        sub rcx, [r15 + 64]
+        add rcx, [r15 + 64]
+        sub rcx, [r15 + 56]
         cmp [r15 + 48], rcx
         jge sampled
         mov [r15 + 48], rcx
 sampled:
         mov r14, [r15 + rbx + 8]  # op
-        cmp r14, 43               # trap
+        cmp r14, 46               # trap
         je trap
         push r14
         mov rax, [r15 + rbx + 24]
@@ -95,7 +95,7 @@ number:
         cqo
         mov rdi, rdx
         jmp 4f
-1:      cmp eax, 8                # NIL and T are no addresses: the words at
+1:      cmp rax, 8                # NIL and T are no addresses: the words at
         jbe fail                  # 0 and 8 are globals
         mov rcx, [r15 + rax]
         sub cl, 14                # 14 or, for a negative number, 22
@@ -229,15 +229,15 @@ large:
         sbb ch, -2                # the count of limbs
         movzx edx, ch
         add cl, 14                # the header
-        mov esi, [r15 + 32]
-        lea edx, [rsi + 8 * rdx + 8]
+        mov rsi, [r15 + 32]
+        lea rdx, [rsi + 8 * rdx + 8]
         cmp rdx, [r15 + 72]
         jae gamma                 # no room, or only without the word of RDI
         mov [r15 + 32], rdx
         mov [r15 + rsi], rcx
         mov [r15 + rsi + 8], rax
         mov [r15 + rsi + 16], rdi
-        xchg eax, esi
+        xchg rax, rsi
         jmp result
 
 other:
@@ -246,6 +246,8 @@ other:
         OPERAND                   # z
         mov rcx, 0x17dc4          # primitive(op, x, y, z)
         call rcx
+        cmp rax, 6                # full
+        je repeat
 result:
         lea rsp, [rbp - 32]
         mov rcx, [r15 + rbx + 16]
@@ -270,6 +272,11 @@ out:
         pop rbx
         leave
         ret
+repeat:
+        mov rax, r13
+        mov rcx, 0x18ad0          # again(top)
+        call rcx
+        jmp sampled
 trap:
         mov eax, 1
         mov rcx, 0x18acc          # report(1)

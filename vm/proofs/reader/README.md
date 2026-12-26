@@ -1,7 +1,7 @@
 # The executable Core reader
 
 From the repository root run `sh vm/proofs/reader/check.sh`. On
-2026-12-15 the compiled Boymoo checker accepted this book with the
+2026-12-24 the compiled Boymoo checker accepted this book with the
 startup audit. The script prints the canonical byte counts for the book
 and its generated certificate. It requires the compiled Light translator,
 structured proof tools, prover and checker listed in `vm/DETAILS.md`.
@@ -75,7 +75,7 @@ complex rationals. A single dot is preserved as the dotted-tail marker.
 
 ## Lexical spans
 
-The same check on 2026-12-15 includes these refinements of the
+The same check on 2026-12-24 includes these refinements of the
 lexical operations used in the tree witness.
 
 * [Quoted fields](quoted.statements) give the sequence of decoded
@@ -99,7 +99,7 @@ lexical operations used in the tree witness.
 ## Dispatch and entry
 
 Run `sh vm/proofs/reader/context.sh` from the repository root.
-This check on 2026-12-15 combines the reader, constant-pool, numeric IR
+This check on 2026-12-24 combines the reader, constant-pool, numeric IR
 and lowering books. Each shared compiler equation in the reader and
 constant-pool projections must match byte for byte. The check installs
 the actual `KC-PROJECT`, `KC-APPLY` and `KC-LET` from the translated
@@ -129,7 +129,7 @@ current frame and a tail transfer.
 
 ## Binding forms
 
-The same context check on 2026-12-15 includes the
+The same context check on 2026-12-24 includes the
 [projection book](projections.statements). `KRJ-SINGLE` proves that
 the ordinary single binding expands to a lambda with one parameter
 and one actual, using the final body after declarations.
@@ -172,7 +172,7 @@ compiles them with `build/compiler/compiler-2`. This executable tests
 chosen entry, including attachments and package state. It takes source
 bytes as data and never executes the input program.
 
-On 2026-12-22 the check passed on the 26 programs that
+On 2026-12-24 the check passed on the 27 programs that
 `python3 -B vm/test-compiler.py` leaves on disk, the compiler,
 the startup library, an imported name, empty input, an unterminated
 line comment and all 256 octets in string, name and character literals.

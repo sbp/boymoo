@@ -16,8 +16,8 @@ fi
 {
   cat "$tools/gamma"
   printf '\0x64\n'
-  cat "$src"/runtime.gamma "$src"/numbers.gamma "$src"/module.gamma \
-      "$src"/primitives.gamma "$src"/emit.gamma "$src"/run.gamma
+  sh vm/fast/source.sh
+  cat vm/runtime/execute.gamma "$src"/emit.gamma "$src"/run.gamma
 } | run "$tools/alpha" > "$work/machine"
 "$out/gate" < "$work/machine" > "$work/executable" 2> "$work/report" || {
   cat "$work/report" >&2

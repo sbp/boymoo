@@ -87,9 +87,9 @@ def check_images():
         # Compare with the Gamma executable and its routines up to the exact
         # gate instruction and after it. The new direct branch must reach
         # the end of that text.
-        gate = struct.unpack_from("<I", code, 72)[0]
-        require(code[:72] == runtime[:72] and code[76:len(runtime)] == runtime[76:]
-                and gate == 0x14000000 + (len(runtime) - 72) // 4, f"{module.stem} runtime")
+        gate = struct.unpack_from("<I", code, 252)[0]
+        require(code[:252] == runtime[:252] and code[256:len(runtime)] == runtime[256:]
+                and gate == 0x14000000 + (len(runtime) - 252) // 4, f"{module.stem} runtime")
         total += pages
     print(f"{len(modules)} Mach-O images verified, {total} signed pages.")
 

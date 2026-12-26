@@ -70,8 +70,8 @@ and the module loader remains to be proved.
 ## Reproduction
 
 From the repository root with the Light translator and both VMs
-built, run the following commands. On 2026-12-15 the Core comparisons
-passed and the native checker and both guest checkers accepted the
+built, run the following commands. On 2026-12-24 the Core comparisons
+passed and the native checker and all three guest checkers accepted the
 certificate.
 
 ```sh
@@ -80,9 +80,9 @@ sh vm/test-checker.sh --fast --image-proofs
 ```
 
 The additional statements and proof occupy 11,944 canonical bytes. With
-dependencies the source occupies 133,608 bytes and the certificate
-occupies 138,515 bytes. On 2026-12-22 each guest reported 68,994,701
-instructions and a peak of 8,390,136 bytes.
+dependencies the source occupies 133,718 bytes and the certificate
+occupies 138,515 bytes. On 2026-12-24 each guest reported 68,999,117
+instructions and a peak of 8,389,960 bytes.
 
 ## Checking the dependencies of one result
 
@@ -95,9 +95,9 @@ retain unnecessary events, so the size is an upper bound on the
 material needed for this result.
 
 Run this command from the repository root after the check above.
-On 2026-12-15 the checker accepted the selected book. It contained
-88 of the 236 statement events and 100 of the 265 proof events,
-occupying 58,107 canonical source bytes. Its certificate occupied
+On 2026-12-24 the checker accepted the selected book. It contained
+91 of the 239 statement events and 100 of the 265 proof events,
+occupying 58,217 canonical source bytes. Its certificate occupied
 59,214 canonical bytes. The selected events are already included
 in the full sizes above.
 
@@ -127,11 +127,11 @@ The selected conclusions cover the following parts of compilation.
 | KY-PACKAGES | The package flag retains the first evidence that a package operation occurs. |
 | KZ-EQUATION, KZ-PRIMITIVE, KZ-TRANSFER | For resolved primitive and defined targets, the call compiler chooses the specified expansion or transfer and updates the directory accordingly. |
 
-On 2026-12-15, run from the repository root,
-`sh vm/lowering/image/joint.sh` checked 135 statement events
+On 2026-12-24, run from the repository root,
+`sh vm/lowering/image/joint.sh` checked 139 statement events
 and 193 structured proof events with an empty library. The checker
-accepted the certificate. The 28,470 statement bytes and 77,524
-proof source bytes give 105,994 canonical source bytes including
+accepted the certificate. The 28,580 statement bytes and 77,524
+proof source bytes give 106,104 canonical source bytes including
 dependencies. The certificate occupies 119,537 canonical bytes.
 These are selected events already counted in the individual books.
 The check produces `build/vm/lowering/joint/joint-audit.statements`
@@ -149,7 +149,7 @@ sh vm/lowering/progress/check.sh
 python3 -B vm/lowering/image/negative.py
 ```
 
-On 2026-12-15 the compiled checker accepted the three certificates
+On 2026-12-24 the compiled checker accepted the three certificates
 and rejected each one after the test changed its statement in memory.
 For KWR-WRITE-BOUND the change requires every destination to be
 strictly greater than the temporary boundary. For KSP-PROGRESS it

@@ -1,16 +1,25 @@
-const source = 0x00200000
-const payload = 0x0fffff00
-const table = 0x10000000
+const payload = 0x00100000
+const table = 0x00100100
+const source = 0x10000000
+const sourcetop = 0x17e00000
+const nstart = 0x18000000
 const text = 0x20000000
 const work = 0x30000000
 const heap = 0x40000000
-const second = 0x88000000
 const stack = 0xd0000000
 const topmost = 0xf8000000
 const floorbytes = 8388608
+# The word before the fields of a wide pair. No value ends in the bits of 6,
+# so neither half can be a field of a packed pair.
+const widepair = 0x3600000036
+const mask = 0xffffffff
+# A half can hold any address below this line. A pair of one word at or above
+# it is a near pair.
+const pairline = 0x100000000
 global endinput
 global cursor
-global alternate
+# BOUND is the smaller of PAIRLINE and the end of the heap.
+global bound
 global staticnil
 global statict
 global empty
@@ -62,23 +71,111 @@ proc string n
     return p
 end
 
-proc pair x, y
-    p = alloc(16)
-    store p, x
-    store p + 8, y
+# The low bits of a value tell what it is: 1 an integer, 100 a character,
+# 000 a box, 010 a pair and 110 a near pair. A near pair is one of a single
+# word at or above PAIRLINE. A half cannot hold the address of an object above
+# PAIRLINE. Half of a near pair holds instead the difference between the reference
+# to the pair and the one to the object, times 4 and plus 2052. This ends in
+# the bits of a character and is greater than any. It fits if the difference is
+# at most 1,073,741,310.
+#
+# The half for the field x of a pair of one word at p. If there is none the
+# result is above MASK.
+proc narrow p, x
+    if (x < pairline) | (x & 1)
+        return x
+    end
+    return ((p + 6 - x) << 2) + 2052
+end
+
+# The field that the half h of the pair at p holds.
+proc widen p, h
+    if ((h & 7) == 4) & (h > 2047)
+        return p + 6 - ((h - 2052) >> 2)
+    end
+    return h
+end
+
+# A pair takes one word if halves can hold both fields: the first one lies in
+# the low half. Otherwise the pair is wide: the word WIDEPAIR and two whole
+# words. This is the size below PAIRLINE. X is the bitwise or of the fields.
+proc pairbytes x
+    return 8 + 16 * ((x >> 32) != 0)
+end
+
+# Write the pair of x and y at p, below PAIRLINE. The result refers to it.
+proc putpair p, x, y
+    if (x | y) >> 32
+        store p, widepair
+        store p + 8, x
+        store p + 16, y
+    else
+        store p, x | (y << 32)
+    end
     return p + 2
+end
+
+# These two do the same for a pair at any place p.
+proc bytesat p, x, y
+    if p < pairline
+        return pairbytes(x | y)
+    end
+    return pairbytes(narrow(p, x) | narrow(p, y))
+end
+
+proc putat p, x, y
+    v = narrow(p, x)
+    w = narrow(p, y)
+    if (p < pairline) | (((v | w) >> 32) != 0)
+        return putpair(p, x, y)
+    end
+    return putpair(p, v, w) + 4
+end
+
+# Return the reference to a pair of N bytes at p.
+proc refer p, n
+    return p + 2 + 4 * ((n == 8) & (p >= pairline))
+end
+
+# The account charges 16 bytes for any pair. The threshold moves by the
+# difference from what the pair takes.
+proc pair x, y
+    if free >= pairline
+        n = bytesat(free, x, y)
+        p = alloc(n)
+        threshold = threshold + n - 16
+        return putat(p, x, y)
+    end
+    n = pairbytes(x | y)
+    p = alloc(n)
+    threshold = threshold + n - 16
+    return putpair(p, x, y)
 end
 
 proc head x
     if (x & 7) == 2
-        return word(x - 2)
+        w = word(x - 2)
+        if w == widepair
+            return word(x + 6)
+        end
+        return w & mask
+    end
+    if (x & 7) == 6
+        return widen(x - 6, word(x - 6) & mask)
     end
     return 0
 end
 
 proc tail x
     if (x & 7) == 2
-        return word(x + 6)
+        w = word(x - 2)
+        if w == widepair
+            return word(x + 14)
+        end
+        return w >> 32
+    end
+    if (x & 7) == 6
+        return widen(x - 6, word(x - 6) >> 32)
     end
     return 0
 end
@@ -99,12 +196,17 @@ proc literal s
     return p
 end
 
-proc input unused
-    cursor = source
-    endinput = source
-    while endinput < 0x08000000
+# Read all of the input to the address AT. It must end before LIMIT. Ask for
+# at most 1 GiB at a time, since macOS refuses to read 2 GiB.
+proc input at, limit
+    cursor = at
+    endinput = at
+    while endinput < limit
         address = endinput
-        extent = 0x08000000 - endinput
+        extent = limit - endinput
+        if extent > 0x40000000
+            extent = 0x40000000
+        end
         n = gate(0)
         if n < 0
             stop 2
@@ -151,85 +253,235 @@ proc digits x, power
     return x
 end
 
-# The payload length in a box header is in bytes for a string
-# and in words for every other kind of box.
+# The bytes that an object takes, by its first word. The length in a box
+# header is in bytes for a string and in words for an integer. All else
+# with a header has two fields.
 proc width h
+    if (h & 7) != 6
+        return 8
+    end
+    if (h & 255) >= 30
+        return 24
+    end
     if (h & 255) == 6
         return ((h >> 8) + 15) & -8
     end
     return ((h >> 8) + 1) * 8
 end
 
+# The charge of the heap is QUOTA less what is left from FREE to THRESHOLD.
 proc sample endframe
-    used = endframe - stack + free - base
+    used = endframe - ceiling + quota - threshold + free
     if peak < used
         peak = used
     end
 end
 
-# Visit all occupied stack slots, then the growing copy from low
-# addresses to high. An object header cannot be a tagged value.
-# In a box skip the payload only for raw bytes and integer limbs.
-proc collect endframe
-    done = sample(endframe)
-    dest = alternate
-    from = base
-    limit = free
-    p = stack
-    while p != dest
-        x = word(p)
-        # Only aligned pointers and conses have bits zero and
-        # two clear. Static references and return addresses lie
-        # outside the occupied interval of the source space.
-        if (x & 5) == 0
-            if (x >= from) & (x < limit)
-                src = x & -8
-                h = word(src)
-                if (h & 255) == 254
-                    store p, (h >> 8) | (x & 2)
-                else
-                    # Publish the new address on first discovery.
-                    # The low byte 254 cannot begin an ordinary box or
-                    # a cons. Copying each source object at most once
-                    # bounds the destination by the old occupied size.
-                    store p, dest | (x & 2)
-                    store src, (dest << 8) | 254
-                    store dest, h
-                    if x & 2
-                        store dest + 8, word(src + 8)
-                        dest = dest + 16
-                    else
-                        n = width(h)
-                        i = 8
-                        while i < n
-                            store dest + i, word(src + i)
-                            i = i + 8
-                        end
-                        dest = dest + n
-                    end
-                end
-            end
-        else
-            if (x & 7) == 6
-                # The stack may contain a code address with this
-                # tag. Only a header in the heap can skip words.
-                if (p < stack) & ((x & 255) < 30)
-                    p = p + width(x) - 8
-                end
-            end
+# An object that a value refers to starts at the value, less its low bits.
+# Values outside the occupied heap are immediates, objects of the module
+# and, on the stack, control words.
+proc inheap x
+    if x & 1
+        return 0
+    end
+    return (x >= heap) & (x < free)
+end
+
+# The half of a word at p, a multiple of 4.
+proc half p
+    return (word(p & -8) >> ((p & 4) << 3)) & mask
+end
+
+# The collector has three tables: for each 512 bytes of the heap a word of
+# marks and a goal of 16 bits, and for each 512 KiB a base, a word. This is the
+# address of the marks. The bases lie BASES bytes below and behind them the
+# goals, GOALS bytes below the marks. So a small heap needs one page of 2 MiB for
+# both, where the system has such pages.
+# The three fit the scratch of equality and of arithmetic, which are empty now,
+# unless 16 GiB of the heap or more are in use. Then they lie behind the
+# frames.
+const goals = 0x17f00000
+const bases = 0x18000000
+proc tables unused
+    if free - heap < 0x400000000
+        return work
+    end
+    return ceiling + topmost - stack + bases
+end
+
+# Every word of the heap has a bit. It is set for each word of an object that
+# lives, in the 512 bytes in which the object starts. This is the address of
+# the word with the bit for p. The bit has the number p / 8 modulo 64.
+proc markword p
+    return tables(0) + (((p - heap) >> 6) & -8)
+end
+
+# If the value x refers to an object, mark the first word of the object.
+proc keep x
+    if inheap(x)
+        q = markword(x)
+        store q, word(q) | (1 << ((x >> 3) & 63))
+    end
+end
+
+# The number of bits that are set in x.
+proc ones x
+    x = x - ((x >> 1) & 0x5555555555555555)
+    x = (x & 0x3333333333333333) + ((x >> 2) & 0x3333333333333333)
+    x = (x + (x >> 4)) & 0x0f0f0f0f0f0f0f0f
+    return (x * 0x0101010101010101) >> 56
+end
+
+# The value x after the collection. The goal of 512 bytes is the place of the
+# first object that starts in them, in words from the base of their 512 KiB.
+# Between that object and the one that x refers to lie as many words that live
+# as there are marks. The place and form of a pair tell whether it is near.
+proc settled x
+    if inheap(x)
+        q = markword(x)
+        t = tables(0)
+        n = ones(word(q) & ((1 << ((x >> 3) & 63)) - 1))
+        q = (q - t) >> 3
+        n = n + ((word(t - goals + ((q << 1) & -8)) >> ((q & 3) << 4)) & 0xffff)
+        p = word(t - bases + ((q >> 10) << 3)) + 8 * n
+        if (x & 2) == 0
+            return p
         end
+        if byte(p) == 54
+            return p + 2
+        end
+        return refer(p, 8)
+    end
+    return x
+end
+
+# Whether halves can hold both fields of the pair at p with the first word h.
+proc shrinks p, h
+    if h != widepair
+        return (h & 7) != 6
+    end
+    return bytesat(p, word(p + 8), word(p + 16)) == 8
+end
+
+# Keep what the frames reach, in its order, without gaps, and return its
+# charge. An object refers only to objects made before it, so every
+# reference points down. The first pass goes down from the top. It has met
+# all that can refer to an object when it meets the object, which is alive
+# if it has a mark. It marks the words of the object, and the first words of
+# those that the object refers to. The second pass goes up. It knows the new
+# places of all objects below, so it can write the new references of an object
+# when it moves it to the bottom. The distance between two objects never grows.
+# So a pair of one word remains one, and a wide pair becomes one if halves could
+# have held its fields where it was.
+proc compact endframe
+    p = heap
+    while p < free
+        store markword(p), 0
+        p = p + 512
+    end
+    p = ceiling
+    while p < endframe
+        done = keep(word(p))
         p = p + 8
-        if p == endframe
-            p = alternate
+    end
+    used = 0
+    live = heap
+    p = free
+    while p > heap
+        p = p - 8
+        x = word(markword(p)) << (63 - ((p >> 3) & 63))
+        if x == 0
+            # No mark for p, nor below it in the same 512 bytes.
+            p = p & -512
+        end
+        if x < 0
+            h = word(p)
+            n = width(h)
+            if shrinks(p, h)
+                n = 8
+            end
+            live = live + n
+            if (h & 7) != 6
+                used = used + 16
+                done = keep(widen(p, h & mask))
+                done = keep(widen(p, h >> 32))
+            else
+                if (h & 255) >= 30
+                    done = keep(word(p + 8))
+                    done = keep(word(p + 16))
+                end
+                if h == widepair
+                    used = used + 16
+                else
+                    used = used + n
+                end
+            end
+            x = p + 8
+            while (x < p + n) & ((x & 511) != 0)
+                done = keep(x)
+                x = x + 8
+            end
         end
     end
-    free = dest
-    base = alternate
-    alternate = from
-    ceiling = base + (second - heap)
-    n = 2 * (free - base)
-    if n < floorbytes
-        n = floorbytes
+    if live == free
+        return used
     end
-    threshold = base + n
+    t = tables(0)
+    last = -1
+    group = -1
+    to = heap
+    p = heap
+    while p < free
+        q = markword(p)
+        x = word(q) >> ((p >> 3) & 63)
+        n = p + 8
+        if x == 0
+            # No mark for p, nor above it in the same 512 bytes.
+            n = (p | 511) + 1
+        end
+        if x & 1
+            q = (q - t) >> 3
+            if q != last
+                # This is the first object that starts in these 512 bytes.
+                last = q
+                if (q >> 10) != group
+                    group = q >> 10
+                    store t - bases + (group << 3), to
+                end
+                x = (to - word(t - bases + (group << 3))) >> 3
+                poke t - goals + (q << 1), x
+                poke t - goals + (q << 1) + 1, x >> 8
+            end
+            h = word(p)
+            n = p + width(h)
+            fields = (h & 255) >= 30
+            if shrinks(p, h)
+                x = refer(p, n - p)
+                h = settled(tail(x))
+                done = putat(to, settled(head(x)), h)
+                p = n
+            else
+                store to, h
+                p = p + 8
+            end
+            to = to + 8
+            while p < n
+                x = word(p)
+                if fields
+                    x = settled(x)
+                end
+                store to, x
+                to = to + 8
+                p = p + 8
+            end
+        end
+        p = n
+    end
+    p = ceiling
+    while p < endframe
+        store p, settled(word(p))
+        p = p + 8
+    end
+    free = to
+    return used
 end

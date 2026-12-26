@@ -4,14 +4,14 @@
 ; opcode numbers used by the loader. Labels count from zero.
 (defun KAR-OP (X)
   (IF (EQUAL X (QUOTE COERCE)) (QUOTE 38)
-    (IF (EQUAL X (QUOTE CALL)) (QUOTE 44)
-      (IF (EQUAL X (QUOTE RET)) (QUOTE 42)
+    (IF (EQUAL X (QUOTE CALL)) (QUOTE 47)
+      (IF (EQUAL X (QUOTE RET)) (QUOTE 45)
         (IF (EQUAL X (QUOTE CONSP)) (QUOTE 12)
-          (IF (EQUAL X (QUOTE BRNIL)) (QUOTE 40)
+          (IF (EQUAL X (QUOTE BRNIL)) (QUOTE 43)
             (IF (EQUAL X (QUOTE CDR)) (QUOTE 11)
               (IF (EQUAL X (QUOTE CAR)) (QUOTE 10)
                 (IF (EQUAL X (QUOTE CONS)) (QUOTE 9)
-                  (IF (EQUAL X (QUOTE TAIL)) (QUOTE 45) (QUOTE 0)))))))))))
+                  (IF (EQUAL X (QUOTE TAIL)) (QUOTE 48) (QUOTE 0)))))))))))
 
 (defun KAR-ENCODE (ROW N)
   (CONS N (CONS (KAR-OP (CAR ROW)) (CDR (CDR ROW)))))

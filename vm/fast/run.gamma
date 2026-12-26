@@ -1,42 +1,5 @@
-proc operand i
-    if i < 0
-        return value(-i - 1)
-    end
-    return word(frame + i * 8)
-end
-
-# An even row requests a primitive, an odd row a collection
-# check after constructing a cons. In either case the successor
-# address is in the first word of the next instruction record.
-proc slow row
-    post = row & 1
-    row = row - post
-    top = frame + 8 * word(word(row + 56) + 16)
-    if post == 0
-        done = sample(top)
-        op = word(row + 8)
-        if op == trap
-            return report(1)
-        end
-        x = operand(word(row + 24))
-        y = operand(word(row + 32))
-        z = operand(word(row + 40))
-        # The arithmetic interface expects a second numeric
-        # argument. Supply the tagged zero for unary operations.
-        if (op == negate) | (op == inverse)
-            y = 1
-        end
-        result = primitive(op, x, y, z)
-        store frame + 8 * word(row + 16), result
-    end
-    if free >= threshold
-        done = collect(top)
-    end
-    resume = word(row + 64)
-end
-
 proc main unused
-    done = input(0)
+    done = input(source, sourcetop)
     done = load(0)
     # The first pass establishes addresses, the second fills forward
     # branch displacements. Branch fields have a fixed width.
@@ -49,11 +12,11 @@ proc main unused
     if gate(10) != 0
         stop 3
     end
-    base = heap
-    alternate = second
-    ceiling = second
-    free = base
-    threshold = base + floorbytes
+    ceiling = stack
+    free = heap
+    due = floorbytes
+    quota = due
+    threshold = heap + quota
     frame = stack + 16
     store stack, finish
     p = string(endinput - cursor)

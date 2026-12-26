@@ -8,17 +8,19 @@ sizes, allocation charges and collection points. The back ends resolve
 the module, emit instructions and link a runtime before execution.
 The only input at run time is the program's byte string.
 
-On 2026-12-23 the [compiler test](#tests) ran 26 programs on 36 inputs.
-Native code, the reference machine and the executables for all five
-targets gave the same output and exit status, and the machines agreed on
-both counts. The [theorem about the compiler](#the-theorem-from-core-text-to-ir)
+On 2026-12-24 the [compiler test](#tests) ran 27 programs on 39 inputs.
+Native code, the reference machine and the executables for x86-64,
+AArch64 and RV64 Linux and for WebAssembly gave the same output and exit
+status, and the machines agreed on both counts. The test also runs the
+macOS executables where macOS is the host. The [theorem about the compiler](#the-theorem-from-core-text-to-ir)
 covers accepted text and finite source evaluations. The [machine proofs](#back-end-proof-costs)
 cover selected instruction sequences. Full executable validation
 remains open.
 
 The default [Core compiler](COMPILER.md) is written in ACL2 Light.
 Shared Gamma code implements tagged values, arbitrary precision
-numbers, packages, sequence operations, a copying collector and I/O.
+numbers, packages, sequence operations, a collector that closes the gaps
+in a single heap space, and I/O.
 Target code handles transfers, charges instruction blocks, samples
 the peak before a possible decrease in usage and implements common
 primitives directly. The runtime does the rest: a primitive that needs it
@@ -71,16 +73,17 @@ another build host, whose programs then run under an emulator.
 files above. Its search path has only ten commands, the one that runs
 programs for HOST if this machine needs one, and in the last step `awk`.
 The test compares the tools that HOST makes for each target with those
-that this machine makes. On 2026-12-23 it passed for every host, and all
-five made the same tools, byte for byte, for all five targets:
+that this machine makes. On 2026-12-24 it passed on x86-64 Linux for the
+hosts x64, a64 and rv64, which made the same tools, byte for byte, for
+all five targets.
 
 | Host | Machine |
 |---|---|
 | macos | macOS on Apple silicon |
 | x64 | x86-64 Linux |
-| a64 | `qemu-aarch64` on x86-64 Linux |
-| rv64 | `qemu-riscv64` on x86-64 Linux |
-| wasm | Node.js 22 on macOS |
+| a64 | AArch64 Linux, or `qemu-aarch64` |
+| rv64 | RV64 Linux, or `qemu-riscv64` |
+| wasm | Node.js 22 or later |
 
 ## Tests
 
@@ -98,25 +101,62 @@ also has ACL2 admit Kestrel's programs and the statements of the proofs
 |---|---|---|
 | `sh vm/test-seeds.sh HOST` | The bootstrap from the seed of HOST. | any |
 | `sh vm/reference/build.sh` | Builds the [reference machine](reference/README.md), which the tests below use. | any |
-| `python3 -B vm/test-compiler.py --reference` | 26 programs on 36 inputs, compiled to modules, on the reference machine and as native code. It writes the programs and modules to `build/vm/compiler-tests`, where other tests read them. | any |
+| `python3 -B vm/test-compiler.py --reference` | 27 programs on 39 inputs, compiled to modules, on the reference machine and as native code. It writes the programs and modules to `build/vm/compiler-tests`, where other tests read them. | any |
 | `python3 -B vm/test-compiler.py --run --reference` | The same programs built for every target that runs here. With `--c`, also two [machines in C and C++](reference/README.md) that take their arithmetic from GMP. | any, and x86-64 Linux for `--c` |
-| `python3 -B vm/test-refusals.py` | 131 texts that the compiler must refuse, each with its message, 49 that it must take, 115 more without ACL2's library, and four deep programs and two theories of `isa/`, which it must compile. | any |
+| `python3 -B vm/test-refusals.py` | 133 texts that the compiler must refuse, each with its message, 49 that it must take, 134 more without ACL2's library, and four deep programs and two theories of `isa/`, which it must compile. | any |
 | `python3 -B vm/test-fast.py --target TARGET` | Constructed modules against [independent predictions](FAST.md#independent-tests) of output, status and both counts. | any that runs TARGET |
 | `sh vm/test-self.sh`, then `sh vm/test-hosted.sh` | The compiler, compiled by itself for each target that runs here, and by Boymoo's own compiler. | any |
 | `sh vm/a64/model.sh`, then `python3 -B vm/a64/check.py --model` | Small programs in the [AArch64 theory](a64/PROOFS.md#executable-evidence). | any |
-| `sh vm/wasm/model.sh build/vm/compiler-tests` | Small programs in the [WebAssembly theory](wasm/README.md#model-checks), and the validity of the 26 programs' files. | any |
-| `python3 -B vm/a64/check.py` | The signed macOS images of the 26 programs, without running them. | any with `llvm-objdump` |
+| `sh vm/wasm/model.sh build/vm/compiler-tests` | Small programs in the [WebAssembly theory](wasm/README.md#model-checks), and the validity of the 27 programs' files. | any |
+| `python3 -B vm/a64/check.py` | The signed macOS images of the 27 programs, without running them. | any with `llvm-objdump` |
 | `python3 -B vm/test-arithmetic.py --target TARGET` | [Arithmetic](FAST.md#tests-of-arithmetic) on integers of any size, fractions and complex numbers, against Python's. | any that runs TARGET |
+| `python3 -B vm/test-large.py --target TARGET` | The heap [above 4 GiB](runtime/README.md#near-pairs): a Kestrel whose heap starts just below that address, near and wide pairs at the last distance that fits and the first that does not, and the choice of the size of the heap. | any that runs TARGET, but not wasm |
+| `python3 -B vm/test-heap.py --target TARGET` | Random programs against a [model of the heap](test-heap.py) in Python: what they hold, and both counts. They run by the rule of the [specification](SPEC.md#peak-and-collection), in Kestrels that collect at nearly every allocation and stop if a `cons` goes to the [evaluator](FAST.md#generated-code), and in others with an early collection every 64 bytes or before each string or list. With `--faults` the test puts ten faults into the runtime and sees that the programs find each. | any that runs TARGET |
 | `sh vm/native/routines.sh TARGET` | For x64, a64, rv64 or wasm, the [assembly sources](FAST.md#machine-code-in-place-of-gamma) of runtime routines against the bytes that the emitter writes, and that the emitter refuses a runtime of which one byte differs. | any. A Mac without the [assemblers](DETAILS.md) for rv64 and wasm does not compare the bytes of those two, and says so. |
 
 ## Limits of an executable
 
-An executable needs 3,970 MiB of address space, of which it uses only what
-the program touches. Its input must be shorter than 126 MiB. The data that
-is live at one time must fit 1,152 MiB and the frames of its calls 640
-MiB. When either runs out, or a number grows past the [space for
+An executable takes memory as the program uses it. At its start it only
+reserves addresses, and how many decides how large the heap can become. On the
+native targets it looks at the memory of the machine and [takes a
+heap](runtime/README.md#the-size-of-the-heap) of 64, 32, 16, 8 or 4 GiB, the
+largest that fits half of it together with the frames and the tables. So a machine
+with 16 GB gives a program 4 GiB and one with 32 GB 8 GiB. On a machine with
+less than 12 GiB, under some limits of the system and always on WebAssembly the heap
+has 2,304 MiB. The frames of the program's calls must fit 640 MiB everywhere.
+
+This is a limit and not a promise. The program does not know what others on the
+machine use or what a container allows it. If the system cannot supply the pages
+that a program touches, it may become slow or be killed by a signal before it
+reaches a limit of its own.
+
+The heap holds the data of the program. What has died since the last collection
+is cleared away early if the room is needed. The input string can fill the heap. Its header takes eight bytes, so
+in the smallest heap 2,415,919,096 bytes are left for the input. With the heap
+full the program can run but cannot allocate another object. The [next
+collection](SPEC.md#peak-and-collection) is due when the charge of the heap
+reaches 8 MiB or twice the charge of what survived the last one, whichever
+is more. An [early one](runtime/README.md#the-collector) comes before that if
+the heap is nearly full, and changes neither the charge nor the peak. A program
+whose live data leave less than 1/64 of the heap free can fail to get room even if
+some of it dies later. Close to that limit it can become slow, since the
+collections come often.
+
+A pair is charged 16 bytes and takes 8. It takes 24 if one of its fields is
+an integer from 2^31 to 2^62 - 1 or from -2^62 to -1, or refers to an object that
+lies at 4 GiB or above and almost 1 GiB or more away from the pair. In a heap of 2,304 MiB
+there is room for some 295 million live pairs of the first kind and 98 million
+of the second, and in one of 16 GiB for 2,110 and 700 million.
+
+On 2026-12-25
+`python3 -B vm/test-arithmetic.py --target TARGET --only ceiling` ran the
+longest input, the largest frames and string, and a full heap in the smallest
+arena, each also with one byte, register or word too many, for x64, a64, rv64
+and wasm.
+When a program passes one of these limits, or a number grows past the [space for
 arithmetic](runtime/README.md#values-and-storage), the executable stops
-with status 3 and prints nothing. A refusal has status 1, with the counts
+with status 3 and prints nothing. Whether that happens can therefore depend on
+the machine. An answer, a refusal and both counts do not. A refusal has status 1, with the counts
 on standard error, and a failure to read or to write the answer has status
 2. The counts come last. If they cannot be written, the status is 1
 although the answer is complete, unless the system stops the program with
@@ -127,11 +167,24 @@ function of each straight run of instructions. Node.js 22 refuses a
 function of more than 7,654,321 bytes, which takes some 550,000
 instructions without a branch or a call.
 
-The functions of ACL2's library that are not [primitives](SPEC.md) run by
-their definitions. `FLOOR`, `MOD`, `CEILING`, `BINARY-LOGAND` and
-`BINARY-LOGIOR` are among them. Unless the division in them is exact, their
-time and stack grow with the quotient. On 2026-12-22
-dividing 10,000,000,003 by 10 ran out of stack.
+Some functions of ACL2's library are [primitives](SPEC.md#primitives), among
+them `COERCE`, `SUBSEQ`, `STRING-APPEND`, `STRING-APPEND-LST` and `STRING<`.
+The last four make no list of the characters of a string. The others run by
+their definitions. These include `FLOOR`, `MOD`, `CEILING`, `BINARY-LOGAND`
+and `BINARY-LOGIOR`. Unless the division in them is exact, their time and
+stack grow with the quotient. On 2026-12-24 the following program, which
+divides 10,000,000,003 by 10, ran out of stack on x86-64 Linux and ended with
+status 3.
+
+```sh
+cat > build/vm/floor.core <<'END'
+(in-package "ACL2")
+(defun MAIN (X) (IF (FLOOR (QUOTE 10000000003) (QUOTE 10)) X X))
+END
+sh vm/compile.sh --core ACL2::MAIN < build/vm/floor.core > build/vm/floor.vm
+sh vm/build.sh x64 build/vm/floor.vm build/vm/floor
+printf '' | build/vm/floor
+```
 
 ACL2 Light is a part of ACL2, which the header of
 [`bootstrap/light-to-core.core`](../bootstrap/light-to-core.core) describes.
@@ -147,44 +200,43 @@ program refuses when it reaches one.
 
 ## Self-compilation
 
-On 2026-12-23 `sh vm/test-self.sh` reproduced the 65,011-byte compiler
-module byte for byte on all five targets, those of a Mac with Apple
-silicon and those of x86-64 Linux. Each executable reported 94,966,820
-instructions and a peak of 8,398,328 bytes. Boymoo's own compiler, which
-has no part in the bootstrap, compiled the same source to a native
-compiler that wrote the same module. After
+On 2026-12-24 `sh vm/test-self.sh` reproduced the 65,358-byte compiler
+module byte for byte with the executables for x64, a64, rv64 and wasm.
+Each reported 95,065,255 instructions and a peak of 8,390,312 bytes.
+Boymoo's own compiler, which has no part in the bootstrap, compiled the
+same source to a native compiler that wrote the same module. After
 `python3 -B vm/test-compiler.py`, `sh vm/test-hosted.sh` then reproduced
-the modules of that test's 26 programs on each target, with matching
-counts for compilation. The [compiler guide](COMPILER.md#evidence-and-limits) also
+the modules of that test's 27 programs on each of these targets, with
+matching counts for compilation. The [compiler guide](COMPILER.md#evidence-and-limits) also
 gives the tests of Core syntax, bindings and refusals.
 
 ## Source sizes and trust
 
 Run `python3 -B vm/tools/components.py --check` from the repository
-root. On 2026-12-23 the two counters in [tools](tools) gave these
+root. On 2026-12-25 the two counters in [tools](tools) gave these
 canonical byte counts. They strip comments and normalize whitespace
 outside literals. For Markdown only whitespace is normalized.
 
 | Component | Canonical bytes |
 |---|---:|
-| Core compiler in Light | 44,796 |
-| First compiler in Gamma | 24,162 |
-| Scripts | 7,828 |
-| Shared Gamma data and arithmetic | 13,856 |
-| Module reader | 3,744 |
-| Input and output of the build host | 2,667 |
+| Core compiler in Light | 45,813 |
+| First compiler in Gamma | 24,330 |
+| Scripts | 7,917 |
+| Shared Gamma data and arithmetic | 17,128 |
+| Module reader | 3,746 |
+| Input and output of the build host | 2,683 |
 | SHA-256 | 2,426 |
-| Runtime primitives and execution loop | 5,921 |
-| Specification | 14,599 |
+| Runtime primitives and execution loop | 9,137 |
+| Specification | 15,303 |
 
 | Target | Emitter | Back end | Runtime | Whole path |
 |---|---:|---:|---:|---:|
-| x64 | 14,133 | 31,733 | 19,777 | 119,533 |
-| a64 | 20,968 | 38,568 | 19,777 | 123,942 |
-| macos | 20,968 | 38,568 | 19,777 | 123,942 |
-| rv64 | 16,162 | 33,762 | 19,777 | 121,562 |
-| wasm | 10,976 | 28,576 | 21,709 | 118,308 |
-| all five | | | | 162,840 |
+| x64 | 21,725 | 42,599 | 26,265 | 134,905 |
+| a64 | 26,309 | 47,183 | 26,265 | 137,063 |
+| macos | 26,309 | 47,183 | 26,265 | 137,063 |
+| rv64 | 21,004 | 41,878 | 26,265 | 134,184 |
+| wasm | 13,074 | 33,948 | 28,197 | 128,186 |
+| all five | | | | 190,538 |
 
 Each back end includes the emitter, the module reader and the shared Gamma
 code. The x64 and RV64 emitters share native layout routines. These two
@@ -229,7 +281,7 @@ compiler returns gives exactly the same string or the same refusal.
 of [its books](compiler). The [guide to the proof](proofs/used/README.md)
 says what the theorem assumes, which functions the meaning of the source
 shares with the compiler, and what else is proved of the module. On
-2026-12-23 the compiled Boymoo checker accepted the book with
+2026-12-24 the compiled Boymoo checker accepted the book with
 `sh vm/proofs/reader/used.sh` from the repository root.
 
 The statement takes only S and X. S includes the startup world and entry
@@ -248,8 +300,8 @@ primitive table, document witness or depth bound.
 
 Both sides of the theorem can also be run, within a depth that is given.
 The [tests](proofs/used/README.md#running-both-sides) compare them with
-the executables that Kestrel builds, on 13 small programs and on 54 calls
-that cover all 38 primitives.
+the executables that Kestrel builds, on 16 small programs and on 70 calls
+that cover all 41 primitives.
 
 ### How the proofs fit together
 
@@ -281,9 +333,9 @@ individual check commands and further examples.
    the same observation when only the schedule is chosen.
 
 Two supplementary checks from the repository root passed on
-2026-12-22. The [layout test](proofs/functions/test-layout.py)
-compiled 62 definitions. The frame and arity checks matched 18 small
-probes and accepted the compiler test's 26 modules. The [key theorems](proofs/direct-ir/h-keys.statements)
+2026-12-24. The [layout test](proofs/functions/test-layout.py)
+compiled 62 definitions. The frame and arity checks matched 25 small
+probes and accepted the compiler test's 27 modules. The [key theorems](proofs/direct-ir/h-keys.statements)
 established that completed user calls cannot override a primitive
 result or refusal, and numeric calls cannot obtain a primitive answer.
 
@@ -315,15 +367,15 @@ executable against its module. It assumes reusable ISA theorems.
 The four pilots below establish local steps under stated hypotheses.
 They leave full linking, runtime, I/O and accounting proofs open.
 
-On 2026-12-23 these checks passed from the repository root.
+On 2026-12-25 these checks passed from the repository root.
 Source sizes include the selected ISA definitions and generated
 statements. Certificate sizes include the startup audit.
 
 | Pilot | Check | Source bytes | Certificate bytes |
 |---|---|---:|---:|
-| x86-64 Linux | `sh vm/x64/pilot/check.sh` | 489,813 | 2,950,588 |
+| x86-64 Linux | `sh vm/x64/pilot/check.sh` | 489,340 | 2,940,011 |
 | AArch64 Linux and macOS | `sh vm/a64/pilot/check.sh` | 263,190 | 406,926 |
-| RV64I with Zmmul | `sh vm/backend-pilot/check.sh` | 247,990 | 660,493 |
+| RV64I with Zmmul | `sh vm/backend-pilot/check.sh` | 249,064 | 664,535 |
 | WebAssembly with WASI | `sh vm/wasm/pilot/fetch.sh` | 174,968 | 297,545 |
 
 The x64 pilot checked six machine-state theorems for a move, a
@@ -354,10 +406,13 @@ python3 -B vm/tools/size.py "$d/all.proofs" "$d/startup.proofs"
 
 An instruction costs one step. A register and each of the two words
 of a frame header cost eight bytes. The peak includes all frames and
-the allocated dynamic heap immediately before collection. Collection
+the allocated dynamic heap immediately before collection. A pair counts
+16 bytes, though most take 8. The memory of the process is [another
+number](runtime/README.md#the-account-and-the-memory-of-the-process), with
+a bound that follows from the peak. Collection
 takes place at an IR-defined threshold. It retains distinct objects
 reachable from every register of every frame, preserving sharing.
-The next threshold is the greater of 8 MiB and twice the retained size.
+The next threshold is the greater of 8 MiB and twice the retained charge.
 The [worked proofs](resource/README.md) include reversal of an arbitrary
 byte string, and threshold boundaries.
 The [proof measurements](PROOF-SIZES.md) give the checking commands.
@@ -366,7 +421,7 @@ A finite target can run out of memory or exceed a counter or branch
 range. Such failures are outside the guest outcomes. The run contract
 requires an exact answer and counts whenever a guest outcome is reported.
 
-On 2026-12-15, from the repository root,
+On 2026-12-24, from the repository root,
 `python3 -B vm/resource/test.py --native` confirmed 16 predictions on
 each of the four locally executable targets and compared all ten
 reversal outputs with the native compiler's results.

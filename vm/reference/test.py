@@ -82,6 +82,18 @@ def additional():
     yield apply_to_literals(b"ASH", b"#C(2 1)", b"3"), b"0"
     yield apply_to_literals(b"BINARY-LOGXOR", b"-1", b"9223372036854775808"), b"-9223372036854775809"
     yield apply_to_literals(b"BINARY-LOGXOR", b"1/2", b"3"), b"3"
+    texts = (b"", b"\0", b"ab", b"abcdefgh", b"abcdefg\x7f", b"abcdefg\xff")
+    odd = (nil, b"(97 98)", b"#\\a", b"A", b"97", b"1/2")
+    literals = [(b'"' + s + b'"', s) for s in texts] + [(x, b"") for x in odd]
+    for x, s in literals:
+        for y, t in literals:
+            yield apply_to_literals(b"STRING-APPEND", x, y), b'"' + s + t + b'"'
+            place = next(i for i in range(len(t)) if s[i:i+1] != t[i:i+1]) if s < t else None
+            yield apply_to_literals(b"STRING<", x, y), nil if place is None else b"%d" % place
+        yield apply_to_literals(b"STRING-APPEND-LST", x), b'""'
+    for end in (b"", b' . "z"', b" . 5"):
+        yield (apply_to_literals(b"STRING-APPEND-LST", b"(" + b" ".join(x for x, _ in literals) + end + b")"),
+               b'"' + b"".join(texts) + b'"')
 
 
 recorded = len(values)

@@ -45,8 +45,10 @@ Prove a stronger prefix invariant to enable composition. At a row boundary
 the current native address or block slot names the current function and PC.
 The full register file, every suspended caller and the package table agree
 under a map from abstract allocations to concrete intervals. The map
-preserves sharing. Every surviving allocation has its original width after
-collection. A separately represented continuation specifies the caller's
+preserves sharing and allocation order. On native targets a surviving
+pair can change its tag or shrink from three words to one. The map
+must specify both its current encoding and its unchanging charge.
+A separately represented continuation specifies the caller's
 destination and next row. No template may change an unrelated interval.
 Show a finite, nonempty machine trace to each next boundary or terminal
 observation. This also covers arbitrary finite prefixes of infinite IR
@@ -58,7 +60,10 @@ its own step and has no suffix. The logical peak at a boundary is the
 larger of the saved peak and the current occupancy. Save before every
 possible decrease, including collection, return and shrinking tail
 replacement, and before reporting a refusal. Account for all slots of
-every active frame and every allocated byte in the active semispace.
+every active frame and all objects allocated in the heap, including
+garbage. Charge each pair 16 bytes whether its two fields fit in one
+word or need two words and a header. Show that compaction preserves
+allocation order and updates every reference to a surviving object.
 Collection must take place at the specified instruction, even when it
 makes no difference to the result. Prove the tests of the threshold,
 the precollection maximum and the new threshold separately.
@@ -119,7 +124,10 @@ The original runtime prefix starts at virtual address 65536. The
 extension and its aligned data must lie within the single load segment.
 Check the header lengths, the preserved prefix outside the allowed patch,
 nonoverlap of code and data, the copy into the mapped arena and the zero
-initialization of remaining globals. A proof for the compiler's own ELF
+initialization of unused globals. The first global carries the extension
+of the heap into `main`. Prove that the header copy preserves it, that
+the frame base follows the chosen heap, and that the tables used in a
+collection fit without overlapping any live data. A proof for the compiler's own ELF
 writer does not by itself cover this extension.
 
 | Part | x64 kLOC | x64 weeks | rv64 kLOC | rv64 weeks |
@@ -143,10 +151,10 @@ and then proving all the loops and arithmetic in the runtime. In particular,
 a correct result alone leaves open the number, order and width of
 allocations.
 
-On 2026-12-23 the two emitters occupied 574 and 644 lines, 29 and 33
-procedures, and 10,790 and 12,819 canonical bytes respectively. Their
-shared Gamma files added 257 lines, 12 procedures and 3,343 canonical
-bytes. The assembly sources of their routines occupied 467 and 313 lines.
+On 2026-12-25 the two emitters occupied 654 and 705 lines, 30 and 34
+procedures, and 18,326 and 17,676 canonical bytes respectively. Their
+shared Gamma files added 256 lines, 12 procedures and 3,327 canonical
+bytes. The assembly sources of their routines occupied 1,056 and 817 lines.
 The x64 decoder and execution books occupied 1,594 lines, the RV64 pair
 1,115. These are scale checks, separate from the proof estimates.
 
@@ -174,8 +182,15 @@ wc -l isa/x64/decode.lisp isa/x64/execute.lisp isa/rv64/decode.lisp isa/rv64/exe
 * For [RV64](rv64/emit.gamma), use `rv64-decode-of-encode-word` after
   matching each field computation to the format and proving its range.
   Prove the correction by 2048 before splitting a signed immediate,
-  the signed low part, the zero destination of JALR and its cleared low
-  target bit. Establish natural alignment at every fetch and data access.
+  the signed low part and the clearing of the low target bit by JALR.
+  The destination of JALR is x0 for a jump, x5 for the pair builders,
+  x6 for the projections of a near pair and x1 for a call to `earlier`.
+  Prove the link adjustments of the builders and of the loop in NTH.
+  Establish that request two sets x3 to 6 and that this value survives
+  every call and system service. Prove that the entry address in x27 is
+  greater than every character and less than every box or pair, and that
+  only an immediate integer can be negative in a signed comparison of
+  values. Establish natural alignment at every fetch and data access.
   MUL and MULH must agree on the sign extension of the doubled product
   to justify the immediate result. Include the rejected case that
   defers to general arithmetic.
@@ -188,32 +203,53 @@ wc -l isa/x64/decode.lisp isa/x64/execute.lisp isa/rv64/decode.lisp isa/rv64/exe
   if no earlier change destroys a later source. Prove the scratch copy
   otherwise. Show that neither temporary area contributes to IR space.
 * A failed tag or range test must leave the original operands available
-  through the instruction record, even on a destination alias. A freshly
-  allocated pair uses a distinct handoff to the collector with both
-  fields and the destination already installed. No path may allocate
-  twice. Show that reentry restores the correct successor and register
-  roles with no duplicate step charge.
-* For a width of `w`, the sample is the frame pointer less the sum of
-  stack address and heap base offset, plus the heap cursor and `8w`.
+  through the instruction record, even on a destination alias. For a
+  pair below 4 GiB, show that a packed word is used exactly when both
+  fields fit in 32 bits. At and above that address, verify the [distance
+  encoding](runtime/README.md#near-pairs) for each field. The first
+  distance that does not fit must select a wide pair without losing
+  either original operand. Check the space test before the first store
+  and the exit on exhaustion, including the removal of the return address
+  on x64. Every path must install the fields and destination before
+  requesting collection. Show that projection recognizes the header of
+  a wide pair in either half and decodes a distance only for a near pair.
+  Equality must compare the denoted values even when distinct near pairs
+  have identical words. Reentry must resume at the successor without a
+  duplicate allocation or step charge.
+* For `stringlt`, prove that the direct call to `earlier` passes the fields
+  in order, preserves the live registers and restores the host stack.
+  The result is NIL or an immediate integer. No allocation, collection
+  or change in the frame size is needed.
+* For a width of `w`, the stack charge is the frame pointer plus `8w`
+  less the stack base address. Add the heap charge, the free offset
+  plus the quota less the threshold. A packed or near pair advances
+  the free offset by eight and lowers the threshold by eight. A wide pair
+  advances the offset by 24 and raises the threshold by eight.
   Intermediate subtractions may wrap. Reduce the entire expression
   modulo 2^64 and use the space bounds to recover its natural value.
   Prove that the signed count check distinguishes implementation
   exhaustion from IR refusal.
 * Combine the Linux interface theorems with target-specific syscall
-  registers and preservation rules. Include partial reads and writes,
-  successful mapping, decimal formatting, exit status and stream
+  registers and preservation rules. For every permitted memory query
+  and mapping result, prove the [choice of heap](runtime/README.md#the-size-of-the-heap),
+  the size and rights of the arena or the exit on failure. Include
+  partial reads and writes, decimal formatting, exit status and stream
   separation. Then use `x64-run-add` or `rv64-run-append` to concatenate
   the finite trace fragments.
 
 ## Other targets and design tradeoffs
 
 The [AArch64 plan](a64/PROOFS.md) uses one emitter, a single vector of
-relative offsets and a shared register convention for both systems. This avoids separate Linux and Darwin proofs of the
-instruction templates. The signature, the admissible base addresses
-and Darwin errors still require their own checks. The
+relative offsets and a shared register convention for both systems.
+This avoids separate Linux and Darwin proofs of the instruction
+templates. The signature, the admissible base addresses, the query of
+physical memory and Darwin errors still require their own checks. The
 [WebAssembly plan](wasm/PROOFS.md) exploits fixed block signatures and a
 single gate loop. It has distinct obligations for the table, validation
 of length encodings, the operand stack, indexed control and WASI iovecs.
+Its [collector](wasm/README.md#the-collector) must implement the same
+compaction and charge with fixed widths and a count of the earlier
+marks in each block.
 
 A single representation, a pure block scan, explicit operand records
 and one shared slow path reduce duplication. Fixed-width branch forms
@@ -226,7 +262,7 @@ or the collector would leave an observable gap.
 
 ## Checked RV64 pilot
 
-Run the following command at the repository root. On 2026-12-23 it
+Run the following command at the repository root. On 2026-12-25 it
 reported `accepted` and rejected a mutation that changed the concluded
 store width from eight bytes to four.
 
@@ -285,10 +321,10 @@ avoiding linear expansion of repeated subtraction. The checker also
 verifies the shift witnesses. The generated theorems can be inspected
 in `build/vm/backend-pilot/words.statements`.
 
-On 2026-12-23 the same command counted 883 maintained lines across
-the statements, structured sources and generator, 247,990 canonical
+On 2026-12-25 the same command counted 889 maintained lines across
+the statements, structured sources and generator, 249,064 canonical
 bytes of expanded statements and structured proofs including the ISA
-slice, and 578,503 canonical bytes of kernel proofs excluding startup
+slice, and 582,545 canonical bytes of kernel proofs excluding startup
 and prelude. The arithmetic and state lemmas are reusable. Generalizing
 the pilot needs the relationship between the extracted bytes and
 arbitrary modules, a loader proof that those words are fetched, the
@@ -302,7 +338,7 @@ for those targets.
 ## Checked x64 pilot
 
 Run `sh vm/x64/pilot/check.sh` from the repository root.
-On 2026-12-23 the checker accepted the six `X64-RUN` theorems below.
+On 2026-12-25 the checker accepted the six `X64-RUN` theorems below.
 Changing the REX byte in the premise of the store from 0x48 to 0x40
 clears its 64-bit operand selection. The checker rejected the same
 certificate with that change.
@@ -353,11 +389,11 @@ nonzero word, arbitrary incoming flags and all choices would require
 further bit identities. These are local results with the same loader,
 frame, accounting and generalization obligations as for RV64.
 
-The same command counted 850 maintained lines in the x64 generator,
-statements and structured proofs on 2026-12-23. It reuses the RV64
+The same command counted 847 maintained lines in the x64 generator,
+statements and structured proofs on 2026-12-25. It reuses the RV64
 indexing, arithmetic and witness code. Including imported dependencies
-the expanded proof inputs were 489,813 canonical bytes. The kernel
-proofs excluding startup and prelude were 2,868,538 bytes. Repeated
+the expanded proof inputs were 489,340 canonical bytes. The kernel
+proofs excluding startup and prelude were 2,857,961 bytes. Repeated
 decoding at every byte makes proof generation much larger than the
 maintained source. Reusing verified prefix rules and grouping operand
 forms would amortize that work across the 4–8 kLOC estimated for the
@@ -365,7 +401,7 @@ x64 decoder connection and entry gate.
 
 ## Other checked pilots
 
-From the repository root on 2026-12-23 all three commands returned
+From the repository root on 2026-12-25 all three commands returned
 `check: accepted`.
 
 ```sh

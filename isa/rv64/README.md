@@ -38,7 +38,7 @@ growth are outside this process model.
 
 `ECALL` reads the number from a7 and up to six arguments from a0 through
 a5. The supported calls are `read` (63), `write` (64), `exit` (93),
-`exit_group` (94), `munmap` (215), `mmap` (222) and `madvise`
+`exit_group` (94), `sysinfo` (179), `munmap` (215), `mmap` (222) and `madvise`
 (233). A returning call writes its result to a0 and advances the program
 counter by four. The run stops on exit or an unsupported call.
 [Shared Linux process interface](../linux/README.md)
@@ -88,9 +88,8 @@ sh isa/light.sh isa/package.lsp \
   isa/rv64/syscall.lisp isa/rv64/step.lisp isa/rv64/load.lisp isa/rv64/behaviour.lisp
 ```
 
-On 2026-11-30 the build certified all eleven books and the ACL2 Light
-command printed `accepted`. The same program compiled into a native
-simulator with the following command.
+On 2026-12-25 the Light command printed `accepted`. To compile the same
+program into a native simulator, run the following command.
 
 ```sh
 mkdir -p build/isa/rv64/system-check

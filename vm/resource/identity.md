@@ -7,7 +7,7 @@ arbitrary number of collections. The observation includes every
 threshold decision, so equal peaks alone would be insufficient.
 
 Run `sh vm/resource/check-rename.sh` from the repository root.
-On 2026-12-15 the compiled checker accepted the [permutation
+On 2026-12-24 the compiled checker accepted the [permutation
 proof](rename.structured), [root proof](roots.structured) and
 [sweep proof](sweep.structured).
 Together with their statements they measured 31,438 canonical bytes
@@ -105,7 +105,7 @@ Both registers hold references. `KV-SHARED-ROOT` checks that the cons
 alone is sufficient as a root, and `KV-SHARED-PEAK` checks both samples.
 With a 32-byte frame, the two instructions reach a peak of 8,388,640
 bytes. The next threshold is 16,777,216. The rows are supplied
-explicitly. On 2026-12-15 both machines agreed with the step and peak
+explicitly. On 2026-12-24 both machines agreed with the step and peak
 predictions under `python3 -B vm/resource/test.py --native` from the
 repository root.
 

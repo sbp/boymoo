@@ -12,14 +12,14 @@ peak bytes   = 88 + 2B + 32n
 ```
 
 Run `sh vm/check.sh --translation` from the repository root for
-the [full theorem](actual.statements). On 2026-12-15 the compiled
+the [full theorem](actual.statements). On 2026-12-24 the compiled
 checker accepted `KRM-TRANSLATION`. It ties the compiler's output to
 the instruction rows, proves agreement with the Core function for
 every input and proves both formulas with sparse sampling.
 
 The ACL2 event [`KF-PROGRAM-EXACT`](cross.statements) states the
 returned string and both costs for this module. From the repository
-root, run `sh vm/check.sh`. On 2026-12-15 the compiled checker
+root, run `sh vm/check.sh`. On 2026-12-24 the compiled checker
 accepted the complete resource book. Its proof relates three descriptions
 of the same computation.
 
@@ -153,7 +153,7 @@ accumulator cell. The output string is the last allocation.
   covers the last conversion with the output also rooted. Both theorems
   permit arbitrary additional roots.
 
-Run `sh vm/check.sh` from the repository root. On 2026-12-15 the
+Run `sh vm/check.sh` from the repository root. On 2026-12-24 the
 checker accepted these events in the resource book.
 
 ## Execution with collection
@@ -269,19 +269,19 @@ one of 0 through 7. Thus w is exactly ceil(n/8). The final event
 104 + 16w + 32n peak bytes for `KK-REPORT`.
 
 Run `sh vm/check.sh --history` from the repository root.
-On 2026-12-15 the compiled checker accepted the book. Its statements,
+On 2026-12-24 the compiled checker accepted the book. Its statements,
 [history proof](history.structured), [instruction proof](sites.structured)
 and [length proof](length.structured) added 44,275 canonical bytes.
 The entire book with its dependencies measured 155,258 canonical bytes
 and the certificate measured 306,882.
 
-## Counting whole blocks and copying survivors
+## Counting whole blocks and keeping a running charge
 
 The [combined theorem](valid.statements) uses two ways to reduce
 accounting work. The instruction counter adds the length of a basic
 block at its entry. The heap counter adds the charge of the fresh
-objects to a running total. At a collection it copies the survivors
-and starts the next interval with their total charge.
+objects to a running total. A collection sets this total to the charge
+of the survivors.
 
 `KRO-EXACT` proves that this combination gives the same reversed
 string, 7 + 6n instructions and 104 + 32n + 16 ceil(n/8) peak bytes
@@ -306,17 +306,17 @@ The proof of the heap calculation has three parts.
    cells and the output string. `KRO-VALID` proves the allocation order
    condition for the full execution, starting in the empty heap.
 3. `KRO-PHYSICAL` uses that condition in `KAC-PHYSICAL`. The
-   collector can rename objects by a sequence of swaps, choose a
-   different physical order for each traversal, and change its root
-   lists subject to the [coverage test](identity.md). The entire
-   sample sequence agrees, including the collection decisions and
+   runtime can name the objects otherwise, by a sequence of swaps, store
+   the pairs in 8 or 24 bytes in any way, and change its root lists
+   subject to the [coverage test](identity.md). The entire sample
+   sequence agrees, including the collection decisions and
    thresholds. `KRO-EXACT` combines the peak from these samples with
    the block count and the register result.
 
-On 2026-12-15 `sh vm/check.sh --physical` at the repository root
+On 2026-12-24 `sh vm/check.sh --physical` at the repository root
 checked these results. The statements and proofs add 21,203 canonical
-bytes. The full book measures 265,877 bytes and its certificate
-588,781. The theorem concerns the block counter and collector models.
+bytes. The full book measures 229,005 bytes and its certificate
+549,112. The theorem concerns the block counter and collector models.
 It leaves the translation of the module into machine code and the realization
 of these models in that code open.
 
@@ -339,7 +339,7 @@ magnitudes. `KRM-WIRE` proves equality to all 18 lines of the listing.
 
 The [sampling proof](width.structured) establishes nonnegative fresh
 allocation charges at every step. `KRW-EXACT` applies
-`KAS-REDUCED` to the physical collector. It suffices to observe
+`KAS-REDUCED` to the collector of the runtime. It suffices to observe
 occupancy at collections, before decreases of the stack and at the
 last instruction. Any extra observations are allowed.
 
@@ -349,14 +349,24 @@ second is the register result, proved equal to the call
 `(KR-REVERSE S)` from the original Core program. The last two
 are the block counter and the sparse peak, equated to the formulas
 above. The theorem quantifies over the input, the object renaming,
-the physical layouts, candidate root lists and extra observation flags.
+the layouts of the pairs, candidate root lists and extra observation flags.
 This validates one translation. A proof for arbitrary source programs
 would additionally have to establish what the compiler emits.
 
-On 2026-12-15 `sh vm/check.sh --translation` reported 13,641
+The runtime keeps no count of the bytes charged. It reads the charge off
+three registers, which the [quota
+book](../account/README.md#the-charge-from-three-registers) models.
+`KRM-RUNTIME` carries the two formulas to this account. The steps and the
+peak that the registers give for this program are 7 + 6n and
+104 + 32n + 16 ceil(n/8), for every input, every address at which the heap
+begins and every choice of the pairs that take 8 bytes and those that take
+24. The proof applies `KAQ-EXACT`, whose hypothesis on the history is
+`KRO-VALID`. The same two steps serve any program with an exact cost.
+
+On 2026-12-24 `sh vm/check.sh --translation` reported 14,724
 canonical bytes for the two Core functions, the listing and the
 additional statements and proofs. The book with all dependencies
-measured 292,039 bytes and its certificate measured 687,287.
+measured 299,584 bytes and its certificate measured 684,827.
 
 ## Checked calculation and boundary
 
@@ -378,12 +388,12 @@ charge of the two frames plus the sum of the actual object charges in
 uses the fixed functions, frame widths and root tags of this program.
 Its interpreter implements just the instructions needed for this
 example. General module decoding and the host implementations remain
-outside the proof. From the repository root on 2026-12-15,
+outside the proof. From the repository root on 2026-12-24,
 `python3 -B vm/resource/test.py --modules` checked the full tape,
 constant pool and quoted traces against the example module, and the copy
 instructions against the second module.
 
-Run from the repository root. On 2026-12-15 the compiler emitted
+Run from the repository root. On 2026-12-24 the compiler emitted
 the exact bytes of `reverse.vm` and the checker reported
 `check: accepted`. The two sources measured 2,859 and 5,006 canonical
 bytes and the resulting certificate measured 15,517.
@@ -403,7 +413,7 @@ reversal of 530,000 bytes the predictions are 3,180,007 instructions and
 18,020,104 bytes.
 `python3 -B vm/resource/test.py --native` also compiles `reverse.core`
 with the native compiler and checks all ten reversal outputs. On
-2026-12-15 all 16 predictions and all ten native comparisons passed.
+2026-12-24 all 16 predictions and all ten native comparisons passed.
 
 * [threshold.vm](threshold.vm) makes two successive full copies,
   overwriting the only reference each time. The frame costs 24. With
@@ -473,7 +483,7 @@ size hypothesis. The joint book includes both results.
 
 For a small independent check, run the following commands from
 the repository root. The second command selects the dependencies
-of the result for all strings from the resource book. On 2026-12-15
+of the result for all strings from the resource book. On 2026-12-24
 the checker accepted the selected book with an empty library at
 16,158 source bytes and 23,996 certificate bytes.
 
@@ -482,7 +492,7 @@ sh vm/check.sh
 python3 -B vm/lowering/image/audit.py build/vm/check/resources KX-STRING-EXACT
 ```
 
-Run from the root. On 2026-12-15 both groups gave `check: accepted`.
+Run from the root. On 2026-12-24 both groups gave `check: accepted`.
 The additional statements and proof measured 3,266 and 8,139 canonical
 bytes.
 
@@ -555,7 +565,7 @@ sh vm/resource/check-cycle.sh
 python3 -B vm/resource/cycle.py
 ```
 
-On 2026-12-15 the compiler emitted the exact example module and the
+On 2026-12-24 the compiler emitted the exact example module and the
 checker accepted the proof. The added source measured 26,102 canonical
 bytes and the certificate including dependencies measured 223,079.
 The test checked the quoted paths against the module. For nine inputs
@@ -575,9 +585,9 @@ for the copy loop. The model stores a record for each string. It needs
 no payload buffer for any of the 8 MiB copies.
 
 Run `python3 -B vm/resource/model.py` from the repository root and both
-VMs built. On 2026-12-15 all three executions agreed with the formulas
+VMs built. On 2026-12-24 all three executions agreed with the formulas
 on 19 inputs from 0 to 256 bytes. For the input containing every byte
-value, the two VMs reported 86,540,384 instructions and 3,892,952 peak
+value, the two VMs reported 86,535,909 instructions and 3,800,920 peak
 bytes for executing the model itself. These are separate from the
 predicted costs of the programs that it models.
 
@@ -605,5 +615,5 @@ zero causes one extra move.
 Run `python3 -B vm/resource/graphs.py` from the repository root to check
 all 256 subsets on both machines. The test compares the predicted steps,
 peak and bytes returned by reading a symbol name after collection. On
-2026-12-15 all predictions matched, with 20 distinct live byte counts
+2026-12-24 all predictions matched, with 20 distinct live byte counts
 from 0 to 264.

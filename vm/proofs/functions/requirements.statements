@@ -6,11 +6,11 @@
         (QUOTE ("consp" "characterp" "stringp" "symbolp" "integerp" "rationalp"
                 "numberp" "complexp" "neg" "recip" "numerator" "denominator"
                 "realpart" "imagpart" "car" "cdr" "charcode" "codechar"
-                "symbolname" "symbolpackage" "imports" "witness" "zp" "length")))
+                "symbolname" "symbolpackage" "imports" "witness" "zp" "length" "join")))
       (QUOTE 1)
     (IF (MEMBER-EQUAL F
           (QUOTE ("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
-                  "intern" "ash" "xor" "char" "nth")))
+                  "intern" "ash" "xor" "char" "nth" "append" "stringlt")))
         (QUOTE 2)
       (IF (EQUAL F (QUOTE "subseq")) (QUOTE 3) (QUOTE NIL)))))
 

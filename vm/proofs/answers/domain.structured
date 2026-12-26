@@ -23,7 +23,7 @@
   (equal (kqp-check '("consp" "characterp" "stringp" "symbolp" "integerp" "rationalp"
                "numberp" "complexp" "neg" "recip" "numerator" "denominator"
                "realpart" "imagpart" "car" "cdr" "charcode" "codechar"
-               "symbolname" "symbolpackage" "imports" "witness" "zp" "length")) t)
+               "symbolname" "symbolpackage" "imports" "witness" "zp" "length" "join")) t)
   :by (:eval))
 
 (lemma kqp-double-a
@@ -31,6 +31,15 @@
 
 (lemma kqp-double-b
   (equal (kqp-check '("coerce" "intern" "ash" "xor" "char" "nth")) t) :by (:eval))
+
+; Only dispatch matters here. Keep the two string results opaque.
+(lemma kqp-strings
+  (kqp-check '("append" "stringlt"))
+  (have a (equal (kfa-opcount "append") 2) :by (:eval))
+  (have b (equal (kfa-opcount "stringlt") 2) :by (:eval))
+  (show (kqp-check '("append" "stringlt"))
+    :by (calc (kqp-check '("append" "stringlt"))
+          = (:open kqp-check kqp-listed klg-op kli-primitive kqa-two :then a b kqp-return :repeat) t)))
 
 (lemma kqp-triple (equal (kqp-listed "subseq") t) :by (:eval))
 
@@ -81,15 +90,17 @@
 
 (lemma kqp-double
   (kqp-check '("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
-               "intern" "ash" "xor" "char" "nth"))
+               "intern" "ash" "xor" "char" "nth" "append" "stringlt"))
   (abbrev ?a '("badatom" "equal" "lt" "add" "mul" "complex" "cons")
           ?b '("coerce" "intern" "ash" "xor" "char" "nth")
           ?c '("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
-               "intern" "ash" "xor" "char" "nth"))
+               "intern" "ash" "xor" "char" "nth" "append" "stringlt"))
   (have a (kqp-check ?a) :by (kqp-true kqp-double-a))
   (have b (kqp-check ?b) :by (kqp-true kqp-double-b))
-  (have all (kqp-check (binary-append ?a ?b)) :by (kqp-prefix a b))
-  (have eq (equal (binary-append ?a ?b) ?c) :by (:eval))
+  (have ab (kqp-check (binary-append ?a ?b)) :by (kqp-prefix a b))
+  (have all (kqp-check (binary-append (binary-append ?a ?b) '("append" "stringlt")))
+    :by (kqp-prefix ab kqp-strings))
+  (have eq (equal (binary-append (binary-append ?a ?b) '("append" "stringlt")) ?c) :by (:eval))
   (show (kqp-check ?c) :by (eq all)))
 
 (lemma kqp-ready
@@ -98,9 +109,9 @@
   (abbrev ?one '("consp" "characterp" "stringp" "symbolp" "integerp" "rationalp"
                "numberp" "complexp" "neg" "recip" "numerator" "denominator"
                "realpart" "imagpart" "car" "cdr" "charcode" "codechar"
-               "symbolname" "symbolpackage" "imports" "witness" "zp" "length")
+               "symbolname" "symbolpackage" "imports" "witness" "zp" "length" "join")
           ?two '("badatom" "equal" "lt" "add" "mul" "complex" "cons" "coerce"
-               "intern" "ash" "xor" "char" "nth"))
+               "intern" "ash" "xor" "char" "nth" "append" "stringlt"))
   (cases
     (case (member-equal f ?one)
       (assume mem (member-equal f ?one))

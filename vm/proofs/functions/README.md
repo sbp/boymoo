@@ -7,8 +7,8 @@ Boymoo tools.
 sh vm/proofs/functions/check.sh
 ```
 
-On 2026-12-15 the checker accepted the combined book with its startup
-audit. The command measured 422,250 canonical source bytes including
+On 2026-12-24 the checker accepted the combined book with its startup
+audit. The command measured 422,360 canonical source bytes including
 dependencies, 439,261 certificate bytes and 22,655 startup certificate
 bytes. The joint selection supplies the compiler's scheduling,
 expression and frame equations. The serialization book supplies the
@@ -93,10 +93,10 @@ of the loaded functions are separate obligations.
 sh vm/proofs/functions/context.sh
 ```
 
-On 2026-12-15 this command checked the same conclusions together
+On 2026-12-24 this command checked the same conclusions together
 with the reader, concrete binding expansion, expression, physical
-lowering and constant-use proofs. The combined files measured 768,176
-canonical source bytes, 735,571 certificate bytes and 23,296 startup
+lowering and constant-use proofs. The combined files measured 768,286
+canonical source bytes, 735,571 certificate bytes and 23,505 startup
 certificate bytes. These sizes include overlapping dependencies with
 the first command and should be counted separately.
 
@@ -111,8 +111,8 @@ in that directory are `context.statements`, `context.structured`,
 sh vm/proofs/functions/validity.sh
 ```
 
-On 2026-12-15 this command checked 1,265,571 canonical source bytes
-and 1,446,392 certificate bytes including startup. It includes the
+On 2026-12-24 this command checked 1,265,791 canonical source bytes
+and 1,459,399 certificate bytes including startup. It includes the
 module execution proof, the directory and all the
 instruction validity lemmas in one context. Set `KFX_CONTEXT` to
 choose a separate build directory.
@@ -156,8 +156,8 @@ The frame theorem below bounds the registers used by each body.
 sh vm/proofs/functions/linking.sh
 ```
 
-On 2026-12-15 the checker accepted 1,351,976 canonical source bytes
-and 1,516,657 certificate bytes including startup. This command uses
+On 2026-12-24 the checker accepted 1,352,196 canonical source bytes
+and 1,529,664 certificate bytes including startup. This command uses
 the concrete attachment traversal in the reader proof.
 The extra books describe the link between source calls, the local
 function numbers during compilation and the final function directory.
@@ -190,8 +190,8 @@ directory through the finite schedule, including changes of batch.
 sh vm/proofs/functions/frames.sh
 ```
 
-On 2026-12-15 the checker accepted 1,644,197 canonical source bytes
-and 1,819,342 certificate bytes including startup. This command
+On 2026-12-24 the checker accepted 1,644,417 canonical source bytes
+and 1,835,118 certificate bytes including startup. This command
 extends the source entry proof in `reader/scope.sh`.
 Set `KFW_CONTEXT` to choose a separate build directory.
 The final theorem is
@@ -248,8 +248,8 @@ the actual translator within limits.
 sh vm/proofs/functions/packages.sh
 ```
 
-On 2026-12-15 the checker accepted 1,946,104 canonical source bytes
-and 2,142,835 certificate bytes including startup. This command extends
+On 2026-12-24 the checker accepted 1,947,970 canonical source bytes
+and 2,170,321 certificate bytes including startup. This command extends
 the entry theorem and the direct primitive proof with the call site
 and omission results. Set `KFO_CONTEXT` to choose a separate build
 directory.
@@ -275,7 +275,8 @@ function with its position in the two lists.
 `KFA-VALID` requires one argument at index zero. For user calls it
 looks up the target in that same list and checks the length of the
 argument vector against the declared arity. For primitives it uses
-the table of arities in `KFA-OPCOUNT`. Missing targets and unknown
+the table of arities in `KFA-OPCOUNT`. The table gives `join` one
+argument and `append` and `stringlt` two. Missing targets and unknown
 opcodes have arity NIL, distinct from every argument count.
 `KFA-ARITIES` proves that this check has exactly the same result
 on the source and on the emitted image. The premise `KUT-GIVEN`
@@ -317,10 +318,13 @@ module as data. It does not interpret any module's instructions.
 The checker is for these invariants on compiler output. It does
 not test all format rules for arbitrary untrusted modules.
 
-On 2026-12-22 this command compiled 62 definitions and accepted the 26
-modules that `python3 -B vm/test-compiler.py` leaves on disk. Five small examples passed, including mutually
-recursive calls, a zero-argument callee and a conditional return.
-The other thirteen examples failed the expected check. They cover
-incorrect arities even in skipped branches, a missing target, an
-out-of-range read, a nonminimal frame, a write to a parameter, invalid
-targets for compiler branches and a call without a continuation.
+On 2026-12-24 this command compiled 62 definitions and accepted the 27
+modules that `python3 -B vm/test-compiler.py` leaves on disk. Six small
+examples passed, including mutually recursive calls, a zero-argument
+callee, a conditional return and a sequence of `join`, `append` and
+`stringlt`. For each of these three instructions the check rejected
+one operand too few and one too many. The other thirteen examples
+also failed the expected check. They cover incorrect arities even
+in skipped branches, a missing target, an out-of-range read, a
+nonminimal frame, a write to a parameter, invalid targets for
+compiler branches and a call without a continuation.

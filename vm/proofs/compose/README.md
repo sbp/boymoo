@@ -116,10 +116,10 @@ instruction semantics.
 
 ## Reproduction
 
-From the repository root on 2026-12-15 the compiled checker accepted
-the commands below. The first checked the complete book with its
-dependencies. The second extracted and checked the events reachable
-from the specified theorems, with an empty library.
+From the repository root on 2026-12-24 all three commands below
+printed `check: accepted`. The first checked the complete book with
+its dependencies. The other two extracted and checked the events
+reachable from the specified theorems, with an empty library.
 
 ```sh
 sh vm/proofs/compose/check.sh

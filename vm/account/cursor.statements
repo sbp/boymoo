@@ -1,26 +1,73 @@
 (in-package "ACL2")
 
-; Z is a cursor in bytes, a logical heap and a collection threshold.
-; H gives the allocation order of all objects in the current space.
-; The traversal sees those same objects in the order given by PS.
+; Z holds the charge in bytes, a logical heap and a collection quota.
 (defun KAC-START (S)
   (CONS (KX-TOTAL (CAR S)) S))
 
-(defun KAC-SURVIVORS (H G R F)
-  (KX-RETAIN H (KAF-WALK F G R (QUOTE NIL))))
+; PS lists packed identities in its car and wide ones in its cdr.
+; The charge exceeds the space used by eight bytes for a packed
+; pair and falls short by eight for a wide one.
+(defun KAC-DELTA (PS OBJ)
+  (IF (EQUAL (CAR (CDR OBJ)) (QUOTE 16))
+      (IF (KH-IN (KH-ID OBJ) (CAR PS)) (QUOTE 8)
+        (IF (KH-IN (KH-ID OBJ) (CDR PS)) (QUOTE -8) (QUOTE 0)))
+    (QUOTE 0)))
+
+(defun KAC-WIDTH (PS OBJ)
+  (BINARY-+ (CAR (CDR OBJ)) (UNARY-- (KAC-DELTA PS OBJ))))
+
+(defun KAC-SPAN (PS H)
+  (IF (CONSP H)
+      (BINARY-+ (KAC-WIDTH PS (CAR H)) (KAC-SPAN PS (CDR H)))
+    (QUOTE 0)))
+
+(defun KAC-EXTRA (PS H)
+  (IF (CONSP H)
+      (BINARY-+ (KAC-DELTA PS (CAR H)) (KAC-EXTRA PS (CDR H)))
+    (QUOTE 0)))
+
+(defthm KAC-BALANCE
+  (EQUAL (BINARY-+ (KAC-SPAN PS H) (KAC-EXTRA PS H)) (KX-TOTAL H))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Scan from the top. Decide whether to retain a row from the marks
+; at that point, extending them only through retained rows.
+(defun KAC-KEEP (OBJ R REST)
+  (IF (KH-IN (KH-ID OBJ) R) (CONS OBJ REST) REST))
+
+(defun KAC-SLIDE (H R)
+  (IF (CONSP H)
+      (KAC-KEEP (CAR H) R (KAC-SLIDE (CDR H) (KH-STEP (CAR H) R)))
+    (QUOTE NIL)))
+
+(defthm KAC-SURVIVE
+  (IMPLIES (KH-ORDERED H)
+           (EQUAL (KAC-SLIDE H R) (KX-RETAIN H (KH-MARK H R))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The collector charges sixteen for either kind of pair.
+; Every other row gives its physical width directly.
+(defun KAC-PRICE (PS OBJ)
+  (IF (EQUAL (KAC-DELTA PS OBJ) (QUOTE 0)) (CAR (CDR OBJ)) (QUOTE 16)))
+
+(defun KAC-LIVE (PS H)
+  (IF (CONSP H)
+      (BINARY-+ (KAC-PRICE PS (CAR H)) (KAC-LIVE PS (CDR H)))
+    (QUOTE 0)))
+
+(defthm KAC-LIVE-EXACT
+  (EQUAL (KAC-LIVE PS H) (KX-TOTAL H))
+  KEYWORD::RULE-CLASSES NIL)
 
 (defun KAC-RESET (LIVE OBJECTS)
   (CONS LIVE (CONS OBJECTS (KX-LIMIT LIVE))))
 
-(defun KAC-TRAVERSE (H G R F)
-  (KAC-RESET (KAF-BYTES F G R (QUOTE NIL)) (KAC-SURVIVORS H G R F)))
+(defun KAC-COMPACT (PS H R)
+  (KAC-RESET (KAC-LIVE PS (KAC-SLIDE H R)) (KAC-SLIDE H R)))
 
-(defun KAC-COPY (PS H R)
-  (KAC-TRAVERSE H (KAP-PERMUTE PS H) R (KAF-LIMIT (KAP-PERMUTE PS H) R (QUOTE NIL))))
-
-(defthm KAC-COPY-EXACT
+(defthm KAC-COMPACT-EXACT
   (IMPLIES (KH-ORDERED H)
-           (EQUAL (KAC-COPY PS H R) (KAC-START (KX-COLLECT H R))))
+           (EQUAL (KAC-COMPACT PS H R) (KAC-START (KX-COLLECT H R))))
   KEYWORD::RULE-CLASSES NIL)
 
 ; Count only the new objects in the row. The amount already charged
@@ -33,7 +80,7 @@
 
 (defun KAC-NEXT (PS ROW Z)
   (IF (KAC-DUE ROW Z)
-      (KAC-COPY PS (KV-BEFORE ROW (CDR Z)) (CDR (CDR ROW)))
+      (KAC-COMPACT PS (KV-BEFORE ROW (CDR Z)) (CDR (CDR ROW)))
     (CONS (KAC-GROW ROW Z) (CONS (KV-BEFORE ROW (CDR Z)) (CDR (CDR Z))))))
 
 (defun KAC-SAMPLE (PS ROW Z)
@@ -70,9 +117,9 @@
            (EQUAL (KAC-ACCOUNT LAYOUTS ROWS (KAC-START S)) (KV-ACCOUNT ROWS S)))
   KEYWORD::RULE-CLASSES NIL)
 
-; The physical traversal may use another naming of the allocations,
+; The account may use another naming of the allocations,
 ; other root lists with the same reachability at each collection and
-; a different physical order for each visit to the collector.
+; a choice of pair representations at each collection.
 (defthm KAC-PHYSICAL
   (IMPLIES
    (KAC-VALID ROWS S)

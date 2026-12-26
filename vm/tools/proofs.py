@@ -78,16 +78,18 @@ for title, name in [
         ("Fast instruction accounting", "blocks"),
         ("Partial block accounting", "prefix"),
         ("Instruction flow", "flow"),
+        ("Early compaction", "early"),
         ("Block counts for a compiled expression", "branch"),
         ("Reversal block counting", "reversal"),
-        ("Forwarding collector", "forward"),
-        ("Scanning copied words", "words"),
-        ("Physical heap order", "order"),
         ("Incremental collector", "cursor"),
         ("Sparse peak sampling", "sparse"),
-        ("Space for copying at each traversal prefix", "space"),
+        ("The account from the registers", "quota"),
+        ("Packed and wide pairs", "pairs"),
+        ("Space for each move of an object", "space"),
         ("Two collections with sharing", "twice")]:
     book(resources, title, "account", name, "account/" + name)
+book(resources, "New places and the references to them", "account", "address", "account/address")
+book(resources, "Collector tables and distances", "account", "distance tables", "account/distance")
 
 book(resources, "Stack execution and every block prefix",
      "transfers", "price", "transfers/price")

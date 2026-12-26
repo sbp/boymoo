@@ -224,6 +224,15 @@ def transfers():
     check("permutation", b"B", b"B", 11, 72, ["str 41"],
           [(1, 1, ["tail 1 -3 0 -1 -2"]), (4, 5, body)])
 
+    # A frame of 40 registers holds two new pairs when a tail call gives
+    # it up for one of a single register, or a return for its caller's.
+    # Generated code makes the pairs, and nothing samples the peak but the transfer.
+    wide = ["cons 1 0 0", "cons 2 1 1"]
+    check("shrink-tail", b"B", b"B", 5, 16 + 8*40 + 16 + 32, [],
+          [(1, 1, ["tail 1 0"]), (1, 40, [*wide, "tail 2 0"]), (1, 1, ["ret 0"])])
+    check("shrink-return", b"B", b"B", 5, 24 + 16 + 8*40 + 16 + 32, [],
+          [(1, 1, ["call 0 1 0", "ret 0"]), (1, 40, [*wide, "ret 0"])])
+
     # The suspended call's destination is the sole root for the input.
     # After seven allocations the input and the latest string survive
     # collection. The final allocation makes the peak nine mebibytes
@@ -420,6 +429,96 @@ def sequences():
     check("sequences", b"\0ZY", b"\0ZY\0\0", 5, 232, constants, [(1, 3, code)])
 
 
+def padded(n):
+    return 8 + (n+7)//8*8
+
+
+def strings():
+    # Join and compare every ordered pair of strings and of other values,
+    # which count as the empty string. The answers form a list, and the
+    # output is that list as one string. A last value that is no list ends
+    # a list, even if it is a string. The strings differ inside a word, at
+    # its end and past it, and in bytes that are negative as signed ones.
+    constants = []
+
+    def record(row):
+        if row not in constants:
+            constants.append(row)
+        return -3 - constants.index(row)
+
+    def text(s):
+        return record("str " + (s.hex() or "-"))
+
+    def listed(xs, end=-1):
+        for x in reversed(xs):
+            end = record(f"cons {-1-x} {-1-end}")
+        return end
+
+    def before(s, t):
+        """The first place where S and T differ if S comes first, else None."""
+        return next(i for i in range(len(t)) if s[i:i+1] != t[i:i+1]) if s < t else None
+
+    data = b"input\0\xff"
+    octets = bytes(range(256))
+    static = [(text(s), s) for s in (
+        b"", b"\0", b"a", b"ab", b"abcdefg", b"abcdefgh", b"abcdefgh\0", b"abcdefgi",
+        b"abcdefg\xff", b"\x7f", b"\x80", b"\xff", octets, octets[:-1] + b"\0")]
+    a, ab, symbol = text(b"a"), text(b"ab"), record("sym 50 58")
+    two, three, large = record("int 2"), record("int 3"), record(f"int {2**80}")
+    static += [(x, b"") for x in (
+        -1, -2, two, large, record("char 97"), symbol, record(f"frac {-1-two} {-1-three}"),
+        record(f"complex {-1-two} {-1-three}"), listed([a, ab]), listed([ab], a))]
+    values = [(0, data), *static]
+    # A comparison is shown by a string in a list of them.
+    shown = listed([text(b"<%d>" % i) for i in range(257)])
+    missing = text(b"<>")
+
+    code, answers, steps, budget = ["mov 1 -1"], [], 1, 16 + 8*4 + padded(len(data))
+
+    def keep(answer, register, space):
+        nonlocal steps, budget
+        code.append(f"cons 1 {register} 1")
+        answers.append(answer)
+        steps += 2
+        budget += 16 + space
+
+    for x, s in values:
+        for y, t in values:
+            code.append(f"append 2 {x} {y}")
+            keep(s + t, 2, padded(len(s + t)))
+            i = before(s, t)
+            code.extend([f"stringlt 2 {x} {y}", f"mov 3 {missing}",
+                         f"brnil 2 {len(code)+4}", f"nth 3 2 {shown}"])
+            keep(b"<>" if i is None else b"<%d>" % i, 3, 0)
+            steps += 2 + (i is not None)
+    everything = b"".join(s for _, s in static)
+    for x, answer in ((listed([x for x, _ in static]), everything),
+                      (listed([x for x, _ in static], ab), everything),
+                      (listed([listed([ab]), a, two], three), b"a"),
+                      (-1, b""), (a, b""), (large, b""), (symbol, b""), (0, b"")):
+        code.append(f"join 2 {x}")
+        keep(answer, 2, padded(len(answer)))
+    result = b"".join(reversed(answers))
+    code.extend(["join 1 1", "ret 1"])
+    check("strings", data, result, steps + 2, budget + padded(len(result)),
+          constants, [(1, 4, code)])
+
+
+def joins():
+    # Join a list of a million strings, of which a collection keeps every
+    # pair, and then the result and another string. The end of what is
+    # joined shows the order.
+    n = 10**6
+    end = b"\xffend\0"
+    size = 3*n + len(end)
+    body = ["mov 1 -1", "mov 2 -3", "cons 1 0 1", "add 2 2 -4", "zp 3 2", "brnil 3 2",
+            "join 1 1", "append 1 1 -5", "length 2 1", "equal 2 2 -6", "brnil 2 13",
+            "subseq 1 1 -7 -6", "ret 1", "trap"]
+    check("joins", b"\0ab", b"ab" + end, 2 + 4*n + 7, 48 + padded(3) + 16*n + padded(3*n),
+          [f"int {n}", "int -1", "str " + end.hex(), f"int {size}", f"int {size-7}"],
+          [(1, 4, body)])
+
+
 def symbols():
     # A package imports NIL and T. Each intern of the input name
     # yields an equal but separately charged symbol.
@@ -495,6 +594,8 @@ if not (args.registers or args.arithmetic):
     empty_frames()
     sharing()
     sequences()
+    strings()
+    joins()
     symbols()
     repeated()
     capacity()

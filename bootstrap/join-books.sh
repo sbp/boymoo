@@ -9,8 +9,10 @@
 # include-book stays, since the translator passes over it, but the book must
 # exist. Run from the root of the repository.
 #
-# An include-book event must stand on one line, at its start. The translator
-# refuses any other.
+# An include-book event must stand on one line, at its start, and outside
+# every other form. The translator refuses any other. A line that begins
+# inside a form, a string, a symbol between bars or a block comment stays as
+# it is.
 set -eu
 [ $# -gt 0 ] || {
   echo 'usage: sh bootstrap/join-books.sh FILE... > TEXT' >&2
@@ -54,10 +56,61 @@ LC_ALL=C awk '
     if (!sub(/[^\/]*$/, "", folder)) folder = ""
     return plain((name ~ /^\// ? "" : folder) name ".lisp")
   }
+  # Read the line as the translator does, from the state that the line before
+  # it left. Within a string or bars, open is the character that closes it.
+  # Otherwise it is empty, and depth counts the block comments that are open.
+  # A backslash at the end of a line, which escaped notes, continues a token.
+  # The parentheses that are open outside all of these are counted by level.
+  function scan(line,   before, c, token, found) {
+    token = escaped
+    escaped = 0
+    while (line != "") {
+      if (depth > 0) {
+        if (!match(line, /#[|]|[|]#/)) return
+        depth += substr(line, RSTART, 1) == "#" ? 1 : -1
+        line = substr(line, RSTART + 2)
+        continue
+      }
+      found = match(line, open == "" ? "[\"|;\\\\]" : "[" open "\\\\]")
+      before = found ? substr(line, 1, RSTART - 1) : line
+      if (open == "") level += gsub(/[(]/, "(", before) - gsub(/[)]/, ")", before)
+      if (!found) return
+      c = substr(line, RSTART, 1)
+      line = substr(line, RSTART + 1)
+      if (c == "\\") {
+        escaped = line == ""
+        line = substr(line, 2)
+        token = 1
+      }
+      else if (open != "") {
+        token = c == "|"
+        open = ""
+      }
+      else if (c == ";") return
+      # A number sign and a bar open a comment, except within a token.
+      else if (c == "|" && (before == "#" ? !token : before ~ /[ \t\f\r()"\047`,]#$/)) {
+        depth = 1
+        token = 0
+      }
+      else open = c
+    }
+  }
   FNR == 1 {
     if (NR > 1) print ""
     if (current != "") seen[current] = 1
     current = plain(FILENAME)
+    open = ""
+    depth = 0
+    level = 0
+    escaped = 0
+  }
+  {
+    inside = open != "" || depth > 0 || level > 0
+    scan($0)
+  }
+  inside {
+    print
+    next
   }
   tolower($0) ~ /^\(include-book([ "]|$)/ {
     path = book($0)

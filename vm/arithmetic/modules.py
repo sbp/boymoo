@@ -10,7 +10,7 @@ from random import Random
 from . import cases as C
 from .cases import NIL, Q, T, Char, Sym, number
 
-HEAP = 0x88000000 - 0x40000000      # bytes of the space that a program can fill
+HEAP = 0xd0000000 - 0x40000000      # bytes from the heap base to the stack
 FRAME = 16 + 5 * 8                  # bytes of a frame with five registers
 COLLECT = 1 << 23                   # bytes in use that make the first collection due
 
@@ -152,20 +152,51 @@ def straight(cases, keep=False, fresh=False, before=(), after=(), input=b"", sta
     return m
 
 
-def filled(cases, spare):
-    """The straight program of the cases behind a list of integers that leaves room in the
-    heap for their results and SPARE bytes, which can be negative. The pieces have a size
-    that makes seven collections due, so that the list ends in the second space. Behind
-    that lie the frames, so that a result which runs over the end is seen."""
-    steps, peak = straight(cases).counts
-    left = HEAP - (peak - FRAME - string_bytes(0)) - spare
+def long_input(path, left):
+    """Leave LEFT bytes up to the reader's limit, one byte beyond the
+    heap. Only the last input byte is nonzero. Leave a hole in a file
+    so the test need not hold a second copy of the input in memory."""
+    n = HEAP - 8 + 1 - left
+    rows = [("length", 1, 0), ("equal", 4, 1, [n]), ("brnil", 4, "wrong"),
+            ("char", 1, 0, [n-1]), ("equal", 4, 1, [Char(255)]), ("brnil", 4, "wrong")]
+    # Test NIL in either position with results that need no heap space.
+    cases = [C.case(op, *xs) for op in ("add", "mul", "xor", "lt") for xs in ((NIL, 5), (5, NIL))]
+    cases += [C.case("neg", NIL), C.case("recip", NIL), C.case("ash", 5, NIL), C.case("ash", NIL, 3),
+              C.case("equal", NIL, b""), C.case("equal", b"", NIL)]
+    m = straight(cases * 3, before=rows, status=0 if left else 3)
+    # Every row but the function header and the final trap is executed.
+    m.counts = len(m.functions[0]) - 2, FRAME + string_bytes(n)
+    with path.open("wb") as stream:
+        stream.seek(n-1)
+        stream.write(b"\xff")
+    m.input = path
+    return m
+
+
+def fill(left):
+    """Make LEFT physical bytes of garbage and give the rows and their charge.
+    The first collection frees the input. Each integer and its list cell take
+    two words beyond the limbs, one for the header and one for the packed
+    pair. The charge includes one more."""
+    charge = left
     rows = [("mov", 0, [NIL])]                          # drop the input
     while left:
         size = 5 << 20 if left >= 10 << 20 else left    # of an integer and the pair that holds it
-        rows += [("ash", 1, [1], [8 * (size - 24) - 1]), ("cons", 0, 1, 0)]
+        rows += [("ash", 1, [1], [8 * (size - 16) - 1]), ("cons", 0, 1, 0)]
+        charge += 8
         left -= size
+    # Even unreachable objects count until the next collection is due.
+    rows += [("mov", 0, [NIL]), ("mov", 1, [NIL])]
+    return rows, charge
+
+
+def filled(cases, spare):
+    """Leave room in the heap for the results and SPARE bytes, which can be negative."""
+    steps, peak = straight(cases).counts
+    storage = peak - FRAME - string_bytes(0)
+    rows, charge = fill(HEAP - storage - spare)
     m = straight(cases, before=rows, status=0 if spare >= 0 else 3)
-    m.counts = steps + len(rows), HEAP - spare + FRAME
+    m.counts = steps + len(rows), charge + storage + FRAME
     return m
 
 

@@ -1,10 +1,10 @@
 # What the shared text on routines needs to know: where the first
 # procedure begins in the runtime image, its first four bytes, a trap
 # (INT3) and the checksum of the runtime.
-const opening = 208
+const opening = 400
 const prologue = 0xe5894855
 const filler = 0xcc
-const checksum = 0x9b2e5261
+const checksum = 0x7c24c922
 
 # Instruction bytes appear in execution order. Displacements
 # and immediate fields are little endian.
@@ -14,7 +14,7 @@ proc emit bytes
     if bytes >> 8
         e = emit(bytes >> 8)
     end
-    if pc + bias >= work
+    if pc + bias >= heap
         stop 3
     end
     poke pc + bias, bytes
@@ -61,7 +61,7 @@ proc seq s
                 if x == 33
                     e = on(y, exhausted)
                 else
-                    if pc + bias >= work
+                    if pc + bias >= heap
                         stop 3
                     end
                     poke pc + bias, digit(x) * 16 + y
@@ -76,15 +76,41 @@ end
 # R15 is the Gamma arena base. RBX is the absolute address of the
 # current register vector. R12 holds the heap cursor as an offset.
 # R13 and R14 hold steps and peak. R10 is the next threshold.
-# R11 is the absolute stack base plus the offset of the heap base.
+# R11 is the absolute stack base less the quota.
 # R8 and R9 bound the stack and heap respectively.
+global wide
+global carnear
+global cdrnear
+global stringnear
 proc interface unused
     start = pc
-    e = seq("498b5f184c01fb4d8b67204d8b6f284d8b77304d8b57384d8b5f404d01fbb8")
-    e = field(stack)
-    e = seq("4901c341b8")
-    e = field(topmost)
-    e = seq("4d01f84d8b4f48498b4710ffe0")
+    # The frames start at the end of the heap. R8 holds their absolute
+    # upper bound, 640 MiB above that. R9 holds the smaller of the heap
+    # limit and 4 GiB, both measured from the start of the arena.
+    e = seq("498b5f184c01fb4d8b67204d8b6f284d8b77304d8b57384d89fb4d2b5f404d8b4f484d01cb4d8d81000000284d01f84d8b4f68498b4710ffe0")
+    # If the list in RAX contains a near pair, this routine makes the
+    # string of its characters. If there is no room for it or an element is
+    # no character it drops the return address and sends the operation to
+    # the evaluator.
+    stringnear = pc
+    e = seq("4889c231c989d683e60383fe027561f6c204751b498b5417fe8d72fc40f6c6070f85cd00000048c1ea2048ffc1ebd6418b7417fa83ee04f7c607f8ffff0f85b000000048ffc1418b7417fe83ee0440f6c607751781fefc070000720fc1ee02488d92000200004829f2eb9a8d5604eb95488d510f4883e2f84c01e2493b574877724889ce48c1e6084883c6064b8934274b8d7c270841544989d489c183e10383f902754da8047515498b4407fe89c1c1e903880f48ffc748c1e820ebdd418b4c07fac1e903880f48ffc7418b4c07fe8d51fcf6c207751681f900080000720ec1e9024805010200004829c8ebad89c8eba958c35a")
+    e = go(spill)
+    # The routine at WIDE takes the two fields in RAX and RCX. RDX
+    # holds the upper 32 bits of their bitwise OR. When RDX is zero,
+    # the caller has already advanced R12 by eight bytes. The routine
+    # returns the pair in RAX, using distances where they fit. If space
+    # runs out it drops the return address after the two field routines
+    # below and takes the host limit exit.
+    wide = pc
+    e = seq("4983c4184d39cc772348ba36000000360000004b895427e84b894427f04b894c27f8498d4424ea4983c208c34983ec1885d2744989c74839c7741aa80175584c89e64829c64881fef8fdff3f77498d3cb51c08000089ca4839ca741bf6c10175364c89e64829ce4881fef8fdff3f77278d0cb51c08000089f84983c4084d3b6748776443894427f843894c27fc498d4424fe4983ea08c34983c4184d3b67480f8664ffffffeb40")
+    # RAX holds a near pair. Each procedure reads its own half and
+    # returns the field in RAX. For a distance it subtracts the bias,
+    # divides by four and subtracts the result from the reference.
+    carnear = pc
+    e = seq("418b5407fa81ea04080000720cf6c2077507c1ea024829d0c38d8204080000c3")
+    cdrnear = pc
+    e = seq("418b5407fe81ea04080000720cf6c2077507c1ea024829d0c38d8204080000c3")
+    e = emit(0x5a)
     # The host limit exit returns one without publishing a result.
     # The guest return stores RAX and falls through with EDI zero.
     # All other exits publish the counters and the deferred row.
@@ -93,7 +119,7 @@ proc interface unused
     finish = pc
     e = emit(0x4989475031ff)
     spill = pc
-    e = seq("4c29fb49895f184d8967204d896f284d89773089f885ff7501c3")
+    e = seq("4c29fb49895f184d8967204d896f284d8977304d89573889f885ff7501c3")
     # A deferred row goes to slow and then in again from the start.
     e = imm(0xe8, 65536 + procedure(-2) - source - pc - 5)
     e = go(start)
@@ -104,20 +130,24 @@ proc interface unused
     # neither the peak nor the threshold need be looked at.
     equals = pc
     e = seq("504889c8")
-    e = imm(0xe8, 65536 + procedure(-16) - source - pc - 5)
+    e = imm(0xe8, 65536 + procedure(-25) - source - pc - 5)
     return seq("59c1e003498b4c3f10488904cb498b443f40ffe0")
 end
 
 # RBX plus the frame width points just past the live stack.
-# Subtracting R11 from that address plus R12 gives the sum of
-# the stack and heap charges. CMOVA raises R14 only on growth.
+# Subtracting R11 and R10 from that address plus R12 gives the sum
+# of the stack and heap charges. CMOVA raises R14 only on growth.
 proc high unused
-    e = imm(0x4a8dbc23, 8 * locals)
-    return seq("4c29df4c39f74c0f47f7")
+    if locals < 16
+        e = emit(0x4a8d7c2300 + 8 * locals)
+    else
+        e = imm(0x4a8dbc23, 8 * locals)
+    end
+    return seq("4c29df4c29d74c39f74c0f47f7")
 end
 
 proc require slots
-    e = imm(0x488d83, 8 * slots)
+    e = access(0x488d, 0, slots)
     return seq("4c39c0!7")
 end
 
@@ -125,6 +155,9 @@ end
 # for a one-byte displacement. The mode contains the register field.
 proc access opcode, mode, slot
     e = emit(opcode)
+    if slot == 0
+        return emit(mode + 3)
+    end
     if slot < 16
         return emit(((mode + 67) << 8) | (slot * 8))
     end
@@ -220,13 +253,20 @@ proc transfer row, op
     # caller's width and destination, even across a chain of tail calls.
     e = emit(0x31c0)
     e = access(0x4889, 0, locals + 1)
-    e = imm(0x48c783, 8 * locals)
-    # The continuation starts after this four-byte field, the
-    # seven-byte frame adjustment and the five-byte jump.
-    e = field(pc + 16)
-    e = imm(0x4881c3, 8 * offset)
-    e = go(word(f))
-    e = imm(0x4881eb, 8 * offset)
+    e = access(0x48c7, 0, locals)
+    # The continuation follows the four-byte field, the frame adjustment
+    # and the five-byte jump. A displacement through 120 fits in a byte.
+    if offset < 16
+        e = field(pc + 13)
+        e = emit(0x4883c300 + 8 * offset)
+        e = go(word(f))
+        e = emit(0x4883eb00 + 8 * offset)
+    else
+        e = field(pc + 16)
+        e = imm(0x4881c3, 8 * offset)
+        e = go(word(f))
+        e = imm(0x4881eb, 8 * offset)
+    end
     return dest(word(row + 16))
 end
 
@@ -289,7 +329,7 @@ proc arithmeticcode op, x, y
     if op == isint
         # Odd values are integers. Of the aligned pointers above T,
         # only headers 14 and 22 denote integers.
-        return seq("a8017518a807751083f808760b410fb604072c0e24f7740431c0eb05b808000000")
+        return seq("a8017519a80775114883f808760b410fb604072c0e24f7740431c0eb05b808000000")
     end
     e = tagged(x, 0)
     if (op == less) & (y < 0)
@@ -353,25 +393,28 @@ proc comparison x, y
     # one box, for different header tags or string lengths, and for two
     # static objects that are not strings.
     if distinct == 0
-        return seq("741b83f808761283f908760d89c209caf6c205=431c0eb05b808000000")
+        return seq("7422483dff07000076164881f9ff070000760d89c209caf6c201=431c0eb05b808000000")
     end
-    return seq("745b83f808765283f908764d89c209caf6c205754489c231caf6c202753ba8027520410fb61407413a140f752c80fa067510498b1407493b140f751d=43d00000040=381f900000040=331c0eb05b808000000")
+    return seq("7464483dff07000076584881f9ff070000764f89c209caf6c201754689c231caf6c202753da8027520410fb61407413a140f752e80fa067510498b1407493b140f751f=4483d00000040=34881f900000040=331c0eb05b808000000")
 end
 
 proc project op
     if op == ispair
-        e = emit(0x83e00783f802)
+        e = emit(0x83e00383f802)
         return truth(4)
     end
-    # The pair tag is two. Subtract two to reach the car, or add
-    # six to reach the cdr. An atom projects to NIL.
-    e = seq("89c283e20783fa027507")
+    # The pair tag is two. The low half of a packed pair is the car and
+    # the high half the cdr. If the low byte of a half is 54, the
+    # field is a word behind this one. Among the other values only a near pair
+    # leaves the two low bits of EDX clear. An atom projects to NIL.
     if op == gethead
-        e = emit(0x498b4407fe)
+        e = seq("488d50fef6c207750f418b04173c367515498b441708eb0ef6c2037507")
+        e = imm(0xe8, carnear - pc - 5)
     else
-        e = emit(0x498b440706)
+        e = seq("488d50fef6c2077510418b4417043c367515498b441710eb0ef6c2037507")
+        e = imm(0xe8, cdrnear - pc - 5)
     end
-    return emit(0xeb0231c0)
+    return seq("eb0231c0")
 end
 
 # EDI identifies a deferred operation. An odd row offset signals a
@@ -380,10 +423,15 @@ end
 proc construct row, d, x, y
     e = fetch(0, x)
     e = fetch(1, y)
-    # Bound the new cursor before either write. Store both fields
-    # at the old cursor, form its tagged reference and advance R12.
-    # Only after installing the result is the threshold tested.
-    e = seq("498d5424104c39ca!74b8904274b894c2708498d4424024989d4")
+    # A field that needs more than 32 bits calls for a wide or near pair.
+    e = seq("4889c24809ca48c1ea207407")
+    e = imm(0xe8, wide - pc - 5)
+    # Otherwise advance R12 by 8 and check it before either write.
+    # If it passes R9, call the same routine. The inline case stores
+    # both halves and forms the tagged reference. The account charges
+    # 8 bytes more than this pair takes, so the threshold falls by 8.
+    # The test of the threshold follows the store of the result.
+    e = seq("eb1c4983c4084d39cc77f043894427f843894c27fc498d4424fa4983ea08")
     e = dest(d)
     e = imm(0xbf, row + 1)
     return seq("4d39d4?3")
@@ -397,9 +445,9 @@ proc directstring op, x, y
     # Only aligned offsets above T can denote a string. RDX
     # receives the header, with the length above its low byte.
     if op == isstring
-        return seq("a807751583f808761041803c07060f94c00fb6c0c1e003eb0231c0")
+        return seq("a80775164883f808761041803c07060f94c00fb6c0c1e003eb0231c0")
     end
-    e = seq("a807?583f808?6498b140780fa06")
+    e = seq("a807?54883f808?6498b140780fa06")
     e = on(5, spill)
     if op == length
         return seq("4889d048c1e8070c01")
@@ -428,7 +476,10 @@ proc listitem x, y
     e = tagged(x, 1)
     # While the tagged index exceeds one and the list is a pair,
     # take the cdr and subtract two from the tagged index.
-    e = seq("4883f9017e1589c283e20783fa02750b498b4407064883e902ebe5")
+    # A near pair needs a call for its cdr.
+    e = seq("4883f9017e2d488d50fef6c2077514418b4417044883e9023c3675e4498b441710ebddf6c203750b")
+    e = imm(0xe8, cdrnear - pc - 5)
+    e = seq("4883e902ebcd")
     return project(gethead)
 end
 
@@ -504,16 +555,29 @@ proc instruction row
         e = comparison(x, y)
         return dest(d)
     end
+    if op == before
+        # Call the runtime. Compiled Gamma code changes only RAX and RCX.
+        e = fetch(0, x)
+        e = fetch(1, y)
+        e = seq("504889c8")
+        e = imm(0xe8, 65536 + procedure(-10) - source - pc - 5)
+        e = emit(0x59)
+        return dest(d)
+    end
     if (op == coerce) & (y < 0)
         v = value(-y - 1)
         if (v > 8) & (kind(v) == 46)
             if matches(word(v + 8), "STRING") & matches(word(v + 16), clpkg)
                 e = fetch(0, x)
-                # Count the conses in RCX; a non-character element
-                # goes to the evaluator.
-                e = seq("4889c231c989d683e60783fe02751b498b7417fe83e60783fe04?548ffc1498b541706ebdb")
-                # Bound the new cursor, write the header, then the bytes.
-                e = seq("488d510f4883e2f84c01e24c39ca!74889ce48c1e6084080ce064b8934274b8d7c270889c683e60783fe027516498b7407fe48c1ee0340883748ffc7498b440706ebe04c89e04989d4")
+                # Count the conses in RCX. A non-character element
+                # sends the operation to the evaluator.
+                e = seq("4889c231c9488d72fe40f6c607751b498b143789d683e60783fe04?548ffc148c1ea20ebdb")
+                # At a near pair the routine at STRINGNEAR takes over
+                # from the start of the list. Otherwise check the new
+                # cursor and write the header followed by the bytes.
+                e = seq("7a07")
+                e = imm(0xe8, stringnear - pc - 5)
+                e = seq("eb4e488d510f4883e2f84c01e2493b5748?74889ce48c1e6084080ce064b8934274b8d7c2708488d70fe40f6c6077515498b043789c6c1ee0340883748ffc748c1e820ebe14c89e04989d4")
                 e = dest(d)
                 e = imm(0xbf, row + 1)
                 return seq("4d39d4?3")
@@ -532,26 +596,36 @@ end
 # vm/runtime/primitives.gamma and base.gamma. The assembly source is
 # vm/x64/routines/same-copybytes.s.
 proc fastsame unused
-    at = overwrite(-16, "554889e5535256574150415141524889c2488b451041b8000000304839d00f84f90000004889c14809d1f6c1050f850c0100004883f8080f8e020100004883fa080f8ef80000004889c14831d1f6c1020f85e90000004889c64883e6f84889d74883e7f8a8027570498b0c37493b0c3f0f85c90000004883c6084883c70880f91e73554989c949c1e90880f906740449c1e1034983f9087c1c4d8b14374d3b143f0f85980000004883c6084883c7084983e908ebde4d85c974634d8b14374d33143f49c1e103b9400000004429c949d3e24d85d27569eb45498b0c37493b0c3f750f498b443708498b543f08e92affffff4981f8000000407d534d8b5437084f8914074d8b543f084f895407084983c0104889c8498b143fe9fefeffff4981f80000003074124983e8104b8b04074b8b540708e9e3feffffb801000000eb0231c0415a415941585f5e5a5bc9c3bf03000000b83c0000000f05") # same-copybytes
-    at = overwrite(11, "554889e556574885c07e134889c1488b7d18488b75104c01ff4c01fef3a431c05f5ec9c3") # same-copybytes
+    at = overwrite(-25, "554889e5535256574150415141524889c2488b451041b8000000304839d00f84410100004889c14809d1f6c1050f85620100004883f8080f8e4a0100004883fa080f8e400100004889c14831d1f6c1020f85310100004889c64883e6f84889d74883e7f8498b0c374d8b0c3f4c39c90f858c0000004189ca4183e2074183fa060f85df0000004883c6084883c70880f91e735a49c1e90880f906740449c1e1034983f9087c1c4d8b14374d3b143f0f85d30000004883c6084883c7084983e908ebde4d85c90f849a0000004d8b14374d33143f49c1e103b9400000004429c949d3e24d85d20f859c000000eb78498b0437498b143f498b743708498b7c3f08eb354189ca4183e2074183fa060f84a60000004589ca4183e2074183fa060f849900000089c84489ca4889ce48c1ee204c89cf48c1ef204839d0750b4889f04889fae9d5feffff4981f8000000400f8d3e0100004b8934074b897c07084983c010e9b6feffff4981f80000003074124983e8104b8b04074b8b540708e99bfeffffb801000000eb0231c0415a415941585f5e5a5bc9c3f6c10175ed483d000800007ce54881fa000800007cdc4889c14831d1f6c10275d1eb04a80274cb524989c2e86a0000004c89d6415a51e85f0000004c89d74889ca584839fe741d4889f14809f9f6c10175a04881fe000800007c974881ff000800007c8e4839d00f8434ffffff4889c14809d1f6c1010f8576ffffff483d000800000f8c6affffff4881fa000800000f8c5dffffffe907ffffff410fbae202721f4b8b4c17fe80f936740a4989ca49c1ea2089c9c34b8b4c17064f8b54170ec3438b4417fae8140000004889c3438b4417fee8070000004989c24889d9c3a8047419a80175153d00080000720ec1e80248f7d8498d840201020000c3bf03000000b83c0000000f05") # same-copybytes
+    at = overwrite(18, "554889e556574885c07e134889c1488b7d18488b75104c01ff4c01fef3a431c05f5ec9c3") # same-copybytes
 end
 
-# The first procedure of numbers.gamma, nrow, in register code. The
-# source is vm/x64/routines/nrow.s.
-proc fastrow unused
-    at = overwrite(20, "554889e5918b7d388b75304c8b5528488b55104829fe4929fa4c01ffe3304989d1498b043a48f765204c8b1c3e4c335d184c01d84883d2004c01c84883d200483345184889074883c708ffc975d04892c9c3") # nrow
+# The collector and the multiplication loop, from compact.s and nrow.s in
+# vm/x64/routines.
+proc routines unused
+    at = overwrite(34, "5355415441554156506aff4989c04d8d8f000000404d8b6f204981ed000000404d8db7000000304c89e848c1e822740c4d8b77484f8db4370000004031c0498d8dff0f000048c1e90c74304c89f6498d7e4048ffc948c1e106488947f8488947f0488947e8488947e0488947d8488947d0488947c8488947c0f3a4498b5f48498b041fa80175224889c14881e90000004072164889ca48c1ea09c1e903b80100000048d3e0490904d64883c3084c39c372cd31ed31f64c89ef4c3b2d600800000f86080100004883ef080f82820200004889fa48c1ea0989f9c1e903f7d1498b04d648d3e0480fbdc8744a488dbccf08feffff483b3d260800000f82fb0000004d8b2439418d4424faa80774314883c5104883c6084489e0e878070000e8810600004c89e048c1e820e867070000e870060000eb914881e700feffffeb884c89e1e8f50600004801ce4801cd4180fc1e72344889cb4180fc3675144883ed08e8fc06000075094883ee10bb08000000498b443908e82a060000498b443910e8200600004889d94c8d1c0f4889fb4881cbff0100004889fa48c1ea0989f9c1e90348c7c0feffffff48d3e04939db77164489d9c1e90349c7c4ffffffff49d3e449f7d44c21e0490904d6e9f8feffff4883ef080f827a0100004889fa48c1ea0989f9c1e903f7d1498b04d648d3e0480fbdc87478488dbccf08feffff4d8b2439418d4424faa807746f4883c5104883c6084489e0a80175224889c14881e90000004072164889ca48c1ea09c1e903b80100000048d3e0490904d64c89e048c1e820a80175224889c14881e90000004072164889ca48c1ea09c1e903b80100000048d3e0490904d6e963ffffff4881e700feffffe957ffffff4c89e1e8bc0500004801ce4801cd4180fc1e727f4889cb4180fc36751d4883ed08498b443908490b44391048c1e82075094883ee10bb08000000498b443908a80175224889c14881e90000004072164889ca48c1ea09c1e903b80100000048d3e0490904d6498b443910a80175224889c14881e90000004072164889ca48c1ea09c1e903b80100000048d3e0490904d64889d94c8d1c0f4889fb4881cbff0100004889fa48c1ea0989f9c1e90348c7c0feffffff48d3e04939db77164489d9c1e90349c7c4ffffffff49d3e449f7d44c21e0490904d6e97cfeffff4c39ee0f842004000031ffbe0000004049c7c2ffffffff4c39ef0f83900300004889fa48c1ea0989f9c1e9034d8b24d649d3ec49d3e44889fb4881e300feffff4d85e40f841e0100004c39d274344989d24889d148c1e90a483b0c24740c48890c244989b4ce000000e84889f0492b84ce000000e848c1e8036641898456000010e8483b1d450500000f82e4000000490fbccc0f84ce000000498d4424ff4921c4488d3ccb418b04398d48faf6c1077434e88d040000e8bd030000e8aa04000050418b443904e878040000e8a8030000e895040000418944370458418904374883c608ebaa498b0c3980f91e0f828902000080f936742f49890c37498b443908e8730300004989443708498b443910e86403000049894437104883c7184883c618e9f1feffffe8e3030000498b0c3975c6498b443908e83d030000e82a04000050498b443910e82d030000e81a0400005941890c3741894437044883c7184883c608e9b0feffff488dbb00020000e9a4feffff490fbccc74ee498d4424ff4921c4488d3ccb418b04398d48faf6c1070f84c1000000a80175514889c14881e900000040724525ff0100004889ca48c1ea09c1e903f7d14d8b1cd649f7d349d3e34d85db740ce8bc03000049c1e3034c29d8410fb78c56000010e848c1ea0a488d04c8490384d6000000e841890437418b443904a80175514889c14881e900000040724525ff0100004889ca48c1ea09c1e903f7d14d8b1cd649f7d349d3e34d85db740ce85e03000049c1e3034c29d8410fb78c56000010e848c1ea0a488d04c8490384d6000000e841894437044883c608e91dffffff498b0c3980f91e0f821801000080f9360f84cf00000049890c37498b443908a80175514889c14881e900000040724525ff0100004889ca48c1ea09c1e903f7d14d8b1cd649f7d349d3e34d85db740ce8dc02000049c1e3034c29d8410fb78c56000010e848c1ea0a488d04c8490384d6000000e84989443708498b443910a80175514889c14881e900000040724525ff0100004889ca48c1ea09c1e903f7d14d8b1cd649f7d349d3e34d85db740ce87d02000049c1e3034c29d8410fb78c56000010e848c1ea0a488d04c8490384d6000000e849894437104883c7184883c618e9dcfcffff498b443908490b44391048c1e8200f851dffffff418b443908e81f01000050418b443910e8140100005941890c3741894437044883c7184883c608e99cfcffffe869010000498d0439498d14374801cf4801ce4839d00f8480fcffff4c8b184c891a4883c0084883c2084883e90875ece967fcffff49897720498b5f484c3b2d0f0200007776498b041fa80175514889c14881e900000040724525ff0100004889ca48c1ea09c1e903f7d14d8b1cd649f7d349d3e34d85db740ce88c01000049c1e3034c29d8410fb78c56000010e848c1ea0a488d04c8490384d6000000e84989041f4883c308483b5c240872984889e85959415e415d415c5d5bc3498b041fe8380000004989041f4883c308483b5c240872e8ebd8a80175224889c14881e90000004072164889ca48c1ea09c1e903b80100000048d3e0490904d6c3a801756c4889c14881e900000040726025ff0100004889ca48c1ea09c1e903f7d14d8b1cd649f7d349d3e34d85db740ce8d900000049c1e3034c29d8410fb78c56000010e848c1ea0a488d04c8490384d6000000e84889c148c1e9207410a802740e41807c07fe3674060c04eb0224fbc389c83c1e731948c1e9083c0675084883c10748c1e903488d0ccd08000000c3b918000000c3498b443908e8070000007528498b4439104889c148c1e920741aa8017516488d8f000000404829c1488d0c8d1c08000048c1e920c389c183e10783f904751c3d000800007215c1e80248f7d8488d8f00000040488d840807020000c3a80175174889c148c1e920740e4829f048f7d8488d04851c080000c34c89d948d1e948230d430000004929cb4c89d948c1e9024c231d3a00000048230d330000004901cb4c89d948c1e9044901cb4c231d270000004c0faf1d2700000049c1eb38c36690000000c000000000555555555555555533333333333333330f0f0f0f0f0f0f0f0101010101010101") # compact
+    at = overwrite(35, "554889e591488b7d38488b75304c8b5528488b55104829fe4929fa4c01ffe3304989d1498b043a48f765204c8b1c3e4c335d184c01d84883d2004c01c84883d200483345184889074883c708ffc975d04892c9c3") # nrow
 end
 
 # The runtime procedure slow, with operand, value, sample, the first test
 # of primitive and the small cases of arithmetic written in place, in
-# register code. It calls arithmetic, primitive, collect and report, whose
-# addresses are filled in. The source is vm/x64/routines/slow.s.
+# register code. It calls arithmetic, primitive, collect, again and report,
+# whose addresses are filled in. The source is vm/x64/routines/slow.s.
 proc fastslow unused
-    at = overwrite(-2, "554889e5534154415541564889c34989c44983e4014c29e3498b441f38498b44071048c1e003490347184989c54d85e40f856c0200004c89e9ba000000d04829d149034f20492b4f4049394f307d0449894f304d8b741f084983fe2b0f846a0200004156498b441f184885c0780e48c1e00349034718498b0407eb1f48f7d0493b87c00000000f8d5002000048c1e003490387a8000000498b040750498b441f204885c0780e48c1e00349034718498b0407eb1f48f7d0493b87c00000000f8d1802000048c1e003490387a8000000498b04074983fe0274064983fe047505b8010000004983fe080f8f6201000050a807740c48d1f8732a48994889d7eb3983f808761e498b0c0780e90e480fbaf1034819d231fffecd7407fecd498b7c0710e305e9db000000498b4407084831d04831d74829d04819d74183f401740e49904989f94989d2488b45d0eba34489f1ffc97437ffc97429ffc9746083e9037264746cffc9740f4c39c04c19cf4c19d283e20892eb444c31c04c31cf4c31d2eb1348f7d048f7d748f7d2f94c11c04c11cf4c11d24889d648d1fa4831d04831d74831d64889c148c1e93e4809f94809f175614831d0488d440001eb554809d74c09cf4c09d7753c49f7e04887d7ebc55951be810000004829ce48d1ce89f148c1ee064883fe02771b525257506a00488d24f4585f5e480fadf8480fadf7480fadd6eb97488d65c85848c7c1186f0100ffd1eb7b4829d04819d74819d675e56bcaf84883ff0180ddfe0fb6d580c10e418b77208d54d608493b574873c74989572049890c37498944370849897c371096eb3d50498b441f284885c0780e48c1e00349034718498b0407eb1b48f7d0493b87c00000007d6748c1e003490387a8000000498b040748c7c1c47d0100ffd1488d65e0498b4c1f1048c1e10349034f184989040f498b4720493b47387c0c4c89e848c7c11c160100ffd1498b441f404989471031c0415e415d415c5bc9c3b80100000048c7c1cc8a0100ffd1ebe7bf02000000b83c0000000f05") # slow
-    e = put32(at + 522, 65536 + procedure(-21) - source)
-    e = put32(at + 647, 65536 + procedure(-5) - source)
-    e = put32(at + 690, 65536 + procedure(19) - source)
-    e = put32(at + 724, 65536 + procedure(-4) - source)
+    at = overwrite(-2, "554889e5534154415541564889c34989c44983e4014c29e3498b441f38498b44071048c1e003490347184989c54d85e40f85780200004c89e9492b4f4849034f2049034f40492b4f3849394f307d0449894f304d8b741f084983fe2e0f84870200004156498b441f184885c0780e48c1e00349034718498b0407eb1f48f7d0493b87c00000000f8d6d02000048c1e003490387a8000000498b040750498b441f204885c0780e48c1e00349034718498b0407eb1f48f7d0493b87c00000000f8d3502000048c1e003490387a8000000498b04074983fe0274064983fe047505b8010000004983fe080f8f6801000050a807740c48d1f8732b48994889d7eb3a4883f808761e498b0c0780e90e480fbaf1034819d231fffecd7407fecd498b7c0710e305e9db000000498b4407084831d04831d74829d04819d74183f401740e49904989f94989d2488b45d0eba24489f1ffc97437ffc97429ffc9746083e9037264746cffc9740f4c39c04c19cf4c19d283e20892eb444c31c04c31cf4c31d2eb1348f7d048f7d748f7d2f94c11c04c11cf4c11d24889d648d1fa4831d04831d74831d64889c148c1e93e4809f94809f175644831d0488d440001eb554809d74c09cf4c09d7753c49f7e04887d7ebc55951be810000004829ce48d1ce89f148c1ee064883fe02771b525257506a00488d24f4585f5e480fadf8480fadf7480fadd6eb97488d65c85848c7c1186f0100ffd1e9830000004829d04819d74819d675e26bcaf84883ff0180ddfe0fb6d580c10e498b7720488d54d608493b574873c34989572049890c37498944370849897c37104896eb4350498b441f284885c0780e48c1e00349034718498b0407eb1b48f7d0493b87c00000007d7e48c1e003490387a8000000498b040748c7c1c47d0100ffd14883f806743f488d65e0498b4c1f1048c1e10349034f184989040f498b4720493b47387c0c4c89e848c7c11c160100ffd1498b441f404989471031c0415e415d415c5bc9c34c89e848c7c1d08a0100ffd1e96afdffffb80100000048c7c1cc8a0100ffd1ebd6bf02000000b83c0000000f05") # slow
+    e = put32(at + 523, 65536 + procedure(-30) - source)
+    e = put32(at + 653, 65536 + procedure(-8) - source)
+    e = put32(at + 702, 65536 + procedure(92) - source)
+    e = put32(at + 734, 65536 + procedure(-3) - source)
+    e = put32(at + 753, 65536 + procedure(-7) - source)
+end
+
+# The runtime procedures head and tail do what the instructions car and
+# cdr do, with the pair and the result in RAX too. Give them that code.
+proc fastfield k, op
+    pc = procedure(k)
+    e = project(op)
+    return emit(0xc3)
 end
 
 # Write the register code over the runtime procedures, then
@@ -561,7 +635,12 @@ end
 proc patch start, data, count
     e = fastslow(0)
     e = fastsame(0)
-    e = fastrow(0)
+    e = routines(0)
+    # From here on PC is a place in the image, not an address.
+    carnear = carnear + source - 65536
+    cdrnear = cdrnear + source - 65536
+    e = fastfield(16, gethead)
+    e = fastfield(17, gettail)
     pc = source + opening
     e = seq("83f801770f89c7498b77084c01fe498b170f05c3")
     e = seq("83f8027516")

@@ -7,11 +7,10 @@ checker. It also checks that the instruction addresses agree with the
 rows of the image. All paths refer to the repository root.
 """
 from pathlib import Path
-import struct
 import sys
 
 sys.path.insert(0, "vm/backend-pilot")
-from words import Book, core
+from words import Book, core, select
 
 d = Path(sys.argv[1])
 b = Book()
@@ -65,6 +64,8 @@ def binary(data, inst, length):
     mod = data[2] if len(data) > 2 else 0
     rules = [rex(data), f"k64-op-{op}", b.field(72, 0, 1), b.field(72, 2, 1), b.field(mod, 6, 2),
              b.field(mod, 3, 3), b.low(3, mod)]
+    if mod == 3:
+        rules.append(show("no-displacement", "(x64-decode-signed 0 '(12))", "'(0 (12))", "(:eval)"))
     if mod == 67:
         rules.append(signed(1,12,data[3:]))
     if not mod:
@@ -342,7 +343,8 @@ class Trace(Steps):
 
     def load(self, disp, value="v"):
         p = self.pc
-        self.start_step(4, f"(:mov 64 0 (:m 3 nil 1 {disp}))")
+        n = 3 if disp == 0 else 4
+        self.start_step(n, f"(:mov 64 0 (:m 3 nil 1 {disp}))")
         self.access(disp, "a", "read")
         self.assume("value", f"(equal (mem-read a 8 m) {value})")
         if value == "v":
@@ -351,7 +353,8 @@ class Trace(Steps):
             self.have("width", f"(equal (bits-u 64 {value}) {value})", b.low(64, int(value)))
         self.have("base", f"(equal (x64-word (+ (nfix (nth 2 r)) (+ 0 {disp}))) a)",
                   "(:open :then addr-a)")
-        self.retire(f"((:instance k64-load (a a)) base safe-a value width next-{p} fixed-{p})",
+        self.truth("length", f"(equal (nfix {n}) {n})")
+        self.retire(f"((:instance k64-load (a a) (n {n})) base safe-a value width length next-{p} fixed-{p})",
                     regs=f"(cons {value} r)", shape=f"(list :mov 64 0 (list :m 3 nil 1 {disp}))")
 
     def store(self):
@@ -404,14 +407,7 @@ class Trace(Steps):
         b.theorem(name, statement, self.text())
 
 exe = (d / "select").read_bytes()
-rows = list(struct.iter_unpack("<8q", exe[-512:]))
-starts = [row[0] for row in rows]
-if [(op, dst, x, cost) for _, op, dst, x, _, _, cost, _ in rows] != [
-        (34, 1, 0, 4), (14, 1, 1, 0), (39, 2, 0, 0), (40, 1, 6, 0),
-        (39, 2, -3, 2), (41, 7, 0, 0), (39, 2, 0, 1), (42, 2, 0, 1)]:
-    raise ValueError("unexpected module image")
-if not all(65536 <= p < 65536 + len(exe) - 512 for p in starts):
-    raise ValueError("instruction outside the executable")
+starts = select(exe, 1)
 
 trace = Trace(2, 2)
 trace.load(0)

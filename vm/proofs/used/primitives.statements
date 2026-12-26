@@ -24,7 +24,9 @@
   (QUOTE (("ACL2::ACL2-NUMBERP" . "numberp") ("ACL2::BAD-ATOM<=" . "badatom") ("ACL2::BINARY-*" . "mul")
     ("ACL2::BINARY-+" . "add") ("ACL2::UNARY--" . "neg") ("ACL2::UNARY-/" . "recip"))))
 (defun KBT-OPS-2 NIL
-  (QUOTE (("ACL2::COMPLEX-RATIONALP" . "complexp") ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . "intern") ("ACL2::PKG-IMPORTS" . "imports")
+  (QUOTE (("ACL2::COMPLEX-RATIONALP" . "complexp") ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . "intern")
+    ("ACL2::STRING-APPEND-LST" . "join") ("ACL2::STRING-APPEND" . "append")
+    ("COMMON-LISP::STRING<" . "stringlt") ("ACL2::PKG-IMPORTS" . "imports")
     ("ACL2::PKG-WITNESS" . "witness") ("ACL2::SYMBOL-PACKAGE-NAME" . "symbolpackage"))))
 (defun KBT-OPS-3 NIL
   (QUOTE (("ACL2::BINARY-LOGXOR" . "xor") ("ACL2::ZP" . "zp") ("ACL2::MV-NTH" . "nth"))))

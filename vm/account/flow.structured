@@ -104,21 +104,21 @@
   (show (kab-entry (kam-point p)) :by (kam-first start)))
 
 (lemma kam-call-site
-  (implies (equal (kam-op row) 44) (kam-exit row))
-  (assume op (equal (kam-op row) 44))
+  (implies (equal (kam-op row) 47) (kam-exit row))
+  (assume op (equal (kam-op row) 47))
   (show (kam-exit row)
         :by (calc (kam-exit row) = (kam-exit kam-jump kam-call op) t)))
 
 (lemma kam-back
-  (implies (if (equal p nil) t (equal (kam-op (car (car p))) 44))
+  (implies (if (equal p nil) t (equal (kam-op (car (car p))) 47))
            (kab-entry (kam-point p)))
-  (assume legal (if (equal p nil) t (equal (kam-op (car (car p))) 44)))
+  (assume legal (if (equal p nil) t (equal (kam-op (car (car p))) 47)))
   (cases
     (case (equal p nil)
       (show (kab-entry (kam-point p)) :by kam-end))
     (case (not (equal p nil))
       (assume exists (not (equal p nil)))
-      (have op (equal (kam-op (car (car p))) 44) :by (:prop legal exists))
+      (have op (equal (kam-op (car (car p))) 47) :by (:prop legal exists))
       (cases
         (case (not (consp (car p)))
           (show (kab-entry (kam-point p)) :by kam-first))
@@ -160,7 +160,7 @@
         (case (not (kam-call row))
           (cases
             (case (kam-return row)
-              (have legal (if (equal p nil) t (equal (kam-op (car (car p))) 44))
+              (have legal (if (equal p nil) t (equal (kam-op (car (car p))) 47))
                     :by (moved kam-transfer))
               (show (kab-entry (kam-point p)) :by (kam-back legal)))
             (case (not (kam-return row))

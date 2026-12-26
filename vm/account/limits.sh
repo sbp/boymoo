@@ -1,5 +1,5 @@
 # Run from the repository root after building the fixed VM. Use its code with 128
-# stack bytes, eight pending comparisons, two 8 MiB spaces and room
+# stack bytes, eight pending comparisons, a 4 MiB heap and room
 # for another 128 instructions before the signed counter overflows.
 set -eu
 . vm/native/tools.sh
@@ -9,11 +9,12 @@ mkdir -p "$out"
 {
   cat "$tools/gamma"
   printf '\0x64\n'
-  sed -e 's/^const topmost = .*/const topmost = 0xd0000080/' \
-      -e 's/^const work = .*/const work = 0x3fffff80/' \
-      -e 's/^const second = .*/const second = 0x40800000/' vm/fast/runtime.gamma
-  cat vm/fast/numbers.gamma vm/fast/module.gamma vm/fast/primitives.gamma vm/fast/emit.gamma
-  sed '/^    done = load(0)$/a\    ticks = 0x7fffffffffffff7f' vm/fast/run.gamma
+  sh vm/fast/source.sh | sed \
+      -e 's/^const stack = .*/const stack = 0x40400000/' \
+      -e 's/^const topmost = .*/const topmost = 0x40400080/' \
+      -e 's/if sp >= heap/if sp >= work + 128/'
+  cat vm/runtime/execute.gamma vm/fast/emit.gamma
+  sed -e '/^    done = load(0)$/a\    ticks = 0x7fffffffffffff7f' vm/fast/run.gamma
 } | run "$tools/alpha" > "$out/image"
 build/vm/gate < "$out/image" > "$out/fast"
 test -s "$out/fast"

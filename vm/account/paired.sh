@@ -13,8 +13,8 @@ sh bootstrap/light-to-native.sh -e ACL2::KD-MAIN \
 {
   cat "$tools/gamma"
   printf '\0x64\n'
-  cat "$out/runtime.gamma" vm/fast/numbers.gamma vm/fast/module.gamma vm/fast/primitives.gamma
-  cat "$out/emit.gamma" "$out/steps.gamma" "$out/run.gamma"
+  sh vm/fast/source.sh
+  cat "$out/execute.gamma" "$out/emit.gamma" "$out/steps.gamma" "$out/run.gamma"
 } | run "$tools/alpha" > "$out/image"
 build/vm/gate < "$out/image" > "$out/fast"
 test -s "$out/fast"

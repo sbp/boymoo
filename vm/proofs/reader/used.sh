@@ -40,12 +40,8 @@ cat vm/compiler/reader.lisp vm/compiler/data.lisp vm/compiler/lower.lisp \
 python3 -B "$u/check-definitions.py" "$d/reader/all.core" "$o/all.core" definitions > "$o/definitions.statements"
 python3 -B "$u/check-definitions.py" "$d/reader/all.core" "$o/all.core" equations > "$o/equations.statements"
 
-# The check also calls BUTLAST and STRING<. STRING< calls STRING<-L, and
-# that calls CHAR<.
-awk 'BEGIN {
-       names["COMMON-LISP::BUTLAST"] = names["COMMON-LISP::STRING<"] = 1
-       names["ACL2::STRING<-L"] = names["COMMON-LISP::CHAR<"] = 1
-     }
+# The check also calls BUTLAST.
+awk 'BEGIN { names["COMMON-LISP::BUTLAST"] = 1 }
      FNR == NR { names[$2] = 1; next }
      $1 == "(defun" && $2 in names' \
   "$d/wide.statements" bootstrap/startup-library.lisp > "$o/library.statements"
@@ -65,7 +61,7 @@ sh prover/driver/prove.sh structured/examples/empty.statements \
 # prover. Two parts also have entries in the kernel's own format.
 parts='+measures positions groups definitions walks ends text equations
   +characters +numbers limits source chains reading terms letters tables +arith
-  lists forms scope data constants literals own worlds leads sizes texts bodies
+  lists forms scope data constants literals strings own worlds leads sizes texts bodies
   progress names queue finish primitives closing entry functions conclusion
   complete signatures arities'
 : > "$o/new.statements"

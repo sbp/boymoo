@@ -1,21 +1,144 @@
 (in-package "ACL2")
 
-(lemma kac-survive
-  (implies (kh-ordered h)
-           (equal (kac-survivors h (kap-permute ps h) r (kaf-limit (kap-permute ps h) r nil))
-                  (kx-retain h (kh-mark h r))))
+(termination kac-span :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kac-extra :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+(termination kac-slide :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kac-span-number
+  (acl2-numberp (kac-span ps h))
+  (cases
+    (case (consp h)
+      (have sum (acl2-numberp (+ (kac-width ps (car h)) (kac-span ps (cdr h)))) :by closure)
+      (show (acl2-numberp (kac-span ps h)) :by (kac-span sum)))
+    (case (not (consp h))
+      (show (acl2-numberp (kac-span ps h)) :by (calc (acl2-numberp (kac-span ps h)) = kac-span t)))))
+
+(lemma kac-extra-number
+  (acl2-numberp (kac-extra ps h))
+  (cases
+    (case (consp h)
+      (have sum (acl2-numberp (+ (kac-delta ps (car h)) (kac-extra ps (cdr h)))) :by closure)
+      (show (acl2-numberp (kac-extra ps h)) :by (kac-extra sum)))
+    (case (not (consp h))
+      (show (acl2-numberp (kac-extra ps h)) :by (calc (acl2-numberp (kac-extra ps h)) = kac-extra t)))))
+
+(lemma kaf-swap
+  (equal (+ x (+ y z)) (+ y (+ x z)))
+  (calc (+ x (+ y z))
+        = associativity-of-+ (+ (+ x y) z)
+        = commutativity-of-+ (+ (+ y x) z)
+        = associativity-of-+ (+ y (+ x z))))
+
+(lemma kac-cancel
+  (equal (+ (+ (+ x (- d)) a) (+ d b)) (+ x (+ a b)))
+  (have num (acl2-numberp (+ a b)) :by closure)
+  (calc (+ (+ (+ x (- d)) a) (+ d b))
+        = associativity-of-+ (+ (+ x (- d)) (+ a (+ d b)))
+        = kaf-swap (+ (+ x (- d)) (+ d (+ a b)))
+        = associativity-of-+ (+ x (+ (- d) (+ d (+ a b))))
+        = associativity-of-+ (+ x (+ (+ (- d) d) (+ a b)))
+        = commutativity-of-+ (+ x (+ (+ d (- d)) (+ a b)))
+        = inverse-of-+ (+ x (+ 0 (+ a b)))
+        = (ka-zero-left num) (+ x (+ a b))))
+
+(proof kac-balance
+  (induct (kx-total h)
+    (case (not (consp h))
+      (show (equal (+ (kac-span ps h) (kac-extra ps h)) (kx-total h))
+            :by (kac-span kac-extra kx-total)))
+    (case (consp h)
+      (assume ih (equal (+ (kac-span ps (cdr h)) (kac-extra ps (cdr h))) (kx-total (cdr h))))
+      (abbrev ?a (kac-span ps (cdr h)) ?b (kac-extra ps (cdr h))
+              ?d (kac-delta ps (car h)) ?x (car (cdr (car h))))
+      (calc (+ (kac-span ps h) (kac-extra ps h))
+            = (kac-span kac-extra) (+ (+ (kac-width ps (car h)) ?a) (+ ?d ?b))
+            = kac-width (+ (+ (+ ?x (- ?d)) ?a) (+ ?d ?b))
+            = kac-cancel (+ ?x (+ ?a ?b))
+            = ih (+ ?x (kx-total (cdr h)))
+            = kx-str (+ (kx-str h) (kx-total (cdr h)))
+            = kx-total (kx-total h)))))
+
+(lemma kac-take
+  (implies (consp h)
+           (equal (kx-retain h x) (kac-keep (car h) x (kx-retain (cdr h) x))))
+  (cases
+    (case (kh-in (kh-id (car h)) x)
+      (assume pair (consp h))
+      (show (equal (kx-retain h x) (kac-keep (car h) x (kx-retain (cdr h) x)))
+            :by (kx-retain kac-keep)))
+    (case (not (kh-in (kh-id (car h)) x))
+      (assume pair (consp h))
+      (show (equal (kx-retain h x) (kac-keep (car h) x (kx-retain (cdr h) x)))
+            :by (kx-retain kac-keep)))))
+
+(proof kac-survive
+  (induct (kh-mark h r)
+    (case (not (consp h))
+      (show (equal (kac-slide h r) (kx-retain h (kh-mark h r))) :by (kac-slide kx-retain)))
+    (case (consp h)
+      (assume ord (kh-ordered h)
+              ih (implies (kh-ordered (cdr h))
+                          (equal (kac-slide (cdr h) (kh-step (car h) r))
+                                 (kx-retain (cdr h) (kh-mark (cdr h) (kh-step (car h) r))))))
+      (abbrev ?o (car h) ?i (kh-id (car h)) ?next (kh-step (car h) r)
+              ?all (kh-mark (cdr h) (kh-step (car h) r)))
+      (have facts (if (kh-in ?i (kh-edges ?o)) nil
+                      (if (kh-fresh ?i (cdr h)) (kh-ordered (cdr h)) nil))
+            :by (ord kh-ordered))
+      (have fresh (kh-fresh ?i (cdr h)) :by (:prop facts))
+      (have no-self (not (kh-in ?i (kh-edges ?o))) :by (:prop facts))
+      (have sorted (kh-ordered (cdr h)) :by (:prop facts))
+      (have live (equal (kh-in ?i ?all) (kh-in ?i r))
+            :by (calc (kh-in ?i ?all)
+                      = (kh-older fresh) (kh-in ?i ?next)
+                      = (kh-step-in no-self) (kh-in ?i r)))
+      (calc (kac-slide h r)
+            = kac-slide (kac-keep ?o r (kac-slide (cdr h) ?next))
+            = (ih sorted) (kac-keep ?o r (kx-retain (cdr h) ?all))
+            = kac-keep (if (kh-in ?i r) (cons ?o (kx-retain (cdr h) ?all)) (kx-retain (cdr h) ?all))
+            = live (if (kh-in ?i ?all) (cons ?o (kx-retain (cdr h) ?all)) (kx-retain (cdr h) ?all))
+            = kac-keep (kac-keep ?o ?all (kx-retain (cdr h) ?all))
+            = kac-take (kx-retain h ?all)
+            = kh-mark (kx-retain h (kh-mark h r))))))
+
+(termination kac-live :measure (acl2-count h)
+  :by ("built-in-clause-1" "built-in-clause-3"))
+
+(lemma kac-price-exact
+  (equal (kac-price ps obj) (car (cdr obj)))
+  (cases
+    (case (equal (car (cdr obj)) 16)
+      (assume pair (equal (car (cdr obj)) 16))
+      (show (equal (kac-price ps obj) (car (cdr obj))) :by (kac-price pair sp-if-same)))
+    (case (not (equal (car (cdr obj)) 16))
+      (show (equal (kac-price ps obj) (car (cdr obj))) :by (kac-price kac-delta)))))
+
+(proof kac-live-exact
+  (induct (kx-total h)
+    (case (not (consp h))
+      (show (equal (kac-live ps h) (kx-total h)) :by (kac-live kx-total)))
+    (case (consp h)
+      (assume ih (equal (kac-live ps (cdr h)) (kx-total (cdr h))))
+      (calc (kac-live ps h)
+            = kac-live (+ (kac-price ps (car h)) (kac-live ps (cdr h)))
+            = (kac-price-exact ih) (+ (car (cdr (car h))) (kx-total (cdr h)))
+            = kx-str (+ (kx-str h) (kx-total (cdr h)))
+            = kx-total (kx-total h)))))
+
+(proof kac-compact-exact
   (assume ordered (kh-ordered h))
-  (abbrev ?g (kap-permute ps h) ?f (kaf-limit h r nil)
-          ?s (kaf-walk (kaf-limit h r nil) h r nil) ?m (kh-mark h r))
-  (have done (kaf-done ?f h r nil) :by kaf-finish)
-  (have roots (kc-sub r ?s) :by (kaf-roots done))
-  (have closed (kc-closed h ?s) :by (kaf-closed done))
-  (have complete (kc-sub ?m ?s) :by (kc-least roots closed))
-  (have sound (kc-sub ?s ?m) :by (kaf-inside-mark ordered))
-  (calc (kac-survivors h ?g r (kaf-limit ?g r nil))
-        = (kac-survivors kap-limit) (kx-retain h (kaf-walk ?f ?g r nil))
-        = kap-order (kx-retain h ?s)
-        = (kv-equal-retained sound complete) (kx-retain h ?m)))
+  (abbrev ?keep (kx-retain h (kh-mark h r)) ?live (kh-scan h r))
+  (calc (kac-compact ps h r)
+        = (kac-compact kac-survive ordered) (kac-reset (kac-live ps ?keep) ?keep)
+        = kac-live-exact (kac-reset (kx-total ?keep) ?keep)
+        = kac-reset (cons (kx-total ?keep) (cons ?keep (kx-limit (kx-total ?keep))))
+        = (kv-retain-total kh-scan-exact ordered) (cons ?live (cons ?keep (kx-limit ?live)))
+        = kx-collect (cons ?live (kx-collect h r))
+        = (kac-occupancy ordered) (cons (kx-total (car (kx-collect h r))) (kx-collect h r))
+        = kac-start (kac-start (kx-collect h r))))
 
 (lemma kac-occupancy
   (implies (kh-ordered h)
@@ -26,18 +149,6 @@
         = kv-retain-total (kh-charge h (kh-mark h r))
         = (kh-scan-exact ordered) (kh-scan h r)))
 
-(proof kac-copy-exact
-  (assume ordered (kh-ordered h))
-  (abbrev ?g (kap-permute ps h) ?f (kaf-limit (kap-permute ps h) r nil)
-          ?live (kh-scan h r) ?keep (kx-retain h (kh-mark h r)))
-  (calc (kac-copy ps h r)
-        = (kac-copy kac-traverse) (kac-reset (kaf-bytes ?f ?g r nil) (kac-survivors h ?g r ?f))
-        = (kap-exact kac-survive ordered) (kac-reset ?live ?keep)
-        = kac-reset (cons ?live (cons ?keep (kx-limit ?live)))
-        = kx-collect (cons ?live (kx-collect h r))
-        = (kac-occupancy ordered) (cons (kx-total (car (kx-collect h r))) (kx-collect h r))
-        = kac-start (kac-start (kx-collect h r))))
-
 (lemma kac-total
   (equal (kx-total (kh-join fresh h)) (+ (kx-total fresh) (kx-total h)))
   (induct (kh-join fresh h)
@@ -45,7 +156,7 @@
       (have num (acl2-numberp (kx-total h)) :by kv-size-number)
       (calc (kx-total (kh-join fresh h))
             = kh-join (kx-total h)
-            = (kaf-plus-zero num) (+ 0 (kx-total h))
+            = (ka-zero-left num) (+ 0 (kx-total h))
             = kx-total (+ (kx-total fresh) (kx-total h))))
     (case (consp fresh)
       (assume ih (equal (kx-total (kh-join (cdr fresh) h)) (+ (kx-total (cdr fresh)) (kx-total h))))
@@ -81,8 +192,8 @@
   (cases
     (case (kv-due row s)
       (calc (kac-next ps row ?z)
-            = (kac-next kac-when kac-tail) (kac-copy ps ?h ?r)
-            = (kac-copy-exact ordered) (kac-start (kx-collect ?h ?r))
+            = (kac-next kac-when kac-tail) (kac-compact ps ?h ?r)
+            = (kac-compact-exact ordered) (kac-start (kx-collect ?h ?r))
             = kv-next (kac-start (kv-next row s))))
     (case (not (kv-due row s))
       (calc (kac-next ps row ?z)

@@ -556,6 +556,43 @@ static V op_subseq(V x, V start, V end)
     return z;
 }
 
+/* A value that is no string counts as the empty one. */
+static V chars(V x) { return op_stringp(x) ? x : empty; }
+
+static V op_append(V x, V y)
+{
+    x = chars(x);
+    y = chars(y);
+    V z = alloc(STR, size(x) + size(y));
+    memcpy(bytes(z), bytes(x), size(x));
+    memcpy(bytes(z) + size(x), bytes(y), size(y));
+    return z;
+}
+
+static V op_join(V x)
+{
+    V n = 0;
+    for (V p = x; pair(p); p = op_cdr(p)) n += size(chars(op_car(p)));
+    V z = alloc(STR, n);
+    Byte *out = bytes(z);
+    for (; pair(x); x = op_cdr(x)) {
+        V s = chars(op_car(x));
+        memcpy(out, bytes(s), size(s));
+        out += size(s);
+    }
+    return z;
+}
+
+static V op_stringlt(V x, V y)
+{
+    x = chars(x);
+    y = chars(y);
+    V n = size(x) < size(y) ? size(x) : size(y), i = 0;
+    while (i < n && bytes(x)[i] == bytes(y)[i]) ++i;
+    int before = i < n ? bytes(x)[i] < bytes(y)[i] : size(x) < size(y);
+    return before ? imm(i) : NIL;
+}
+
 /* The generated tables contain literal bytes and backward indices.
    Construction happens in a separate arena before measurement starts. */
 typedef struct { int kind; V x, y; const char *s; } Field;

@@ -3,8 +3,8 @@
 # registers and the product of two limbs in RDX:RAX. Same results and
 # same order of writes as the Gamma text. Gamma convention: the last
 # argument in RAX, earlier ones pushed by the caller (the first at the
-# highest address), result in RAX, R15 the arena base. Offsets in the
-# arena and counts have 32 bits. RBX and R12 to R14 are kept, since slow
+# highest address), result in RAX, R15 the arena base. Offsets have 64 bits. Limb
+# counts fit 32 bits. RBX and R12 to R14 are kept, since slow
 # has its variables there.
         .intel_syntax noprefix
         .text
@@ -13,8 +13,8 @@ nrow_fast:
         push rbp
         mov rbp, rsp
         xchg ecx, eax             # n
-        mov edi, [rbp + 56]       # p
-        mov esi, [rbp + 48]       # x
+        mov rdi, [rbp + 56]       # p
+        mov rsi, [rbp + 48]       # x
         mov r10, [rbp + 40]       # y
         mov rdx, [rbp + 16]       # c
         sub rsi, rdi              # x and y as distances from p

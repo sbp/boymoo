@@ -164,6 +164,13 @@
         (if (stringp s) (kd-chars s (length s) next nil) nil))
     (kd-string (kd-text x nil) next)))
 
+; ACC holds the characters of the strings before X in reverse order. A value
+; that is no string has none.
+(defun kd-join (x acc)
+  (if (kd-pairp x)
+      (kd-join (cddr x) (revappend (coerce (kd-raw (cadr x)) 'list) acc))
+    (coerce (kd-reverse acc nil) 'string)))
+
 (defun kd-take (x n acc)
   (if (zp n) acc (kd-take (kd-rest x) (- n 1) (cons (kd-first x) acc))))
 

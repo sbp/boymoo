@@ -55,15 +55,15 @@ function, that suffice.
 ## Reproduction
 
 From the repository root run `sh vm/lowering/progress/check.sh`.
-On 2026-12-15 the compiled checker accepted the selected events
+On 2026-12-24 the compiled checker accepted the selected events
 with an empty library. The statements and proof occupy 10,248
 canonical bytes. Including dependencies the selected source
-occupies 24,396 bytes and the certificate occupies 9,793 bytes.
+occupies 24,506 bytes and the certificate occupies 9,793 bytes.
 These files have the stem
 `build/vm/lowering/progress/progress-audit`.
 
 After building both VMs and running the check above, run
 `sh vm/test-checker.sh --fast --progress-proofs` from the
-repository root. On 2026-12-22 the native checker and the checker
-running on each VM accepted the certificate. Each guest reported
-25,553,419 instructions and 7,999,976 peak bytes.
+repository root. On 2026-12-24 the native checker and all three
+guest checkers accepted the certificate. Each guest reported
+25,557,835 instructions and 8,000,624 peak bytes.

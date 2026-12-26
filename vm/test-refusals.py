@@ -301,6 +301,10 @@ BAD = [
      'COMMON-LISP::CAR cannot be defined, in (defun COMMON-LISP::CAR ...)'),
     ('(defun LENGTH (X) X) (defun MAIN (X) (LENGTH X))',
      'COMMON-LISP::LENGTH has another definition, in (defun COMMON-LISP::LENGTH ...)'),
+    ('(defun STRING< (X Y) (LENGTH X)) (defun MAIN (X) (STRING< X X))',
+     'COMMON-LISP::STRING< has another definition, in (defun COMMON-LISP::STRING< ...)'),
+    ('(defun STRING<-L (X Y I) I) (defun MAIN (X) (STRING< X X))',
+     'ACL2::STRING<-L has another definition, in (defun ACL2::STRING<-L ...)'),
     ('(defun MAIN (X) X) (defun MAIN (X) (CAR X))',
      'ACL2::MAIN has another definition, in (defun ACL2::MAIN ...)'),
     ('(defun MAIN (X) (SYMBOL-NAME (QUOTE MISSING::ABSENT)))',
@@ -346,9 +350,10 @@ BAD = [
 # numbers of arguments. Without the library too they are ACL2's.
 KNOWN = {'NOT': 1, 'NULL': 1, 'ATOM': 1, 'ENDP': 1, 'EQ': 2, 'EQL': 2, '=': 2, 'NTH': 2,
          'LENGTH': 1, 'CHAR': 2, 'SUBSEQ': 3, 'ASH': 2, 'ZP': 1, 'MV-NTH': 2,
-         'BINARY-LOGXOR': 2, 'RETURN-LAST': 3}
+         'BINARY-LOGXOR': 2, 'RETURN-LAST': 3, 'STRING-APPEND': 2, 'STRING-APPEND-LST': 1,
+         'STRING<': 2}
 IMPORTS = ' '.join('COMMON-LISP::' + name for name in
-                   ('DEFUN DEFMACRO IN-PACKAGE IF QUOTE LAMBDA LET NOT NULL ATOM ENDP EQ EQL = NTH LENGTH CHAR SUBSEQ ASH').split())
+                   ('DEFUN DEFMACRO IN-PACKAGE IF QUOTE LAMBDA LET NOT NULL ATOM ENDP EQ EQL = NTH LENGTH CHAR SUBSEQ ASH STRING<').split())
 BASIS = ''.join(f'(defpkg "{name}" (COMMON-LISP::QUOTE COMMON-LISP::NIL))\n' for name in ('COMMON-LISP', 'KEYWORD'))
 BARE_GOOD = ['(defun MAIN (X) (MV-LET (A B) (MV X X) A))']
 BARE_BAD = ['(defattach MV-NTH ATOM)', '(defun LEN (X) (QUOTE "mine"))', '(defun G (X) X) (defattach LEN G)',
@@ -372,6 +377,7 @@ BARE_OTHER = [(text, imports) for imports in ('COMMON-LISP::IF', 'P::DEFUN P::DE
 # The check takes a constant of this name for the one that the library gives,
 # and an axiom without the library in front for one of ACL2's.
 BARE_GOOD += ['(defconst *BOYMOO-INITIAL-NAMES* (QUOTE (F))) (defun LEN (X) (QUOTE "mine")) (defun MAIN (X) (LENGTH X))',
+              '(defconst *BOYMOO-INITIAL-NAMES* (QUOTE (F))) (defun STRING<-L (X Y I) X) (defun MAIN (X) (STRING< X X))',
               '(defaxiom SAME (EQUAL X X) KEYWORD::RULE-CLASSES COMMON-LISP::NIL) (defun MAIN (X) X)']
 
 

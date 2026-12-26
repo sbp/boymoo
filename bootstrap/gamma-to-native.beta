@@ -548,26 +548,27 @@ a64_backend = (
 (== The x86-64 back end ==)
 (The instructions that each construct of Gamma becomes on x86-64 for Linux, listed as bytes in address order.)
 (Fixed x86-64 bytes appear in address order. Four bytes occupy one code cell.)
+(What an instruction leaves of its last cell is one no-op of one, two or three bytes: 90, 66 90 or 0f 1f 00. The processor has one instruction to decode there, not several.)
 x64_backend = (
     machine = 62
     enter = (
         (push rbp. mov rbp,rsp. sub rsp,128. mov [rbp-8],rax. xor ecx,ecx)
-        bytes 55 48 89 e5  48 81 ec 80  00 00 00 48  89 45 f8 31  c9 90 90 90
+        bytes 55 48 89 e5  48 81 ec 80  00 00 00 48  89 45 f8 31  c9 0f 1f 00
         return
     )
     push_value = (
         (push rax)
-        bytes 50 90 90 90
+        bytes 50 0f 1f 00
         return
     )
     leave = (
         (leave. ret)
-        bytes c9 c3 90 90
+        bytes c9 c3 66 90
         return
     )
     exit_process = (
         (mov edi,eax. mov eax,60. syscall)
-        bytes 89 c7 b8 3c  00 00 00 0f  05 90 90 90
+        bytes 89 c7 b8 3c  00 00 00 0f  05 0f 1f 00
         return
     )
     negative = (
@@ -575,8 +576,8 @@ x64_backend = (
         bytes 48 f7 d8 90
         return
     )
-    zero_value = 0x9090c031 ; (xor eax,eax)
-    digit_base = 0x9090000c ; (or al,0)
+    zero_value = 0x9066c031 ; (xor eax,eax)
+    digit_base = 0x9066000c ; (or al,0)
     shift_byte = 0x08e0c148 ; (shl rax,8)
     digit_scale = 0x00000100
     load_base = 0x00458b48 ; (mov rax,[rbp+0]. The high byte holds the displacement.)
@@ -596,14 +597,14 @@ x64_backend = (
     )
     combine = (
         (pop rcx)
-        bytes 59 90 90 90
+        bytes 59 0f 1f 00
         + operator % 43 ? (
             (add rax,rcx)
             bytes 48 01 c8 90
         )
         + operator % 45 ? (
             (sub rcx,rax. mov rax,rcx)
-            bytes 48 29 c1 48  89 c8 90 90
+            bytes 48 29 c1 48  89 c8 66 90
         )
         + operator % 42 ? (
             (imul rax,rcx)
@@ -619,19 +620,19 @@ x64_backend = (
         )
         + operator % 60 ? (
             (cmp rcx,rax. setl al. movzx eax,al)
-            bytes 48 39 c1 0f  9c c0 0f b6  c0 90 90 90
+            bytes 48 39 c1 0f  9c c0 0f b6  c0 0f 1f 00
         )
         + operator % 61 ? (
             (cmp rcx,rax. sete al. movzx eax,al)
-            bytes 48 39 c1 0f  94 c0 0f b6  c0 90 90 90
+            bytes 48 39 c1 0f  94 c0 0f b6  c0 0f 1f 00
         )
         + operator % 62 ? (
             (xchg rax,rcx. shr rax,cl)
-            bytes 48 91 48 d3  e8 90 90 90
+            bytes 48 91 48 d3  e8 0f 1f 00
         )
         + operator % 91 ? (
             (xchg rax,rcx. shl rax,cl)
-            bytes 48 91 48 d3  e0 90 90 90
+            bytes 48 91 48 d3  e0 0f 1f 00
         )
         + operator % 126 ? (
             (or rax,rcx)
@@ -639,26 +640,26 @@ x64_backend = (
         )
         + operator % 93 ? (
             (cmp rcx,rax. setg al. movzx eax,al)
-            bytes 48 39 c1 0f  9f c0 0f b6  c0 90 90 90
+            bytes 48 39 c1 0f  9f c0 0f b6  c0 0f 1f 00
         )
         + operator % 123 ? (
             (cmp rcx,rax. setle al. movzx eax,al)
-            bytes 48 39 c1 0f  9e c0 0f b6  c0 90 90 90
+            bytes 48 39 c1 0f  9e c0 0f b6  c0 0f 1f 00
         )
         + operator % 124 ? (
             (cmp rcx,rax. setge al. movzx eax,al)
-            bytes 48 39 c1 0f  9d c0 0f b6  c0 90 90 90
+            bytes 48 39 c1 0f  9d c0 0f b6  c0 0f 1f 00
         )
         + operator % 125 ? (
             (cmp rcx,rax. setne al. movzx eax,al)
-            bytes 48 39 c1 0f  95 c0 0f b6  c0 90 90 90
+            bytes 48 39 c1 0f  95 c0 0f b6  c0 0f 1f 00
         )
         return
     )
     reserve_jump = (
-        prefix = 0xe9909090 ; (Three no-ops followed by JMP rel32.)
+        prefix = 0xe9001f0f ; (A three-byte no-op followed by JMP rel32.)
         linking ? (
-            prefix = 0xe8909090 ; (Three no-ops followed by CALL rel32.)
+            prefix = 0xe8001f0f ; (A three-byte no-op followed by CALL rel32.)
         )
         count : prefix + 1
         site = count
@@ -666,8 +667,8 @@ x64_backend = (
         return
     )
     guard = (
-        (test rax,rax. nop. nop. nop. jnz past the eight-byte jump)
-        bytes 48 85 c0 90  90 90 75 08
+        (test rax,rax. a three-byte no-op. jnz past the eight-byte jump)
+        bytes 48 85 c0 0f  1f 00 75 08
         linking = 0
         call reserve_jump
         return
@@ -689,12 +690,12 @@ x64_backend = (
     )
     load_octet = (
         (and eax,0xffffffff. movzx eax,byte ptr [r15+rax].)
-        bytes 25 ff ff ff  ff 41 0f b6  04 07 90 90
+        bytes 25 ff ff ff  ff 41 0f b6  04 07 66 90
         return
     )
     load_word = (
         (and eax,0xfffffff8. mov rax,[r15+rax].)
-        bytes 25 f8 ff ff  ff 49 8b 04  07 90 90 90
+        bytes 25 f8 ff ff  ff 49 8b 04  07 0f 1f 00
         return
     )
     store_octet = (
@@ -2520,6 +2521,272 @@ compile = (
         ! invalid
     )
     call lex
+    (A plus after a native target selects a program runtime. Its
+    loads and stores accept full offsets. With H GiB of heap the
+    request takes 65 H + 129 units of 16 MiB. This includes 1 GiB
+    below the heap, 640 MiB of frames, 400 MiB for bases and goals,
+    and one bit per heap word after the frames.
+    Choose the largest H of 64, 32, 16, 8, 4 that fits in
+    half of physical RAM. On Linux sysinfo gives the count
+    at 32 in units of the 32-bit word at 104. On macOS sysctl with
+    CTL_HW and HW_MEMSIZE gives bytes of RAM. A shift by 25 gives
+    half that memory in units of 16 MiB.
+    Linux maps 128 GiB with MAP_NORESERVE and releases the tail.
+    This keeps a machine with a small strict commit limit on the
+    ordinary request. This request also uses MAP_NORESERVE.
+    Any failure or no size that fits takes the ordinary request.
+    On success store the excess over 2304 MiB in the first global
+    and skip the ordinary request. The latter leaves that word zero.)
+    + machine % 183 ? (
+        + token % 43 ? (
+            + image_writer % macho_image ? (
+                count : 0xd10083ff + 1 ; (sub sp,sp,#32)
+                count : 0x528000c9 + 1 ; (mov w9,#6)
+                count : 0xb90003e9 + 1 ; (str w9,[sp])
+                count : 0x52800309 + 1 ; (mov w9,#24)
+                count : 0xb90007e9 + 1 ; (str w9,[sp,#4])
+                count : 0xf90007ff + 1 ; (str xzr,[sp,#8])
+                count : 0xd2800109 + 1 ; (mov x9,#8)
+                count : 0xf9000be9 + 1 ; (str x9,[sp,#16])
+                count : 0x910003e0 + 1 ; (mov x0,sp)
+                count : 0xd2800041 + 1 ; (mov x1,#2)
+                count : 0x910023e2 + 1 ; (add x2,sp,#8)
+                count : 0x910043e3 + 1 ; (add x3,sp,#16)
+                count : 0xd2800004 + 1 ; (mov x4,#0)
+                count : 0xd2800005 + 1 ; (mov x5,#0)
+                count : 0xd2801950 + 1 ; (mov x16,#202)
+                count : 0xd4001001 + 1 ; (svc #128)
+                count : 0xf94007e9 + 1 ; (ldr x9,[sp,#8])
+                count : 0x910083ff + 1 ; (add sp,sp,#32)
+                count : 0x54000362 + 1 ; (b.cs fallback)
+                count : 0xd359fd29 + 1 ; (lsr x9,x9,#25)
+                count : 0xd2800813 + 1 ; (mov x19,#64)
+                count : 0x8b131a61 + 1 ; (add x1,x19,x19,lsl #6)
+                count : 0x91020421 + 1 ; (add x1,x1,#129)
+                count : 0xeb01013f + 1 ; (cmp x9,x1)
+                count : 0x540000a2 + 1 ; (b.hs grant)
+                count : 0xd341fe73 + 1 ; (lsr x19,x19,#1)
+                count : 0xf100127f + 1 ; (cmp x19,#4)
+                count : 0x54ffff42 + 1 ; (b.hs retry)
+                count : 0x14000011 + 1 ; (b fallback)
+                count : 0xd2800000 + 1 ; (mov x0,#0)
+                count : 0xd2800062 + 1 ; (mov x2,#3)
+                count : 0xd2820043 + 1 ; (mov x3,#4098)
+                count : 0x92800004 + 1 ; (mov x4,#-1)
+                count : 0xd2800005 + 1 ; (mov x5,#0)
+                count : 0xd3689c21 + 1 ; (lsl x1,x1,#24)
+                count : 0xd28018b0 + 1 ; (mov x16,#197)
+                count : 0xd4001001 + 1 ; (svc #128)
+                count : 0x54000102 + 1 ; (b.cs fallback)
+                count : 0xaa0003fc + 1 ; (mov x28,x0)
+                count : 0xd37ef661 + 1 ; (lsl x1,x19,#2)
+                count : 0xd1002421 + 1 ; (sub x1,x1,#9)
+                count : 0xd3648c21 + 1 ; (lsl x1,x1,#28)
+                count : 0xf9000381 + 1 ; (str x1,[x28])
+                count : 0x1400000f + 1 ; (b after)
+                count : 0xd503201f + 1 ; (nop)
+            )
+            + image_writer - macho_image ? (
+                count : 0xd101c3ff + 1 ; (sub sp,sp,#112)
+                count : 0x910003e0 + 1 ; (mov x0,sp)
+                count : 0xd2801668 + 1 ; (mov x8,#179)
+                count : 0xd4000001 + 1 ; (svc #0)
+                count : 0xb50004a0 + 1 ; (cbnz x0,error)
+                count : 0xf94013e9 + 1 ; (ldr x9,[sp,#32])
+                count : 0xb9406beb + 1 ; (ldr w11,[sp,#104])
+                count : 0x9101c3ff + 1 ; (add sp,sp,#112)
+                count : 0x9b0b7d29 + 1 ; (mul x9,x9,x11)
+                count : 0xd359fd29 + 1 ; (lsr x9,x9,#25)
+                count : 0xd2800813 + 1 ; (mov x19,#64)
+                count : 0x8b131a61 + 1 ; (add x1,x19,x19,lsl #6)
+                count : 0x91020421 + 1 ; (add x1,x1,#129)
+                count : 0xeb01013f + 1 ; (cmp x9,x1)
+                count : 0x540000a2 + 1 ; (b.hs grant)
+                count : 0xd341fe73 + 1 ; (lsr x19,x19,#1)
+                count : 0xf100127f + 1 ; (cmp x19,#4)
+                count : 0x54ffff42 + 1 ; (b.hs retry)
+                count : 0x1400001b + 1 ; (b fallback)
+                count : 0xd2c00401 + 1 ; (mov x1,#0x2000000000)
+                count : 0xd2800062 + 1 ; (mov x2,#3)
+                count : 0xd2880443 + 1 ; (mov x3,#16418)
+                count : 0x92800004 + 1 ; (mov x4,#-1)
+                count : 0xd2800005 + 1 ; (mov x5,#0)
+                count : 0xd2801bc8 + 1 ; (mov x8,#222)
+                count : 0xd4000001 + 1 ; (svc #0)
+                count : 0xb7f80260 + 1 ; (tbnz x0,#63,fallback)
+                count : 0xaa0003fc + 1 ; (mov x28,x0)
+                count : 0x8b131a62 + 1 ; (add x2,x19,x19,lsl #6)
+                count : 0x91020442 + 1 ; (add x2,x2,#129)
+                count : 0xd3689c42 + 1 ; (lsl x2,x2,#24)
+                count : 0xcb020021 + 1 ; (sub x1,x1,x2)
+                count : 0x8b020380 + 1 ; (add x0,x28,x2)
+                count : 0xd2801ae8 + 1 ; (mov x8,#215)
+                count : 0xd4000001 + 1 ; (svc #0)
+                count : 0xb5000140 + 1 ; (cbnz x0,fallback)
+                count : 0xd37ef661 + 1 ; (lsl x1,x19,#2)
+                count : 0xd1002421 + 1 ; (sub x1,x1,#9)
+                count : 0xd3648c21 + 1 ; (lsl x1,x1,#28)
+                count : 0xf9000381 + 1 ; (str x1,[x28])
+                count : 0x14000012 + 1 ; (b after)
+                count : 0x9101c3ff + 1 ; (add sp,sp,#112)
+                count : 0xd503201f + 1 ; (nop)
+                count : 0xd503201f + 1 ; (nop)
+                count : 0xd503201f + 1 ; (nop)
+            )
+            (The first nonzero digit fits a single MOVZ. This keeps
+            the runtime within the range of direct branches.)
+            insert_digit = (
+                insn = digit * digit_scale + digit_base
+                + started % 0 ? (
+                    count - 1
+                    insn = digit * 32 + 0xd2800000
+                )
+                count : insn + 1
+                return
+            )
+            load_octet = (
+                count : 0x38606b80 + 1 ; (ldrb w0,[x28,x0])
+                return
+            )
+            load_word = (
+                count : 0x927df000 + 1 ; (and x0,x0,#-8)
+                count : 0xf8606b80 + 1 ; (ldr x0,[x28,x0])
+                return
+            )
+            store_octet = (
+                count : 0xf84107e1 + 1 ; (ldr x1,[sp],#16)
+                count : 0x38216b80 + 1 ; (strb w0,[x28,x1])
+                return
+            )
+            store_word = (
+                count : 0xf84107e1 + 1 ; (ldr x1,[sp],#16)
+                count : 0x927df021 + 1 ; (and x1,x1,#-8)
+                count : 0xf8216b80 + 1 ; (str x0,[x28,x1])
+                return
+            )
+            call lex
+        )
+    )
+    + machine % 243 ? (
+        + token % 43 ? (
+            | addi sp,sp,-112
+            | addi a0,sp,0
+            | addi a7,zero,179
+            | ecall
+            | bne a0,zero,+164
+            | ld t1,32(sp)
+            | lwu t3,104(sp)
+            | addi sp,sp,112
+            | mul t1,t1,t3
+            | srli t1,t1,25
+            | addi t0,zero,64
+            | slli a1,t0,6
+            | add a1,a1,t0
+            | addi a1,a1,129
+            | bge t1,a1,+20
+            | srli t0,t0,1
+            | addi t2,zero,4
+            | bge t0,t2,-24
+            | jal zero,+128
+            | addi a1,zero,1
+            | slli a1,a1,37
+            | addi a2,zero,3
+            | lui a3,4
+            | addi a3,a3,34
+            | addi a4,zero,-1
+            | addi a5,zero,0
+            | addi a7,zero,222
+            | ecall
+            | bge a0,zero,+8
+            | jal zero,+84
+            | addi s1,a0,0
+            | slli t1,t0,6
+            | add t1,t1,t0
+            | addi t1,t1,129
+            | slli t1,t1,24
+            | sub a1,a1,t1
+            | add a0,a0,t1
+            | addi a7,zero,215
+            | ecall
+            | bne a0,zero,+44
+            | slli a1,t0,2
+            | addi a1,a1,-9
+            | slli a1,a1,28
+            | sd a1,0(s1)
+            | jal zero,+80
+            | addi sp,sp,112
+            | addi zero,zero,0
+            | addi zero,zero,0
+            | addi zero,zero,0
+            | addi zero,zero,0
+            load_octet = (
+                | add a0,s1,a0
+                | lbu a0,0(a0)
+                return
+            )
+            load_word = (
+                | srli a0,a0,3
+                | slli a0,a0,3
+                | add a0,s1,a0
+                | ld a0,0(a0)
+                return
+            )
+            store_octet = (
+                | ld a1,0(sp)
+                | addi sp,sp,16
+                | add a1,s1,a1
+                | sb a0,0(a1)
+                return
+            )
+            store_word = (
+                | ld a1,0(sp)
+                | addi sp,sp,16
+                | srli a1,a1,3
+                | slli a1,a1,3
+                | add a1,s1,a1
+                | sd a0,0(a1)
+                return
+            )
+            call lex
+        )
+    )
+    + machine % 62 ? (
+        + token % 43 ? (
+            (R12D holds H. Compare the request in units of 16 MiB
+            with half of system RAM before mapping anything. R15
+            receives the base and R12, shifted left by 30 and reduced
+            by 2304 MiB, goes to the first word.)
+            bytes 48 83 ec 70 48 89 e7 b8 63 00 00 00 0f 05 85 c0
+            bytes 0f 85 96 00 00 00 48 8b 54 24 20 8b 4c 24 68 48
+            bytes 83 c4 70 48 0f af d1 48 c1 ea 19 41 bc 40 00 00
+            bytes 00 41 6b f4 41 81 c6 81 00 00 00 48 39 f2 73 0b
+            bytes 41 d1 ec 41 83 fc 04 73 e8 eb 75 31 ff 48 be 00
+            bytes 00 00 00 20 00 00 00 ba 03 00 00 00 41 ba 22 40
+            bytes 00 00 49 c7 c0 ff ff ff ff 45 31 c9 b8 09 00 00
+            bytes 00 0f 05 48 85 c0 78 48 49 89 c7 41 6b fc 41 81
+            bytes c7 81 00 00 00 48 c1 e7 18 48 29 fe 4c 01 ff b8
+            bytes 0b 00 00 00 0f 05 48 85 c0 75 25 49 c1 e4 1e ba
+            bytes 00 00 00 90 49 29 d4 4d 89 27 eb 4c 48 83 c4 70
+            bytes 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+            load_octet = (
+                bytes 41 0f b6 04  07 0f 1f 00
+                return
+            )
+            load_word = (
+                bytes 48 83 e0 f8  49 8b 04 07
+                return
+            )
+            store_octet = (
+                bytes 59 41 88 04  0f 0f 1f 00
+                return
+            )
+            store_word = (
+                bytes 59 48 81 e1  f8 ff ff ff  49 89 04 0f
+                return
+            )
+            call lex
+        )
+    )
     + token - 10 ? (
         ! invalid
     )

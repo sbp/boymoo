@@ -97,8 +97,8 @@ for primitive calls. No hypothesis equates the results of the two runs.
 ## Generating the entry maps and checking refusal
 
 Run `sh vm/proofs/reader/verified.sh` from the repository root.
-On 2026-12-15 the combined proof gave `check: accepted` for 1,396,214
-canonical source bytes and 1,555,308 certificate bytes including startup.
+On 2026-12-24 the combined proof gave `check: accepted` for 1,396,434
+canonical source bytes and 1,568,315 certificate bytes including startup.
 
 The [map construction](ready.statements) uses N as a bound and builds
 a list of operand maps of the same length. Each map gives the formals
@@ -130,9 +130,9 @@ resolved source derivation.
 
 ## From source checks to the entry call
 
-On 2026-12-15, from the repository root,
-`sh vm/proofs/reader/scope.sh` gave `check: accepted` on 1,549,447
-canonical source bytes and 1,728,612 certificate bytes including startup.
+On 2026-12-24, from the repository root,
+`sh vm/proofs/reader/scope.sh` gave `check: accepted` on 1,549,667
+canonical source bytes and 1,744,388 certificate bytes including startup.
 
 The [program theorems](program.statements) take a single predicate
 KRI-GIVEN on the compiler bounds N and D, the source S, a document
@@ -165,7 +165,7 @@ accounting and machine instructions are separate.
 
 ## Independence of compiler bounds
 
-On 2026-12-23 `sh vm/proofs/reader/used.sh` from the repository root
+On 2026-12-24 `sh vm/proofs/reader/used.sh` from the repository root
 checked this part and all those below.
 
 [KRU-COVERS](depth.statements) compares the lengths of any two budgets.
@@ -228,8 +228,8 @@ equations.
 
 ## From source forms to the returned bytes
 
-On 2026-12-15 `sh vm/proofs/reader/text.sh` from the repository
-root gave `check: accepted` on 1,845,906 source bytes and 1,989,682
+On 2026-12-24 `sh vm/proofs/reader/text.sh` from the repository
+root gave `check: accepted` on 1,846,126 source bytes and 2,005,458
 certificate bytes including startup.
 
 [KUT-PROGRAM](indexed.statements) takes the source witness W, an ordered
@@ -272,7 +272,7 @@ outside the table needs no budget.
 
 ## Checking the execution theorem alone
 
-From the repository root on 2026-12-15 the following commands checked
+From the repository root on 2026-12-24 the following commands checked
 the book up to the execution of a module.
 
 ```sh
@@ -283,8 +283,8 @@ sh vm/proofs/reader/join.sh build/vm/reader/module concrete vm/proofs/reader/exe
 
 Run `sh vm/proofs/reader/source.sh --concrete` for the combined
 proof commands. Further arguments name proof stems. The measured
-source includes dependencies and totals 1,239,863 canonical bytes.
-The certificates total 1,208,592 bytes including 23,296 for the audited
+source includes dependencies and totals 1,239,973 canonical bytes.
+The certificates total 1,208,801 bytes including 23,505 for the audited
 library. Omitting `--concrete` uses the general choice version of
 KZ-PATH. The [installer](links.py) adds the path proof and installs
 the concrete definition before any use of KC-TARGET.

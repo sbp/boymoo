@@ -91,10 +91,11 @@ convention. The Linux kernel's `entry_SYSCALL_64` and return paths in
 | 11 | `munmap` |
 | 28 | `madvise` with `MADV_DONTNEED` for private anonymous pages |
 | 60 | `exit` |
+| 99 | `sysinfo` with the address of the result in RDI |
 | 231 | `exit_group` |
 
 The Linux manual pages `read(2)`, `write(2)`, `mmap(2)`, `munmap(2)`,
-`madvise(2)`, `_exit(2)` and `exit_group(2)` specify the shared operation
+`madvise(2)`, `sysinfo(2)`, `_exit(2)` and `exit_group(2)` specify the shared operation
 semantics. `madvise(2)` specifies zero-fill upon later access to a private
 anonymous mapping after `MADV_DONTNEED`. An unknown number gives
 `:unsupported-syscall`. An unsupported variant of a known call gives
@@ -190,8 +191,8 @@ certify the assembler encoding and execution books and the ELF writer
 book with certified compiler books.
 For logical evaluation at the ACL2 prompt use `(set-guard-checking :none)`.
 
-On 2026-11-30 the core, validation and compiler correspondence books
-certified with the following command.
+Use the following command to certify the core, validation and compiler
+correspondence books.
 
 ```sh
 sh isa/x64/build.sh -d build/isa/x64/certification -c build/compiler/acl2
@@ -325,7 +326,8 @@ matched Rosetta on 16,064 cases. The theory gives an unsupported-instruction
 stop on those cases. The coverage check exercised 66,824 compiler
 instruction cases across 41
 operations and 156 accepted operand signatures, 27 directive layouts,
-152 Alpha seed instructions and 290 Gamma back-end instructions. Sweeps
+152 Alpha seed instructions and 236 Gamma back-end instructions, the
+last counted on 2026-12-25. Sweeps
 checked 816,366 successful opcodes and 557,981 with the operand-size
 override. The suite also checked 13,056 scaled-index forms, 351
 truncated seed cases and 5,484 refusals.

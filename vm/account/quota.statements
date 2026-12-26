@@ -1,0 +1,177 @@
+(in-package "ACL2")
+
+; The runtime keeps no count of what the heap is charged. A state holds
+; its registers FREE, THRESHOLD and QUOTA, and the logical heap. FREE is
+; the address at which the next object goes. PS says which pairs are
+; packed and which are wide, for the whole run.
+(defun KAQ-STATE (FREE THRESHOLD QUOTA H)
+  (CONS FREE (CONS THRESHOLD (CONS QUOTA H))))
+
+(defun KAQ-FREE (Z) (CAR Z))
+(defun KAQ-THRESHOLD (Z) (CAR (CDR Z)))
+(defun KAQ-QUOTA (Z) (CAR (CDR (CDR Z))))
+(defun KAQ-HEAP (Z) (CDR (CDR (CDR Z))))
+
+; What the runtime takes for the charge of the heap, and its test.
+(defun KAQ-USED (Z)
+  (BINARY-+ (BINARY-+ (KAQ-QUOTA Z) (UNARY-- (KAQ-THRESHOLD Z))) (KAQ-FREE Z)))
+
+(defun KAQ-DUE (Z)
+  (NOT (< (KAQ-FREE Z) (KAQ-THRESHOLD Z))))
+
+; A new object raises FREE by the bytes that it takes. The threshold
+; moves by these less the charge.
+(defun KAQ-ALLOC (PS OBJ Z)
+  (KAQ-STATE (BINARY-+ (KAC-WIDTH PS OBJ) (KAQ-FREE Z))
+             (BINARY-+ (UNARY-- (KAC-DELTA PS OBJ)) (KAQ-THRESHOLD Z))
+             (KAQ-QUOTA Z)
+             (CONS OBJ (KAQ-HEAP Z))))
+
+; One instruction can make any number of objects, the oldest first. There
+; is no test between them.
+(defun KAQ-MAKE (PS FRESH Z)
+  (IF (CONSP FRESH)
+      (KAQ-ALLOC PS (CAR FRESH) (KAQ-MAKE PS (CDR FRESH) Z))
+    Z))
+
+; The registers after a collection that leaves LIVE from BASE on, with
+; the charge USED.
+(defun KAQ-RESET (BASE PS LIVE USED)
+  (KAQ-STATE (BINARY-+ BASE (KAC-SPAN PS LIVE))
+             (BINARY-+ (BINARY-+ (BINARY-+ BASE (KAC-SPAN PS LIVE)) (KX-LIMIT USED))
+                       (UNARY-- USED))
+             (KX-LIMIT USED)
+             LIVE))
+
+(defun KAQ-COLLECT (BASE PS H R)
+  (KAQ-RESET BASE PS (KAC-SLIDE H R) (KAC-LIVE PS (KAC-SLIDE H R))))
+
+(defun KAQ-SETTLE (BASE PS R Z)
+  (IF (KAQ-DUE Z) (KAQ-COLLECT BASE PS (KAQ-HEAP Z) R) Z))
+
+(defun KAQ-NEXT (BASE PS ROW Z)
+  (KAQ-SETTLE BASE PS (CDR (CDR ROW)) (KAQ-MAKE PS (CAR (CDR ROW)) Z)))
+
+; The registers for a state of the specification.
+(defun KAQ-START (BASE PS S)
+  (KAQ-STATE (BINARY-+ BASE (KAC-SPAN PS (CAR S)))
+             (BINARY-+ (BINARY-+ (BINARY-+ BASE (KAC-SPAN PS (CAR S))) (CDR S))
+                       (UNARY-- (KX-TOTAL (CAR S))))
+             (CDR S)
+             (CAR S)))
+
+(defthm KAQ-CHARGE
+  (EQUAL (KAQ-USED (KAQ-START BASE PS S)) (KX-TOTAL (CAR S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAQ-TEST
+  (EQUAL (KAQ-DUE (KAQ-START BASE PS S)) (NOT (< (KX-TOTAL (CAR S)) (CDR S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAQ-MADE
+  (EQUAL (KAQ-MAKE PS (CAR (CDR ROW)) (KAQ-START BASE PS S))
+         (KAQ-START BASE PS (CONS (KV-BEFORE ROW S) (CDR S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAQ-STEP
+  (IMPLIES (KH-ORDERED (KV-BEFORE ROW S))
+           (EQUAL (KAQ-NEXT BASE PS ROW (KAQ-START BASE PS S))
+                  (KAQ-START BASE PS (KV-NEXT ROW S))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Read the sample of the specification off the registers.
+(defun KAQ-SAMPLE (BASE PS ROW Z)
+  (CONS (BINARY-+ (CAR ROW) (KAQ-USED (KAQ-MAKE PS (CAR (CDR ROW)) Z)))
+        (CONS (KAQ-DUE (KAQ-MAKE PS (CAR (CDR ROW)) Z))
+              (CONS (KAQ-USED (KAQ-NEXT BASE PS ROW Z))
+                    (KAQ-QUOTA (KAQ-NEXT BASE PS ROW Z))))))
+
+(defun KAQ-ACCOUNT (BASE PS ROWS Z)
+  (IF (CONSP ROWS)
+      (KV-ADD (KAQ-SAMPLE BASE PS (CAR ROWS) Z)
+              (KAQ-ACCOUNT BASE PS (CDR ROWS) (KAQ-NEXT BASE PS (CAR ROWS) Z)))
+    (QUOTE (0 0))))
+
+(defthm KAQ-HISTORY
+  (IMPLIES (KAC-VALID ROWS S)
+           (EQUAL (KAQ-ACCOUNT BASE PS ROWS (KAQ-START BASE PS S))
+                  (KV-ACCOUNT ROWS S)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; A program starts with an empty heap.
+(defthm KAQ-EXACT
+  (IMPLIES (IF (ACL2-NUMBERP BASE)
+               (KAC-VALID ROWS (CONS (QUOTE NIL) (QUOTE 8388608)))
+             (QUOTE NIL))
+           (EQUAL (KAQ-ACCOUNT BASE PS ROWS
+                               (KAQ-STATE BASE (BINARY-+ BASE (QUOTE 8388608))
+                                          (QUOTE 8388608) (QUOTE NIL)))
+                  (KV-RUN ROWS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Moving each register once by the sum for all new objects does the same.
+(defthm KAQ-BATCH
+  (IMPLIES (IF (ACL2-NUMBERP (KAQ-FREE Z)) (ACL2-NUMBERP (KAQ-THRESHOLD Z)) (QUOTE NIL))
+           (IF (EQUAL (KAQ-FREE (KAQ-MAKE PS FRESH Z))
+                      (BINARY-+ (KAQ-FREE Z) (KAC-SPAN PS FRESH)))
+               (EQUAL (KAQ-THRESHOLD (KAQ-MAKE PS FRESH Z))
+                      (BINARY-+ (KAQ-THRESHOLD Z) (UNARY-- (KAC-EXTRA PS FRESH))))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each charge is at least 0. The bytes that the objects of a heap take
+; are then at most 24/16 of its charge and at least 8/16.
+(defun KAQ-CHARGED (H)
+  (IF (CONSP H)
+      (IF (KAS-UP (QUOTE 0) (KX-STR H)) (KAQ-CHARGED (CDR H)) (QUOTE NIL))
+    (QUOTE T)))
+
+(defthm KAQ-SPACE
+  (IMPLIES (KAQ-CHARGED H)
+           (IF (KAS-UP (BINARY-+ (KAC-SPAN PS H) (KAC-SPAN PS H))
+                       (BINARY-+ (KX-TOTAL H) (BINARY-+ (KX-TOTAL H) (KX-TOTAL H))))
+               (KAS-UP (KX-TOTAL H) (BINARY-+ (KAC-SPAN PS H) (KAC-SPAN PS H)))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Without wide pairs no heap takes more than its charge.
+(defthm KAQ-NARROW
+  (KAS-UP (KAC-SPAN (CONS PACKED (QUOTE NIL)) H) (KX-TOTAL H))
+  KEYWORD::RULE-CLASSES NIL)
+
+; THRESHOLD is at least 2 BASE + QUOTA - FREE. After an instruction that
+; makes many packed pairs it can be less than BASE, and even less than 0.
+(defthm KAQ-RANGE
+  (IMPLIES (KAQ-CHARGED (CAR S))
+           (KAS-UP (BINARY-+ (BINARY-+ BASE BASE) (CDR S))
+                   (BINARY-+ (KAQ-FREE (KAQ-START BASE PS S))
+                             (KAQ-THRESHOLD (KAQ-START BASE PS S)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The frames and the heap together, from BASE on, at their highest: the
+; charge of the frames plus FREE at each row, before any collection.
+(defun KAQ-REACH (BASE PS ROWS Z)
+  (IF (CONSP ROWS)
+      (KA-HIGH (BINARY-+ (CAR (CAR ROWS)) (KAQ-FREE (KAQ-MAKE PS (CAR (CDR (CAR ROWS))) Z)))
+               (KAQ-REACH BASE PS (CDR ROWS) (KAQ-NEXT BASE PS (CAR ROWS) Z)))
+    BASE))
+
+(defun KAQ-PLAIN (ROWS)
+  (IF (CONSP ROWS)
+      (IF (KAS-UP (QUOTE 0) (CAR (CAR ROWS)))
+          (IF (KAQ-CHARGED (CAR (CDR (CAR ROWS)))) (KAQ-PLAIN (CDR ROWS)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; With the peak P of the specification, twice the bytes that heap and
+; frames take is at no instruction more than 3 P.
+(defthm KAQ-MEMORY
+  (IMPLIES
+   (IF (KAC-VALID ROWS S) (IF (KAQ-PLAIN ROWS) (KAQ-CHARGED (CAR S)) (QUOTE NIL)) (QUOTE NIL))
+   (KAS-UP (BINARY-+ (KAQ-REACH BASE PS ROWS (KAQ-START BASE PS S))
+                     (KAQ-REACH BASE PS ROWS (KAQ-START BASE PS S)))
+           (BINARY-+ (BINARY-+ BASE BASE)
+                     (BINARY-+ (CAR (CDR (KV-ACCOUNT ROWS S)))
+                               (BINARY-+ (CAR (CDR (KV-ACCOUNT ROWS S)))
+                                         (CAR (CDR (KV-ACCOUNT ROWS S))))))))
+  KEYWORD::RULE-CLASSES NIL)

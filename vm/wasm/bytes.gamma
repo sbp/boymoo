@@ -5,7 +5,7 @@ global count
 const arena = 65536
 
 proc octet n
-    if pc >= work
+    if pc >= heap
         stop 3
     end
     poke pc, n
@@ -13,7 +13,7 @@ proc octet n
 end
 
 proc span a, n
-    if (n < 0) | (n > work - pc)
+    if (n < 0) | (n > heap - pc)
         stop 3
     end
     e = copybytes(pc, a, n)
@@ -52,7 +52,7 @@ end
 # A body or section starts with a u32 size. A five-byte encoding
 # reserves exactly enough space even when the size is unknown.
 proc reserve unused
-    if pc + 5 > work
+    if pc + 5 > heap
         stop 3
     end
     pc = pc + 5
@@ -100,9 +100,14 @@ proc field offset
     return readword(offset)
 end
 
-proc invoke index
+# Apply leaves the result on the stack. Invoke discards it.
+proc apply index
     e = octet(16)
-    e = unsigned(index)
+    return unsigned(index)
+end
+
+proc invoke index
+    e = apply(index)
     return octet(26)
 end
 

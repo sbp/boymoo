@@ -59,17 +59,17 @@ sh vm/lowering/writes/check.sh
 python3 -B vm/lowering/image/audit.py build/vm/lowering/writes/writes KWR-WRITE-BOUND
 ```
 
-On 2026-12-15 both checks passed. The statements and proof occupy
+On 2026-12-24 both checks passed. The statements and proof occupy
 25,515 canonical bytes. The table counts all dependencies of the
 listed checks. The selected events are a subset of the full book.
 
 | Book | Canonical source bytes | Canonical certificate bytes |
 |---|---:|---:|
-| Complete | 152,128 | 170,180 |
-| Selected events | 38,772 | 42,201 |
+| Complete | 152,238 | 170,180 |
+| Selected events | 38,882 | 42,201 |
 
 After building both VMs and checking the complete book, run
 `sh vm/test-checker.sh --fast --writes-proofs` from the
-repository root. On 2026-12-22 the native checker and the checker
-running on each VM accepted the complete certificate. Each guest
-reported 84,433,528 instructions and 8,390,416 peak bytes.
+repository root. On 2026-12-24 the native checker and all three
+guest checkers accepted the complete certificate. Each guest
+reported 84,437,944 instructions and 8,390,584 peak bytes.

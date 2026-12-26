@@ -1,0 +1,352 @@
+(in-package "ACL2")
+
+; KAL-UNITS measures the width of an object in whole words.
+(defun KAL-UNITS (PS OBJ)
+  (KAH-TIMES (KAC-WIDTH PS OBJ) (QUOTE 8)))
+
+; A place is counted in words of eight bytes from the start of the heap.
+; Each object starts behind all that are older than it.
+(defun KAK-SIZE (PS H)
+  (IF (CONSP H)
+      (BINARY-+ (KAK-SIZE PS (CDR H)) (KAL-UNITS PS (CAR H)))
+    (QUOTE 0)))
+
+(defun KAK-PLACE (KEY PS H)
+  (IF (CONSP H)
+      (IF (EQUAL KEY (KH-ID (CAR H)))
+          (KAK-SIZE PS (CDR H))
+        (KAK-PLACE KEY PS (CDR H)))
+    (QUOTE NIL)))
+
+; The marks are a set of places. A reference to an object in the heap
+; marks its first word.
+(defun KAK-MARK (KEYS PS H MS)
+  (IF (CONSP KEYS)
+      (IF (KAD-HAS (CAR KEYS) H)
+          (CONS (KAK-PLACE (CAR KEYS) PS H) (KAK-MARK (CDR KEYS) PS H MS))
+        (KAK-MARK (CDR KEYS) PS H MS))
+    MS))
+
+; An object has a mark for every word of its new form, but none beyond
+; the block of 64 words in which it starts. OLD is the form of the pairs
+; before the collection and NEW the form after it.
+(defun KAK-LEFT (S)
+  (BINARY-+ (QUOTE 64) (UNARY-- (KAH-REST S (QUOTE 64)))))
+
+(defun KAK-RUN (NEW OBJ S)
+  (IF (< (KAK-LEFT S) (KAL-UNITS NEW OBJ)) (KAK-LEFT S) (KAL-UNITS NEW OBJ)))
+
+(defun KAK-WORDS (S K MS)
+  (IF (ZP K) MS
+    (CONS (BINARY-+ S (BINARY-+ (QUOTE -1) K))
+          (KAK-WORDS S (BINARY-+ (QUOTE -1) K) MS))))
+
+; The pass visits objects from newest to oldest. It decides whether
+; an object lives from the mark of its first word alone.
+(defun KAK-PASS (OLD NEW H MS)
+  (IF (CONSP H)
+      (KAK-PASS OLD NEW (CDR H)
+                (IF (KH-IN (KAK-SIZE OLD (CDR H)) MS)
+                    (KAK-MARK (KH-EDGES (CAR H)) OLD (CDR H)
+                              (KAK-WORDS (KAK-SIZE OLD (CDR H))
+                                         (KAK-RUN NEW (CAR H) (KAK-SIZE OLD (CDR H)))
+                                         MS))
+                  MS))
+    MS))
+
+; Of the K words from S on, the first M have a mark if LIVE is true, and the
+; others have none.
+(defun KAK-ROW (LIVE S M K MS)
+  (IF (ZP K) (QUOTE T)
+    (IF (EQUAL (KH-IN (BINARY-+ S (BINARY-+ (QUOTE -1) K)) MS)
+               (IF (< (BINARY-+ (QUOTE -1) K) M) LIVE (QUOTE NIL)))
+        (KAK-ROW LIVE S M (BINARY-+ (QUOTE -1) K) MS)
+      (QUOTE NIL))))
+
+; Each live object has a mark on its first word. When DONE holds
+; it has all its marks. The other words have none.
+(defun KAK-LAID (DONE OLD NEW H LIVE MS)
+  (IF (CONSP H)
+      (IF (KAK-ROW (KH-IN (KH-ID (CAR H)) LIVE)
+                   (KAK-SIZE OLD (CDR H))
+                   (IF DONE (KAK-RUN NEW (CAR H) (KAK-SIZE OLD (CDR H))) (QUOTE 1))
+                   (KAL-UNITS OLD (CAR H))
+                   MS)
+          (KAK-LAID DONE OLD NEW (CDR H) LIVE MS)
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Every object has a word, and none grows.
+(defun KAK-FORMS (OLD NEW H)
+  (IF (CONSP H)
+      (IF (< (QUOTE 0) (KAL-UNITS NEW (CAR H)))
+          (IF (KAS-UP (KAL-UNITS NEW (CAR H)) (KAL-UNITS OLD (CAR H)))
+              (KAK-FORMS OLD NEW (CDR H))
+            (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; KAK-FOLLOW tracks the marks alongside the identities known to be
+; live at each step. This gives the induction for KAK-MARKS.
+(defun KAK-FOLLOW (OLD NEW H R MS)
+  (IF (CONSP H)
+      (KAK-FOLLOW OLD NEW (CDR H) (KH-STEP (CAR H) R)
+                  (IF (KH-IN (KAK-SIZE OLD (CDR H)) MS)
+                      (KAK-MARK (KH-EDGES (CAR H)) OLD (CDR H)
+                                (KAK-WORDS (KAK-SIZE OLD (CDR H))
+                                           (KAK-RUN NEW (CAR H) (KAK-SIZE OLD (CDR H)))
+                                           MS))
+                    MS))
+    (CONS R MS)))
+
+; The pass starts with the marks of the frames alone. At its end the marks
+; are those of the reachable objects, word for word.
+(defthm KAK-MARKS
+  (IMPLIES (IF (KH-ORDERED H) (KAK-FORMS OLD NEW H) (QUOTE NIL))
+           (KAK-LAID (QUOTE T) OLD NEW H (KH-MARK H R)
+                     (KAK-PASS OLD NEW H (KAK-MARK R OLD H (QUOTE NIL)))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KAK-PAIR lets the induction decrease two numbers together.
+(defun KAK-PAIR (U K)
+  (IF (ZP K) U (KAK-PAIR (BINARY-+ (QUOTE -1) U) (BINARY-+ (QUOTE -1) K))))
+
+; The pass visits objects from oldest to newest. It gives the number
+; of words that the survivors occupy, together with the goal of each
+; block with a survivor starting in it. The goal is the new place of
+; the first survivor that starts there. The pass compares with the last goal
+; alone to see whether the block has one.
+(defun KAK-ENTER (B V G)
+  (IF (IF (CONSP G) (EQUAL B (CAR (CAR G))) (QUOTE NIL))
+      G
+    (CONS (CONS B V) G)))
+
+(defun KAK-RISE (OLD NEW H MS)
+  (IF (CONSP H)
+      (IF (KH-IN (KAK-SIZE OLD (CDR H)) MS)
+          (CONS (BINARY-+ (CAR (KAK-RISE OLD NEW (CDR H) MS)) (KAL-UNITS NEW (CAR H)))
+                (KAK-ENTER (KAH-TIMES (KAK-SIZE OLD (CDR H)) (QUOTE 64))
+                           (CAR (KAK-RISE OLD NEW (CDR H) MS))
+                           (CDR (KAK-RISE OLD NEW (CDR H) MS))))
+        (KAK-RISE OLD NEW (CDR H) MS))
+    (CONS (QUOTE 0) (QUOTE NIL))))
+
+(defun KAK-FIND (B G)
+  (IF (CONSP G)
+      (IF (EQUAL B (CAR (CAR G))) (CDR (CAR G)) (KAK-FIND B (CDR G)))
+    (QUOTE NIL)))
+
+; KAK-READ lists the marks of the K words below S, highest first.
+; KAK-ONES counts the set bits.
+(defun KAK-READ (S K MS)
+  (IF (ZP K) (QUOTE NIL)
+    (CONS (KH-IN (BINARY-+ (QUOTE -1) S) MS)
+          (KAK-READ (BINARY-+ (QUOTE -1) S) (BINARY-+ (QUOTE -1) K) MS))))
+
+(defun KAK-ONES (BITS)
+  (IF (CONSP BITS)
+      (IF (CAR BITS)
+          (BINARY-+ (KAK-ONES (CDR BITS)) (QUOTE 1))
+        (KAK-ONES (CDR BITS)))
+    (QUOTE 0)))
+
+; The new place of the object at S is the goal of its block plus
+; the number of marks below S in the block.
+(defun KAK-NEW (S G MS)
+  (BINARY-+ (KAK-FIND (KAH-TIMES S (QUOTE 64)) G)
+            (KAK-ONES (KAK-READ S (KAH-REST S (QUOTE 64)) MS))))
+
+; The final cursor counts the words of the survivors.
+(defthm KAK-TOTAL
+  (IMPLIES (IF (KAK-FORMS OLD NEW H) (KAK-LAID (QUOTE T) OLD NEW H LIVE MS) (QUOTE NIL))
+           (EQUAL (CAR (KAK-RISE OLD NEW H MS)) (KAK-SIZE NEW (KX-RETAIN H LIVE))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Whatever refers to a survivor gets its place among the survivors.
+(defthm KAK-GOALS
+  (IMPLIES (IF (KAK-FORMS OLD NEW H)
+               (IF (KAK-LAID (QUOTE T) OLD NEW H LIVE MS)
+                   (IF (KAD-HAS KEY H) (KH-IN KEY LIVE) (QUOTE NIL))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+           (EQUAL (KAK-NEW (KAK-PLACE KEY OLD H) (CDR (KAK-RISE OLD NEW H MS)) MS)
+                  (KAK-PLACE KEY NEW (KX-RETAIN H LIVE))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; Each survivor occupies a whole number of words.
+(defun KAL-ALIGNED (PS H)
+  (IF (CONSP H)
+      (IF (EQUAL (BINARY-* (QUOTE 8) (KAL-UNITS PS (CAR H))) (KAC-WIDTH PS (CAR H)))
+          (KAL-ALIGNED PS (CDR H))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+; Convert the result of the two passes to a tagged byte address.
+(defun KAK-SETTLE (KEY OLD NEW H BASE MS)
+  (KAD-NATIVE NEW KEY
+              (BINARY-+ BASE
+                        (BINARY-* (QUOTE 8)
+                                  (KAK-NEW (KAK-PLACE KEY OLD H)
+                                           (CDR (KAK-RISE OLD NEW H MS)) MS)))))
+
+; A reference from a frame or a survivor gets the address and tag
+; of its target in the new layout.
+(defthm KAK-REFERENCE
+  (IMPLIES
+   (IF (KH-ORDERED H)
+       (IF (KAK-FORMS OLD NEW H)
+           (IF (KAD-HAS KEY H)
+               (IF (KAD-REF SRC KEY H R)
+                   (KAL-ALIGNED NEW (KX-RETAIN H (KH-MARK H R)))
+                 (QUOTE NIL))
+             (QUOTE NIL))
+         (QUOTE NIL))
+     (QUOTE NIL))
+   (EQUAL (KAK-SETTLE KEY OLD NEW H BASE
+                      (KAK-PASS OLD NEW H (KAK-MARK R OLD H (QUOTE NIL))))
+          (KAD-NATIVE NEW KEY (KAD-AT KEY NEW (KX-RETAIN H (KH-MARK H R)) BASE))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The runtime keeps a goal in 16 bits, as the distance in words from the
+; first survivor of a group of 65,536 words. Y are the objects older than
+; that survivor, and X those from it up to the first survivor of the block.
+; If both start in the same group, the distance fits.
+(defthm KAK-FITS
+  (IMPLIES (IF (KAK-FORMS OLD NEW (KAL-JOIN X Y))
+               (EQUAL (KAH-TIMES (KAK-SIZE OLD (KAL-JOIN X Y)) (QUOTE 65536))
+                      (KAH-TIMES (KAK-SIZE OLD Y) (QUOTE 65536)))
+             (QUOTE NIL))
+           (IF (KAS-UP (KAK-SIZE NEW (KX-RETAIN Y LIVE))
+                       (KAK-SIZE NEW (KX-RETAIN (KAL-JOIN X Y) LIVE)))
+               (< (KAK-SIZE NEW (KX-RETAIN (KAL-JOIN X Y) LIVE))
+                  (BINARY-+ (KAK-SIZE NEW (KX-RETAIN Y LIVE)) (QUOTE 65536)))
+             (QUOTE NIL)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The runtime counts the words without a mark, and takes their number from
+; that of all words.
+(defun KAK-FLIP (BITS)
+  (IF (CONSP BITS)
+      (CONS (NOT (CAR BITS)) (KAK-FLIP (CDR BITS)))
+    (QUOTE NIL)))
+
+(defthm KAK-GAPS
+  (IMPLIES (NATP K)
+           (EQUAL (KAK-ONES (KAK-READ S K MS))
+                  (BINARY-+ K (UNARY-- (KAK-ONES (KAK-FLIP (KAK-READ S K MS)))))))
+  KEYWORD::RULE-CLASSES NIL)
+
+; KAK-VALUE reads a list of digits in base M, lowest first. A shift
+; to the right divides. In each of N fields of size M the function
+; KAK-MASK keeps the remainder upon division by D.
+(defun KAK-VALUE (M XS)
+  (IF (CONSP XS)
+      (BINARY-+ (CAR XS) (BINARY-* M (KAK-VALUE M (CDR XS))))
+    (QUOTE 0)))
+
+(defun KAK-MASK (M D N W)
+  (IF (ZP N) (QUOTE 0)
+    (BINARY-+ (KAH-REST (KAH-REST W M) D)
+              (BINARY-* M (KAK-MASK M D (BINARY-+ (QUOTE -1) N) (KAH-TIMES W M))))))
+
+; The first three steps of the runtime leave sums in fields of
+; two, four and eight bits. The product with a one in every byte, cut to
+; 64 bits, has the sum of the bytes in its highest byte.
+(defun KAK-TWOS (W)
+  (BINARY-+ W (UNARY-- (KAK-MASK (QUOTE 4) (QUOTE 2) (QUOTE 32) (KAH-TIMES W (QUOTE 2))))))
+
+(defun KAK-FOURS (W)
+  (BINARY-+ (KAK-MASK (QUOTE 16) (QUOTE 4) (QUOTE 16) W)
+            (KAK-MASK (QUOTE 16) (QUOTE 4) (QUOTE 16) (KAH-TIMES W (QUOTE 4)))))
+
+(defun KAK-EIGHTS (W)
+  (KAK-MASK (QUOTE 256) (QUOTE 16) (QUOTE 8) (BINARY-+ W (KAH-TIMES W (QUOTE 16)))))
+
+(defun KAK-TOP (W)
+  (KAH-TIMES (KAH-REST (BINARY-* W (QUOTE 72340172838076673)) (QUOTE 18446744073709551616))
+             (QUOTE 72057594037927936)))
+
+; The next functions describe N pairs of digits bounded by C and
+; the effect of replacing each pair by its sum.
+(defun KAK-PAIRS (N XS)
+  (IF (ZP N) (NOT (CONSP XS))
+    (IF (CONSP XS)
+        (IF (CONSP (CDR XS)) (KAK-PAIRS (BINARY-+ (QUOTE -1) N) (CDR (CDR XS))) (QUOTE NIL))
+      (QUOTE NIL))))
+
+(defun KAK-SMALL (C XS)
+  (IF (CONSP XS)
+      (IF (NATP (CAR XS))
+          (IF (KAS-UP (CAR XS) C) (KAK-SMALL C (CDR XS)) (QUOTE NIL))
+        (QUOTE NIL))
+    (QUOTE T)))
+
+(defun KAK-LONG (N XS)
+  (IF (ZP N) (NOT (CONSP XS))
+    (IF (CONSP XS) (KAK-LONG (BINARY-+ (QUOTE -1) N) (CDR XS)) (QUOTE NIL))))
+
+(defun KAK-FOLD (N XS)
+  (IF (ZP N) (QUOTE NIL)
+    (CONS (BINARY-+ (CAR XS) (CAR (CDR XS)))
+          (KAK-FOLD (BINARY-+ (QUOTE -1) N) (CDR (CDR XS))))))
+
+(defun KAK-SUM (XS)
+  (IF (CONSP XS) (BINARY-+ (CAR XS) (KAK-SUM (CDR XS))) (QUOTE 0)))
+
+(defun KAK-DIGITS (BITS)
+  (IF (CONSP BITS)
+      (CONS (IF (CAR BITS) (QUOTE 1) (QUOTE 0)) (KAK-DIGITS (CDR BITS)))
+    (QUOTE NIL)))
+
+; KAK-REP and KAK-POWER give the two constants of the product for
+; N bytes. KAK-RUNNING supplies the induction on those bytes.
+(defun KAK-REP (N)
+  (IF (ZP N) (QUOTE 0)
+    (BINARY-+ (QUOTE 1) (BINARY-* (QUOTE 256) (KAK-REP (BINARY-+ (QUOTE -1) N))))))
+
+(defun KAK-POWER (N)
+  (IF (ZP N) (QUOTE 1)
+    (BINARY-* (QUOTE 256) (KAK-POWER (BINARY-+ (QUOTE -1) N)))))
+
+(defun KAK-RUNNING (N A XS)
+  (IF (ZP N) A
+    (KAK-RUNNING (BINARY-+ (QUOTE -1) N) (BINARY-+ A (CAR XS)) (CDR XS))))
+
+(defthm KAK-ROUTINE
+  (IMPLIES (KAK-PAIRS (QUOTE 32) BITS)
+           (EQUAL (KAK-TOP (KAK-EIGHTS (KAK-FOURS (KAK-TWOS (KAK-VALUE (QUOTE 2) (KAK-DIGITS BITS))))))
+                  (KAK-ONES BITS)))
+  KEYWORD::RULE-CLASSES NIL)
+
+; The x64 collector counts the unmarked words before a survivor.
+; It complements the marks of its block and shifts the bit of the
+; survivor to the top of a word. KAK-PAD puts zeros in the low bits.
+(defun KAK-PAD (N BITS)
+  (IF (ZP N) BITS
+    (CONS (QUOTE NIL) (KAK-PAD (BINARY-+ (QUOTE -1) N) BITS))))
+
+; The L highest bits are in BITS, lowest first. Read K earlier marks
+; below S in descending order and put their complements below those bits.
+(defun KAK-INVERT (S K MS L BITS)
+  (IF (ZP K) (KAK-PAD (BINARY-+ (QUOTE 64) (UNARY-- L)) BITS)
+    (KAK-INVERT (BINARY-+ (QUOTE -1) S) (BINARY-+ (QUOTE -1) K) MS
+                (BINARY-+ L (QUOTE 1))
+                (CONS (NOT (KH-IN (BINARY-+ (QUOTE -1) S) MS)) BITS))))
+
+(defun KAK-HOLES (S K MS)
+  (KAK-TOP
+   (KAK-EIGHTS
+    (KAK-FOURS
+     (KAK-TWOS
+      (KAK-VALUE (QUOTE 2)
+                 (KAK-DIGITS (KAK-INVERT S K MS (QUOTE 1)
+                                         (CONS (NOT (KH-IN S MS)) (QUOTE NIL))))))))))
+
+; For a survivor at S, the top bit contributes nothing. Subtracting
+; the count from the position in the block gives the number of earlier
+; marks used in KAK-NEW.
+(defthm KAK-PREFIX
+  (IMPLIES (IF (NATP K) (IF (< K (QUOTE 64)) (KH-IN S MS) (QUOTE NIL)) (QUOTE NIL))
+           (EQUAL (KAK-ONES (KAK-READ S K MS))
+                  (BINARY-+ K (UNARY-- (KAK-HOLES S K MS)))))
+  KEYWORD::RULE-CLASSES NIL)

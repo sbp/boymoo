@@ -4,7 +4,6 @@
 # and immediate fields are little endian.
 global pc
 global spill
-global finish
 global exhausted
 global locals
 
@@ -83,11 +82,11 @@ end
 # R15 is the Gamma arena base. RBX is the absolute address of the
 # current register vector. R12 holds the heap cursor as an offset.
 # R13 and R14 hold steps and peak. R10 is the next threshold.
-# R11 is the absolute stack base plus the offset of the heap base.
+# R11 is the absolute stack base less the quota.
 # R8 and R9 bound the stack and heap respectively.
 proc interface unused
     pc = text
-    e = seq("660fefc0498b5f184c01fb4d8b67204d8b6f284d8b77304d8b57384d8b5f404d01fbb8")
+    e = seq("660fefc0498b5f184c01fb4d8b67204d8b6f284d8b77304d8b57384d89fb4d2b5f40b8")
     e = field(stack)
     e = seq("4901c341b8")
     e = field(topmost)
@@ -100,15 +99,15 @@ proc interface unused
     finish = pc
     e = emit(0x4989475031ff)
     spill = pc
-    return seq("4c29fb49895f184d8967204d896f284d89773089f8c3")
+    return seq("4c29fb49895f184d8967204d896f284d8977304d89573889f8c3")
 end
 
 # RBX plus the frame width points just past the live stack.
-# Subtracting R11 from that address plus R12 gives the sum of
-# the stack and heap charges. CMOVA raises R14 only on growth.
+# Subtracting R11 and R10 from that address plus R12 gives the sum
+# of the stack and heap charges. CMOVA raises R14 only on growth.
 proc high unused
     e = imm(0x4a8dbc23, 8 * locals)
-    return seq("4c29df4c39f74c0f47f7")
+    return seq("4c29df4c29d74c39f74c0f47f7")
 end
 
 proc require slots
@@ -360,15 +359,13 @@ proc project op
         e = emit(0x83e00783f802)
         return truth(4)
     end
-    # The pair tag is two. Subtract two to reach the car, or add
-    # six to reach the cdr. An atom projects to NIL.
-    e = seq("89c283e20783fa027507")
+    # The pair tag is two. The low half of a packed pair is the car and
+    # the high half the cdr. If the half is 54, which is no value, the
+    # field is a word behind this one. An atom projects to NIL.
     if op == gethead
-        e = emit(0x498b4407fe)
-    else
-        e = emit(0x498b440706)
+        return seq("8d50fef6c2077510418b041783f8367509498b441708eb0231c0")
     end
-    return emit(0xeb0231c0)
+    return seq("8d50fef6c2077511418b44170483f8367509498b441710eb0231c0")
 end
 
 # EDI identifies a deferred operation. An odd row offset signals a
@@ -376,10 +373,15 @@ end
 proc construct row, d, x, y
     e = fetch(0, x)
     e = fetch(1, y)
-    # Bound the new cursor before either write. Store both fields
-    # at the old cursor, form its tagged reference and advance R12.
-    # Only after installing the result is the threshold tested.
-    e = seq("498d5424104c39ca!74b8904274b894c2708498d4424024989d4")
+    # The evaluator makes a pair with a field above 32 bits.
+    e = seq("4889c24809ca48c1ea20740a")
+    e = imm(0xbf, row)
+    e = go(spill)
+    # Bound the new cursor before either write. Store the two halves at
+    # the old cursor, form its tagged reference and advance R12. The
+    # account charges 8 bytes more than the pair takes, so the threshold
+    # falls by 8. Only after installing the result is it tested.
+    e = seq("498d5424084c39ca!74389042743894c2704498d4424024989d44983ea08")
     e = dest(d)
     e = imm(0xbf, row + 1)
     return seq("4d39d4?3")
@@ -423,7 +425,7 @@ proc listitem x, y
     e = tagged(x, 1)
     # While the tagged index exceeds one and the list is a pair,
     # take the cdr and subtract two from the tagged index.
-    e = seq("4883f9017e1589c283e20783fa02750b498b4407064883e902ebe5")
+    e = seq("4883f9017e1d8d50fef6c2077515418b4417044883e90283f83675e4498b441710ebdd")
     return project(gethead)
 end
 
@@ -505,40 +507,6 @@ proc instruction row
         return dest(d)
     end
     return go(spill)
-end
-
-# Mark block starts at branch targets and after transfers or potential
-# refusals. Count each span from the end back to its marked first row.
-proc blocks f
-    start = word(f + 24)
-    p = start
-    n = word(f + 32)
-    store start + 48, 1
-    while n
-        op = word(p + 8)
-        if (op >= branch) | ((op >= sympkg) & (op <= intern))
-            if n > 1
-                store p + 112, 1
-            end
-        end
-        if (op == branch) | (op == jump)
-            i = word(p + 16 + 8 * (op == branch))
-            if (i < 0) | (i >= word(f + 32))
-                stop 2
-            end
-            store start + 64 * i + 48, 1
-        end
-        p = p + 64
-        n = n - 1
-    end
-    while p > start
-        p = p - 64
-        n = n + 1
-        if word(p + 48)
-            store p + 48, n
-            n = 0
-        end
-    end
 end
 
 proc translate unused

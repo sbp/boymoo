@@ -11,7 +11,7 @@ global finish
 # opcode. Keep the arithmetic operations first in the order
 # used by the number routines. The constants name the opcodes
 # tested individually or used as interval endpoints.
-const ops = "add neg mul recip complex ash xor lt cons car cdr consp equal zp integerp numberp rationalp complexp numerator denominator realpart imagpart characterp charcode codechar stringp symbolp symbolname symbolpackage imports witness badatom intern length char nth subseq coerce mov brnil jmp ret trap call tail "
+const ops = "add neg mul recip complex ash xor lt cons car cdr consp equal zp integerp numberp rationalp complexp numerator denominator realpart imagpart characterp charcode codechar stringp symbolp symbolname symbolpackage imports witness badatom intern length char nth subseq coerce join append stringlt mov brnil jmp ret trap call tail "
 const plus = 1
 const negate = 2
 const times = 3
@@ -49,12 +49,15 @@ const atchar = 35
 const nth = 36
 const slice = 37
 const coerce = 38
-const move = 39
-const branch = 40
-const jump = 41
-const ret = 42
-const trap = 43
-const call = 44
+const join = 39
+const append = 40
+const before = 41
+const move = 42
+const branch = 43
+const jump = 44
+const ret = 45
+const trap = 46
+const call = 47
 
 # Both byte arrays start at word boundaries. Ignore any padding
 # above the final n bytes of the last word.

@@ -26,18 +26,23 @@ The machine budget counts A64 steps, a different quantity from N.
 1. Prove that the tables that [the reader](../runtime/loader.gamma) packs
    represent the same constants, sharing, package lists, arities and
    rows as M. The shared reader and block lemmas belong to the
-   runtime estimate in `vm/runtime/PROOFS.md`. Here add the induction that
-   the branch at offset `8 + 4i` targets global row i. Entries at zero
-   and four branch to the first function and the terminal continuation.
-   All saved offsets must lie below the first dynamic semispace. This
-   follows from an explicit image size bound, conveniently 128 MiB
-   for text with direct branches. Require every branch displacement
-   to pass its assembly check. A zero offset is a valid entry.
+   runtime estimate in `vm/runtime/PROOFS.md`. Here add that the first
+   word of every row is the offset of its code from the vector. The
+   vector has two branches, to the first function and to the terminal
+   continuation, at the offsets zero and four. All saved offsets must
+   lie below the heap. This follows from the 512 MiB that the emitter
+   allows for the text and the data. Require every branch displacement
+   to pass its assembly check. A branch back to the runtime from more
+   than 128 MiB away goes through X16 instead, which gets its address
+   from X27. A zero offset is a valid entry.
 2. [The emitter](emit.gamma) writes instruction words directly. Relate
    each of them to the instruction that the A64 decoder reads back, and
    the displacement of each forward branch, which is filled in later, to
-   the position of its label. The two traversals of the module must
-   assign the same positions. The A64 books have theorems about the words
+   the position of its label. The calls that a row seldom needs stand
+   aside, behind the next row that never goes on to its successor or
+   behind a branch over them. Prove that nothing else reaches them and
+   that each comes back to its own row. The two traversals of the module
+   must assign the same positions. The A64 books have theorems about the words
    and labels of Boymoo's assembler in Light, such as
    `a64-assembler-layout-of-label` and
    `a64-run-of-assembled-adr-far-at-base`. They apply once the emitter's
@@ -49,10 +54,11 @@ The machine budget counts A64 steps, a different quantity from N.
    ranges, no wraparound and the exact instruction boundary at entry.
 3. At each row, X28 is the arena base and X27 is the vector address.
    X26 points at register zero of the active frame. X25 is the free
-   offset. X24 is the block count already charged. X23 is the largest
-   sample so far. X22 is the collection threshold as an offset. X21 is
-   the arena address plus the stack offset plus the active semispace
-   offset. X20 is its ceiling and X19 the absolute stack ceiling.
+   offset. X24 counts all instructions charged so far, including those
+   of the current block. X23 is the largest sample so far. X22 is the
+   free offset at which the heap charge reaches its quota. X21 is the
+   absolute stack base less that quota. X20 is the end of the heap as an
+   offset, or 2^32 if that is lower, and X19 the absolute stack ceiling.
    Keep X18 untouched. X15, X29 and SP allow return to Gamma. X15 holds
    the return address, because generated code that calls the runtime
    changes X30. Preserve
@@ -71,10 +77,30 @@ The machine budget counts A64 steps, a different quantity from N.
    so the runtime can reread aliased operands. In particular SMULH
    and MUL operate on twice the first integer and the decoded second
    integer. Equality of the high half with the sign extension of the
-   low half tests representability of the doubled product. A pair
-   commits the destination before a possible collection. Its odd
-   request code suppresses reevaluation. Relate the subsequent branch
-   through X27 to the successor of this exact row.
+   low half tests representability of the doubled product. A packed
+   pair holds two unsigned 32-bit fields, the first in the low half.
+   Prove that neither field can equal 54, the value that directs a
+   projection to a full word in a wide pair. A row writes a packed pair
+   itself if both fields fit and the new end of the heap in use is at
+   most X20. Then it adds eight to X25 and subtracts eight from X22.
+   Otherwise it calls `wide`, if a field does not fit, or `above`. Prove
+   that these make the pair in the form that `pair` of the
+   [shared text](../runtime/base.gamma) gives it, near, packed or wide,
+   from the end of the heap at offset 72 and not from X20. A wide pair adds 24 to X25
+   and eight to X22. Every path must check the end of the heap before it
+   commits the pair, and commit the destination before a
+   possible collection. A near pair is written before that check. If it
+   does not fit, the word is the first of the stack, and the program
+   stops without reading it. The odd request code suppresses reevaluation.
+   Prove that both routines return through X30 on success and exit
+   through X15 on exhaustion. A projection reads the pair itself if the
+   tag is 010. Of the other values only a reference to a near pair has bit
+   1 without bit 0, and `headhigh` and `tailhigh` read its halves. For all
+   others the row stores NIL. `nthhigh` goes on with the list at the
+   element at which the loop of the row meets another tag. Relate the subsequent branch through X27 to the
+   successor of this exact row. For `stringlt`, the call to `earlier`
+   must pass the first argument on the stack and the second in X0,
+   restore the stack and preserve X15 and X19 to X28.
    After a guard exit of arithmetic, [added code](routines/entry.s)
    completes the row without the main loop of the runtime. Show that it
    has the effect of `slow` on the row: it takes the sample, stores the
@@ -85,7 +111,7 @@ The machine budget counts A64 steps, a different quantity from N.
    code decides the equality of two large integers. Any other guard exit
    goes back to the runtime.
 6. For frame width w the current abstract usage is
-   `X26 - X21 + X25 + 8w` as a mathematical integer. Bit-vector
+   `X26 - X21 - X22 + X25 + 8w` as a mathematical integer. Bit-vector
    subtraction can wrap before the sum. Prove equality of the final
    bounded unsigned result using modular arithmetic. A shrinking tail
    and a return sample before the decrease. A collection samples
@@ -148,8 +174,8 @@ frame lemmas. The Gamma allowance assumes about 40 operation and
 control families with 200–400 lines each. Validating fixed code avoids
 a theorem for all Gamma programs.
 
-On 2026-12-23, from the repository root, the following commands gave 1,153
-lines and 20,006 canonical bytes of Gamma for the emitter and the file
+On 2026-12-25, from the repository root, the following commands gave 1,285
+lines and 25,375 canonical bytes of Gamma for the emitter and the file
 writers.
 
 ```sh
@@ -159,12 +185,12 @@ python3 -B vm/tools/count.py vm/a64/*.gamma vm/native/sha256.gamma
 
 ## Executable evidence
 
-On 2026-12-23 the following commands ran the compiled behaviour model
+On 2026-12-25 the following commands ran the compiled behaviour model
 on the small reversal and refusal examples. Both used the ELF entry
 and the preferred and relocated Mach-O entries. The two Mach-O bases
 gave identical observations and machine step counts. The reversal took
-12,990 Linux and 13,106 Darwin steps, reporting 61 IR instructions and
-424 bytes on both. The refusal took 6,967 and 7,079 machine steps and
+12,936 Linux and 13,064 Darwin steps, reporting 61 IR instructions and
+424 bytes on both. The refusal took 6,744 and 6,863 machine steps and
 reported 2 instructions and 32 bytes. These are bounded tests.
 
 ```sh
@@ -175,7 +201,7 @@ python3 -B vm/a64/check.py --model
 
 ## Checked control transfers
 
-From the repository root on 2026-12-23 these commands gave
+From the repository root on 2026-12-25 these commands gave
 `check: accepted`, 263,190 canonical source bytes including the
 ISA definitions and generated proof, and 406,926 certificate bytes
 including the library.
@@ -189,7 +215,7 @@ python3 -B vm/tools/size.py "$d/pilot.proofs" "$d/kernel.proofs"
 
 The [driver](pilot/check.sh) builds the same [module](pilot/control.vm)
 for Linux and macOS. A [proof generator](pilot/control.py) locates the
-six branches of its resumption vector and compares the 34 words from
+two branches of its vector and compares the 31 words from
 its start through the final indirect branch. It extracts five words for
 proof against the ISA. Its arithmetic witnesses use the same checked
 quotient lemma as the RV64 pilot. The proofs use the translated

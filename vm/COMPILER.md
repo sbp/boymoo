@@ -5,7 +5,7 @@ The [compiler](compiler/module.lisp) is a program in ACL2 Light.
 [driver](compile.sh) reads a Core program on standard input and writes a
 [Kestrel module](SPEC.md) on standard output. It runs the bootstrap if
 needed. From the repository root, this command compiled an identity
-function to a single return instruction on 2026-12-22.
+function to a single return instruction on 2026-12-24.
 
 ```sh
 printf '%s\n' '(in-package "ACL2")' '(defun MAIN (X) X)' |
@@ -138,9 +138,9 @@ the definitions as they stand. Faults of this kind are, among others:
   the local events of `encapsulate`;
 * definitions that do not end, and theorems that are not proved.
 
-On 2026-12-23 `python3 -B vm/test-refusals.py` found 131 texts refused, each
+On 2026-12-24 `python3 -B vm/test-refusals.py` found 133 texts refused, each
 with its message, and 49 accepted, 17 of them with a fault that is left to
-ACL2. Without the library it found 96 refused and 19 accepted. It also
+ACL2. Without the library it found 111 refused and 23 accepted. It also
 compiled the theories of x86-64 and WebAssembly in `isa/`, and four deep
 programs.
 
@@ -167,21 +167,31 @@ on well-formed text. The [reader proof](proofs/reader/README.md)
 checks termination, the interpretation of a sequence of nested forms
 with a witness for advancing spans, and the final world observed
 at any function name. From the repository root,
-`sh vm/proofs/reader/check.sh` checked these results on 2026-12-15.
+`sh vm/proofs/reader/check.sh` checked these results on 2026-12-24.
 
 KC-OP looks up a fully qualified Core name in the constant table
 `*KC-OPS*`. The table is written out, one pair of a Core name and an
 instruction name for each primitive. A lowercase name in Core retains its
 enclosing bars.
 Besides the strict primitives, Kestrel handles ASH, BINARY-LOGXOR,
-CHAR, LENGTH and SUBSEQ directly and uses the startup meanings of ZP,
-NTH and MV-NTH.
+CHAR, LENGTH, STRING-APPEND, STRING-APPEND-LST, STRING< and SUBSEQ
+directly and uses the startup meanings of ZP, NTH and MV-NTH.
+
+By the [specification](SPEC.md#primitives) an instruction gives what
+ACL2's definition of its function gives, for all arguments. It makes only
+the result, where the definitions on strings go through lists that take 16
+bytes for each character. So the compiler does not compile the definition
+that a text has of such a function. The check holds ACL2's in
+`*KC-INSTRUCTIONS*` and refuses a text with another one. The functions that
+these definitions call, such as STRING<-L in that of STRING<, are defined
+in the library that precedes the program, and no program after it can
+define them otherwise.
 
 The following equations hold for all data, even outside the guards.
 The [predicate book](lowering/predicates.statements) states them and
 the [structured proofs](lowering/predicates.structured) use the
 definitions in the startup theory. The compiled checker accepted them
-with `sh vm/lowering/check.sh` on 2026-12-15.
+with `sh vm/lowering/check.sh` on 2026-12-24.
 
 | Core call | Kestrel value |
 |---|---|
@@ -303,7 +313,7 @@ argument at that position. The [reference entry theorem](reference/entry.stateme
 KF-ENTRY proves that the reference VM reads that value in the callee
 frame when given the corresponding tagged operands.
 
-On 2026-12-15 the [entry test](lowering/entry-test.py) instantiated
+On 2026-12-24 the [entry test](lowering/entry-test.py) instantiated
 that theorem for seven transfers. The checker accepted 42 equations
 relating the emitted operand numbers and return instructions to the
 arguments in the source, for arbitrary caller registers and pool.
@@ -320,7 +330,7 @@ python3 -B vm/lowering/entry-test.py
 ```
 
 To compare the translated bodies and check the joint certificate, run
-the following commands from the repository root. On 2026-12-15 both
+the following commands from the repository root. On 2026-12-24 both
 joint books passed, the comparison matched the six translated compiler
 definitions and the startup definition, and the checker accepted
 twelve generated compiler fragments.
@@ -334,7 +344,7 @@ The [directory model](proofs/index.statements) routes each key through a
 sequence of branch tables. KI-CORRECT proves that updating a key leaves
 every other lookup unchanged, even for keys routed to the same bucket.
 From the repository root, `python3 -B vm/proofs/index-test.py` compared
-the compiler and model on all 2,048 paths on 2026-12-15. The native
+the compiler and model on all 2,048 paths on 2026-12-24. The native
 program and both VMs agreed on 8,192 updates and 8,192 lookups per
 directory. The test supplies matching branch tables.
 
@@ -345,7 +355,7 @@ function. KX-ID-CORRECT relates the updated list of keys, next free
 index and subsequent lookup to the result of KP-PUT. KX-BOUNDARY
 handles the transition between batches. From the repository root,
 `sh vm/lowering/index/check.sh` checked these results and compared
-the six compiler bodies and four startup definitions on 2026-12-15.
+the six compiler bodies and four startup definitions on 2026-12-24.
 
 The [batch proof](lowering/schedule/README.md) connects the directory
 to the order of emitted functions. KXS-PLAN asserts uniqueness of
@@ -356,7 +366,7 @@ identifies the current function's assigned slot with the number
 already emitted. KXS-EMIT verifies the order of each new block of
 rows in the accumulator. From the repository root,
 `sh vm/lowering/schedule/check.sh` checked these results and
-compared the scheduling expressions with Core on 2026-12-15.
+compared the scheduling expressions with Core on 2026-12-24.
 
 The [context proof](lowering/context/README.md) applies that
 invariant inside compilation of expressions and argument lists.
@@ -367,7 +377,7 @@ name still has the index of the next body to be emitted after
 the expression has been compiled. From the repository root,
 `sh vm/lowering/context/check.sh` checked these results and
 compared the two bounded branches with the translated Core on
-2026-12-15. The Light compiler has no cutoff here. The theorem about it
+2026-12-24. The Light compiler has no cutoff here. The theorem about it
 proves that a depth of three steps for each character of the text and
 seven more suffices for every text without a fault
 ([guide](proofs/used/README.md#where-limits-stand-in-the-definitions)).
@@ -378,7 +388,7 @@ every writing instruction in an expression fragment has a destination
 above every register below the starting frontier. This holds for
 arbitrary environments and in both tail and value positions. From
 the repository root, `sh vm/lowering/writes/check.sh` checked
-this theorem on 2026-12-15.
+this theorem on 2026-12-24.
 
 The [image proof](lowering/image/README.md) applies KSC-CONTEXT
 at each compiler step. KSG-STEP exposes each recursive invocation
@@ -388,19 +398,19 @@ KC-IMAGE, KSG-COUNT identifies the count argument with the length
 of this list and relates the final directory lookup for any key
 to its position. From the repository root,
 `sh vm/lowering/image/check.sh` checked this theorem and
-compared the step and starting arguments with Core on 2026-12-15.
+compared the step and starting arguments with Core on 2026-12-24.
 
 The [progress theorem](lowering/progress/README.md) bounds the
 number of scheduler steps whenever the number of completed bodies
 is bounded. A pending run with p completed bodies has taken at most
 2p + 1 steps. From the repository root,
 `sh vm/lowering/progress/check.sh` checked this theorem on
-2026-12-15. An upper bound on p derived from the source program
+2026-12-24. An upper bound on p derived from the source program
 would give a sufficient number of scheduler steps.
 
 The [joint check](lowering/image/README.md#checking-the-structural-results-together)
 combines these structural results with concrete definitions of
-KC-BIND, KC-VALUES, KC-FORMALS and KC-SHAPE. On 2026-12-23 the
+KC-BIND, KC-VALUES, KC-FORMALS and KC-SHAPE. On 2026-12-24 the
 compiled checker accepted this book with `sh vm/lowering/image/joint.sh`
 from the repository root.
 
@@ -444,15 +454,17 @@ for the hypotheses on their use.
 ## Evidence and limits
 
 From the repository root, the following commands checked the compiler
-on 2026-12-22. The test inspected the structure of the modules for
-26 Core programs. On their 36 inputs, all four local targets and the
+on 2026-12-24. The test inspected the structure of the modules for
+27 Core programs. On their 39 inputs, all four local targets and the
 reference machine matched the output bytes and exit status of native code
 and agreed on both cost measures.
 These cases include refusals, hidden packages, attachments and
 multiple results. One program reads all 256 byte values as character
 literals, a single string and one symbol name between bars. It also
 reads the entire plain symbol alphabet and calls a function whose
-barred name spells a VM mnemonic.
+barred name spells a VM mnemonic. Another joins and compares every pair
+of 17 values, of which eight are strings, and joins lists that hold other
+values or end in an atom.
 
 The projection case uses 81 function names with
 the same hash. Each of three arguments can be a variable, literal or
@@ -461,7 +473,7 @@ while permuting the variable names. The test also checks the uniqueness
 of pool records, first-use order of function indices, frame widths,
 argument counts, branch targets and definite assignment. It checks
 each source against the width reached before its row and compares
-all 46 primitive table entries in the translated compiler with a table
+all 49 primitive table entries in the translated compiler with a table
 of its own.
 
 ```sh
@@ -470,7 +482,7 @@ python3 -B vm/tools/size.py vm/compiler/*.lisp
 python3 -B vm/tools/count.py vm/compile.sh
 ```
 
-On 2026-12-23 the commands measured 44,796 canonical bytes of ACL2 Light
+On 2026-12-24 the commands measured 45,813 canonical bytes of ACL2 Light
 and 1,562 bytes of shell. Without `--run` the test compares just the
 reference machine and native code.
 
@@ -481,7 +493,7 @@ results and calls in both tail and value positions. The test checks
 the expected output bytes, instruction count and peak space against
 formulas derived from the instruction paths.
 
-The test gives `compiler/test-symbols.txt` four inputs. On 2026-12-15
+The test gives `compiler/test-symbols.txt` four inputs. On 2026-12-24
 the case that interns 4,000 names and checks their identities took
 120,015 instructions with a peak of 480,096 bytes on all four targets.
 The other inputs check package imports and witnesses and require
@@ -489,7 +501,7 @@ both operations to refuse a hidden package.
 
 To apply just the structural checks to existing compiler output, run the
 following from the repository root after the compiler test above and the
-self-compilation example below. On 2026-12-23 all 27 modules passed.
+self-compilation example below. On 2026-12-24 all 28 modules passed.
 
 ```sh
 python3 -B vm/test-compiler.py --modules-only \
@@ -517,10 +529,10 @@ made. The test then compiles that module to a standalone executable for
 each target that runs here. Each one must recompile its own startup world
 and program to the same module, and their reports must agree. Last,
 Boymoo's own compiler makes a native compiler from the same books, which
-must write the same module. On 2026-12-23 the Core program occupied
-166,070 bytes and the module 65,011 bytes. Each executable produced
-that identical module in 94,966,820 instructions with a peak of
-8,398,328 bytes.
+must write the same module. On 2026-12-24 the Core program occupied
+167,087 bytes and the module 65,358 bytes. Each executable produced
+that identical module in 95,065,255 instructions with a peak of
+8,390,312 bytes.
 
 ### Compiling other programs as a guest
 
@@ -531,9 +543,9 @@ module byte for byte with that of the compiler of the bootstrap. It
 also compares the cost reports for each compilation.
 
 Run the following from the repository root after the compiler test and
-the self-test. On 2026-12-23 the executables for all five targets
-reproduced the 26 modules. Each counted 1,803,293,012 instructions over the
-compilations, with a maximum peak of 8,513,840 bytes. These costs
+the self-test. On 2026-12-24 the executables for the four targets that run
+on Linux reproduced the 27 modules. Each counted 1,859,951,546 instructions
+over the compilations, with a maximum peak of 8,497,152 bytes. These costs
 count compilation only.
 
 ```sh
@@ -552,7 +564,7 @@ sh vm/test-checker.sh --fast
 awk '/^fn / {f += 1; n += $4} END {print f, n}' build/vm/checker/checker.vm
 ```
 
-On 2026-12-15 the module contained 508 functions and 6,617 instructions.
+On 2026-12-24 the module contained 508 functions and 6,617 instructions.
 Both VMs returned the same verdict as `build/compiler/checker` on
 each input and agreed on the counts. The test frames the statements
 and proof certificates together with the structured prelude. Each joint
@@ -571,14 +583,14 @@ the empty string and on a string containing a zero byte and byte 255.
 
 Run `sh vm/test-bootstrap.sh --fast` from the repository root with
 the bootstrap products and both VMs available. On x86-64 Linux on
-2026-12-15 both VMs produced the native output bytes and agreed on
+2026-12-24 both VMs produced the native output bytes and agreed on
 the counts. The generated executable passed both input tests. Omit
 `--fast` to run this test or the checker test with just the reference VM.
 
 | Translator | Functions | Module instructions | Output bytes | Executed instructions | Peak bytes |
 |---|---:|---:|---:|---:|---:|
-| Light to Core | 522 | 7,237 | 295 | 5,184,469 | 5,476,656 |
-| Core to native | 1,154 | 25,711 | 506,840 | 82,331,999 | 9,163,608 |
+| Light to Core | 527 | 7,355 | 295 | 5,184,518 | 5,476,656 |
+| Core to native | 1,153 | 25,707 | 506,840 | 82,331,999 | 9,163,608 |
 
 ### Proving and checking a theorem
 
@@ -595,8 +607,8 @@ python3 -B vm/test-compiler.py --modules-only build/vm/prover/prover.vm
 
 The example defines a function that takes the car of a pair of its
 arguments, then asks the prover to show that this returns its first
-argument. On 2026-12-15 the compiler translated 62,351,645 bytes of
-Core to a 9,952,049-byte module with 17,560 functions and 698,247
+argument. On 2026-12-24 the compiler translated 62,351,645 bytes of
+Core to a 9,951,080-byte module with 17,555 functions and 698,265
 instructions. The structural checks passed. Both VMs produced the
 same 215 certificate bytes as the native prover. The native checker
 and the checker running on each VM accepted them. Both VMs reported
@@ -604,10 +616,10 @@ the following counts.
 
 | Program | Executed instructions | Peak bytes |
 |---|---:|---:|
-| Prover | 20,541,554 | 7,905,096 |
+| Prover | 20,534,346 | 7,865,144 |
 | Checker | 19,663,780 | 6,802,552 |
 
 This test, the checker test and the bootstrap test also build each
 program as an executable for the present machine, which must give the same
-output, instruction count and peak. On 2026-12-22 all three passed on a
-Mac with Apple silicon and on x86-64 Linux.
+output, instruction count and peak. On 2026-12-24 all three passed on
+x86-64 Linux.

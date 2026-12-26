@@ -84,9 +84,9 @@ sh vm/lowering/context/check.sh
 sh vm/test-checker.sh --fast --context-proofs
 ```
 
-On 2026-12-22 both body comparisons passed. The native checker and the
-two guest checkers accepted the certificate. The additional statements
+On 2026-12-24 both body comparisons passed. The native checker and the
+three guest checkers accepted the certificate. The additional statements
 and proof occupy 18,396 canonical bytes. With dependencies the source
-occupies 121,662 bytes and the certificate occupies 125,334 bytes.
-Each guest reported 64,613,992 instructions and a peak of
+occupies 121,772 bytes and the certificate occupies 125,334 bytes.
+Each guest reported 64,618,408 instructions and a peak of
 8,389,744 bytes.

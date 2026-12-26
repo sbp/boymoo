@@ -46,6 +46,7 @@
     ("recip" . :recip) ("lt" . :lt) ("car" . :car) ("cdr" . :cdr)
     ("charcode" . :charcode) ("characterp" . :characterp) ("codechar" . :codechar)
     ("complex" . :complex) ("complexp" . :complexp) ("coerce" . :coerce)
+    ("append" . :append) ("join" . :join) ("stringlt" . :stringlt)
     ("cons" . :cons) ("consp" . :consp) ("denominator" . :denominator)
     ("equal" . :equal) ("imagpart" . :imagpart) ("integerp" . :integerp)
     ("intern" . :intern) ("numerator" . :numerator) ("imports" . :imports)

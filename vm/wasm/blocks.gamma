@@ -45,7 +45,7 @@ proc measure widthbytes
     e = seq("2000 ad")
     e = wide(widthbytes)
     e = octet(124)
-    return invoke(24)
+    return invoke(31)
 end
 
 # Materialize every source before any destination changes. This

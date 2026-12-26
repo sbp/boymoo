@@ -7,6 +7,7 @@ x86-64 Linux, AArch64 Linux or macOS on Apple silicon. Kestrel's fixed
 machine translates to x86-64 as it runs, so it runs on x86-64 Linux alone.
 """
 
+import mmap
 from pathlib import Path
 import platform
 import re
@@ -49,6 +50,20 @@ def for_host(source):
     return EVENT.sub(lambda event: event[0].replace(b"X64", TARGET) if TARGET else b"", source)
 
 
-def executable(target, module, program):
-    """Write the executable of a module for TARGET."""
-    subprocess.run(["sh", "vm/build.sh", target, module, program], timeout=300, check=True)
+def executable(target, module, program, root="."):
+    """Write the executable of a module for TARGET, with the Kestrel at ROOT."""
+    module, program = Path(module).resolve(), Path(program).resolve()
+    subprocess.run(["sh", "vm/build.sh", target, module, program], cwd=root, timeout=300, check=True)
+
+
+def large_heaps():
+    """Whether the system gives a program the addresses for a heap above 4 GiB. A Linux that counts all
+    memory that a process asks for as if it used it, or that limits its addresses, does not. The start-up
+    code of a program asks in the same way. If it is refused, the heap has 2,304 MiB."""
+    if HERE[0] != "Linux":
+        return True
+    try:
+        mmap.mmap(-1, 128 << 30, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS | 0x4000).close()     # MAP_NORESERVE
+    except OSError:
+        return False
+    return True

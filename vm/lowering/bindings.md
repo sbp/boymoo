@@ -75,16 +75,17 @@ remains charged, so the exact peak occurs here.
 
 ## Reproduction
 
-From the repository root with the VMs built, run
+From the repository root with the reference machine built, run
 
 ```sh
-python3 -B vm/test-compiler.py --run
+python3 -B vm/test-compiler.py --run --reference
 awk '/^fn / {f += 1; n += $4; if ($3 > r) r = $3} END {print f, n, r}' build/vm/compiler-tests/bindings.vm
 ```
 
-On 2026-12-15 both VMs matched the formulas on all eight inputs and
-produced the same output as the native executable and the expected
-character calculation. The second command reported 221 functions,
+On 2026-12-24 the reference machine and the executables for x64, a64,
+rv64 and wasm matched the formulas on all eight inputs. Their output
+agreed with the native executable and the expected character calculation.
+The second command reported 221 functions,
 3,803 instruction rows and a maximum register count of 13. This is a
 calculation from particular instruction paths and an exhaustive test
 of the eight cases. The joint compiler certificate does not include

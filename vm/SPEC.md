@@ -133,6 +133,9 @@ Branched control implements IF. All listed primitive operands are strict.
 | `char` | 2 | Read a string at a zero-based index. Use index zero unless the index is a positive integer. Return NIL past the end or for a nonstring. |
 | `nth` | 2 | For index then list, use the index rule of `char`. Return the element at that position, or NIL on reaching an atom. |
 | `subseq` | 3 | Take a subsequence as defined below. |
+| `append` | 2 | STRING-APPEND: the bytes of the first string, then those of the second. A nonstring counts as the empty string. |
+| `join` | 1 | STRING-APPEND-LST: the bytes of the strings in the cars of the successive conses along the cdr chain, in order. A nonstring counts as the empty string. |
+| `stringlt` | 2 | STRING<: the first index at which the two strings differ if the first comes before the second in the order of their bytes, otherwise NIL. A string comes before every longer one that begins with it, and the index is then its length. A nonstring counts as the empty string. |
 
 For `subseq x start end` the end defaults to the length on NIL.
 Use the positive integer part in the sense of ZP, that is, retain a
@@ -178,10 +181,12 @@ The following list is exhaustive for allocation.
   allocation. Any other target type creates a fresh string. `subseq` creates
   one fresh string or one fresh cons per result element, reusing element
   values. Construct lists from the end.
-* `add mul neg recip complex ash xor length` construct their canonical
-  result afresh. For a fraction construct numerator then denominator,
-  for a complex number real then imaginary part, recursively, followed
-  by the pair. Even a result equal to an operand obeys this rule.
+* `append` and `join` create one fresh string, even if there is nothing to join.
+* `add mul neg recip complex ash xor length`, and `stringlt` for an index,
+  construct their canonical result afresh. For a fraction construct
+  numerator then denominator, for a complex number real then imaginary
+  part, recursively, followed by the pair. Even a result equal to an
+  operand obeys this rule.
   Numeric projections instead return existing parts or immediates.
 * `intern` returns the static symbol for NIL or T, including NIL for
   ill-typed arguments. In all other cases it creates a symbol with

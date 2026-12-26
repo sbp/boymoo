@@ -1,4 +1,4 @@
-"""Check the stack and both spaces around every collection in the diagnostic."""
+"""Check the stack, heap and charges around every collection in the diagnostic."""
 
 from pathlib import Path
 from struct import Struct
@@ -7,10 +7,11 @@ from tempfile import TemporaryFile
 from typing import NamedTuple
 
 
+half = Struct("<I")
 word = Struct("<Q")
 header = Struct("<8Q")
 first = 0x40000000
-second = 0x88000000
+limit = 0xd0000000
 floor = 8 * 1024**2
 directory = Path("build/vm/account")
 
@@ -29,23 +30,26 @@ def read(stream, n):
 class Snapshot(NamedTuple):
     stack_size: int
     base: int
-    other: int
+    size: int
     ceiling: int
-    charge: int
+    quota: int
     threshold: int
     peak: int
     instructions: int
     stack: bytes
     heap: bytes
 
+    @property
+    def charge(self):
+        return self.quota - self.threshold + self.base + self.size
+
 
 def snapshot(stream, size):
     h = header.unpack(size + read(stream, header.size - len(size)))
     require(24 <= h[0] <= 4096 and h[0] % 8 == 0, "Unexpected test stack width")
-    require({h[1], h[2]} == {first, second}, "Unexpected space bases")
-    require(h[3] == h[1] + second - first, "Wrong allocation bound")
-    require(h[4] <= 64 * 1024**2, "Unexpected test heap size")
-    return Snapshot(*h, read(stream, h[0]), read(stream, h[4]))
+    require((h[1], h[3]) == (first, limit), "Unexpected heap bounds")
+    require(h[2] <= 64 * 1024**2, "Unexpected test heap size")
+    return Snapshot(*h, read(stream, h[0]), read(stream, h[2]))
 
 
 def decode(heap):
@@ -57,7 +61,9 @@ def decode(heap):
         tag = h & 255
         n = h >> 8
         if tag & 7 != 6:
-            tag, width, fields = 2, 16, (0, 8)
+            tag, width, fields = 2, 8, (0, 4)
+        elif h == 0x3600000036:
+            width, fields = 24, (8, 16)
         elif tag == 6:
             width, fields = 8 + 8*((n+7)//8), ()
         elif tag in (14, 22):
@@ -72,50 +78,69 @@ def decode(heap):
     return objects
 
 
-def verify(before, after, source):
-    require(before.charge >= before.threshold, "Collection before threshold")
-    require(after.base == before.other, "Spaces were not exchanged")
+def verify(before, after):
+    require(before.charge >= before.quota, "Collection before threshold")
     require(after.instructions == before.instructions, "Collection charged instructions")
     require(after.peak == max(before.peak, before.charge + before.stack_size),
             "Wrong pre-collection sample")
     objects = decode(before.heap)
-    stack = bytearray(before.stack)
-    old = bytearray(before.heap)
+    total = sum(16 if tag in (2, 54) else width for tag, width, _ in objects.values())
+    require(total == before.charge, "Wrong charge for allocated objects")
+
+    def reference(data, i, field):
+        pointer, = field.unpack_from(data, i)
+        if pointer & 5 or pointer < first:
+            return None
+        start = (pointer & ~7) - first
+        require(start in objects, "Pointer does not address an object")
+        require(bool(pointer & 2) == (objects[start][0] in (2, 54)), "Wrong tag on reference")
+        return start
+
+    # Start with every stack word. Visit children in any order, retaining
+    # their original offsets until all reachable objects are known.
+    roots = range(0, before.stack_size, 8)
+    pending = [reference(before.stack, i, word) for i in roots]
+    live = set()
+    while pending:
+        start = pending.pop()
+        if start is None or start in live:
+            continue
+        live.add(start)
+        tag, _, fields = objects[start]
+        for delta in fields:
+            child = reference(before.heap, start + delta, half if tag == 2 else word)
+            require(child is None or child < start, "Reference does not point down")
+            pending.append(child)
+
+    # In allocation order each child already has its final address.
     new = bytearray()
     moved = {}
-    queue = []
-    tags = set()
-
-    def visit(data, i):
-        pointer, = word.unpack_from(data, i)
-        if pointer & 5 or pointer < first:
-            return
-        start = (pointer & ~7) - before.base
-        require(start in objects, "Pointer does not address an object")
-        tag, width, fields = objects[start]
-        require(bool(pointer & 2) == (tag == 2), "Wrong tag on reference")
-        if start not in moved:
-            tags.add(tag)
-            target = after.base + len(new)
-            moved[start] = target
-            queue.append((len(new), fields))
-            new.extend(before.heap[start:start+width])
-            word.pack_into(old, start, (target << 8) | 254)
-        word.pack_into(data, i, moved[start] | (pointer & 2))
-
-    for pos in range(0, len(stack), 8):
-        visit(stack, pos)
-    # Appending to the list visits the copied objects in discovery order.
-    for pos, fields in queue:
+    charge = 0
+    for start, (tag, width, fields) in objects.items():
+        if start not in live:
+            continue
+        pos = len(new)
+        pair = tag in (2, 54)
+        moved[start] = first + pos + (2 if pair else 0)
+        charge += 16 if pair else width
+        new.extend(before.heap[start:start+width])
+        field = half if tag == 2 else word
         for delta in fields:
-            visit(new, pos + delta)
+            child = reference(before.heap, start + delta, field)
+            if child is not None:
+                field.pack_into(new, pos + delta, moved[child])
+    stack = bytearray(before.stack)
+    for i in roots:
+        child = reference(before.stack, i, word)
+        if child is not None:
+            word.pack_into(stack, i, moved[child])
 
     require(stack == after.stack, "Stack references differ")
-    require(old == source, "Forwarding headers or source bytes differ")
-    require(new == after.heap, "Copied bytes, fields or allocation cursor differ")
-    require(after.threshold == max(floor, 2 * len(new)), "Wrong threshold")
-    print(f"{before.charge} -> {len(new)} bytes, {len(moved)} of {len(objects)} objects")
-    return tags
+    require(new == after.heap, "Compacted bytes, fields or allocation cursor differ")
+    require(after.charge == charge, "Wrong charge for live objects")
+    require(after.quota == max(floor, 2 * charge), "Wrong quota")
+    print(f"{before.size} -> {after.size} bytes, {len(live)} of {len(objects)} objects")
+    return {objects[start][0] for start in live}
 
 
 def projections(state):
@@ -125,7 +150,7 @@ def projections(state):
     require(a != b, "Equal denominators share an address")
     require(state.heap[a:a+24] == state.heap[b:b+24] ==
             Struct("<3Q").pack(2*256+14, 3, 1), "Wrong denominator representation")
-    require(pair & 7 == 2 and word.unpack_from(state.heap, pair-state.base+6)[0] == x,
+    require(pair & 7 == 2 and half.unpack_from(state.heap, pair-state.base+2)[0] == x,
             "Register and cons must share the same denominator")
 
 
@@ -145,12 +170,12 @@ def exercise(name, module, data, charges, steps, peak):
             require((before.charge, after.charge) == (occupied, live), "Wrong heap charges")
             if name == "mixed":
                 # The callee's return address has a low byte that also
-                # identifies a box header in a heap object.
-                require(before.stack[88] in (6, 14, 22), "Expected a header byte on stack")
+                # identifies a symbol header in a heap object.
+                require(before.stack[88] == 46, "Expected the symbol header byte on stack")
             if name == "parts":
                 projections(before)
                 projections(after)
-            tags.update(verify(before, after, read(stream, before.charge)))
+            tags.update(verify(before, after))
         require(read(stream, 8) == bytes(8), "Extra collection")
         require(stream.read() == data, "Wrong result from diagnostic")
     for machine, executable in ((b"fast", "fast"), (b"reference", "reference.light")):
@@ -177,14 +202,14 @@ initial = 8 + n + 48 + 48 + 96 + 24 + 32
 occupied = initial + 3*n*16 + floor
 live = initial + (2*n+1)*16 + floor
 high = live + 2*floor
-# Neither packed integer limbs nor string bytes are roots. Use both
-# heap bases as the two limbs of the wide integer and embed them in
-# the string, together with a cons tag and a forwarding marker.
-payload = b"".join(word.pack(p) for p in (first, second, first+2, second+2, 254))
+# Integer limbs and string bytes can look like references. Include both
+# limbs of the constant, tagged references and the wide pair header.
+# The second limb points inside the integer just after the input string.
+payload = b"".join(word.pack(p) for p in (first, first+1040, first+2, first+10, 0x3600000036))
 data = payload + (bytes(range(256))*4)[len(payload):]
 seen = exercise("mixed", mixed, data, [(occupied, live), (high, live)],
                 17+6*n, high+2*88)
-require(seen == {2, 6, 14, 22, 30, 38, 46}, f"Missing object types, saw {sorted(seen)}")
+require(seen == {2, 6, 14, 22, 30, 38, 46, 54}, f"Missing object types, saw {sorted(seen)}")
 exercise("twice", twice, (bytes(range(256))*32768)[:-24],
          [(floor, floor), (2*floor, floor)], 4, 2*floor+32)
 exercise("entry", entry, bytes(floor-8), [(floor, floor)], 1, floor+24)

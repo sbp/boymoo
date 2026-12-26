@@ -19,21 +19,21 @@ def expected(n):
     heap = width
     peak = 0
     ticks = 0
-    threshold = floor
+    quota = floor
 
     def position(pc, charge, frame=loop):
         nonlocal ticks
         ticks += charge
         function = 0 if frame == entry else 40
-        return (function << 16 | pc, ticks, peak, frame, heap, threshold)
+        return (function << 16 | pc, ticks, peak, frame, heap, quota)
 
     def allocate(count, stack):
-        nonlocal heap, peak, threshold
+        nonlocal heap, peak, quota
         heap += count
-        if heap >= threshold:
+        if heap >= quota:
             # The caller and loop roots retain every allocated object.
             peak = max(peak, stack + heap)
-            threshold = 2*heap
+            quota = 2*heap
 
     yield position(0, 2, entry)
     peak = 40 + heap

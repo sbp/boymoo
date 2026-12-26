@@ -23,6 +23,7 @@
     (64 :write)
     (93 :exit)
     (94 :exit-group)
+    (179 :sysinfo)
     (215 :munmap)
     (222 :mmap)
     (233 :madvise)

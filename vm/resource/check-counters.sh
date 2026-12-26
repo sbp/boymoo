@@ -10,7 +10,7 @@ esac
 mkdir -p "$out"
 for ext in statements structured
 do
-  for book in account/sample account/heap account/closure account/forward account/order \
+  for book in account/sample account/heap account/closure \
       resource/threshold resource/rename resource/roots resource/sweep \
       account/cursor account/sparse reference/queue reference/priority \
       reference/drain reference/direct reference/roots \

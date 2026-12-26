@@ -1,8 +1,8 @@
 # The test modules fit below stepbase. The region up to the arithmetic
 # workspace holds 48-byte records. The preceding word gives the offset
 # of the next record.
-const stepbase = 0x01800000
-const stepcursor = 0x017ffff8
+const stepbase = 0x11800000
+const stepcursor = 0x117ffff8
 
 proc beginsteps unused
     if endinput > stepcursor
@@ -32,14 +32,13 @@ proc record row, f
     e = emit(0x48c700)
     e = field((offset << 16) | index)
     e = emit(0x4c8968084c897010)
-    # Save the frame as an arena offset and the two heap registers
-    # relative to the current space base.
+    # Save the frame as an arena offset, the heap charge and its quota.
+    # R12 is the free offset, R10 the threshold and RCX the quota.
     e = emit(0x4889d94c29f9)
     e = emit(0x48894818498b4f40)
-    e = emit(0x4c89e24829ca)
-    e = emit(0x48895020)
-    e = emit(0x4c89d24829ca)
-    e = emit(0x48895028)
+    e = emit(0x4c89e24c29d2)
+    e = emit(0x4801ca48895020)
+    e = emit(0x48894828)
     # Restore the relative offset and move to the next record.
     e = emit(0x4c29f84883c030)
     e = emit(0x498987)

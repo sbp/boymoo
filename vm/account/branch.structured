@@ -5,12 +5,12 @@
 (termination kaz-plan :measure (acl2-count c)
   :by ("built-in-clause-1" "built-in-clause-3"))
 
-(lemma kaz-forty
-  (equal (kam-aims (cons pc (cons 40 (cons d nil))) d) t)
+(lemma kaz-branch-row
+  (equal (kam-aims (cons pc (cons 43 (cons d nil))) d) t)
   :by (:open kam-aims kam-jump kam-op :then cdr-cons car-cons :repeat))
 
-(lemma kaz-forty-one
-  (equal (kam-aims (cons pc (cons 41 (cons d nil))) d) t)
+(lemma kaz-jump-row
+  (equal (kam-aims (cons pc (cons 44 (cons d nil))) d) t)
   :by (:open kam-aims kam-jump kam-op :then cdr-cons car-cons :repeat))
 
 (lemma kaz-jump
@@ -21,9 +21,9 @@
   (cases
     (case (equal (car i) 'jmp)
       (assume opcode (equal (car i) 'jmp))
-      (have op (equal (kaz-row i pc p tags) (cons pc (cons 41 (cons ?d nil))))
+      (have op (equal (kaz-row i pc p tags) (cons pc (cons 44 (cons ?d nil))))
             :by (:open kaz-row kaz-entry kdn-line kn-skip :then car-cons cdr-cons opcode :repeat))
-      (have cut (equal (kam-aims (cons pc (cons 41 (cons ?d nil))) ?d) t) :by kaz-forty-one)
+      (have cut (equal (kam-aims (cons pc (cons 44 (cons ?d nil))) ?d) t) :by kaz-jump-row)
       (show (kam-aims ?r ?d) :by (calc (kam-aims ?r ?d) = (op cut) t)))
     (case (not (equal (car i) 'jmp))
       (cases
@@ -36,9 +36,9 @@
                               = (:eval) t)))
             (case (not (kt-read (car (cdr i)) b p))
               (assume opcode (equal (car i) 'brnil))
-              (have op (equal (kaz-row i pc p tags) (cons pc (cons 40 (cons ?d nil))))
+              (have op (equal (kaz-row i pc p tags) (cons pc (cons 43 (cons ?d nil))))
                     :by (:open kaz-row kaz-entry kdn-line kn-skip :then car-cons cdr-cons opcode :repeat))
-              (have cut (equal (kam-aims (cons pc (cons 40 (cons ?d nil))) ?d) t) :by kaz-forty)
+              (have cut (equal (kam-aims (cons pc (cons 43 (cons ?d nil))) ?d) t) :by kaz-branch-row)
               (show (kam-aims ?r ?d) :by (calc (kam-aims ?r ?d) = (op cut) t)))))
         (case (not (equal (car i) 'brnil))
           (show (not (consp (kn-skip i b p)))

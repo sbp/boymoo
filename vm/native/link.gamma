@@ -46,7 +46,7 @@ proc writeall start, count
 end
 
 proc main unused
-    e = input(0)
+    e = input(source, nstart)
     prefix = word(source + 96)
     if (prefix < 512) | (prefix >= endinput - source)
         stop 2

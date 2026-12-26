@@ -21,7 +21,7 @@ printf abcdefghi | qemu-riscv64 -cpu rv64i,zmmul=true build/vm/rv64-reverse
 printf '\n'
 ```
 
-On 2026-12-15 both wrote `ihgfedcba`. Their diagnostics were
+On 2026-12-24 both wrote `ihgfedcba`. Their diagnostics were
 `x64 instructions 61 peak-bytes 424` and
 `rv64 instructions 61 peak-bytes 424`.
 
@@ -54,7 +54,13 @@ initialized arena image, and sets the load segment's file and memory sizes.
 
 Both executables have a target-specific interface at the first procedure
 of the runtime. Requests zero and one read and write a buffer. Request
-two installs the appended data into a fresh arena. The runtime restores
+two installs the appended data into a fresh arena. Before that, the first
+instructions of the program have [chosen the size of the
+heap](runtime/README.md#the-size-of-the-heap) and mapped the arena. The
+bootstrap compiler writes them, as in every Gamma program, but for a runtime
+it takes a plus sign after the name of the target. Then it makes the choice
+of the size and lets Gamma use addresses of 64 bits, where other Gamma
+programs use the low 32. The runtime restores
 the header, reads the input and enters generated code. The module text
 and compiler are unnecessary at run time. The executable segment stays
 readable and executable. Writes to the arena use a separate mapping.
@@ -69,17 +75,26 @@ stays the definition, and the code of every target that has no such body.
 | Procedure | Targets | The machine code |
 |---|---|---|
 | [`nrow`](runtime/numbers.gamma), the loop over the limbs of integers | all five | The same results and order of writes as the Gamma text. |
+| [`compact`](runtime/base.gamma), which closes the gaps in the heap | all five | The same heap, frames and result at the end. |
+| [`head` and `tail`](runtime/base.gamma) | x64 | The code of the instructions `car` and `cdr`. |
 | [`same`](runtime/primitives.gamma) and [`copybytes`](runtime/base.gamma), structural equality and the copying of bytes | x64 | The same algorithm, results and order of writes. `same` changes no register but RAX and RCX, since generated code calls it. |
 | [`slow`](runtime/execute.gamma), which completes a primitive | x64 | The same algorithm, but for arithmetic on small operands, as below. |
+
+Four routines do the work of `compact`, since the two AArch64 targets share
+one. To run its Gamma text instead, on any target, make the tools with
+`python3 -B vm/tools/altered.py OUT --gamma` and run
+`sh vm/build.sh TARGET MODULE EXECUTABLE` in the directory OUT.
 
 On AArch64 and RV64 the emitter also adds code named `entry`, which takes
 the place of no procedure. With it generated code completes a row of
 arithmetic itself: it takes the sample of the peak, calls the procedure
 `arithmetic` and stores the result. It also decides the equality of two
-large integers without the runtime. Every other row goes back to the main
-loop of the runtime, which calls `slow`. On AArch64 so do the reciprocal
-and the making of a complex number. An odd row does too, when a collection
-is due.
+large integers without the runtime. It makes the wide pairs, and makes and
+reads the [near pairs](runtime/README.md#near-pairs). A row that
+neither this code nor the program's own can complete goes back to the main
+loop of the runtime, which calls `slow`. On AArch64 the reciprocal and the
+making of a complex number are such rows. An odd row goes there too, when a
+collection is due.
 
 ### Integers of one and two limbs
 
@@ -138,10 +153,13 @@ arithmetic. The [tests](#tests-of-arithmetic) compare results.
 | Instructions charged | R13 | x20 |
 | Saved peak | R14 | x21 |
 | Collection threshold | R10 | x22 |
-| Stack address plus heap base offset | R11 | x23 |
-| Heap and stack bounds | R9, R8 | x24, x25 |
+| Stack address less the quota | R11 | x23 |
+| Bound of the heap for generated code | R9 | x30 |
+| End of the heap, end of the frames | in the arena, R8 | x24, x25 |
 | First operand and result | RAX | x10 |
 | Deferred row | RDI | x17 |
+| Tags of a pair and of a near pair, 2 and 6 | in the code | x28, x3 |
+| Address below all references, for EQUAL | in the code | x27 |
 
 On x64 each pair of hexadecimal digits in `seq` represents one byte.
 A question mark followed by a condition digit emits a conditional jump
@@ -170,23 +188,46 @@ the changed arguments in scratch memory before installing any of them.
 At entry, all slots beyond the arguments receive NIL. A loop clears
 more than sixteen slots. Guest recursion does not retain host frames.
 
-Straight-line instructions implement common projections, comparisons, cons
-construction, byte indexing and small integer operations. On x64 two short
-loops also make a string from a list of characters. At a guard failure the
-operands remain available through the original registers. An even row
-offset asks the procedure `slow` of the [runtime](runtime/execute.gamma)
-to complete the primitive. An odd offset signals a result that is already
-installed in its destination, with a collection due: a pair, on x64 a
-string made from a list, and on RV64, as on AArch64 and WebAssembly, also
-a result of arithmetic. The runtime resumes at the successor without
-repeating a store or an allocation. Interface results zero and one
-indicate final return and host exhaustion respectively. On RV64 a row that
-[the added code](#machine-code-in-place-of-gamma) does not complete goes
-back to the runtime's main loop, which calls `slow`. On x64 the generated
-code calls `slow` itself and then enters again as from that loop, and
-`slow` calls `arithmetic` without going through `primitive`. An x64 EQUAL
-that needs the values themselves calls `same`, which allocates nothing and
-changes only RAX and RCX. No state of the program is there at that point.
+Straight-line instructions implement common projections, comparisons,
+packed pairs, byte indexing and small integer operations. They allocate below
+the smaller of 4 GiB and the end of the heap. A cons tests by one shift whether
+both fields fit 32 bits, and whether 8 more bytes stay below this bound. If so
+it writes one word, adds 8 to the free offset and takes 8 from the threshold.
+In every other case it calls a few instructions that a program has once. They
+make a [wide pair](runtime/README.md#values-and-storage), add 24 to the free
+offset and 8 to the threshold, or above 4 GiB a [near
+pair](runtime/README.md#near-pairs) if halves can hold the fields. Without room
+they leave for the host limit exit. What follows is the same for all.
+
+A projection tests the low three bits of the reference. If they are 010, it
+loads half of the pair's first word and compares it, or on x64 its low byte,
+with 54. Only if they agree, in a wide pair, does it load another word. If the
+bits are 110, code that a program has once loads the half and works out the
+reference from a distance.
+Any other value is an atom and gives NIL. Since only the bits 110 tell of a near
+pair, the ways for packed and wide pairs contain no test for it. CONSP tests
+two bits, which are 10 for every pair.
+
+STRING< calls the procedure `earlier` of the [runtime](runtime/primitives.gamma)
+directly, since it allocates nothing. On x64 two short loops also make a
+string from a list of characters. For a list with a near pair they are repeated
+in a form that reads every kind of pair.
+
+At a guard failure the operands remain available through the original
+registers. An even row offset asks the procedure `slow` of the
+[runtime](runtime/execute.gamma) to complete the primitive. An odd offset
+signals a result that is already installed in its destination, with a
+collection due: a pair, on x64 a string made from a list, and on RV64, as
+on AArch64 and WebAssembly, also a result of arithmetic. The runtime
+resumes at the successor without repeating a store or an allocation.
+Interface results zero and one indicate final return and host exhaustion
+respectively. On RV64 a row that [the added
+code](#machine-code-in-place-of-gamma) does not complete goes back to the
+runtime's main loop, which calls `slow`. On x64 the generated code calls
+`slow` itself and then enters again as from that loop, and `slow` calls
+`arithmetic` without going through `primitive`. An x64 EQUAL that needs the
+values themselves calls `same`, which allocates nothing and changes only
+RAX and RCX. No state of the program is there at that point.
 
 On x64, EQUAL gives NIL without the evaluator when the tags, the header
 tags or the string lengths of its operands differ. It also gives NIL for
@@ -228,47 +269,32 @@ shows how a block can straddle the end of an expression.
 
 ## Representation and collection
 
-One word holds a value. An odd word encodes the signed integer obtained
-by an arithmetic shift right one place. A character is eight times its
-code plus four. A cons is the arena offset of two consecutive words
-plus two. Other references are aligned offsets. NIL and T have reserved
-values zero and eight. A box holds a header followed by its fields,
-limbs or bytes. The header's low three bits are six. No datum has
-that tag.
+The [guide to the runtime](runtime/README.md) describes the words of
+values, objects and frames, the account and the collector. The generated
+code depends on it in three ways.
 
-The [runtime](runtime/base.gamma) advances a cursor by the exact size
-of each allocation. The distance from the heap base measures the guest
-heap charge, including dead objects. The collector copies from one area
-to another, starting from every occupied stack word. Control words are
-zero or refer to the code region, so neither points into the heap. The
-collector first scans the stack, then follows the same word loop
-through the growing copy in address order. In the copy, a string or
-integer header skips the entire raw payload. The other headers precede
-two value fields. A cons needs no header because both words are
-values. Stack words are never treated as headers.
-The [word scan proof](account/README.md#scanning-the-words-in-the-copy)
-shows that for correctly classified words, this loop visits exactly
-the dynamic fields in order and leaves the following words untouched.
+* The charge of the heap is the quota less what is left from the free
+  offset to the threshold. So a sample of the peak adds and subtracts
+  registers, and no instruction counts bytes.
+* A collection moves objects, so the program keeps no reference in a
+  machine register across one. It leaves its state in the arena and
+  enters again, and all its values are in the frames.
+* A collection takes every word of a frame for a value. So a new frame gets
+  NIL in every register that has no argument, and no control word looks
+  like a reference into the heap.
 
-A copied object leaves a forwarding header with low byte 254 and its
-new offset at the source address. Multiple references therefore share
-one copy. The occupied source interval bounds the size of the copy
-because each first visit copies one object and each later visit
-copies nothing. Static objects cannot point into dynamic space.
-
-The [reachability proof](account/README.md) characterizes the live set
-as the least set containing all roots and closed under the fields of its
-objects. A scan from newest to oldest and a first-in, first-out traversal
-both compute this set. The forwarding theorem equates the sum charged
-on first visits in a completed traversal with the result of that scan.
-The [order theorem](account/README.md#physical-order-after-copying)
-allows the rows in memory to be rearranged between collections.
-The [space theorem](account/README.md#space-for-the-copy) bounds
-the amount copied by the occupied source size at every prefix of
-the traversal when all object widths are nonnegative.
-The [cursor proof](account/README.md#from-the-cursor-to-complete-resource-reports)
-combines these results with the logical collection rule. It covers
-complete histories, including thresholds and charges after collection.
+The [books on the account](account/README.md) are about models of this in
+ACL2. They prove that a collection keeps [exactly the objects that the
+frames reach](account/README.md#why-the-marks-are-exactly-the-reachable-identities),
+in [one pass](account/README.md#one-pass-from-the-newest-object-to-the-oldest)
+from the newest to the oldest. The [marks and
+tables](account/README.md#tables-and-pairs) give each survivor its
+place and each reference its new value. [The
+move](account/README.md#sliding-within-one-space) writes over nothing that is
+still to be read. The [three
+registers](account/README.md#the-charge-from-three-registers) give the
+charge of the specification at every instruction of a history, and
+therefore the same peak and the same collections.
 
 The [number routines](runtime/numbers.gamma) work on the 64-bit limbs of
 an integer where it lies, and build the result at the allocation cursor,
@@ -278,7 +304,8 @@ that they compute is made of calls of one loop, `nrow`. The [primitive
 evaluator](runtime/primitives.gamma) implements the remaining operations,
 including symbol lookup, sequence operations and structural equality. Only
 a canonical result enters the guest account. A primitive writes its
-destination before the collector examines the roots.
+destination before the collector examines the roots. Only a string or list that
+finds no room is made after a compaction, before which nothing was written.
 
 ## Limits and proof boundary
 
@@ -286,15 +313,17 @@ Sampling the peak can be deferred while the total charge is
 nondecreasing. The runtime samples before collecting. Generated code
 samples before return and before transfer to a narrower frame. A
 possible refusal also observes the current peak. The [sampling
-theorem](account/README.md) proves the rule for arbitrary occupancy
-traces. The [schedule proof](account/README.md#deriving-the-sampling-schedule-from-allocations)
+theorem](account/README.md#sampling-peak-occupancy) proves the rule for
+arbitrary occupancy traces. The [schedule
+proof](account/README.md#deriving-the-sampling-schedule-from-allocations)
 derives this rule on cursor histories from nonnegative fresh allocation
 charges. Refinement of the machine code and concrete collector remains open.
 
 The [arena layout](runtime/README.md) gives the individual bounds.
 The compiler's runtime template plus module must fit strictly below
-126 MiB, and separately the program input must fit strictly below
-126 MiB. The stack and both copying areas have independent limits.
+128 MiB. A program reads its input into the heap, where the bytes
+and the eight-byte string header must fit. The heap and the stack
+have independent limits.
 Very wide x64 tail transfers also require host stack space for the
 changing arguments. On RV64 a staged argument vector must fit the
 scratch area. All effective addresses, displacements and counter
@@ -311,8 +340,8 @@ ISA books on bytes extracted from a compiled executable.
 Run from the repository root. The test driver constructs each module and
 checks its standalone executable against independently calculated output,
 exit status, instruction count and peak bytes. The machine must run both
-targets, as x86-64 Linux does with `qemu-riscv64`. Both passed all 41
-modules on 2026-12-23.
+targets, as x86-64 Linux does with `qemu-riscv64`. Both passed all 43
+modules on 2026-12-24.
 
 ```sh
 for t in x64 rv64
@@ -345,6 +374,8 @@ done
 | empty-frames | Calling two functions that have no registers and returning a constant | 4 | 56 |
 | sharing | A shared cons graph with a symbol, an input string and boxed numeric parts across two collections | 21 | 18,874,440 |
 | sequences | Padding, negative and fractional bounds and an aliased subsequence result | 5 | 232 |
+| strings | Joining and comparing all ordered pairs of 25 values, strings and others, and joining lists with and without a proper end | 4,014 | 87,528 |
+| joins | Joining a list of a million strings, of which a collection keeps every pair, and then the result and another string | 4,000,009 | 19,000,072 |
 | symbols | Imports of NIL and T, equal fresh symbols and a package witness | 17 | 144 |
 | hidden | A refused request for the imports of a hidden package | 2 | 80 |
 | alias-nil | Two equal pairs, one of which names NIL by a symbol record | 5 | 48 |
@@ -361,7 +392,7 @@ fraction operations supply the expected results. Each module checks 240
 results, using one primitive, one equality and one conditional branch
 per result. It then returns the empty input. Each group is small enough
 that its exact peak is the sum of the initial occupancy and the charges
-for all constructed results. On 2026-12-23 both machines passed all ten
+for all constructed results. On 2026-12-24 both machines passed all ten
 groups with 721 instructions per group and matching byte charges.
 
 The register tests exercise the same arithmetic with the destination
@@ -369,7 +400,7 @@ in a source register. Each binary
 operation uses a register on the left, the right and then both sides.
 Where both operands occupy registers, the destination alternates
 between them. The shifts include overwriting a register that holds
-the shift count. Both machines passed on 2026-12-23.
+the shift count. Both machines passed on 2026-12-24.
 
 | Case | Results checked | Instructions | Peak bytes |
 |---|---:|---:|---:|
@@ -377,7 +408,7 @@ the shift count. Both machines passed on 2026-12-23.
 | register-parts | 316 | 1,405 | 5,848 |
 
 The [primitive test](proofs/answers/README.md#which-calls-can-refuse)
-compares all 38 operations with explicit expectations, both in the
+compares all 41 operations with explicit expectations, both in the
 compiled logic equations and through compiled Core programs on x64,
 RV64, AArch64 Linux and WebAssembly. It includes package refusals.
 
@@ -396,7 +427,8 @@ compares it with its own result. The value is a constant of the program,
 except in `stream`. The output, the exit status and both counts must be
 right. The counts follow from the values or come from the reference
 machine. The test has these parts, which `--only PART` and `--skip PART`
-select.
+select. The programs of `limits` and `ceiling` get the smallest heap, 2,304 MiB,
+on every machine.
 
 | Part | Cases |
 |---|---|
@@ -408,20 +440,19 @@ select.
 | `collections` | Results built in space that a collection has left full of ones, and one program with a collection at twenty different points. |
 | `stream` | Random cases, with integers of up to some three hundred limbs, that a program reads from its input with their values. It builds the numbers from their bytes and parts with operations of its own. It also writes the bytes of the integers that it computes, and Python compares them. |
 | `stack` | A loop over 144 selected cases that take different ways through the runtime, in a machine stack of 256 KiB except on WebAssembly. |
-| `limits` | Results that are too long, which must stop the program. Then substrings of 16 and 128 MiB and integers near the longest that fit [scratch](runtime/README.md#values-and-storage). Python does not compute these: the program checks a few properties of them, and the test their storage. |
-| `ceiling` | A heap that has room for exactly the results, or for one word less, which must stop the program. This part takes some 2 GB of memory. |
+| `limits` | Results too long to fit, including a join of 4,096 references to one string of 1 MiB. Its length of 2^32 bytes must stop the program. For substrings of 16 and 128 MiB and integers near the longest that fit [scratch](runtime/README.md#values-and-storage), the program checks properties of the results and the test checks their storage. |
+| `ceiling` | The longest input and one byte more, frames that fill their 640 MiB and one register more, the longest string and one byte more, the farthest shift to the left of an integer of one limb and one bit more, and a heap with room for exactly a packed pair, a wide pair or the results of arithmetic, or one word less. What does not fit must stop the program. This part takes some 2.5 GB of memory. |
 
 A program that must stop has to end with status 3 and to write nothing,
 which does not tell the instruction that stopped it. Right results do not
 tell which way through the runtime computed them. The tests do not measure
 time. A seed fixes the random cases, and `--seed N` gives others. On
-2026-12-23 every part passed for macOS and WebAssembly on a Mac with Apple
-silicon, and for every target but macOS on x86-64 Linux.
+2026-12-24 every part passed for every target but macOS on x86-64 Linux.
 
 ## Rebuilding from the saved modules
 
 After `python3 -B vm/test-compiler.py --run`, run this check from the
-repository root, on a machine that runs both targets. On 2026-12-23 the 52
+repository root, on a machine that runs both targets. On 2026-12-24 the 54
 executable files rebuilt from the saved modules compared byte for byte
 with those of the test. The check uses the runtimes and emitters that the
 bootstrap left in `build/vm/tools`.

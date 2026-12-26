@@ -5,8 +5,9 @@
 (set-verify-guards-eagerness 0)
 
 ; The call definitions follow the Linux manual pages read(2), write(2),
-; _exit(2), exit_group(2), mmap(2), munmap(2) and madvise(2). Each call
-; returns a stop, a signed result, the memory and the process environment.
+; _exit(2), exit_group(2), sysinfo(2), mmap(2), munmap(2) and madvise(2).
+; Each call returns a stop, a signed result, the memory and the process
+; environment.
 
 ; This is the lowest address available for unprivileged mappings.
 (defconst *linux-mmap-min-address* #x10000)
@@ -38,11 +39,25 @@
 (defun linux-page-end (address page-size page-bits)
   (linux-page-start (+ address (- page-size 1)) page-bits))
 
+; A little-endian struct sysinfo for the 64-bit Linux ABIs. The memory
+; counts are at bytes 32 and 64 and their unit in bytes is at 104.
+; This constructor chooses zero for the other fields.
+(defun linux-sysinfo-value (ram swap unit)
+  (+ (ash (linux-low-bits 64 ram) 256)
+     (ash (linux-low-bits 64 swap) 512)
+     (ash (linux-low-bits 32 unit) 832)))
+
 ; Make an environment with a page size and an automatic mapping policy.
 ; INPUT is a proper list of octets. The mapping base and limit are page
-; boundaries. The last field tracks private anonymous mappings.
+; boundaries. Field 7 tracks private anonymous mappings. Field 8 chooses
+; the sysinfo image (by default 8 GiB and no swap), or NIL for refusal.
 (defun linux-env-configure (input page-size mmap-base user-limit)
-  (list input nil nil nil page-size mmap-base user-limit (mem-empty)))
+  (list input nil nil nil page-size mmap-base user-limit (mem-empty)
+        (linux-sysinfo-value #x200000000 0 1)))
+
+; Select the integer whose low 112 bytes give the answer, or NIL to refuse.
+(defun linux-env-with-sysinfo (info env)
+  (update-nth 8 info env))
 
 ; Make an environment with 4096-byte pages and a 38-bit user address space.
 (defun linux-env-init (input)
@@ -294,6 +309,17 @@
       (and (consp args) (integerp (car args))
            (linux-arguments-p (cdr args) (- count 1)))))
 
+; Copy out all 112 bytes of the selected image, including padding.
+; As for read, a partially accessible transfer is outside the model.
+(defun linux-sysinfo (addr mem env)
+  (let ((info (nth 8 env)))
+    (cond ((not (integerp info)) (mv nil -1 mem env))
+          ((not (linux-user-range-p addr 112 env)) (mv nil -14 mem env))
+          ((mem-allowed-p addr 112 2 mem)
+           (mv nil 0 (mem-write addr 112 info mem) env))
+          ((not (mem-allowed-p addr 1 2 mem)) (mv nil -14 mem env))
+          (t (mv :unsupported-syscall-arguments nil mem env)))))
+
 ; Give the signed return value or the explicit stop for a Linux call name.
 ; The machine supplies its arguments in register order.
 (defun linux-call (name args mem env)
@@ -314,6 +340,10 @@
        (if (linux-arguments-p args 3)
            (linux-write (nth 0 args) (linux-low-bits 64 (nth 1 args))
                         (linux-low-bits 64 (nth 2 args)) mem env)
+         (mv :unsupported-syscall-arguments nil mem env)))
+      (:sysinfo
+       (if (linux-arguments-p args 1)
+           (linux-sysinfo (linux-low-bits 64 (car args)) mem env)
          (mv :unsupported-syscall-arguments nil mem env)))
       (:mmap
        (if (linux-arguments-p args 6)
@@ -569,6 +599,21 @@
   :hints (("Goal" :in-theory
            (disable linux-read linux-low-bits linux-user-range-p
                     linux-env-exit-status linux-env-stdin))))
+
+; A query with a writable result buffer copies the chosen structure or
+; returns a negative error without changing memory.
+(defthmd linux-call-sysinfo-effect
+  (let ((info (nth 8 env)))
+    (implies (and (not (linux-env-exit-status env))
+                  (unsigned-byte-p 64 addr)
+                  (linux-user-range-p addr 112 env)
+                  (mem-allowed-p addr 112 2 mem))
+             (equal (linux-call :sysinfo (cons addr rest) mem env)
+                    (if (integerp info)
+                        (mv nil 0 (mem-write addr 112 info mem) env)
+                      (mv nil -1 mem env)))))
+  :hints (("Goal" :in-theory (disable linux-low-bits linux-env-exit-status
+                                     linux-user-range-p mem-allowed-p mem-write))))
 
 ; A readable transfer appends its bytes to the selected output stream.
 (defthmd linux-call-write-effect

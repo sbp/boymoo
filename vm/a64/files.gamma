@@ -31,7 +31,7 @@ proc macho unused
     slots = limit >> 12
     count = (115 + 32 * slots + 15) & -16
     filesize = limit + count
-    if text + filesize > work
+    if text + filesize > heap
         stop 3
     end
     store text + 136, limit
@@ -42,7 +42,7 @@ proc macho unused
     store text + 224, count
     e = put32(text + 360, limit)
     e = put32(text + 364, count)
-    e = hashinit(second + 4096)
+    e = hashinit(stack)
     q = text + limit
     q = putbig(q, 0xfade0cc0)
     q = putbig(q, 115 + 32 * slots)

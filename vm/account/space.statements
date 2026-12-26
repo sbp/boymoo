@@ -1,17 +1,22 @@
 (in-package "ACL2")
 
-; Each object has a nonnegative byte width. The order and identity
-; conditions for matching the specification are unnecessary for this
-; space bound. F may end at any point in the traversal.
-(defun KAG-WIDTHS (H)
+; H is the suffix of the heap below the row about to move.
+; POS is any byte offset within that row. Both source and destination
+; advance by this same offset as the words of a live row are moved.
+(defun KAG-WIDTHS (PS H)
   (IF (CONSP H)
-      (IF (KAS-UP (QUOTE 0) (KX-STR H))
-          (KAG-WIDTHS (CDR H))
+      (IF (KAS-UP (QUOTE 0) (KAC-WIDTH PS (CAR H)))
+          (KAG-WIDTHS PS (CDR H))
         (QUOTE NIL))
     (QUOTE T)))
 
 (defthm KAG-SPACE
-  (IMPLIES (KAG-WIDTHS H)
-           (KAS-UP (KAF-BYTES F (KAP-PERMUTE PS H) R (QUOTE NIL))
-                   (KX-TOTAL H)))
+  (IMPLIES (KAG-WIDTHS PS H)
+           (KAS-UP (KAC-SPAN PS (KX-RETAIN H MARKS)) (KAC-SPAN PS H)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KAG-WRITE
+  (IMPLIES (KAG-WIDTHS PS H)
+           (KAS-UP (BINARY-+ (KAC-SPAN PS (KX-RETAIN H MARKS)) POS)
+                   (BINARY-+ (KAC-SPAN PS H) POS)))
   KEYWORD::RULE-CLASSES NIL)

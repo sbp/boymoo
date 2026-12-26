@@ -6,9 +6,9 @@ Run the following command at the repository root.
 sh vm/proofs/bodies/check.sh
 ```
 
-On 2026-12-15 the compiled checker accepted the four books
+On 2026-12-24 the compiled checker accepted the four books
 against an empty library. The source occupied 38,543 canonical
-bytes, or 456,795 with dependencies. The certificate occupied
+bytes, or 456,905 with dependencies. The certificate occupied
 403,381 canonical bytes. The [merger](merge.py) checks for exact
 agreement on every shared event before joining the dependencies.
 
@@ -19,8 +19,8 @@ scheduler in the same logical context, run
 sh vm/proofs/bodies/context.sh
 ```
 
-On 2026-12-15 the compiled checker accepted 1,121,292 canonical
-source bytes and 1,108,277 certificate bytes including startup.
+On 2026-12-24 the compiled checker accepted 1,121,402 canonical
+source bytes and 1,108,486 certificate bytes including startup.
 Additional arguments name book stems to check in this context.
 
 ## The entry contract

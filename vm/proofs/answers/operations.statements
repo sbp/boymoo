@@ -48,7 +48,8 @@
     (IF (EQUAL F (QUOTE "symbolname")) (KQA-RETURN (SYMBOL-NAME X))
     (IF (EQUAL F (QUOTE "zp")) (KQA-RETURN (ZP X))
     (IF (EQUAL F (QUOTE "length")) (KQA-RETURN (LENGTH X))
-    (QUOTE NIL)))))))))))))))))))))))
+    (IF (EQUAL F (QUOTE "join")) (KQA-RETURN (STRING-APPEND-LST X))
+    (QUOTE NIL))))))))))))))))))))))))
 
 (defun KQA-ONE (F X P)
   (IF (EQUAL F (QUOTE "imports")) (KQA-IMPORTS X P)
@@ -70,7 +71,9 @@
     (IF (EQUAL F (QUOTE "xor")) (KQA-RETURN (BINARY-LOGXOR (IFIX X) (IFIX Y)))
     (IF (EQUAL F (QUOTE "char")) (KQA-RETURN (CHAR X Y))
     (IF (EQUAL F (QUOTE "nth")) (KQA-RETURN (NTH X Y))
-    (QUOTE NIL)))))))))))))))
+    (IF (EQUAL F (QUOTE "append")) (KQA-RETURN (STRING-APPEND X Y))
+    (IF (EQUAL F (QUOTE "stringlt")) (KQA-RETURN (STRING< X Y))
+    (QUOTE NIL)))))))))))))))))
 
 (defun KQA-OP (F ARGS P)
   (IF (CONSP ARGS)
@@ -96,4 +99,19 @@
 
 (defthm KQA-LEGAL
   (IMPLIES (CONSP (KQA-ANSWER K P)) (KQA-ALLOWED K))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-APPEND-STRINGS
+  (EQUAL (KQA-ANSWER (CONS (QUOTE "append") (CONS X (CONS Y (QUOTE NIL)))) P)
+         (KQA-RETURN (STRING-APPEND X Y)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-JOIN-STRINGS
+  (EQUAL (KQA-ANSWER (CONS (QUOTE "join") (CONS X (QUOTE NIL))) P)
+         (KQA-RETURN (STRING-APPEND-LST X)))
+  KEYWORD::RULE-CLASSES NIL)
+
+(defthm KQA-STRINGLT
+  (EQUAL (KQA-ANSWER (CONS (QUOTE "stringlt") (CONS X (CONS Y (QUOTE NIL)))) P)
+         (KQA-RETURN (STRING< X Y)))
   KEYWORD::RULE-CLASSES NIL)

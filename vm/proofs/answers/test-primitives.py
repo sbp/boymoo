@@ -35,6 +35,17 @@ samples = [
     ("codechar", "#\\\x00", "256"),
     ("coerce", r"(#\a #\b)", '"ab"', "COMMON-LISP::LIST"),
     ("coerce", '"a\x00"', r"(#\a 7 . 4)", "NIL"),
+    ("append", '"ab\x00cdefgh"', '"ab\x00"', '"cdefgh"'),
+    ("append", '"L"', '"L"', r"(#\a . 7)"),
+    ("append", '"R"', "T", '"R"'), ("append", '""', "7", "NIL"),
+    ("join", '""', '"atom"'), ("join", '""', "NIL"),
+    ("join", '"a\x00bcdefgh"', '("a" 7 "\x00" ("nested") "" "bcdefgh" . "tail")'),
+    ("stringlt", "0", "7", '"a"'), ("stringlt", "NIL", '"a"', "NIL"),
+    ("stringlt", "NIL", r"(#\A)", "T"), ("stringlt", "NIL", '""', '""'),
+    ("stringlt", "2", '"ab"', '"abc"'), ("stringlt", "NIL", '"abc"', '"ab"'),
+    ("stringlt", "NIL", '"equal"', '"equal"'),
+    ("stringlt", "1", '"\x00\x7f"', '"\x00\x80"'),
+    ("stringlt", "NIL", '"a\xff"', '"a\x00"'),
     ("symbolname", '"CAR"', "COMMON-LISP::CAR"),
     ("symbolpackage", '"COMMON-LISP"', "NIL"), ("symbolpackage", '""', "2"),
     ("intern", "COMMON-LISP::CAR", '"CAR"', "KQP-OPEN::X"),
@@ -105,7 +116,7 @@ def check_images():
             names.setdefault(op, symbol)
     needed = set(re.findall(r'\(EQUAL F \(QUOTE "([a-z]+)"\)\)',
                             Path("vm/proofs/answers/operations.statements").read_text()))
-    if {op for op, *_ in samples} != needed or len(needed) != 38:
+    if {op for op, *_ in samples} != needed or len(needed) != 41:
         raise ValueError("Incomplete coverage of the primitive table")
     # The source is evaluated in the full world. In a small one the module
     # is run too, by the interpreter of KC-CORRECT.
@@ -156,13 +167,15 @@ def check_images():
         # The input costs 16 bytes and a two-register frame costs 32.
         # The success path uses three instructions per test and one return.
         # Its allocations are numeric values, cons and coercions, symbols
-        # and witnesses, then the three subsequences. No collection is due.
+        # and witnesses, the strings and the subsequences. No collection is due.
         numeric = 24 + 48 + 16 + 24
         pairs = 16 + 32 + 16
         symbols = 2 * 24 + 2 * 24
+        appends = 24 + 16 + 16 + 8
+        joins = 8 + 8 + 24
         subsequences = 16 + 48 + 16
-        peak = 48 + numeric + pairs + symbols + subsequences
-        expected = (1, 48) if refusal else (151, peak)
+        peak = 48 + numeric + pairs + symbols + appends + joins + subsequences
+        expected = (1, 48) if refusal else (199, peak)
         if counts != {expected}:
             raise ValueError((label, counts, expected))
         print(label, "ok on", *targets, *counts.pop(), flush=True)

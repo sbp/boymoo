@@ -56,12 +56,12 @@ set -- resource/reverse account/sample account/heap \
 case "$mode" in
   --physical|--translation)
     set -- "$@" resource/rename resource/sweep resource/history resource/sites \
-      resource/length resource/roots account/forward account/order account/cursor \
+      resource/length resource/roots account/cursor \
       resource/fresh account/blocks account/flow account/reversal resource/valid
     if test "$mode" = --translation
     then
       translation_input
-      check_group translation "$@" account/sparse resource/width resource/actual
+      check_group translation "$@" account/sparse account/quota resource/width resource/actual
       python3 -B "$src/tools/size.py" "$out/input.statements" \
         "$src/resource/width.statements" "$src/resource/width.structured" \
         "$src/resource/actual.statements" "$src/resource/actual.structured"

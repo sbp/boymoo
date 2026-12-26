@@ -1,15 +1,16 @@
 (in-package "ACL2")
 
 ; A row contains its label, opcode and, for a local jump, target label.
-; The opcode is the one-based index in the fast loader's mnemonic list.
+; The opcode is the one-based index in the list of mnemonics in
+; vm/runtime/layout.gamma.
 (defun KAM-OP (ROW) (CAR (CDR ROW)))
 (defun KAM-JUMP (ROW)
-  (IF (EQUAL (KAM-OP ROW) (QUOTE 40)) (QUOTE T) (EQUAL (KAM-OP ROW) (QUOTE 41))))
+  (IF (EQUAL (KAM-OP ROW) (QUOTE 43)) (QUOTE T) (EQUAL (KAM-OP ROW) (QUOTE 44))))
 (defun KAM-CALL (ROW)
-  (IF (EQUAL (KAM-OP ROW) (QUOTE 44)) (QUOTE T) (EQUAL (KAM-OP ROW) (QUOTE 45))))
-(defun KAM-RETURN (ROW) (EQUAL (KAM-OP ROW) (QUOTE 42)))
+  (IF (EQUAL (KAM-OP ROW) (QUOTE 47)) (QUOTE T) (EQUAL (KAM-OP ROW) (QUOTE 48))))
+(defun KAM-RETURN (ROW) (EQUAL (KAM-OP ROW) (QUOTE 45)))
 (defun KAM-STOP (ROW)
-  (IF (EQUAL (KAM-OP ROW) (QUOTE 43))
+  (IF (EQUAL (KAM-OP ROW) (QUOTE 46))
       (QUOTE T)
     (IF (< (KAM-OP ROW) (QUOTE 29)) (QUOTE NIL) (< (KAM-OP ROW) (QUOTE 34)))))
 
@@ -70,7 +71,7 @@
     (IF (KAM-CALL ROW)
         (NOT (CONSP (CAR DEST)))
       (IF (KAM-RETURN ROW)
-          (IF (EQUAL DEST (QUOTE NIL)) (QUOTE T) (EQUAL (KAM-OP (CAR (CAR DEST))) (QUOTE 44)))
+          (IF (EQUAL DEST (QUOTE NIL)) (QUOTE T) (EQUAL (KAM-OP (CAR (CAR DEST))) (QUOTE 47)))
         (IF (KAM-STOP ROW) (EQUAL DEST (QUOTE NIL)) (QUOTE NIL))))))
 
 (defun KAM-LEGAL (PS)

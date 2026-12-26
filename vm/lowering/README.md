@@ -7,7 +7,7 @@ example, a quotation of two equal subtrees can refer to one stored tree.
 Decoding either occurrence must give the full value.
 
 The book models this part of the compiler with ACL2 Core events. From
-the repository root on 2026-12-15 the first command reported
+the repository root on 2026-12-24 the first command reported
 `check: accepted` and the second measured 13,056 canonical bytes for
 the statements and structured proof text together.
 
@@ -88,7 +88,7 @@ Each builds a list of quoted values ending in the input. The test
 reads the actual constant records and negative operands of the CONS
 instructions, converts them to pool rows and indices, and generates
 theorems about those rows. The compiled checker accepted the three
-pools and all 13 operand equations on 2026-12-15. From the repository
+pools and all 13 operand equations on 2026-12-24. From the repository
 root, run
 
 ```sh
@@ -175,8 +175,10 @@ requires tracking the preceding list through KC-FUNCTIONS and proving
 that each completed batch has code in the order of its indices.
 
 Run the following from the repository root with the Light translator
-and both VMs built. On 2026-12-15 all ten definitions matched. The
-checker accepted both books natively and on each VM. Each guest took
+and both VMs built. On 2026-12-24 all ten definitions matched. The
+native checker accepted the combined book. With `--fast`, the guest
+checker runs on the Light reference machine, as a Kestrel executable
+for the host, and on the fixed machine. Each accepted the book in
 31,841,923 instructions and 8,389,128 peak bytes. These separate
 implementation proofs measure 13,924 canonical source bytes, or
 38,917 with dependencies. The certificate with dependencies measures
@@ -224,14 +226,14 @@ to that table. Nine further theorems look up the entry index and all
 eight actual call and tail operands and prove each denotes the
 requested name. The test relies on Python to read the indices and
 base case literals and to supply the request sequence for this
-program. On 2026-12-15 the compiled checker accepted these theorems.
+program. On 2026-12-24 the compiled checker accepted these theorems.
 Run the following from the repository root.
 
 ```sh
 python3 -B vm/lowering/link-test.py
 ```
 
-On 2026-12-15 the first command below gave nine accepted verdicts.
+On 2026-12-24 the first command below gave nine accepted verdicts.
 The second measured 42,280 canonical bytes for all nine pairs of source
 files. The function index book contributes 4,288 of those bytes, the
 directory book 1,857, the formal parameter book 3,892, the delivery
@@ -257,7 +259,7 @@ each body.
 The [progress proof](progress/README.md) bounds scheduler steps.
 With p bodies processed, a run that still has work to do has taken
 at most 2p + 1 steps. This allows for the cost of changing batches.
-On 2026-12-15 `sh vm/lowering/progress/check.sh` from the
+On 2026-12-24 `sh vm/lowering/progress/check.sh` from the
 repository root checked the result.
 
 The [write bound](writes/README.md) applies to the same expression
@@ -270,7 +272,7 @@ on the sources of each instruction.
 For one check using the compiler's definitions of KC-BIND, KC-VALUES,
 KC-FORMALS and KC-SHAPE throughout, see the
 [joint book](image/README.md#checking-the-structural-results-together).
-On 2026-12-15 the compiled checker accepted the selected results with
+On 2026-12-24 the compiled checker accepted the selected results with
 an empty library under `sh vm/lowering/image/joint.sh` from the
 repository root.
 
@@ -284,7 +286,7 @@ KP-NTH proves by induction that KP-SELECT and MV-NTH agree on every
 index and list. KP-SELECT uses the recursive body of COMMON-LISP::NTH.
 The compiler test checks that relationship by comparing the parsed
 formals and body after renaming KP-SELECT. From the repository root
-on 2026-12-15 these commands printed `selector definition ok`.
+on 2026-12-24 this command printed `selector definition ok`.
 
 ```sh
 python3 -B vm/test-compiler.py
@@ -384,7 +386,7 @@ the instructions and control paths of this example. Its correspondence
 with the complete VM including collection remains to be proved.
 
 Run the following from the repository root with both VMs built.
-On 2026-12-15 the checker accepted the 42 argument equations and
+On 2026-12-24 the checker accepted the 42 argument equations and
 the value and cost theorems. The generated example measured 56,166
 canonical bytes, or 134,696 with dependencies, and the certificate
 with dependencies measured 541,087. These files are specific to the
@@ -403,12 +405,12 @@ initial heap charge eight bytes below the collection threshold,
 at the threshold and eight bytes above it. Four more entry functions
 force the four exits. Each passes the string only in the slot that
 the selected exit should return, with truth values everywhere else.
-All comparisons passed on 2026-12-15.
+All comparisons passed on 2026-12-24.
 
 The checker itself can run on the generated statements and proofs
 as a Kestrel guest. From the repository root, run
 `sh vm/test-checker.sh --fast --entry-proofs` after the test above.
-On 2026-12-22 the native checker and both guests accepted the book.
+On 2026-12-24 the native checker and all three guests accepted the book.
 Each guest took 184,457,429 instructions and 8,389,744 peak bytes.
 
 ### Lambda bindings
@@ -527,7 +529,7 @@ execution to the complete stack machine.
 
 Run `sh vm/lowering/examples.sh` from the repository root to check
 five concrete entry results separately. The compiled checker accepted
-them on 2026-12-15. In the first example G adds one and F adds two
+them on 2026-12-24. In the first example G adds one and F adds two
 calls of G on its argument. The result of F on 3 is 8. The certificate
 uses the key for G on 3 once. The other four theorems show rejection
 of a wrong claimed result, a body inconsistent with its table entry,

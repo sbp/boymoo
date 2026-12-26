@@ -6,8 +6,8 @@ From the repository root, run
 sh vm/proofs/refusal/check.sh
 ```
 
-On 2026-12-15 the compiled checker accepted 1,284,680 canonical
-source bytes and 1,244,625 certificate bytes including startup.
+On 2026-12-24 the compiled checker accepted 1,284,790 canonical
+source bytes and 1,244,834 certificate bytes including startup.
 The script checks the source reader, compiler, image and execution
 books before checking these ten books. Optional arguments name
 additional book stems.

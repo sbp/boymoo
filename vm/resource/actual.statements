@@ -91,3 +91,24 @@
                            (BINARY-* (QUOTE 16) (LEN (KN-WORDS (K-CHARS S) (QUOTE 0)))))
                  (BINARY-* (QUOTE 32) (LEN (K-CHARS S))))))))
   KEYWORD::RULE-CLASSES NIL)
+
+; The account that the runtime reads off its registers for this program,
+; from the start of its heap at BASE. PS says which pairs are packed
+; and which are wide.
+(defun KRM-REGISTERS (BASE PS S)
+  (KAQ-ACCOUNT BASE PS (KK-HISTORY S)
+               (KAQ-STATE BASE (BINARY-+ BASE (QUOTE 8388608))
+                          (QUOTE 8388608) (QUOTE NIL))))
+
+(defthm KRM-RUNTIME
+  (IMPLIES
+   (ACL2-NUMBERP BASE)
+   (EQUAL
+    (CONS (CAR (KRM-REGISTERS BASE PS S)) (CAR (CDR (KRM-REGISTERS BASE PS S))))
+    (CONS
+     (BINARY-+ (QUOTE 7) (BINARY-* (QUOTE 6) (LEN (K-CHARS S))))
+     (BINARY-+
+      (BINARY-+ (QUOTE 104)
+                (BINARY-* (QUOTE 16) (LEN (KN-WORDS (K-CHARS S) (QUOTE 0)))))
+      (BINARY-* (QUOTE 32) (LEN (K-CHARS S)))))))
+  KEYWORD::RULE-CLASSES NIL)

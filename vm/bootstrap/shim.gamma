@@ -117,7 +117,7 @@ proc sign unused
 end
 
 proc main unused
-    e = input(0)
+    e = input(source, sourcetop)
     if byte(source) == 0
         return webassembly(0)
     end

@@ -1,7 +1,7 @@
 # Physical operands and instruction rows
 
 Run the following checks from the repository root. Both produced
-`check: accepted` on 2026-12-15. The first checks the complete
+`check: accepted` on 2026-12-24. The first checks the complete
 collection against an empty library. The second extracts and checks
 only the dependencies of the expression theorem.
 

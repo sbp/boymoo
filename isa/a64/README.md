@@ -60,7 +60,7 @@ Linux syscall numbers. SVC takes the number in W8 and arguments in X0
 through X5, regardless of the SVC immediate. The compiler uses `svc #0`.
 A returning call writes X0, with a negative error number when applicable.
 The shared Linux book handles `read`, `write`,
-`exit`, `exit_group`, anonymous private `mmap` with optional `MAP_FIXED`
+`exit`, `exit_group`, `sysinfo` (179), anonymous private `mmap` with optional `MAP_FIXED`
 and `MAP_NORESERVE`, `munmap`, and `madvise` with `MADV_DONTNEED`.
 
 ## macOS
@@ -142,6 +142,13 @@ policy. The standard streams model finite input and two buffered
 outputs. The model stops explicitly on unsupported system calls,
 partially accessible transfers and other variants of syscall arguments.
 
+Darwin call 202 supports the read of `hw.memsize` by `sysctl`. The
+name is the two 32-bit integers 6 and 24. The caller supplies an
+eight-byte result buffer, a pointer to the length 8 and no new value.
+The call writes the physical memory size in bytes and the length 8.
+Field 5 of the environment, counting from zero, supplies the size
+(8 GiB by default) or NIL to refuse the call with error 1.
+
 ## Theorems
 
 - `a64-read-reg-of-write-reg`, `a64-fields-of-set-pc` and
@@ -175,8 +182,9 @@ partially accessible transfers and other variants of syscall arguments.
   gives the architecture's preserved flags and stack pointer.
 - `a64-macos-load-after-parse`, `a64-pc-after-macos-load` and
   `a64-darwin-entry-registers` describe the relocated image and the
-  dyld entry state. The `a64-darwin-*-effect` rules give the I/O and
-  mapping updates. `a64-darwin-return-registers` gives X0, X1 and carry.
+  dyld entry state. The `a64-darwin-*-effect` rules give the updates
+  for I/O, mappings and the query of physical memory.
+  `a64-darwin-return-registers` gives X0, X1 and carry.
   `a64-darwin-return-preserves-other-flags` gives N, Z and V, and
   `a64-darwin-exit-status-after-call` gives the exit byte.
 
@@ -194,9 +202,9 @@ sh isa/a64/build.sh native
 sh isa/a64/build.sh measure
 ```
 
-On 2026-11-30, these commands certified the runtime, assembler
-correspondence, assembler execution and file-writer books, checked the
-joined sources with ACL2 Light, and built the two simulator entries. The
+The commands request certification of the runtime, assembler
+correspondence, assembler execution and file-writer books, check the
+joined sources with ACL2 Light, and build the two simulator entries. The
 compiler directory argument enables the compiler-linked books and the
 check of 182 instruction cases with Apple Clang and LLVM objdump. On
 other systems than macOS the script leaves that check out and says so.

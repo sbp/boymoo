@@ -76,8 +76,8 @@ accumulated rows and loading the module preserve this order.
 ## Reproduction
 
 Run these commands from the repository root with the translator
-and both VMs built. On 2026-12-15 the Core comparisons passed and
-the native checker and both guest checkers accepted the certificate.
+and both VMs built. On 2026-12-24 the Core comparisons passed and
+the native checker and all three guest checkers accepted the certificate.
 
 ```sh
 sh vm/lowering/schedule/check.sh

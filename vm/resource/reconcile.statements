@@ -54,22 +54,23 @@
    (EQUAL (KRV-ACCOUNT FILES ROWS W) (KV-ACCOUNT ROWS S)))
   KEYWORD::RULE-CLASSES NIL)
 
-; The copying traversal can choose any physical layouts, any finite
-; permutation of identities and any root changes accepted by KV-ADAPT.
+; The runtime can store pairs in any layouts, name the objects by any
+; finite permutation of identities and use any root changes accepted by
+; KV-ADAPT.
 (defun KRV-PLAN (P ROWS OPTIONS S)
   (KV-ADAPT (KV-HISTORY P ROWS) OPTIONS (KV-STATE P S)))
 
-(defun KRV-COPY (LAYOUTS P ROWS OPTIONS S)
+(defun KRV-RUNTIME (LAYOUTS P ROWS OPTIONS S)
   (KAC-ACCOUNT LAYOUTS (KRV-PLAN P ROWS OPTIONS S) (KAC-START (KV-STATE P S))))
 
 (defthm KRV-PHYSICAL
   (IMPLIES
    (IF (KRV-VALID FILES ROWS S) (EQUAL (KRV-VIEW W) (KRV-GAUGE S)) (QUOTE NIL))
    (EQUAL (KRV-ACCOUNT FILES ROWS W)
-          (KRV-COPY LAYOUTS P ROWS OPTIONS S)))
+          (KRV-RUNTIME LAYOUTS P ROWS OPTIONS S)))
   KEYWORD::RULE-CLASSES NIL)
 
-; Begin with no allocated bytes. The fast peak uses sparse sampling.
+; Begin with no allocated bytes. The peak of the runtime uses sparse sampling.
 (defun KRV-START NIL (QUOTE (NIL . 8388608)))
 (defun KRV-ZERO NIL (QUOTE (0 0 . 8388608)))
 
@@ -82,6 +83,6 @@
    (IF (KRV-VALID FILES ROWS (KRV-START)) (KAS-WIDTHS ROWS) (QUOTE NIL))
    (EQUAL (CONS (CAR (KRV-ACCOUNT FILES ROWS (KRV-ZERO)))
                 (CAR (CDR (KRV-ACCOUNT FILES ROWS (KRV-ZERO)))))
-          (CONS (CAR (KRV-COPY LAYOUTS P ROWS OPTIONS (KRV-START)))
+          (CONS (CAR (KRV-RUNTIME LAYOUTS P ROWS OPTIONS (KRV-START)))
                 (KRV-SPARSE LAYOUTS P ROWS OPTIONS EXTRAS))))
   KEYWORD::RULE-CLASSES NIL)

@@ -6,8 +6,8 @@ Run this command from the repository root.
 sh vm/proofs/direct-ir/check.sh
 ```
 
-On 2026-12-15 the compiled checker accepted 2,080,862 canonical
-source bytes and 2,274,432 certificate bytes including startup.
+On 2026-12-24 the compiled checker accepted 2,082,701 canonical
+source bytes and 2,301,918 certificate bytes including startup.
 The generated book is in `build/vm/direct-ir/verified`. The script
 takes extra proof stems after `KJE-EQUIVALENT`. Set `KJE_CONTEXT` to
 choose a different build directory.

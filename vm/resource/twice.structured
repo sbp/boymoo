@@ -60,17 +60,17 @@
         = kv-address-independent (kv-run (kat-rows))
         = krt-model (kat-report)))
 
-(proof krt-copy
+(proof krt-runtime
   (abbrev ?rows (krt-rows) ?files (krt-files) ?w (krv-zero) ?s (krv-start))
   (have ok (krv-valid ?files ?rows ?s) :by krt-valid)
   (have start (equal (krv-view ?w) (krv-gauge ?s)) :by (:eval))
-  (calc (krv-copy layouts p ?rows options ?s)
+  (calc (krv-runtime layouts p ?rows options ?s)
         = (krv-physical ok start) (krv-account ?files ?rows ?w)
         = krt-reference (kat-report)))
 
 (proof krt-sparse
   (abbrev ?rows (krt-rows) ?files (krt-files) ?w (krv-zero) ?s (krv-start)
-          ?a (krv-account ?files ?rows ?w) ?b (krv-copy layouts p ?rows options ?s)
+          ?a (krv-account ?files ?rows ?w) ?b (krv-runtime layouts p ?rows options ?s)
           ?peak (krv-sparse layouts p ?rows options extras))
   (have width (kas-widths ?rows) :by (calc (kas-widths ?rows) = (:eval) t))
   (have ok (krv-valid ?files ?rows ?s) :by krt-valid)

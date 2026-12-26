@@ -3,7 +3,7 @@
 from pathlib import Path
 
 FOLDER = Path("build/vm/compiler-tests")
-COUNT = 26
+COUNT = 27
 
 
 def programs(suffix):

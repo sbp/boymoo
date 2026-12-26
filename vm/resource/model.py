@@ -1,12 +1,12 @@
 """Compile the worked cost models and check their reports from the repository root."""
 
 from pathlib import Path
-import re
 import subprocess as sp
 import sys
 
 sys.path.insert(0, "vm/tools")
 from host import MACHINES  # noqa: E402
+from definitions import definitions  # noqa: E402
 
 
 out = Path("build/vm/replay")
@@ -17,30 +17,6 @@ books = ("resource/reverse", "account/sample", "account/heap", "account/closure"
          "resource/pad", "resource/rows", "resource/cross", "resource/rename",
          "resource/sweep", "resource/history", "resource/sites", "resource/length",
          "resource/cycle")
-
-
-def definitions():
-    """Copy the executable definitions, omitting theorem events."""
-    yield '(in-package "ACL2")\n(program)'
-    events = {}
-    for name in books:
-        text = Path(f"vm/{name}.statements").read_text()
-        for event in re.split(r"\n(?=\(def|;)", text):
-            if event.startswith("(defun "):
-                events[event.split()[1]] = event.rstrip()
-
-    def calls(body):
-        return set(re.findall(r"\(([A-Z0-9-]+)", body.upper())) & events.keys()
-
-    needed = set()
-    todo = calls(driver)
-    while todo:
-        key = todo.pop()
-        needed.add(key)
-        todo.update(calls(events[key]) - needed)
-    for key in events:
-        if key in needed:
-            yield events[key]
 
 
 driver = r"""
@@ -63,7 +39,7 @@ driver = r"""
                      (coerce (km-print-flags flags) 'string) " " (car reversal))
       "inconsistent model")))
 """
-model.write_text("\n".join(definitions()) + "\n" + driver)
+model.write_text("\n".join(definitions(books, driver)) + "\n" + driver)
 sources = [Path("vm/machine/read.lisp"), model]
 sp.run(["sh", "bootstrap/light-to-native.sh", "-e", "ACL2::KM-MODEL", "-o",
         native, *(book for book in sources)],

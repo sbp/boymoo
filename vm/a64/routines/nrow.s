@@ -11,9 +11,9 @@ nrow:
         ldr x0, [sp]              // c
         ldr x4, [sp, #16]         // m
         ldr x3, [sp, #32]         // d
-        ldr w2, [sp, #48]         // y
-        ldr w1, [sp, #64]         // x
-        ldr w5, [sp, #80]         // p
+        ldr x2, [sp, #48]         // y
+        ldr x1, [sp, #64]         // x
+        ldr x5, [sp, #80]         // p
         add x2, x2, x28
         add x1, x1, x28
         add x5, x5, x28

@@ -1,15 +1,16 @@
 // The way from generated code to the runtime procedure arithmetic of
-// vm/runtime/numbers.gamma and back, and the equality of two integers, in
-// A64. The emitter writes this into every program, before the code named
-// spilling, which saves the registers and hands the row in X0 to the
-// runtime. It fills in the address of arithmetic.
+// vm/runtime/numbers.gamma and back, the equality of two integers and the
+// making of a wide pair, in A64. The emitter writes this into every
+// program, before the code named spilling, which saves the registers and
+// hands the row in X0 to the runtime. It fills in the address of arithmetic.
 //
 // Registers of generated code: X28 is the arena base, X27 the branch
 // vector, X26 the registers of the program, X25 the heap cursor, X23 the
-// peak, X22 the threshold, X21 the stack base plus the heap base offset,
-// X20 the ceiling. A row changes X25 and X23 as its result demands, and
-// X15, X19 to X22, X24 and X26 to X28 are kept. X0 to X12 and X16 are
-// scratch here, and X14 holds the address of the row. The runtime
+// peak, X22 the threshold, X21 the stack base less the quota, X20 the end
+// of the heap or 2^32, whichever is lower. A row changes X25 and X23 and a wide pair X25 and X22 as their
+// results demand. X15, X19 to X21, X24 and X26 to X28 are kept. X0 to X12
+// and X16 are scratch here, X14 holds the address of a row of arithmetic,
+// and X30 is the way back from an equality or a wide pair. The runtime
 // procedure arithmetic changes only X0 to X9, X29 and X30, and puts X29
 // back. Globals at X28 and an offset: free 32, constants 168.
 // A row: op 8, destination 16, operands 24 and 32, function 56, and the
@@ -43,6 +44,137 @@ comparing:
 2:      mov x0, x5
         b spilling
 
+// Make a pair of X0 and X1, one of which does not fit a half. The reference to
+// it is in X0. A wide pair takes 24 bytes and is charged 16, so the threshold
+// rises by 8. Without room for it leave the program for the host limit, by the
+// return address in X15.
+wide:
+        add x2, x25, #24
+        cmp x2, x20
+        b.hi high
+1:      add x3, x28, x25
+        mov x4, #54               // in both halves of the first word
+        orr x4, x4, x4, lsl #32
+        stp x4, x0, [x3]
+        str x1, [x3, #16]
+        add x0, x25, #2
+        mov x25, x2
+        add x22, x22, #8
+        ret
+
+// Here the heap ends, or the pair lies above the line or across it. A near
+// pair needs a half for each field: the field as it is, or for a reference to
+// an object above the line 4 times the reference to this pair, with the tag 6,
+// less the field, plus 2052. Below the line there is no such reference.
+high:   lsr x6, x0, #32
+        cbnz x6, 3f
+        add x3, x25, #519
+        tbnz x1, #0, 5f
+        sub x6, x3, x1
+        lsr x7, x6, #30
+        cbnz x7, 5f
+        orr x5, x0, x6, lsl #34
+2:      ldr x12, [x28, #72]       // the end of the heap
+        str x5, [x28, x25]        // there, the foot of the stack is of no use now
+        add x0, x25, #6
+        add x25, x25, #8
+        cmp x25, x12
+        b.hi 6f
+        sub x22, x22, #8
+        ret
+3:      tbnz x0, #0, 5f           // the first field is no half
+        add x3, x25, #519
+        sub x5, x3, x0
+        lsl x5, x5, #2
+        lsr x6, x5, #32
+        cbnz x6, 5f
+        lsr x6, x1, #32
+        cbz x6, 4f
+        tbnz x1, #0, 5f
+        sub x6, x3, x1
+        lsr x7, x6, #30
+        cbnz x7, 5f
+        orr x5, x5, x6, lsl #34
+        b 2b
+4:      orr x5, x5, x1, lsl #32
+        b 2b
+5:      ldr x12, [x28, #72]
+        cmp x2, x12
+        b.ls 1b
+6:      mov x0, #1
+        ret x15
+
+// The same if both fields fit and the cursor is at X20.
+above:  orr x5, x0, x1, lsl #32
+        b 2b
+
+// The car or the cdr of the near pair X0, in X0.
+headhigh:
+        add x3, x28, x0
+        ldur w2, [x3, #-6]
+half:   tbnz x2, #0, 1f           // an integer
+        tbz x2, #2, 1f            // a reference to an object below the line
+        lsr x3, x2, #11
+        cbz x3, 1f                // a character
+        sub x0, x0, x2, lsr #2
+        add x0, x0, #513
+        ret
+1:      mov x0, x2
+        ret
+tailhigh:
+        add x3, x28, x0
+        ldur w2, [x3, #-2]
+        subs w3, w2, #2052
+        b.lo 1b
+        tst w3, #7
+        b.ne 1b
+        sub x0, x0, x3, lsr #2
+        ret
+
+// The element with the small index X0 of the list X1, in X0. X2 holds the low
+// three bits of X1.
+nthhigh:
+        cmp x2, #6
+        b.ne 3f
+        add x3, x28, x1
+        cmp x0, #1
+        b.le 2f
+        sub x0, x0, #2
+        ldur w2, [x3, #-2]
+        tbnz x2, #0, 1f
+        tbz x2, #2, 1f
+        lsr x3, x2, #11
+        cbz x3, 1f
+        sub x1, x1, x2, lsr #2
+        add x1, x1, #513
+        and x2, x1, #7
+        b nthhigh
+1:      mov x1, x2
+        and x2, x1, #7
+        b nthhigh
+2:      ldur w2, [x3, #-6]
+        mov x0, x1
+        b half
+3:      cmp x2, #2                // a pair below the line or a wide one
+        b.ne 7f
+        add x3, x28, x1
+        cmp x0, #1
+        b.le 5f
+        sub x0, x0, #2
+        ldur w1, [x3, #2]
+        cmp x1, #54
+        b.ne 4f
+        ldur x1, [x3, #14]
+4:      and x2, x1, #7
+        b nthhigh
+5:      ldur w0, [x3, #-2]
+        cmp x0, #54
+        b.ne 6f
+        ldur x0, [x3, #6]
+6:      ret
+7:      mov x0, #0
+        ret
+
 // The row in X0 has an operation of arithmetic on two values that need the
 // runtime. Do what the procedure slow of vm/runtime/execute.gamma does for
 // it, without saving the registers. If a collection is due, defer it as
@@ -62,6 +194,7 @@ computing:
         ldr x2, [x2, #16]
         add x2, x26, x2, lsl #3
         sub x2, x2, x21
+        sub x2, x2, x22
         add x2, x2, x25
         cmp x2, x23
         csel x23, x2, x23, hi
@@ -125,7 +258,8 @@ pack:
         add x11, x25, #24         // a word more than one limb needs
         cmp x11, x20
         ccmp x8, #0, #0, ls
-        b.ne gamma
+        b.ne 4f
+3:
         add x12, x28, x25
         stp x6, x7, [x12, #8]
         mov x0, x25
@@ -137,6 +271,11 @@ pack:
 2:      str x3, [x12]
         str x11, [x28, #32]
         b done
+4:      cbnz x8, gamma            // or X20 is the line and there is room
+        ldr x12, [x28, #72]
+        cmp x11, x12
+        b.hi gamma
+        b 3b
 
 less:
         cmp x3, x6

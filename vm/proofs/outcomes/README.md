@@ -6,9 +6,9 @@ Run the following command at the repository root.
 sh vm/proofs/outcomes/check.sh
 ```
 
-On 2026-12-15 the compiled checker accepted the combined book. It
-measured 1,953,296 canonical bytes for statements and structured proofs
-and 2,147,157 for the certificate including startup. The generated
+On 2026-12-24 the compiled checker accepted the combined book. It
+measured 1,955,135 canonical bytes for statements and structured proofs
+and 2,174,643 for the certificate including startup. The generated
 files are in `build/vm/outcomes/verified`. The script takes
 additional book stems and an alternative directory in `KJO_CONTEXT`.
 

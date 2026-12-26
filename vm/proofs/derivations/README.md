@@ -9,8 +9,8 @@ sh vm/proofs/derivations/check.sh
 sh vm/proofs/derivations/decoded.sh
 ```
 
-Both commands returned `check: accepted` on 2026-12-15. The second
-reported 2,049,413 bytes of combined proof source and 2,250,762 bytes
+Both commands returned `check: accepted` on 2026-12-24. The second
+reported 2,051,252 bytes of combined proof source and 2,278,248 bytes
 of certificates including the startup proofs.
 
 The generated books are in `build/vm/derivations/verified` and

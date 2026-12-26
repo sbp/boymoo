@@ -10,16 +10,16 @@ sh vm/proofs/answers/decoded.sh
 sh vm/proofs/answers/limit.sh
 ```
 
-On 2026-12-15 the combined check `sh vm/proofs/answers/limit.sh`
-returned `check: accepted`. It reported 2,035,366 canonical bytes of
-statements and structured proofs and 2,237,854 certificate bytes
+On 2026-12-24 the combined check `sh vm/proofs/answers/limit.sh`
+returned `check: accepted`. It reported 2,037,205 canonical bytes of
+statements and structured proofs and 2,265,340 certificate bytes
 including startup. The first command stops after the value and refusal
 theorems. The second includes decoded packages. The third includes
 source determinacy.
 
 ## Primitive results
 
-[The evaluator](operations.statements) defines all 38 primitives in
+[The evaluator](operations.statements) defines all 41 primitives in
 `vm/SPEC.md`. A key pairs a mnemonic with its argument list.
 `KQA-ANSWER` returns the pair `(T . value)` on success. Thus NIL as a
 value is distinguishable from a missing result. A bad arity, an
@@ -30,13 +30,13 @@ definition directory.
 The equations use the logical ACL2 operations, including their
 completions outside guards. They compute `badatom` as NIL on data,
 apply `IFIX` to both inputs of `ash` and `xor`, and use the startup
-definitions for `char`, `nth`, `length` and `subseq`. Package rows give
-names, visibility and ordered import lists. `imports` reads the list
-from the row itself. For strings, `witness` and `imports` require an
-open row. For symbols, `symbolpackage` requires an open row for the
-home package. Each has a separate equation for arguments of the
-other types. Interning uses ACL2's `INTERN-IN-PACKAGE-OF-SYMBOL`,
-which can use hidden imports.
+definitions for `char`, `nth`, `length`, `subseq`, `append`, `join` and
+`stringlt`. Package rows give names, visibility and ordered import
+lists. `imports` reads the list from the row itself. For strings,
+`witness` and `imports` require an open row. For symbols,
+`symbolpackage` requires an open row for the home package. Each has
+a separate equation for arguments of the other types. Interning uses
+ACL2's `INTERN-IN-PACKAGE-OF-SYMBOL`, which can use hidden imports.
 
 The interpreter parameter `V` may be a list associating pairs of
 strings with symbols. With `V = T`, `KCX-SYMBOL` in
@@ -48,6 +48,29 @@ imports. A Core literal must have an accessible home package, as in
 `spec/formats.md`, section 2. The logical equations refer to that world
 when using a witness, a symbol's package name or interning. The proof
 does not construct an ACL2 world from arbitrary text.
+
+The theorems `KQA-APPEND-STRINGS`, `KQA-JOIN-STRINGS` and `KQA-STRINGLT`
+give the answers for every argument of the indicated arity. The book
+checked by `sh vm/proofs/reader/used.sh` includes the equations in
+`vm/proofs/used/strings.statements`. They start with the Core names
+and use the compiler's `KC-OP` to select the instructions.
+
+* `KQX-APPEND` and `KQX-JOIN` give the result as one string made from
+  the characters in order. A nonstring contributes no characters. For
+  `join`, only the cars of successive conses contribute.
+* `KQX-START` begins a comparison at index zero. `KQX-STEP` gives the
+  result from any natural index. Equal characters advance the index.
+  The result is the index when the left string ends first or the left
+  character has the smaller code. All other stopping cases give NIL.
+
+[KQA-PRIMITIVE](evaluation.statements) connects these answers to
+`KQA-EVAL`. Once the arguments are values and there is no user body
+for the instruction name, one cell of depth suffices for the call,
+independent of the number of characters. Evaluating the argument
+expressions takes its own depth. In `vm/proofs/used/conclusion.statements`,
+`KCF-EVAL` uses `KQA-EVAL` at the supplied depth. For a source with
+no compiler fault, `KCF-EVALUATES` identifies any finite outcome
+it gives with the source outcome in `KC-CORRECT`.
 
 ## Connecting evaluation to instruction execution
 
@@ -136,7 +159,7 @@ python3 -B vm/proofs/answers/test-primitives.py
 ```
 
 The [test](test-primitives.py) compiles definitions of the accepted book
-with Boymoo's compiler. It has 54 calls, covering all 38 names, many of
+with Boymoo's compiler. It has 70 calls, covering all 41 names, many of
 them outside guards, with explicit answers. It compares four things with
 these answers.
 
@@ -156,9 +179,10 @@ imports of the open test package and a hidden package. This keeps the
 repeated recursive decoding of list constants small. The cases inspect the
 test package imports, never the ACL2 import list.
 
-On 2026-12-23 all cases passed on every target that ran.
-The 50 successful checks in one module took 151 instructions
-with a peak of 400 bytes on each target. Each of four separate programs
+On 2026-12-24 the checker accepted the book and all cases passed on
+x64, a64, rv64 and wasm.
+The 66 successful checks in one module took 199 instructions
+with a peak of 504 bytes on each target. Each of four separate programs
 refusing an unavailable or hidden package took one instruction with
 a peak of 48 bytes. The expected costs follow from the two-register
 frame, the two-byte input and the per-operation charges computed in the

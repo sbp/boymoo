@@ -25,7 +25,7 @@ Each also proves the theorems that later proofs need: read-over-write for the pa
 | [`bits/`](bits/README.md) | Arithmetic on strings of bits as naturals, built from `ash`, `logxor` and the arithmetic primitives so that it runs fast when compiled, with theorems that equate it with ACL2's functions. |
 | [`memory/`](memory/README.md) | The memory of a process: bytes at natural addresses with permissions to read, write and execute, in a canonical representation with logarithmic access. |
 | [`elf/`](elf/README.md) | Reading an ELF64 executable and loading its segments. |
-| [`linux/`](linux/README.md) | The Linux system calls of a process, independent of the machine: `read`, `write`, `exit`, `exit_group`, `mmap`, `munmap` and `madvise`, over standard input, standard output, standard error and memory. |
+| [`linux/`](linux/README.md) | The shared Linux book handles `read`, `write`, `exit`, `exit_group`, `sysinfo`, `mmap`, `munmap` and `madvise`. |
 | `light.sh` | `sh isa/light.sh [-o CORE] FILE...` checks that books, joined in the order in which ACL2 includes them after `isa/package.lsp`, are ACL2 Light (the header of `bootstrap/light-to-core.core` defines it), with the compiled light-to-core. |
 | `simulators.sh` | `sh isa/simulators.sh [DIRECTORY]` compiles the four theories as simulators and compares each with real executions. |
 | `native.sh` | `sh isa/native.sh -e ENTRY -o EXECUTABLE [-h MIB] FILE...` compiles books with an entry function into an executable for this machine, with light-to-core and the compiled compiler. Each theory has such an entry, which makes its definitions a simulator. |
@@ -36,14 +36,30 @@ The theories follow the manufacturers' and the standards' documents: the *Intel 
 
 ## Certification and checks
 
-From the root of the repository, `ACL2` naming the ACL2 command (`acl2` when it is unset), these commands certify each theory with the shared books it uses. Run on 2026-11-30 from an empty build directory, each certified every book, with no skipped proof, axiom or trust tag in any book of this directory, and `sh isa/light.sh` accepted the books of each theory joined in their order.
+To certify each theory and its shared books, run the following commands
+from the root of the repository. The variable `ACL2` names the ACL2
+command and defaults to `acl2`.
 
-| Theory | Command | Books | Seconds |
-|---|---|---:|---:|
-| RV64 | `sh isa/rv64/build.sh` | 11 | 120 |
-| x86-64 | `sh isa/x64/build.sh -d build/isa/x64/certification -c build/compiler/acl2` | 16 | 288 |
-| A64 | `sh isa/a64/build.sh certify compiler` | 16, and 4 of the compiler | 172 |
-| WebAssembly | `sh isa/wasm/build.sh` | 24 | 84 |
+| Theory | Certification command |
+|---|---|
+| RV64 | `sh isa/rv64/build.sh` |
+| x86-64 | `sh isa/x64/build.sh -d build/isa/x64/certification -c build/compiler/acl2` |
+| A64 | `sh isa/a64/build.sh certify compiler` |
+| WebAssembly | `sh isa/wasm/build.sh` |
+
+On 2026-12-25 ACL2 certified the four theories with these commands,
+including the theorems about the system calls for memory size.
+
+On the same date the compiled Light translator accepted the four theories
+with the commands below. The RV64 command is in the
+[RV64 guide](rv64/README.md#certification-and-validation).
+This checks the executable definitions.
+
+```sh
+sh isa/light.sh $(sh isa/x64/build.sh --files)
+sh isa/light.sh $(sh isa/wasm/build.sh --files)
+sh isa/a64/build.sh light
+```
 
 The x86-64 command needs the certified books of the compiler in `build/compiler/acl2`, which `sh compiler/build.sh` writes. Each theory was also run, compiled as a simulator, against real executions. `sh isa/simulators.sh` compiles the four simulators and makes the comparisons below. On 2026-12-22 they all passed on an Apple M1, in 26 seconds:
 

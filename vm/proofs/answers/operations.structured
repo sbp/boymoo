@@ -7,3 +7,15 @@
       (show (kqa-allowed k) :by (:prop)))
     (case (not (kqa-allowed k))
       (show (not (consp (kqa-answer k p))) :by (calc (not (consp (kqa-answer k p))) = (kqa-answer not) t)))))
+
+(proof kqa-append-strings
+  :by (:open kqa-answer kqa-allowed klg-op kli-primitive kqa-op kqa-two kqa-return not
+       :then car-cons cdr-cons "consp-cons" :repeat))
+
+(proof kqa-join-strings
+  :by (:open kqa-answer kqa-allowed klg-op kli-primitive kqa-op kqa-one kqa-unary kqa-return not
+       :then car-cons cdr-cons "consp-cons" :repeat))
+
+(proof kqa-stringlt
+  :by (:open kqa-answer kqa-allowed klg-op kli-primitive kqa-op kqa-two kqa-return not
+       :then car-cons cdr-cons "consp-cons" :repeat))

@@ -11,6 +11,8 @@
     ("ACL2::UNARY--" . "neg") ("ACL2::UNARY-/" . "recip")
     ("ACL2::COMPLEX-RATIONALP" . "complexp")
     ("ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" . "intern")
+    ("ACL2::STRING-APPEND-LST" . "join") ("ACL2::STRING-APPEND" . "append")
+    ("COMMON-LISP::STRING<" . "stringlt")
     ("ACL2::PKG-IMPORTS" . "imports") ("ACL2::PKG-WITNESS" . "witness")
     ("ACL2::SYMBOL-PACKAGE-NAME" . "symbolpackage")
     ("ACL2::BINARY-LOGXOR" . "xor") ("ACL2::ZP" . "zp")

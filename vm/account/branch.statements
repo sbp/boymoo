@@ -5,12 +5,12 @@
 ; supplies the opcode for the unit-cost operations of the stream.
 (defun KAZ-ENTRY (I TAGS)
   (IF (EQUAL (CAR I) (QUOTE BRNIL))
-      (CONS (QUOTE 40) (CONS (CDR (CDR I)) (QUOTE NIL)))
+      (CONS (QUOTE 43) (CONS (CDR (CDR I)) (QUOTE NIL)))
     (IF (EQUAL (CAR I) (QUOTE JMP))
-        (CONS (QUOTE 41) (CONS (CDR I) (QUOTE NIL)))
+        (CONS (QUOTE 44) (CONS (CDR I) (QUOTE NIL)))
       (IF (EQUAL (CAR I) (QUOTE OP))
           (CONS (KS-FIND (CAR (CDR (CDR I))) TAGS) (QUOTE NIL))
-        (CONS (QUOTE 39) (QUOTE NIL))))))
+        (CONS (QUOTE 42) (QUOTE NIL))))))
 
 (defun KAZ-ROW (I PC P TAGS)
   (CONS PC (KAZ-ENTRY (KDN-LINE I PC P) TAGS)))

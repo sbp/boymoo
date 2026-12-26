@@ -2,8 +2,6 @@
 # heap or in scratch: a header with the count of limbs above the low
 # byte 14 or, for a negative number, 22, then the magnitude in limbs of
 # 64 bits, least significant first. The last limb is not zero.
-const nstart = 0x08000000
-const mask = 0xffffffff
 global nfree
 
 # For each of the N limbs x of X and y of Y, from the least: set the
@@ -40,7 +38,7 @@ end
 proc nspace n
     p = nfree
     nfree = p + n * 8 + 8
-    if nfree > table
+    if nfree > text
         stop 3
     end
     return p
@@ -54,6 +52,13 @@ proc nroom n
     p = free
     if n > ceiling - p
         return nspace((n >> 8) + 1)
+    end
+    # In a heap that goes on past STACK use scratch as before it, while the
+    # result fits there.
+    if n > stack - p
+        if nfree + (n >> 8) * 8 + 16 <= text
+            return nspace((n >> 8) + 1)
+        end
     end
     return p
 end
@@ -565,7 +570,7 @@ proc ndistance p
         return 0
     end
     a = word(p)
-    if (size(a) > 1) | (word(a + 8) >> 32)
+    if (size(a) > 1) | (word(a + 8) >> 40)
         stop 3
     end
     return word(a + 8)
@@ -667,7 +672,7 @@ proc arithmetic op, x, y
         return ngeneral(op, x, y)
     end
     b = nload(y, nstart + 16)
-    if a * b
+    if (a != 0) & (b != 0)
         if op == 8
             return nless(a, b) * 8
         end

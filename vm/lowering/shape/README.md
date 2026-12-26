@@ -90,18 +90,19 @@ source names may resolve to the same target.
   observations equal those predicted by KP-PUT on the list of keys.
   The calculation covers repeated requests and first requests.
 
-KZ-TRANSFER does not require the key K to differ from F. The next
-steps in an end-to-end proof include checking the construction of the
-attachment list, relating each operation in the table to its Core
-semantics and proving that each function's body occupies its assigned index.
+KZ-TRANSFER allows K to equal F. The reader in `vm/proofs/reader`
+checks how attachments are built. The proofs in `vm/proofs/functions`
+relate names to indices, and the theorems in `vm/proofs/used/strings.statements`
+connect the compiler's three string operations to their ACL2 definitions.
 
 ## Reproduction
 
 Run these commands from the repository root with the Light translator
-and both VMs built. On 2026-12-22 the comparison matched seven
-definitions and one conditional equation. The native checker and both
-guest checkers accepted both certificates. Sizes are canonical bytes.
-The two guest implementations reported the same costs.
+and both VMs built. On 2026-12-24 the comparison matched seven
+definitions and one conditional equation. The native checker and the
+guests on the Light reference machine, the host target and the fixed
+machine accepted both certificates. All three guests reported the same
+costs. Sizes are canonical bytes.
 
 ```sh
 sh vm/lowering/shape/check.sh
@@ -111,4 +112,4 @@ sh vm/test-checker.sh --fast --shape-proofs
 | Book | Source | Source with dependencies | Certificate with dependencies | Guest instructions | Guest peak bytes |
 |---|---:|---:|---:|---:|---:|
 | Frame | 10,813 | 63,652 | 62,344 | 35,286,118 | 8,389,248 |
-| Dispatch | 10,492 | 88,522 | 89,896 | 46,167,127 | 8,389,272 |
+| Dispatch | 10,602 | 88,632 | 89,896 | 46,171,543 | 8,389,216 |

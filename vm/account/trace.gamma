@@ -17,24 +17,22 @@ end
 
 proc snapshot endframe
     store work, endframe - stack
-    store work + 8, base
-    store work + 16, alternate
+    store work + 8, heap
+    store work + 16, free - heap
     store work + 24, ceiling
-    store work + 32, free - base
-    store work + 40, threshold - base
+    store work + 32, quota
+    store work + 40, threshold
     store work + 48, peak
     store work + 56, ticks
     done = send(work, 64)
     done = send(stack, endframe - stack)
-    return send(base, free - base)
+    return send(heap, free - heap)
 end
 
 proc probe endframe
-    n = free - base
     done = snapshot(endframe)
     done = collect(endframe)
-    done = snapshot(endframe)
-    return send(alternate, n)
+    return snapshot(endframe)
 end
 
 proc conclude result

@@ -28,7 +28,7 @@ top:
         mov rcx, rax
         or rcx, rdx
         test cl, 5
-        jnz false
+        jnz odd                   # an immediate or a near pair
         cmp rax, 8
         jle false
         cmp rdx, 8
@@ -41,17 +41,19 @@ top:
         and rsi, -8               # p
         mov rdi, rdx
         and rdi, -8               # q
-        test al, 2
-        jnz fields                # a cons: two value fields
-        mov rcx, [r15 + rsi]
-        cmp rcx, [r15 + rdi]
-        jne false                 # different headers
+        mov rcx, [r15 + rsi]      # the first words
+        mov r9, [r15 + rdi]
+        cmp rcx, r9
+        jne packed
+        mov r10d, ecx
+        and r10d, 7
+        cmp r10d, 6
+        jne popnext               # two packed pairs of the same halves
         add rsi, 8
         add rdi, 8
         cmp cl, 30
-        jae fields                # fraction, complex, symbol: two fields
-        mov r9, rcx               # n = size(x)
-        shr r9, 8
+        jae whole                 # fraction, complex, symbol, wide pair
+        shr r9, 8                 # n = size(x)
         cmp cl, 6
         je words
         shl r9, 3                 # limbs are words
@@ -77,23 +79,39 @@ rest:
         test r10, r10
         jnz false
         jmp popnext
-fields:
-        mov rcx, [r15 + rsi]
-        cmp rcx, [r15 + rdi]
+whole:
+        mov rax, [r15 + rsi]
+        mov rdx, [r15 + rdi]
+        mov rsi, [r15 + rsi + 8]
+        mov rdi, [r15 + rdi + 8]
+        jmp fields
+packed:
+        mov r10d, ecx
+        and r10d, 7
+        cmp r10d, 6
+        je firstwide
+        mov r10d, r9d
+        and r10d, 7
+        cmp r10d, 6
+        je pairs
+        mov eax, ecx              # the halves
+        mov edx, r9d
+        mov rsi, rcx
+        shr rsi, 32
+        mov rdi, r9
+        shr rdi, 32
+fields:                           # first fields RAX and RDX, second RSI and RDI
+        cmp rax, rdx
         jne save
-        mov rax, [r15 + rsi + 8]  # equal first fields: compare the second
-        mov rdx, [r15 + rdi + 8]
+        mov rax, rsi              # equal first fields: compare the second
+        mov rdx, rdi
         jmp top
 save:
         cmp r8, 0x40000000
         jge overflow
-        mov r10, [r15 + rsi + 8]
-        mov [r15 + r8], r10
-        mov r10, [r15 + rdi + 8]
-        mov [r15 + r8 + 8], r10
+        mov [r15 + r8], rsi
+        mov [r15 + r8 + 8], rdi
         add r8, 16
-        mov rax, rcx
-        mov rdx, [r15 + rdi]
         jmp top
 popnext:
         cmp r8, 0x30000000
@@ -117,6 +135,91 @@ out:
         pop rbx
         leave
         ret
+# X | Y is RCX. A near pair can equal any pair. Characters are below 2048.
+odd:    test cl, 1
+        jnz false
+        cmp rax, 2048
+        jl false
+        cmp rdx, 2048
+        jl false
+        mov rcx, rax
+        xor rcx, rdx
+        test cl, 2
+        jnz false
+        jmp pairs
+# When both values are pairs and their first words differ, and one is wide or
+# near, equal ones may still have different forms. An immediate equals nothing
+# but itself.
+firstwide:
+        test al, 2
+        jz false
+pairs:  push rdx
+        mov r10, rax
+        call split
+        mov rsi, r10
+        pop r10
+        push rcx
+        call split
+        mov rdi, r10
+        mov rdx, rcx
+        pop rax
+        cmp rsi, rdi
+        je 1f
+        mov rcx, rsi
+        or rcx, rdi
+        test cl, 1
+        jnz false
+        cmp rsi, 2048
+        jl false
+        cmp rdi, 2048
+        jl false
+1:      cmp rax, rdx
+        je fields
+        mov rcx, rax
+        or rcx, rdx
+        test cl, 1
+        jnz false
+        cmp rax, 2048
+        jl false
+        cmp rdx, 2048
+        jl false
+        jmp fields
+
+# The fields of the pair with the reference R10, in RCX and R10. RAX and RBX
+# are lost.
+split:  bt r10d, 2
+        jc 2f
+        mov rcx, [r15 + r10 - 2]
+        cmp cl, 54
+        je 1f
+        mov r10, rcx
+        shr r10, 32
+        mov ecx, ecx
+        ret
+1:      mov rcx, [r15 + r10 + 6]
+        mov r10, [r15 + r10 + 14]
+        ret
+2:      mov eax, [r15 + r10 - 6]
+        call field
+        mov rbx, rax
+        mov eax, [r15 + r10 - 2]
+        call field
+        mov r10, rax
+        mov rcx, rbx
+        ret
+# The field for the half EAX of the near pair with the reference R10.
+# Among even halves with bit 2 set, characters stop at 2044 and
+# distances begin above them. Dividing by four leaves a bias of 513.
+field:  test al, 4
+        jz 1f
+        test al, 1
+        jnz 1f
+        cmp eax, 2048
+        jb 1f
+        shr eax, 2
+        neg rax
+        lea rax, [r10 + rax + 513]
+1:      ret
 overflow:
         mov edi, 3
         mov eax, 60

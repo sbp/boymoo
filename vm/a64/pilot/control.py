@@ -104,15 +104,15 @@ def step(book, groups, word, instr, name, effect, rule, value=None):
 
 
 def sample(folder):
-    # Both files embed the six-entry resumption vector directly before
-    # row zero. Its second word is a branch back over the routine entry to
-    # the code that stores the answer and leaves, which begins with these
-    # two instructions. Check all four rows at fixed offsets relative to
-    # the vector.
+    # Both files embed a vector of two branches directly before row zero.
+    # The first goes to the entry of the program, here right behind it. The
+    # second goes back to the code that stores the answer and leaves, which
+    # begins with these two instructions. Row zero begins with the count of
+    # its instructions. Check all four rows at fixed offsets relative to the
+    # vector.
     finish = struct.pack("<2I", 0xf9002b80, 0xd2800000)  # str x0, [x28, #80]; mov x0, #0
-    resumption = re.compile(re.escape(struct.pack("<I", 0x14000006)) + rb"...\x17"
-                            + re.escape(struct.pack("<4I", 0x14000004, 0x14000009, 0x1400000c, 0x14000011)),
-                            re.DOTALL)
+    resumption = re.compile(re.escape(struct.pack("<I", 0x14000002)) + rb"...\x17"
+                            + re.escape(struct.pack("<2I", 0xb1000718, 0x54000047)), re.DOTALL)
     images = []
     for image in ("control", "darwin"):
         data = (folder / image).read_bytes()
@@ -124,28 +124,28 @@ def sample(folder):
         target = vector + 4 + 4 * ((back & 0x3ffffff) - (1 << 26))
         if data[target:target + 8] != finish:
             raise ValueError(f"{image}: the branch back does not reach the code that stores the answer")
-        images.append(struct.unpack_from("<34I", data, vector))
+        images.append(struct.unpack_from("<31I", data, vector))
     if images[0] != images[1]:
         raise ValueError("the two instruction sequences differ")
     book = Book()
-    for i, instr in [(10, "cbnz 64 0 8"), (11, "b 20"), (15, "b 28"), (33, "br 16")]:
+    for i, instr in [(6, "cbnz 64 0 8"), (7, "b 20"), (11, "b 28"), (-1, "br 16")]:
         decode(book, images[0][i], instr)
     execute = next(line for line in (folder / "theory.statements").read_text().splitlines()
                    if line.startswith("(defun BOYMOO-ISA::A64-EXECUTE "))
     groups = [part.replace("KEYWORD::", ":").lower() for part in
               re.findall(r"COMMON-LISP::QUOTE [(](KEYWORD::[^)]+)[)]", execute)]
     code = images[0]
-    load(book, groups, code[9])
+    load(book, groups, code[5])
     zero = "(equal (a64-read-reg 0 64 nil m) 0)"
 
     def advance(d):
         return f"(a64-set-pc (+ (a64-pc m) {d}) m)"
 
-    step(book, groups, code[10], "cbnz 64 0 8", "kap-take", advance(4), "kap-nil", zero)
-    step(book, groups, code[10], "cbnz 64 0 8", "kap-skip", advance(8), "kap-nonnil", f"(not {zero})")
-    step(book, groups, code[11], "b 20", "kap-to-trap", advance(20), "kap-jump")
-    step(book, groups, code[15], "b 28", "kap-to-ret", advance(28), "kap-jump")
-    step(book, groups, code[33], "br 16", "kap-resume",
+    step(book, groups, code[6], "cbnz 64 0 8", "kap-take", advance(4), "kap-nil", zero)
+    step(book, groups, code[6], "cbnz 64 0 8", "kap-skip", advance(8), "kap-nonnil", f"(not {zero})")
+    step(book, groups, code[7], "b 20", "kap-to-trap", advance(20), "kap-jump")
+    step(book, groups, code[11], "b 28", "kap-to-ret", advance(28), "kap-jump")
+    step(book, groups, code[-1], "br 16", "kap-resume",
          "(a64-set-pc (a64-read-reg 16 64 nil m) m)", "kap-return")
     book.write(folder)
 

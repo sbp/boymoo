@@ -40,6 +40,18 @@
   (kct-agree "ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" "intern")
   :by (calc (kct-agree "ACL2::INTERN-IN-PACKAGE-OF-SYMBOL" "intern") = (:eval) t))
 
+(lemma kct-row-join
+  (kct-agree "ACL2::STRING-APPEND-LST" "join")
+  :by (calc (kct-agree "ACL2::STRING-APPEND-LST" "join") = (:eval) t))
+
+(lemma kct-row-append
+  (kct-agree "ACL2::STRING-APPEND" "append")
+  :by (calc (kct-agree "ACL2::STRING-APPEND" "append") = (:eval) t))
+
+(lemma kct-row-stringlt
+  (kct-agree "COMMON-LISP::STRING<" "stringlt")
+  :by (calc (kct-agree "COMMON-LISP::STRING<" "stringlt") = (:eval) t))
+
 (lemma kct-row-8
   (kct-agree "ACL2::PKG-IMPORTS" "imports")
   :by (calc (kct-agree "ACL2::PKG-IMPORTS" "imports") = (:eval) t))
@@ -318,7 +330,7 @@
 
 (proof kct-tables
   (have eq (equal (kct-agrees (kct-ops)) t)
-    :by (:open kct-agrees kct-ops :then kct-row-0 kct-row-1 kct-row-2 kct-row-3 kct-row-4 kct-row-5 kct-row-6 kct-row-7 kct-row-8 kct-row-9 kct-row-10 kct-row-11 kct-row-12 kct-row-13 kct-row-14 kct-row-15 kct-row-16 kct-row-17 kct-row-18 kct-row-19 kct-row-20 kct-row-21 kct-row-22 kct-row-23 kct-row-24 kct-row-25 kct-row-26 kct-row-27 kct-row-28 kct-row-29 kct-row-30 kct-row-31 kct-row-32 kct-row-33 kct-row-34 kct-row-35 kct-row-36 kct-row-37 kct-row-38 kct-row-39 kct-row-40 kct-row-41 kct-row-42 kct-row-43 kct-row-44 kct-row-45 :repeat))
+    :by (:open kct-agrees kct-ops kfx-table :then kct-row-0 kct-row-1 kct-row-2 kct-row-3 kct-row-4 kct-row-5 kct-row-6 kct-row-7 kct-row-join kct-row-append kct-row-stringlt kct-row-8 kct-row-9 kct-row-10 kct-row-11 kct-row-12 kct-row-13 kct-row-14 kct-row-15 kct-row-16 kct-row-17 kct-row-18 kct-row-19 kct-row-20 kct-row-21 kct-row-22 kct-row-23 kct-row-24 kct-row-25 kct-row-26 kct-row-27 kct-row-28 kct-row-29 kct-row-30 kct-row-31 kct-row-32 kct-row-33 kct-row-34 kct-row-35 kct-row-36 kct-row-37 kct-row-38 kct-row-39 kct-row-40 kct-row-41 kct-row-42 kct-row-43 kct-row-44 kct-row-45 :repeat))
   (show (kct-agrees (kct-ops)) :by (calc (kct-agrees (kct-ops)) = eq t)))
 
 (proof kct-prims-known

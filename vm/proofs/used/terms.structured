@@ -18,7 +18,7 @@
     :by (:open kc-known kct-instructions)))
 
 (proof kct-op-table
-  (show (equal (kc-op f) (cdr (assoc-equal f (kct-ops)))) :by (:open kc-op kct-ops)))
+  (show (equal (kc-op f) (cdr (assoc-equal f (kct-ops)))) :by (:open kc-op kct-ops kfx-table)))
 
 (termination kcf-data :measure (acl2-count x)
   :by ("built-in-clause-1" "built-in-clause-2" "built-in-clause-3"))
